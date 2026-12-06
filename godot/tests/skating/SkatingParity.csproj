@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Game/Skating.cs" Link="Skating.cs" />
+    <Compile Include="../../Game/PlayStyle.cs" Link="PlayStyle.cs" />
+    <Compile Include="../../Game/SkateGait.cs" Link="SkateGait.cs" />
+  </ItemGroup>
+</Project>
