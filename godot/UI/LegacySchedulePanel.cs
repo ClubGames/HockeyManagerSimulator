@@ -177,6 +177,12 @@ internal partial class LegacySchedulePanel : VBoxContainer
         _view="grid";_selected=game.Day;var date=Date(game.Day);_month=Math.Max(0,_months.FindIndex(m=>m.Year==date.Year&&m.Month==date.Month));Refresh();
         if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)throw new Exception("Report button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("CalendarReportDetail",true,false) is not Control report||!report.Visible)throw new Exception("Report did not open");
+        var texts=report.FindChildren("*","Label",true,false).OfType<Label>().Select(x=>x.Text).ToArray();
+        if(!texts.Any(x=>x.Contains(Score(game))&&x.Contains(NameOf(game.Home))&&x.Contains(NameOf(game.Away))))throw new Exception("Report score or teams differ");
+        var home=Member(game.Result,"homeStats");var away=Member(game.Result,"awayStats");
+        if(home.ValueKind==JsonValueKind.Object&&away.ValueKind==JsonValueKind.Object&&!texts.Any(x=>x.Contains($"Броски {Val(Int(away,"shots"))}:{Val(Int(home,"shots"))}")))throw new Exception("Report shots differ");
+        var scorers=Member(game.Result,"scorers");
+        if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!texts.Any(x=>x.Contains(name)&&x.Contains(GetText(scorer,"time",""))))throw new Exception("Report scoring play differs");}
     }
     private void DrawList()
     {

@@ -173,6 +173,7 @@ public partial class LeagueScreen : Control
     internal string MatchLayoutReport() => _saveView?.MatchLayoutReport() ?? "missing view";
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
     internal void ShowReportForSmoke() => _saveView?.OpenCalendarReportForSmoke();
+    internal void ScrollReportForSmoke() => _saveView?.ScrollReportForSmoke();
     private CareerSaveRepository.Loaded MakeOffseasonFixture(CareerSaveRepository.Loaded slot)
     {
         var state=slot.State;string user=state["userTeamId"]!.GetValue<string>();var team=state["teams"]![user]!.AsObject();var ids=team["players"]!.AsArray();

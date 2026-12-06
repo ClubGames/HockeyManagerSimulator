@@ -234,6 +234,7 @@ public partial class LegacyStandingsPreview : Control
         parts.Add($"scroll={_scroll.Size.X:0} standings={_standings.Size.X:0} button={panel.Size.X:0}");return string.Join(";",parts);
     }
     internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
+    internal void ScrollReportForSmoke(){if(_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollOffseasonForSmoke(bool draft)
     {
         Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();
