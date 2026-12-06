@@ -27,6 +27,8 @@ jobs:
       - run: node godot/tests/club-ratings-reference.mjs
       - run: node godot/tests/standings-ui-reference.mjs
       - run: node godot/tests/career-views-reference.mjs
+      - run: node godot/tests/snapshot/parity.mjs
+      - run: dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
       - name: Build Godot C# project
         run: dotnet build godot/HockeyManagerSimulator.csproj
       - name: Download Godot 4.4.1 .NET

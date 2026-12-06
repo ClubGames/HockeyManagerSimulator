@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using HockeyManagerSimulator.Game;
 using System.Linq;
 using System.Text.Json;
 using Godot;
@@ -27,6 +29,13 @@ public partial class LeagueScreen : Control
     private FileDialog? _saveDialog;
     private LegacyStandingsPreview? _saveView;
     private Button? _inspectSave;
+    private PreviewCopyRepository _copies = null!;
+    private VBoxContainer _copyList = null!;
+    private bool _copyImport;
+    private ConfirmationDialog _deleteCopy = null!;
+    private AcceptDialog _renameCopy = null!;
+    private LineEdit _renameText = null!;
+    private string? _selectedCopy;
     public event Action? Closed;
     public LeagueScreen(ScreenKind kind) { _kind = kind; }
 
@@ -64,13 +73,22 @@ public partial class LeagueScreen : Control
     private void BuildCareer(VBoxContainer content)
     {
         var saves = PanelBox(content, "Продолжить карьеру");
-        saves.AddChild(Label("Продолжение карьеры ещё не перенесено. Можно проверить экспортированный JSON и посмотреть его таблицу; файл не изменяется.", 13, Muted));
-        _inspectSave = Button("Просмотреть таблицу из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
+        saves.AddChild(Label("Продолжение карьеры ещё не перенесено. Экспортированный JSON можно просмотреть или скопировать в отдельное хранилище Godot; оригинал не изменяется.", 13, Muted));
+        _inspectSave = Button("Просмотреть карьеру из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
         _saveStatus = Label("Выберите сохранение, экспортированное из оригинальной игры.", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
         _saveDialog = new FileDialog { Title = "Экспортированная карьера · только просмотр", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem };
         _saveDialog.AddFilter("*.json", "JSON"); AddChild(_saveDialog);
-        _inspectSave.Pressed += () => _saveDialog.PopupCenteredRatio(.85f);
-        _saveDialog.FileSelected += InspectFile;
+        _inspectSave.Pressed += () => { _copyImport = false; _saveDialog.PopupCenteredRatio(.85f); };
+        var copyButton = Button("Добавить копию JSON в Godot…"); copyButton.Name = "CopyImport"; saves.AddChild(copyButton);
+        copyButton.Pressed += () => { _copyImport = true; _saveDialog.PopupCenteredRatio(.85f); };
+        _saveDialog.FileSelected += path => { if (_copyImport) CopyFile(path); else InspectFile(path); };
+        _copies = new PreviewCopyRepository(ProjectSettings.GlobalizePath("user://career-preview-copies"));
+        _copyList = new VBoxContainer { Name = "CareerCopies", SizeFlagsHorizontal = SizeFlags.ExpandFill }; saves.AddChild(_copyList);
+        _deleteCopy = new ConfirmationDialog { Title = "Удалить копию?", DialogText = "Копия будет удалена из хранилища Godot. Исходный файл не изменится." }; AddChild(_deleteCopy);
+        _deleteCopy.Confirmed += DeleteSelectedCopy;
+        _renameCopy = new AcceptDialog { Title = "Переименовать копию" }; _renameText = new LineEdit { MaxLength = 48, CustomMinimumSize = new Vector2(240, 32) }; _renameCopy.AddChild(_renameText); AddChild(_renameCopy);
+        _renameCopy.Confirmed += RenameSelectedCopy;
+        RefreshCopies();
         content.AddChild(Label("НОВАЯ КАРЬЕРА", 22, Text, true));
         content.AddChild(Label("Выберите мод и клуб — новая карьера займёт отдельный слот и не затронет существующие сохранения.", 13, Muted));
         var mod = PanelBox(content, "Моды");
@@ -99,6 +117,65 @@ public partial class LeagueScreen : Control
     internal bool SaveLayoutIsVisible() => _saveView != null && _saveView.LayoutIsVisible();
     internal bool ShowCareerFixtureForSmoke() => InspectText(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"));
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
+    private static bool CopyError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or FormatException or JsonException;
+    private void RefreshCopies()
+    {
+        foreach (Node child in _copyList.GetChildren()) { _copyList.RemoveChild(child); child.QueueFree(); }
+        try
+        {
+            var entries = _copies.List();
+            _copyList.AddChild(Label($"КОПИИ ДЛЯ ПРОСМОТРА · {entries.Count}/64", 12, Ice, true));
+            if (entries.Count == 0) _copyList.AddChild(Label("Копий пока нет", 12, Muted));
+            foreach (var entry in entries)
+            {
+                var row = new HFlowContainer(); _copyList.AddChild(row);
+                var open = Button(entry.Name); open.Name = "CopyOpen_" + entry.Id; open.ClipText = true; open.CustomMinimumSize = new Vector2(120, 32); open.Disabled = entry.Damaged; row.AddChild(open);
+                open.Pressed += () => OpenCopy(entry.Id);
+                if (!entry.Damaged)
+                {
+                    var rename = Button("Переименовать"); rename.Name = "CopyRename_" + entry.Id; row.AddChild(rename);
+                    rename.Pressed += () => { _selectedCopy = entry.Id; _renameText.Text = entry.Name; _renameCopy.PopupCentered(); };
+                }
+                var delete = Button("Удалить"); delete.Name = "CopyDelete_" + entry.Id; row.AddChild(delete);
+                delete.Pressed += () => { _selectedCopy = entry.Id; _deleteCopy.PopupCentered(); };
+            }
+        }
+        catch (Exception e) when (CopyError(e)) { _copyList.AddChild(Label("Не удалось прочитать копии: " + e.Message, 12, Accent)); }
+    }
+    private void OpenCopy(string id)
+    {
+        try { InspectText(_copies.Read(id)); }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось открыть копию: " + e.Message; RefreshCopies(); }
+    }
+    private void CopyFile(string path)
+    {
+        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
+        if (file == null) { _saveStatus.Text = "Не удалось открыть файл. Оригинал не изменён."; return; }
+        if (file.GetLength() > PreviewCopyRepository.MaxBytes) { _saveStatus.Text = "Файл слишком велик (максимум 32 МБ)."; return; }
+        try
+        {
+            string name = Path.GetFileNameWithoutExtension(path).Trim();
+            if (name.Length > 48) name = name[..48];
+            if (name.Length == 0) name = "Копия карьеры";
+            _copies.Add(file.GetAsText(), name);
+            _saveStatus.Text = "Копия сохранена отдельно для просмотра. Продолжение игры ещё не реализовано."; RefreshCopies();
+        }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось создать копию: " + e.Message; }
+    }
+    private void DeleteSelectedCopy()
+    {
+        if (_selectedCopy == null) return;
+        try { _copies.Delete(_selectedCopy); _saveStatus.Text = "Копия удалена; исходный файл не изменён."; }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось удалить копию: " + e.Message; }
+        _selectedCopy = null; RefreshCopies();
+    }
+    private void RenameSelectedCopy()
+    {
+        if (_selectedCopy == null) return;
+        try { _copies.Rename(_selectedCopy, _renameText.Text); _saveStatus.Text = "Копия переименована."; }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось переименовать копию: " + e.Message; }
+        _selectedCopy = null; RefreshCopies();
+    }
     private void InspectFile(string path)
     {
         using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
@@ -330,6 +407,25 @@ public partial class LeagueScreen : Control
             using var expectedCareer = JsonDocument.Parse(careerFixture);
             if (!InspectText(careerFixture) || _saveView == null) throw new Exception("Career views fixture failed to open");
             _saveView.VerifyCareerFixture(expectedCareer.RootElement.GetProperty("expected")); CloseSaveView();
+            string tempCopies = Path.Combine(OS.GetUserDataDir(), "smoke-copies-" + Guid.NewGuid().ToString("N"));
+            var previousCopies = _copies;
+            try
+            {
+                _copies = new PreviewCopyRepository(tempCopies);
+                CopyFile("res://assets/reference/career-views-smoke.json");
+                if (_copies.List().Count != 1) throw new Exception("Copy import failed: " + _saveStatus.Text);
+                var copy = _copies.List()[0];
+                if (_copyList.FindChild("CopyOpen_" + copy.Id, true, false) is not Button openCopy) throw new Exception("Copy list missing");
+                openCopy.EmitSignal(Godot.Button.SignalName.Pressed);
+                if (_saveView == null) throw new Exception("Copy open failed"); CloseSaveView();
+                if (_copyList.FindChild("CopyRename_" + copy.Id, true, false) is not Button renameCopy) throw new Exception("Copy rename missing");
+                renameCopy.EmitSignal(Godot.Button.SignalName.Pressed); _renameText.Text = "Переименовано"; _renameCopy.EmitSignal(AcceptDialog.SignalName.Confirmed); _renameCopy.Hide();
+                if (_copies.List()[0].Name != "Переименовано") throw new Exception("Copy rename failed");
+                if (_copyList.FindChild("CopyDelete_" + copy.Id, true, false) is not Button deleteCopy) throw new Exception("Copy delete missing");
+                deleteCopy.EmitSignal(Godot.Button.SignalName.Pressed); _deleteCopy.EmitSignal(AcceptDialog.SignalName.Confirmed); _deleteCopy.Hide();
+                if (_copies.List().Count != 0) throw new Exception("Copy delete failed");
+            }
+            finally { _copies = previousCopies; if (Directory.Exists(tempCopies)) Directory.Delete(tempCopies, true); RefreshCopies(); }
         }
         else
         {
