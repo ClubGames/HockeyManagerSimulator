@@ -308,8 +308,9 @@ public partial class LeagueScreen : Control
             if (_grid.GetChildCount() != 0) throw new Exception("Team search failed");
             if (InspectText("{}")) throw new Exception("Invalid save accepted");
             const string snapshot = """
-            {"format":"khl-gm-save","state":{"userTeamId":"a","league":{"season":"2026/27"},"players":{},"schedule":[],"teamOrder":["a","b"],"teams":{"a":{"name":"A","conference":"Запад","record":{"gp":2,"w":1,"points":2}},"b":{"name":"B","conference":"Восток","record":{"gp":1,"w":1,"points":2}}}}}
+            {"format":"khl-gm-save","state":{"userTeamId":"a","league":{"season":"2026/27"},"players":{},"schedule":[],"teamOrder":["a","b"],"teams":{"a":{"name":"A","conference":"Запад","record":{"gp":2,"w":1,"otw":0,"sow":0,"l":1,"otl":0,"sol":0,"gf":3,"ga":4,"points":2}},"b":{"name":"B","conference":"Восток","record":{"gp":1,"w":1,"otw":0,"sow":0,"l":0,"otl":0,"sol":0,"gf":3,"ga":1,"points":2}}}}}
             """;
+            if (InspectText(snapshot.Replace("\"gp\":2", "\"broken\":2"))) throw new Exception("Incomplete stats accepted");
             if (!InspectText(snapshot) || _saveView == null || _scroll.Visible) throw new Exception("Read-only save view failed");
             _saveView.Smoke(); CloseSaveView();
             if (_saveView != null || !_scroll.Visible) throw new Exception("Save view back navigation failed");

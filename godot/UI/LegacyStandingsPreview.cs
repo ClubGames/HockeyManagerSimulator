@@ -23,7 +23,12 @@ public partial class LegacyStandingsPreview : Control
     public event Action? Closed;
 
     private static string Str(JsonElement obj, string key, string fallback = "") => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
-    private static int Num(JsonElement obj, string key) => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+    private static int Num(JsonElement obj, string key)
+    {
+        if (!obj.TryGetProperty(key, out var v) || v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out var n))
+            throw new FormatException("Нет числового поля статистики: " + key);
+        return n;
+    }
     public LegacyStandingsPreview(LegacySaveEnvelope.ReadResult save)
     {
         var state = save.State;
@@ -37,7 +42,10 @@ public partial class LegacyStandingsPreview : Control
             string id = item.GetString() ?? "";
             if (!seen.Add(id) || !teams.TryGetProperty(id, out var t) || t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("record", out var r) || r.ValueKind != JsonValueKind.Object)
                 throw new FormatException("В файле отсутствуют данные одной из команд");
-            _teams.Add(new Row(id, Str(t, "name", id), Str(t, "conference"), Num(r,"gp"), Num(r,"w"), Num(r,"otw"), Num(r,"sow"), Num(r,"l"), Num(r,"otl"), Num(r,"sol"), Num(r,"gf"), Num(r,"ga"), Num(r,"points"), r.TryGetProperty("last", out var last) && last.ValueKind == JsonValueKind.Array ? string.Join(" ", last.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).TakeLast(5)) : ""));
+            if (_teams.Count >= 500) throw new FormatException("Слишком много команд");
+            string conference = Str(t, "conference");
+            if (conference is not ("Запад" or "Восток")) throw new FormatException("Неизвестная конференция клуба: " + id);
+            _teams.Add(new Row(id, Str(t, "name", id), conference, Num(r,"gp"), Num(r,"w"), Num(r,"otw"), Num(r,"sow"), Num(r,"l"), Num(r,"otl"), Num(r,"sol"), Num(r,"gf"), Num(r,"ga"), Num(r,"points"), r.TryGetProperty("last", out var last) && last.ValueKind == JsonValueKind.Array ? string.Join(" ", last.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).TakeLast(5)) : ""));
         }
         if (_teams.Count == 0 || !_teams.Any(t => t.Id == _userId)) throw new FormatException("В файле нет команды игрока в списке лиги");
     }
@@ -79,12 +87,15 @@ public partial class LegacyStandingsPreview : Control
         else if (_mode == "all") AddTable("Общая таблица · Кубок Контина", null);
         else AddTable($"Конференция «{_mode}»", _mode);
     }
+    private List<Standings.Team> Ranked(string? conference)
+    {
+        var ordered = _teams.Select(t => new Standings.Team(t.Id, t.Conference, new Standings.Record(t.Points,t.W,t.Otw,t.Gf,t.Ga))).ToDictionary(t => t.Id);
+        return Standings.Rank(_teams.Select(t => t.Id).ToList(), ordered, conference);
+    }
     private void AddTable(string title, string? conference)
     {
         var body = PanelBox(_table, title);
-        var ordered = _teams.Select(t => new Standings.Team(t.Id, t.Conference, new Standings.Record(t.Points,t.W,t.Otw,t.Gf,t.Ga))).ToDictionary(t => t.Id);
-        var ids = _teams.Select(t => t.Id).ToList();
-        var rows = Standings.Rank(ids, ordered, conference);
+        var rows = Ranked(conference);
         var byId = _teams.ToDictionary(t => t.Id);
         var horizontal = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         body.AddChild(horizontal);
@@ -115,6 +126,7 @@ public partial class LegacyStandingsPreview : Control
         if (FindChild("Standings_all", true, false) is not Button button) throw new Exception("Standings controls missing");
         button.EmitSignal(Godot.Button.SignalName.Pressed);
         if (_mode != "all" || _table.GetChildCount() != 1) throw new Exception("Standings mode failed");
+        if (!Ranked(null).Select(t => t.Id).SequenceEqual(new[] { "b", "a" }) || !Ranked("Запад").Select(t => t.Id).SequenceEqual(new[] { "a" })) throw new Exception("Standings ranking failed");
         _columns.EmitSignal(Godot.Button.SignalName.Pressed);
         if (!_full || _columns.Text != "Компактно") throw new Exception("Standings columns toggle failed");
     }
