@@ -33,6 +33,9 @@ foreach(var item in fixtures)
             if(reloaded.State["players"]![id]!["talks"] == null || saved.Message != actual.Message || reloaded.Revision!=slot.Revision+1)throw new Exception("Rejected offer or feedback was not persisted");
             var expected=CareerSnapshot.Create(actual.State);expected["godotSimulationRandom"]=actual.RandomState;
             if(!JsonNode.DeepEquals(reloaded.State,expected))throw new Exception("Management reload mismatch: "+Diff(reloaded.State,expected,"$"));
+            try { service.Advance(slot.Id,reloaded.Revision,"contract",now,new JsonObject { ["id"]=id,["salary"]=-10,["years"]=1 }); throw new Exception("Invalid contract accepted"); } catch(Jint.Runtime.JavaScriptException) {}
+            if(!JsonNode.DeepEquals(repo.Load(slot.Id).State,expected) || repo.Load(slot.Id).Revision!=reloaded.Revision)throw new Exception("Invalid action changed slot");
+            kernel=new CareerSimulationKernel(File.ReadAllText("godot/assets/runtime/career-kernel.js"),TimeSpan.FromMinutes(5)); service=new CareerSimulationService(repo,kernel);
             var dayExpected=kernel.Apply(reloaded.State,"day",actual.RandomState,now); var day=service.Advance(slot.Id,reloaded.Revision,"day",now);
             var daySnapshot=CareerSnapshot.Create(dayExpected.State);daySnapshot["godotSimulationRandom"]=dayExpected.RandomState;
             if(!JsonNode.DeepEquals(repo.Load(slot.Id).State,daySnapshot))throw new Exception("Management followed by day differs");

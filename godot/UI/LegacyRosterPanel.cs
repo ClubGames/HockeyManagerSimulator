@@ -24,8 +24,10 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private VBoxContainer _list = null!, _detail = null!;
     private Label _count = null!;
     private readonly Dictionary<string, Button> _tabs = new();
-    internal LegacyRosterPanel(JsonElement state)
+    private readonly bool _careerSlot;
+    internal LegacyRosterPanel(JsonElement state, bool careerSlot = false)
     {
+        _careerSlot = careerSlot;
         var teams = Member(state, "teams");
         var team = Member(teams, GetText(state, "userTeamId", ""));
         _teamName = GetText(team, "name"); _season = GetText(Member(state, "league"), "season", "2025/26"); _day = Int(state, "day");
@@ -49,7 +51,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
     {
         Name = "RosterView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
         AddChild(Label($"СОСТАВ · {_teamName}", 20, Text, true));
-        AddChild(Label("Просмотр данных файла. Назначение ролей, переходы в фарм и остальные действия пока недоступны.", 12, Ice));
+        AddChild(Label(_careerSlot ? "Карточки состава. Роли, переходы и контракты доступны на вкладке «Управление»." : "Просмотр данных файла. Изменение состава недоступно.", 12, Ice));
         var tabs = new HFlowContainer(); AddChild(tabs);
         foreach (var (id, title) in new[] { ("F", "Нападающие"), ("D", "Защитники"), ("G", "Вратари"), ("U23", "U23"), ("VHL", "Фарм") })
         {

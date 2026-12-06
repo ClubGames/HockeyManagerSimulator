@@ -114,7 +114,7 @@ public partial class LegacyStandingsPreview : Control
         _columns.Pressed += () => { _full = !_full; DrawTables(); };
         _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
-        _roster = new LegacyRosterPanel(_state); page.AddChild(_roster);
+        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster);
         _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
         _club = new LegacyClubPanel(_state); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state); page.AddChild(_lineup);
@@ -195,6 +195,7 @@ public partial class LegacyStandingsPreview : Control
     }
     internal void VerifyCareerFixture(JsonElement expected)
     {
+        if (!_careerSlot && (_management != null || _pages.ContainsKey("manage"))) throw new Exception("Read-only save unexpectedly has management controls");
         if (_roster.PlayerCount != expected.GetProperty("players").GetInt32() || _calendar.Days != expected.GetProperty("days").GetInt32() || _calendar.Games != expected.GetProperty("games").GetInt32()) throw new Exception("Career view data differs from original fixture");
         _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.VerifyReference(expected); _roster.Smoke();
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.VerifyReference(expected); _calendar.Smoke();
