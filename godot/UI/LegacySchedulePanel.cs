@@ -12,7 +12,8 @@ namespace HockeyManagerSimulator.UI;
 // Read-only subset of Schedule: monthly calendar and filtered game list.
 internal partial class LegacySchedulePanel : VBoxContainer
 {
-    private sealed record Game(int Day, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So);
+    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result);
+    private readonly JsonElement _players;
     private readonly List<List<Game>> _days = new();
     private readonly Dictionary<string, string> _names = new(), _short = new();
     private readonly List<DateTime> _months = new();
@@ -24,7 +25,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private VBoxContainer _body = null!;
     internal LegacySchedulePanel(JsonElement state, bool generated = false)
     {
-        _generated = generated;
+        _generated = generated; _players=Member(state,"players");
         _userId = GetText(state, "userTeamId", ""); _today = Math.Max(0, Int(state, "day") ?? 0);
         string season = GetText(Member(state, "league"), "season", "2025/26");
         _year = season.Length >= 4 && int.TryParse(season[..4], out int year) && year >= 1 && year <= 9900 ? year : 2025;
@@ -44,7 +45,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                     if (game.ValueKind != JsonValueKind.Object || games.Count >= 500) continue;
                     var result = Member(game, "result"); string kind = GetText(game, "kind", "regular");
                     if (kind == "playoff" && firstPlayoff < 0) firstPlayoff = _days.Count;
-                    games.Add(new Game(_days.Count, GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so")));
+                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result));
                 }
                 _days.Add(games);
             }
@@ -75,7 +76,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     {
         Name = "ScheduleView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
         AddChild(Label("КАЛЕНДАРЬ", 20, Text, true));
-        AddChild(Label(_generated ? "Предварительный календарь · только просмотр. Матчи пока не запускаются." : "Календарь и результаты из файла · только просмотр. Матчи и протоколы пока не открываются.", 12, Ice));
+        AddChild(Label(_generated ? "Предварительный календарь · только просмотр. Матчи пока не запускаются." : "Календарь и сохранённые результаты. Протокол содержит только данные, оставшиеся в слоте.", 12, Ice));
         _body = new VBoxContainer { Name = "CalendarBody", SizeFlagsHorizontal = SizeFlags.ExpandFill }; AddChild(_body); Refresh();
     }
     private void Refresh()
@@ -133,6 +134,49 @@ internal partial class LegacySchedulePanel : VBoxContainer
         // Separate expanding Labels collapse to zero width in a compact HBox in Godot.
         var row=Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}",12,IsMine(g)?Ice:Text);
         row.Name="CalendarGameLine";row.HorizontalAlignment=HorizontalAlignment.Center;parent.AddChild(row);
+        if(g.Played && g.Result.ValueKind==JsonValueKind.Object)
+        {
+            var report=new VBoxContainer { Name="CalendarReportDetail",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false };parent.AddChild(report);
+            var open=Button("Протокол");open.Name="CalendarReport_"+(g.Id?.ToString()??$"{g.Day}_{g.Home}_{g.Away}");parent.AddChild(open);
+            open.Pressed+=()=>{if(report.Visible){report.Visible=false;return;}foreach(Node child in report.GetChildren()){report.RemoveChild(child);child.QueueFree();}DrawReport(report,g);report.Visible=true;};
+        }
+    }
+    private void DrawReport(Control parent,Game g)
+    {
+        var box=PanelBox(parent,"Протокол · гости — хозяева");box.AddChild(Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}",14,Ice,true));
+        var periods=Member(g.Result,"periodScores");if(periods.ValueKind==JsonValueKind.Array&&periods.GetArrayLength()>0)
+        {
+            var scores=new List<string>();foreach(var p in periods.EnumerateArray())if(p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2)scores.Add($"{p[1]}:{p[0]}");
+            if(scores.Count>0)box.AddChild(Label("По периодам: "+string.Join(" · ",scores),12,Muted));
+        }
+        var away=Member(g.Result,"awayStats");var home=Member(g.Result,"homeStats");
+        if(away.ValueKind==JsonValueKind.Object&&home.ValueKind==JsonValueKind.Object)
+        {
+            string V(JsonElement o,string k)=>Val(Int(o,k));
+            box.AddChild(Label($"Броски {V(away,"shots")}:{V(home,"shots")} · большинство {V(away,"ppGoals")}/{V(away,"ppChances")} : {V(home,"ppGoals")}/{V(home,"ppChances")}",12));
+            box.AddChild(Label($"Штраф {V(away,"pim")}:{V(home,"pim")} мин · силовые {V(away,"hits")}:{V(home,"hits")}",12,Muted));
+        }
+        else box.AddChild(Label("Командная статистика в этом сохранении отсутствует.",12,Muted));
+        string Player(string id)=>GetText(Member(_players,id),"name",id.Length>0?id:"—");
+        box.AddChild(Label($"Вратари: {Player(GetText(g.Result,"awayGoalie",""))} — {Player(GetText(g.Result,"homeGoalie",""))}",12,Muted));
+        var scorers=Member(g.Result,"scorers");if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0)
+        {
+            box.AddChild(Label("Голы",13,Ice,true));foreach(var sc in scorers.EnumerateArray())
+            {
+                var assists=Member(sc,"assists");string names=assists.ValueKind==JsonValueKind.Array?string.Join(", ",assists.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))):"";
+                box.AddChild(Label($"{Val(Int(sc,"period"))} · {GetText(sc,"time","")} · {ShortOf(GetText(sc,"team",""))} · {Player(GetText(sc,"scorer",""))}"+(names.Length>0?$" ({names})":"")+$" · {GetText(sc,"strength","")}",12));
+            }
+        }
+        else box.AddChild(Label("Информация об авторах голов недоступна или голов в основное время не было.",12,Muted));
+        var stars=Member(g.Result,"stars");if(stars.ValueKind==JsonValueKind.Array&&stars.GetArrayLength()>0)box.AddChild(Label("Звёзды: "+string.Join(", ",stars.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))),12,Muted));
+        var shots=Member(g.Result,"shotMap");box.AddChild(Label(shots.ValueKind==JsonValueKind.Array?$"Карта бросков сохранена: {shots.GetArrayLength()} эпизодов. Отображение карты ещё не перенесено.":"Карта бросков не сохранена; подробные события могли быть сокращены при сохранении.",11,Muted));
+    }
+    internal void ShowFirstPlayedForSmoke()
+    {
+        var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Result.ValueKind==JsonValueKind.Object&&g.Id.HasValue);if(game==null)throw new Exception("No report fixture");
+        _view="grid";_selected=game.Day;var date=Date(game.Day);_month=Math.Max(0,_months.FindIndex(m=>m.Year==date.Year&&m.Month==date.Month));Refresh();
+        if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)throw new Exception("Report button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("CalendarReportDetail",true,false) is not Control report||!report.Visible)throw new Exception("Report did not open");
     }
     private void DrawList()
     {

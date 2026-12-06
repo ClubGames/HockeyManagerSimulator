@@ -349,7 +349,7 @@ void fragment() {
         {
             Size = viewport; Layout();
             await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
-            foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup" })
+            foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup", "leaders" })
             {
                 career.SetSavePageForSmoke(page);
                 await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
@@ -400,12 +400,13 @@ void fragment() {
                 if (_screen is not LeagueScreen career) throw new Exception("Career missing");
                 await Capture("career_" + suffix);
                 if (!career.ShowCareerFixtureForSmoke()) throw new Exception("Career fixture missing");
-                foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup" }) { career.SetSavePageForSmoke(page); await Capture(page + "_" + suffix); }
+                foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup", "leaders" }) { career.SetSavePageForSmoke(page); await Capture(page + "_" + suffix); }
+                career.ShowReportForSmoke(); await Capture("report_" + suffix);
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");
                 await Wait(); if (!management.SaveLayoutIsVisible()) throw new Exception("Management layout exceeds viewport");
-                await Capture("management_" + suffix);
+                await Capture("management_" + suffix); management.SetSavePageForSmoke("overview"); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Overview layout exceeds viewport"); await Capture("overview_" + suffix);
                 foreach (string page in new[] { "lineup", "inbox" }) { management.SetSavePageForSmoke(page); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Career " + page + " layout exceeds viewport"); await Capture("career_" + page + "_" + suffix); }
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);

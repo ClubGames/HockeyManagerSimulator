@@ -22,6 +22,9 @@ public partial class LegacyStandingsPreview : Control
     private CareerManagementPanel? _management;
     private CareerInboxPanel? _inbox;
     private CareerOffseasonPanel? _offseason;
+    private CareerOverviewPanel? _overview;
+    private CareerLeadersPanel _leaders = null!;
+    internal CareerLeadersPanel.View? LeadersView => _leaders?.Capture();
     private readonly List<Button> _advanceButtons = new();
     internal string CurrentPage => _page;
     internal string SelectedPlayer => _management?.SelectedPlayer ?? "";
@@ -123,11 +126,13 @@ public partial class LegacyStandingsPreview : Control
         }
         else page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
         var navigation = new HFlowContainer(); page.AddChild(navigation);
+        if (_careerSlot) { var b=Button("Обзор");b.Name="CareerPage_overview";navigation.AddChild(b);_pages["overview"]=b;b.Pressed+=()=>SetPage("overview"); }
         foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("lineup", "Звенья"), ("schedule", "Календарь"), ("club", "Клуб") })
         {
             var button = Button(label); button.Name = "CareerPage_" + id; navigation.AddChild(button); _pages[id] = button;
             button.Pressed += () => SetPage(id);
         }
+        var leadersButton=Button("Лидеры");leadersButton.Name="CareerPage_leaders";navigation.AddChild(leadersButton);_pages["leaders"]=leadersButton;leadersButton.Pressed+=()=>SetPage("leaders");
         if (_careerSlot) { var inboxButton=Button("Входящие"); inboxButton.Name="CareerPage_inbox"; navigation.AddChild(inboxButton); _pages["inbox"]=inboxButton; inboxButton.Pressed += () => SetPage("inbox"); }
         if (_careerSlot) { var button=Button("Сезон и межсезонье");button.Name="CareerPage_offseason";navigation.AddChild(button);_pages["offseason"]=button;button.Pressed+=()=>SetPage("offseason"); }
         if (_careerSlot) { var button = Button("Управление"); button.Name = "CareerPage_manage"; navigation.AddChild(button); _pages["manage"] = button; button.Pressed += () => SetPage("manage"); }
@@ -148,8 +153,10 @@ public partial class LegacyStandingsPreview : Control
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
         if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); }
         if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
+        _leaders=new CareerLeadersPanel(_state);page.AddChild(_leaders);
+        if(_careerSlot){_overview=new CareerOverviewPanel(_state);page.AddChild(_overview);_overview.Navigate+=SetPage;}
         if (_careerSlot) { _offseason=new CareerOffseasonPanel(_state);page.AddChild(_offseason);_offseason.ActionRequested+=(action,args)=>CareerAction?.Invoke(action,args);_offseason.NegotiateRequested+=id=>{SetPage("manage");_management?.SelectContract(id);if(_management?.ContractControl is Control target)Callable.From(()=>_scroll.EnsureControlVisible(target)).CallDeferred();}; }
-        SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
+        SetPage(_careerSlot?"overview":"standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
     }
     internal void SetCareerBusy(bool busy, string message)
     {
@@ -157,15 +164,15 @@ public partial class LegacyStandingsPreview : Control
         if (_backButton != null) _backButton.Disabled = busy;
         if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message); _lineup?.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message);
     }
-    internal void RestoreCareerView(string page, string player, int lineupSlot, int scroll, CareerManagementPanel.Form? form, string message, bool showResult)
+    internal void RestoreCareerView(string page, string player, int lineupSlot, int scroll, CareerManagementPanel.Form? form, CareerLeadersPanel.View? leaderView, string message, bool showResult)
     {
-        SetPage(page); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
+        SetPage(page); _leaders.Restore(leaderView); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical,scroll);
         if(showResult && message.Length>0) { var notice=new AcceptDialog { Title="Результат решения", DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered(); }
     }
     internal void SetPage(string page)
     {
-        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason";
+        _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -226,6 +233,7 @@ public partial class LegacyStandingsPreview : Control
         if(p is Control body){parts.Add($"body={body.Size.X} min={body.GetCombinedMinimumSize().X}");foreach(Node n in body.GetChildren())if(n is Control c)parts.Add($"{c.GetType().Name}:{c.Size.X:0}/{c.GetCombinedMinimumSize().X:0}");}
         parts.Add($"scroll={_scroll.Size.X:0} standings={_standings.Size.X:0} button={panel.Size.X:0}");return string.Join(";",parts);
     }
+    internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
     internal void ScrollOffseasonForSmoke(bool draft)
     {
         Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();
@@ -239,7 +247,7 @@ public partial class LegacyStandingsPreview : Control
     {
         if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarGameLine", "Label", true, false))
             if (node is Label line && (line.Size.X < 100 || line.GetVisibleLineCount() < line.GetLineCount())) return false;
-        Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, "offseason" when _offseason != null => _offseason, _ => _standings };
+        Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, "offseason" when _offseason != null => _offseason, "overview" when _overview != null => _overview, "leaders" => _leaders, _ => _standings };
         return (FindChild("CareerMatchAdvance",true,false) is not Control match || match.Size.X <= _scroll.Size.X + 1) && _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && visible.Size.X <= _scroll.Size.X + 1;
     }
     internal void VerifyCareerFixture(JsonElement expected)
@@ -248,6 +256,9 @@ public partial class LegacyStandingsPreview : Control
         if (_roster.PlayerCount != expected.GetProperty("players").GetInt32() || _calendar.Days != expected.GetProperty("days").GetInt32() || _calendar.Games != expected.GetProperty("games").GetInt32()) throw new Exception("Career view data differs from original fixture");
         _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.VerifyReference(expected); _roster.Smoke();
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.VerifyReference(expected); _calendar.Smoke();
+        _calendar.ShowFirstPlayedForSmoke();
+        _pages["leaders"].EmitSignal(Godot.Button.SignalName.Pressed); _leaders.Smoke();
+        if (_page != "leaders" || !_leaders.Visible || _calendar.Visible) throw new Exception("Leaders navigation failed");
         _pages["club"].EmitSignal(Godot.Button.SignalName.Pressed); _club.VerifyReference(expected);
         if (_page != "club" || !_club.Visible || _calendar.Visible || _title.Text != "КЛУБ") throw new Exception("Club navigation failed");
         _pages["lineup"].EmitSignal(Godot.Button.SignalName.Pressed); _lineup.VerifyReference(expected);

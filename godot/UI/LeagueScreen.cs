@@ -172,6 +172,7 @@ public partial class LeagueScreen : Control
     internal void ScrollOffseasonForSmoke(bool draft) => _saveView?.ScrollOffseasonForSmoke(draft);
     internal string MatchLayoutReport() => _saveView?.MatchLayoutReport() ?? "missing view";
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
+    internal void ShowReportForSmoke() => _saveView?.OpenCalendarReportForSmoke();
     private CareerSaveRepository.Loaded MakeOffseasonFixture(CareerSaveRepository.Loaded slot)
     {
         var state=slot.State;string user=state["userTeamId"]!.GetValue<string>();var team=state["teams"]![user]!.AsObject();var ids=team["players"]!.AsArray();
@@ -274,9 +275,9 @@ public partial class LeagueScreen : Control
                 _careerBusy = false;
                 if (!GodotObject.IsInstanceValid(view) || _saveView != view) return;
                 if (error != null) { view.SetCareerBusy(false, "Не удалось подтвердить результат. Откройте слот заново: " + error); return; }
-                string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm;
+                string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm; var leaders = view.LeadersView;
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
-                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
+                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
             }).CallDeferred();
         });
     }
@@ -586,6 +587,9 @@ public partial class LeagueScreen : Control
             if (saved.Revision != active.Revision + 1 || saved.State["day"]!.GetValue<int>() != day + 1 || games.Any(g => g!["played"]!.GetValue<bool>() != true || g["result"] == null))
                 throw new Exception("Simulated match day was not saved through the UI");
             if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Godot.Button) throw new Exception("Career did not reopen after simulation");
+            if(_saveView.CurrentPage!="overview" || _saveView.FindChild("Overview_leaders",true,false) is not Godot.Button overviewLink)throw new Exception("Career overview missing");
+            overviewLink.EmitSignal(Godot.Button.SignalName.Pressed);if(_saveView.CurrentPage!="leaders")throw new Exception("Overview navigation failed");
+            _saveView.OpenCalendarReportForSmoke();
             _saveView!.SetPage("manage");
             if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
             if (_saveView.FindChild("ContractPlayer",true,false) is not OptionButton contractPlayer || _saveView.FindChild("ContractSalary",true,false) is not SpinBox contractSalary || contractPlayer.ItemCount<2) throw new Exception("Contract form missing");
