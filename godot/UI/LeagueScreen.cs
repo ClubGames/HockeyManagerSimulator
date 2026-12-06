@@ -418,10 +418,10 @@ public partial class LeagueScreen : Control
             var generated = BuiltInSeason.Generate(_teams);
             using (var reference = JsonDocument.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-schedule-smoke.json")))
             {
-                var expected = reference.RootElement;
-                if (generated.NextId != expected.GetProperty("nextId").GetInt32() || generated.Days.Count != expected.GetProperty("days").GetArrayLength()) throw new Exception("Built-in schedule length differs");
+                var expectedSchedule = reference.RootElement;
+                if (generated.NextId != expectedSchedule.GetProperty("nextId").GetInt32() || generated.Days.Count != expectedSchedule.GetProperty("days").GetArrayLength()) throw new Exception("Built-in schedule length differs");
                 int d = 0;
-                foreach (var day in expected.GetProperty("days").EnumerateArray())
+                foreach (var day in expectedSchedule.GetProperty("days").EnumerateArray())
                 {
                     if (generated.Days[d].Count != day.GetArrayLength()) throw new Exception("Built-in schedule games differ at day " + d);
                     int i = 0; foreach (var original in day.EnumerateArray())

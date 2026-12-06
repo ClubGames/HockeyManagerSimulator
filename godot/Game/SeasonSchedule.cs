@@ -20,12 +20,14 @@ public static class SeasonSchedule
         var match = Regex.Match(season ?? "", @"^\d{4}");
         return match.Success && int.TryParse(match.Value, out int year) && year != 0 ? year : 2025;
     }
+    // JavaScript Date/Date.UTC interpret years 0..99 as 1900..1999.
+    public static int CalendarYear(int year) => year is >= 0 and <= 99 ? year + 1900 : year;
     public static Layout SeasonLayout(int gamesPerTeam, string season = "2025/26")
     {
         int year = StartYear(season);
         if (gamesPerTeam < 40) return new Layout(Math.Max(1, Round(gamesPerTeam * 2.6)), 0, new());
         int start = 2;
-        while (new DateTime(year, 9, 1).AddDays(start).DayOfWeek != DayOfWeek.Saturday) start++;
+        while (new DateTime(CalendarYear(year), 9, 1).AddDays(start).DayOfWeek != DayOfWeek.Saturday) start++;
         int days = start + Round(gamesPerTeam * 2.9), nov = (int)Math.Floor(days * .39);
         int at(double f) => Round(days * f);
         int asg = Math.Max(12, Math.Min(Math.Max(12, days - 8), at(.62)));
@@ -105,7 +107,7 @@ public static class SeasonSchedule
         for(int d=0;d<layout.Start;d++) off[d]=true;
         var playable=Enumerable.Range(0,D).Where(d=>!off[d]).ToArray();
         int maxPerDay=n/2;
-        var weights=playable.Select(d=> {var wd=new DateTime(year,9,1).AddDays(d).DayOfWeek; return wd is DayOfWeek.Sunday or DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Saturday ? 1.25 : .8;}).ToArray();
+        var weights=playable.Select(d=> {var wd=new DateTime(CalendarYear(year),9,1).AddDays(d).DayOfWeek; return wd is DayOfWeek.Sunday or DayOfWeek.Tuesday or DayOfWeek.Thursday or DayOfWeek.Saturday ? 1.25 : .8;}).ToArray();
         double sum=weights.Sum(), acc=0; int given=0; var quota=new Dictionary<int,int>();
         for(int i=0;i<playable.Length;i++) { acc+=total*weights[i]/sum; int q=Math.Min(maxPerDay,Round(acc)-given); quota[playable[i]]=Math.Max(0,q); given+=Math.Max(0,q); }
         var states=teams.ToDictionary(t=>t.Id,_=>new TeamState());

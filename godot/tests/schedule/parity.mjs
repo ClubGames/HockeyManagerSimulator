@@ -15,6 +15,7 @@ try {
   const calendar=JSON.parse(readFileSync('public/mods/HL_2627/schedule.json','utf8'));
   const events=src.parseCalendarEvents(calendar,'2026/27').events;
   const breaks=src.eventBreaks(src.seasonEvents({calendarEvents:events,calendarEventsSeason:'2026/27',league:{season:'2026/27'}}));
+  add(built.slice(0,6),40,'0001/02'); add(built.slice(0,6),40,'0099/00');
   add(built,68,'2026/27',breaks);add(built,68);add(built,68,'2025/26');add(built,68,'2027/28',[],100);
   for(let n=0;n<=16;n++) for(const games of [0,1,4,11,30,40,54]) {
     const teams=Array.from({length:n},(_,i)=>({id:`team-${i}`, ...(n%3===0?{}:{conference:i<n/2?'West':'East',division:`div-${Math.floor(i/3)}`})}));

@@ -30,6 +30,7 @@ jobs:
       - run: node godot/tests/snapshot/parity.mjs
       - run: node godot/tests/schedule/parity.mjs
       - run: node godot/tests/schedule/builtin-reference.mjs
+      - run: node godot/tests/calendar-files/parity.mjs
       - run: dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
       - name: Build Godot C# project
         run: dotnet build godot/HockeyManagerSimulator.csproj

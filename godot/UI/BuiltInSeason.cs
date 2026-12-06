@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using Godot;
@@ -17,15 +16,9 @@ internal static class BuiltInSeason
         var league=roster.RootElement.GetProperty("league"); string season=league.GetProperty("season").GetString() ?? throw new FormatException("Нет сезона лиги");
         int games=league.GetProperty("gamesPerTeam").GetInt32();
         using var calendar = JsonDocument.Parse(Godot.FileAccess.GetFileAsString(LeagueCatalog.Base + "schedule.json"));
-        if (calendar.RootElement.GetProperty("season").GetString() != season) throw new FormatException("Сезон событий не совпадает с сезоном лиги");
-        var first = new DateTime(SeasonSchedule.StartYear(season),9,1); var breaks=new List<(int,int)>();
-        foreach (var e in calendar.RootElement.GetProperty("events").EnumerateArray())
-        {
-            string type=e.GetProperty("type").GetString() ?? "";
-            if(type is not ("break" or "allstar")) continue;
-            DateTime ReadDate(string key) => DateTime.ParseExact(e.GetProperty(key).GetString() ?? "", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None);
-            breaks.Add(((int)(ReadDate("from")-first).TotalDays,(int)(ReadDate("to")-first).TotalDays));
-        }
+        var parsed = CalendarFiles.ParseEvents(calendar.RootElement, season);
+        if (parsed.Events == null || parsed.Warnings.Count != 0) throw new FormatException("Не удалось прочитать события встроенной лиги");
+        var breaks = CalendarFiles.EventBreaks(CalendarFiles.EventsForSeason(parsed.Events, season, season));
         return SeasonSchedule.Build(teams.Select(t=>new SeasonSchedule.Team(t.Id,t.Conference,t.Division)).ToArray(),games,1,season,breaks);
     }
     internal static JsonElement AsCalendarState(IReadOnlyList<LeagueCatalog.Team> teams, string userId, SeasonSchedule.Result schedule)
