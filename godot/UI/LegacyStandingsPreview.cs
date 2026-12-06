@@ -14,6 +14,10 @@ public partial class LegacyStandingsPreview : Control
     private sealed record Row(string Id, string Name, string Conference, int Games, int W, int Otw, int Sow, int L, int Otl, int Sol, int Gf, int Ga, int Points, string Last);
     private readonly List<Row> _teams = new();
     private readonly string _userId, _season;
+    private readonly bool _careerSlot;
+    private Button? _stepButton, _backButton;
+    private Label? _stepStatus;
+    public event Action<string>? CareerAction;
     private readonly JsonElement _state;
     private readonly Dictionary<string, Button> _pages = new();
     private VBoxContainer _standings = null!;
@@ -38,8 +42,9 @@ public partial class LegacyStandingsPreview : Control
             throw new FormatException("Нет числового поля статистики: " + key);
         return n;
     }
-    public LegacyStandingsPreview(LegacySaveEnvelope.ReadResult save)
+    public LegacyStandingsPreview(LegacySaveEnvelope.ReadResult save, bool careerSlot = false)
     {
+        _careerSlot = careerSlot;
         var state = save.State; _state = state;
         _userId = Str(state, "userTeamId");
         _season = Str(state.GetProperty("league"), "season", "—");
@@ -65,10 +70,28 @@ public partial class LegacyStandingsPreview : Control
         _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var page = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddThemeConstantOverride("separation", 12); _scroll.AddChild(page);
         var header = new HBoxContainer(); page.AddChild(header);
-        var back = Button("← Назад"); back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var back = Button("← Назад"); _backButton = back; back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
-        head.AddChild(Label("СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
-        page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
+        head.AddChild(Label(_careerSlot ? "КАРЬЕРА GODOT · РАННИЙ ПРОТОТИП" : "СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
+        if (_careerSlot)
+        {
+            string phase = Str(_state, "phase"); int day = _state.TryGetProperty("day", out var d) && d.TryGetInt32(out int n) ? n : 0;
+            page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · день {day}. Матчи и дни считаются по правилам оригинала. Управленческие действия пока не подключены.", 12, Ice));
+            _stepStatus = Label("", 12, Muted); _stepStatus.Name = "CareerStepStatus"; page.AddChild(_stepStatus);
+            _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; page.AddChild(_stepButton);
+            if (phase == "offseason")
+            {
+                var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены. Переговоры пока недоступны. Начать сезон?" }; AddChild(confirm);
+                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason"); _stepButton.Pressed += () => confirm.PopupCentered();
+            }
+            else _stepButton.Pressed += () => CareerAction?.Invoke("day");
+            if (_state.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.Array)
+            {
+                var latest = news.EnumerateArray().Take(3).Where(x => x.ValueKind == JsonValueKind.Object).Select(x => Str(x, "text")).Where(x => x.Length > 0).ToArray();
+                if (latest.Length > 0) { var box = PanelBox(page, "Последние новости"); foreach (string text in latest) box.AddChild(Label(text, 12, Muted)); }
+            }
+        }
+        else page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
         var navigation = new HFlowContainer(); page.AddChild(navigation);
         foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("lineup", "Звенья"), ("schedule", "Календарь"), ("club", "Клуб") })
         {
@@ -91,6 +114,12 @@ public partial class LegacyStandingsPreview : Control
         _club = new LegacyClubPanel(_state); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state); page.AddChild(_lineup);
         SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
+    }
+    internal void SetCareerBusy(bool busy, string message)
+    {
+        if (_stepButton != null) _stepButton.Disabled = busy;
+        if (_backButton != null) _backButton.Disabled = busy;
+        if (_stepStatus != null) _stepStatus.Text = message;
     }
     internal void SetPage(string page)
     {

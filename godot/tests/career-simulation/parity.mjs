@@ -17,7 +17,7 @@ try{
  Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};Date.now=()=>1700000000000;
  let output;try{
   clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));
-  while(game.store.get().phase!=='offseason' && days<100){game.simulateDay(true);days++;}
+  while(game.store.get().phase!=='offseason' && days<100){game.simulateDay(true);game.store.set(game.snapshot(game.store.get()));days++;}
   if(game.store.get().phase!=='offseason')throw Error('Cycle did not reach offseason');
   game.store.update(s=>off.beginNewSeason(s));output={state:game.store.get(),randomState:seed,userPlayed:false};game.store.set(null);
  }finally{Math.random=old;Date.now=clock;clearTradeCache();}

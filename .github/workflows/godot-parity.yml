@@ -51,8 +51,6 @@ jobs:
       - run: node godot/tests/development/offseason-integrated-parity.mjs
       - run: node godot/tests/development/season-flow-parity.mjs
       - run: node godot/tests/development/preseason-parity.mjs
-      - run: node godot/runtime/build-career-kernel.mjs
-      - run: node godot/tests/career-simulation/parity.mjs
       - run: node godot/tests/development/builtin-roster-reference.mjs
       - run: node godot/tests/development/creation-parity.mjs
       - run: dotnet run --project godot/tests/career-saves/CareerSaves.csproj
@@ -76,3 +74,18 @@ jobs:
           "$GODOT" --headless --editor --path godot --import
           dotnet build godot/HockeyManagerSimulator.csproj
           "$GODOT" --headless --path godot -- --menu-smoke
+
+  career-simulation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci --no-audit --no-fund
+      - run: node godot/runtime/build-career-kernel.mjs
+      - run: node godot/tests/career-simulation/parity.mjs

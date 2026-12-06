@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json.Nodes;
+using System.Linq;
 using HockeyManagerSimulator.Game;
 if(args.Length!=1)throw new ArgumentException("Expected fixture");
 var fixtures=JsonNode.Parse(File.ReadAllText(args[0]))!.AsArray();var kernel=new CareerSimulationKernel(File.ReadAllText("godot/assets/runtime/career-kernel.js"),TimeSpan.FromMinutes(5));int count=0;
@@ -12,14 +13,30 @@ foreach(var item in fixtures)
     if(action=="cycle")
     {
         var state=(JsonObject)input.DeepClone();int days=0;
-        while(state["phase"]!.GetValue<string>()!="offseason"&&days<100){var step=kernel.Apply(state,"day",seed,now);state=step.State;seed=step.RandomState;days++;}
+        while(state["phase"]!.GetValue<string>()!="offseason"&&days<100){var step=kernel.Apply(state,"day",seed,now);state=CareerSnapshot.Create(step.State);seed=step.RandomState;days++;}
         if(state["phase"]!.GetValue<string>()!="offseason")throw new Exception("Cycle did not reach offseason");
         actual=kernel.Apply(state,"nextSeason",seed,now);Console.WriteLine($"Full short season: {days} days, playoffs, offseason and new season.");
     }
     else actual=kernel.Apply(input,action,seed,now);
     if(!JsonNode.DeepEquals(input,before))throw new Exception("Input mutated");
     var output=new JsonObject{["state"]=actual.State,["randomState"]=actual.RandomState,["userPlayed"]=actual.UserPlayed};
-    if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));count++;
+    if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));
+    if(count==0)
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"hms-day-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            var repo=new CareerSaveRepository(dir);var state=(JsonObject)input.DeepClone();state["godotSimulationRandom"]=seed;var slot=repo.Create(state);var service=new CareerSimulationService(repo,kernel);
+            var saved=service.Advance(slot.Id,slot.Revision,"day",now);var expected=CareerSnapshot.Create(c["expected"]!["state"]!.AsObject());expected["godotSimulationRandom"]=c["expected"]!["randomState"]!.DeepClone();
+            if(!JsonNode.DeepEquals(saved.Slot.State,expected)||saved.Slot.Revision!=2)throw new Exception("Persisted simulation differs: "+Diff(saved.Slot.State,expected,"$"));
+            try{service.Advance(slot.Id,slot.Revision,"day",now);throw new Exception("Stale simulation was accepted");}catch(InvalidOperationException){}
+            try{service.Advance(slot.Id,2,"nextSeason",now);throw new Exception("Invalid season transition accepted");}catch(Jint.Runtime.JavaScriptException){}
+            if(repo.Load(slot.Id).Revision!=2||repo.LoadBackup(slot.Id).Revision!=1)throw new Exception("Failed transaction changed slot");
+            Console.WriteLine("Career day transaction, reload, backup and stale/invalid actions passed.");
+        }
+        finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+    }
+    count++;
 }
 Console.WriteLine($"Original match/day bridge: {count} seeded scenarios passed.");
 static string Diff(JsonNode? a,JsonNode? b,string path){
