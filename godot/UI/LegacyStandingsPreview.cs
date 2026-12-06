@@ -20,6 +20,8 @@ public partial class LegacyStandingsPreview : Control
     private Label? _stepStatus;
     public event Action<string, JsonObject>? CareerAction;
     private CareerManagementPanel? _management;
+    private CareerInboxPanel? _inbox;
+    private readonly List<Button> _advanceButtons = new();
     internal string CurrentPage => _page;
     internal string SelectedPlayer => _management?.SelectedPlayer ?? "";
     private readonly JsonElement _state;
@@ -82,13 +84,19 @@ public partial class LegacyStandingsPreview : Control
             string phase = Str(_state, "phase"); int day = _state.TryGetProperty("day", out var d) && d.TryGetInt32(out int n) ? n : 0;
             page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · день {day}. Матчи и дни считаются по правилам оригинала. Часть управления клубом доступна на вкладке «Управление».", 12, Ice));
             _stepStatus = Label("", 12, Muted); _stepStatus.Name = "CareerStepStatus"; page.AddChild(_stepStatus);
-            _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; page.AddChild(_stepButton);
+            _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; page.AddChild(_stepButton); _advanceButtons.Add(_stepButton);
             if (phase == "offseason")
             {
                 var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены. Проверьте переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
                 confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => confirm.PopupCentered();
             }
-            else _stepButton.Pressed += () => CareerAction?.Invoke("day", new JsonObject());
+            else
+            {
+                _stepButton.Pressed += () => CareerAction?.Invoke("day", new JsonObject());
+                var fast = new HFlowContainer(); page.AddChild(fast);
+                foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); fast.AddChild(b); _advanceButtons.Add(b); b.Pressed += () => CareerAction?.Invoke(cmd, new JsonObject()); }
+                page.AddChild(Label("Быстрая симуляция остановится при новой важной задаче; уже ожидающие решения проверьте во входящих заранее.", 11, Muted));
+            }
             if (_state.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.Array)
             {
                 var latest = news.EnumerateArray().Take(3).Where(x => x.ValueKind == JsonValueKind.Object).Select(x => Str(x, "text")).Where(x => x.Length > 0).ToArray();
@@ -102,6 +110,7 @@ public partial class LegacyStandingsPreview : Control
             var button = Button(label); button.Name = "CareerPage_" + id; navigation.AddChild(button); _pages[id] = button;
             button.Pressed += () => SetPage(id);
         }
+        if (_careerSlot) { var inboxButton=Button("Входящие"); inboxButton.Name="CareerPage_inbox"; navigation.AddChild(inboxButton); _pages["inbox"]=inboxButton; inboxButton.Pressed += () => SetPage("inbox"); }
         if (_careerSlot) { var button = Button("Управление"); button.Name = "CareerPage_manage"; navigation.AddChild(button); _pages["manage"] = button; button.Pressed += () => SetPage("manage"); }
         _standings = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddThemeConstantOverride("separation", 10); page.AddChild(_standings);
         var modes = new HFlowContainer(); _standings.AddChild(modes);
@@ -117,23 +126,24 @@ public partial class LegacyStandingsPreview : Control
         _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster);
         _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
         _club = new LegacyClubPanel(_state); page.AddChild(_club);
-        _lineup = new LegacyLineupPanel(_state); page.AddChild(_lineup);
+        _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
+        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); }
         if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
         SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
     }
     internal void SetCareerBusy(bool busy, string message)
     {
-        if (_stepButton != null) _stepButton.Disabled = busy;
+        foreach(var button in _advanceButtons) button.Disabled = busy;
         if (_backButton != null) _backButton.Disabled = busy;
-        if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message);
+        if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message); _lineup?.SetStatus(message); _inbox?.SetStatus(message);
     }
     internal void RestoreCareerView(string page, string player, string message)
     {
-        SetPage(page); _management?.RestorePlayer(player); _management?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
+        SetPage(page); _management?.RestorePlayer(player); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
     }
     internal void SetPage(string page)
     {
-        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage";
+        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -190,12 +200,12 @@ public partial class LegacyStandingsPreview : Control
     {
         if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarGameLine", "Label", true, false))
             if (node is Label line && (line.Size.X < 100 || line.GetVisibleLineCount() < line.GetLineCount())) return false;
-        Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, _ => _standings };
+        Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, _ => _standings };
         return _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && visible.Size.X <= _scroll.Size.X + 1;
     }
     internal void VerifyCareerFixture(JsonElement expected)
     {
-        if (!_careerSlot && (_management != null || _pages.ContainsKey("manage"))) throw new Exception("Read-only save unexpectedly has management controls");
+        if (!_careerSlot && (_management != null || _inbox != null || _pages.ContainsKey("manage") || _pages.ContainsKey("inbox"))) throw new Exception("Read-only save unexpectedly has management controls");
         if (_roster.PlayerCount != expected.GetProperty("players").GetInt32() || _calendar.Days != expected.GetProperty("days").GetInt32() || _calendar.Games != expected.GetProperty("games").GetInt32()) throw new Exception("Career view data differs from original fixture");
         _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.VerifyReference(expected); _roster.Smoke();
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.VerifyReference(expected); _calendar.Smoke();

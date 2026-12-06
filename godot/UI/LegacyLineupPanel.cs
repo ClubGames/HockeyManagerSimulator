@@ -4,6 +4,7 @@ using System.Linq;
 using System.Globalization;
 using HockeyManagerSimulator.Game;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
 using static HockeyManagerSimulator.UI.LegacyViewData;
@@ -13,11 +14,15 @@ namespace HockeyManagerSimulator.UI;
 // Displays exactly what the export stored; no auto-selection, mutation or match preparation.
 internal partial class LegacyLineupPanel : VBoxContainer
 {
-    private readonly JsonElement _lineup,_players,_team;
+    private readonly JsonElement _lineup,_players,_team, _state;
+    private readonly bool _careerSlot;
+    private CareerLineupEditor? _editor;
+    internal event Action<string,JsonObject>? ActionRequested;
     private readonly Dictionary<string,double>? _games,_practice;
     private readonly Dictionary<string,List<string?>> _slots=new();
-    internal LegacyLineupPanel(JsonElement state)
+    internal LegacyLineupPanel(JsonElement state, bool careerSlot=false)
     {
+        _state=state; _careerSlot=careerSlot;
         var team=Member(Member(state,"teams"),GetText(state,"userTeamId",""));
         _team=team;_lineup=Member(team,"lineup");_players=Member(state,"players");
         _games=ReadMap(Member(team,"chemGP"));_practice=ReadMap(Member(team,"chemPractice"));
@@ -38,6 +43,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
         }
         foreach(string key in new[]{"starterG","backupG","u20F","u20D"})_slots[key]=new List<string?>{Id(Member(_lineup,key))};
     }
+    internal void SetStatus(string message) => _editor?.SetStatus(message);
     private static Dictionary<string,double>? ReadMap(JsonElement raw)
     {
         var map=new Dictionary<string,double>();if(raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)return map;
@@ -82,7 +88,8 @@ internal partial class LegacyLineupPanel : VBoxContainer
     {
         Name="LineupView";SizeFlagsHorizontal=SizeFlags.ExpandFill;AddThemeConstantOverride("separation",10);
         AddChild(Label("ЗВЕНЬЯ · СОХРАНЕНИЕ",20,Text,true));
-        AddChild(Label("Только просмотр записанных звеньев. Автоподбор, изменения и подготовка к матчу здесь не выполняются.",12,Ice));
+        AddChild(Label(_careerSlot ? "Заявка сохраняется в этом слоте и используется симуляцией." : "Только просмотр записанных звеньев. Изменения недоступны.",12,Ice));
+        if(_careerSlot) { _editor=new CareerLineupEditor(_state); AddChild(_editor); _editor.ActionRequested += (action,args)=>ActionRequested?.Invoke(action,args); }
         if(_lineup.ValueKind!=JsonValueKind.Object){AddChild(Label("В файле нет данных о звеньях",13,Muted));return;}
         var even=PanelBox(this,"Равные составы");even.Name="EvenStrength";
         if(Member(_team,"chemGP").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null || Member(_team,"chemPractice").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)

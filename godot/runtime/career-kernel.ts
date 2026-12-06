@@ -1,7 +1,13 @@
 // JSON-only bridge to the original game rules; Godot owns persistence and UI.
-import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer } from '../../src/game/state';
+import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout } from '../../src/game/state';
 import { beginNewSeason } from '../../src/game/offseason';
 import { clearTradeCache } from '../../src/game/ai';
+import { cloneLineup, dedupeLineup, assignSpecial, autoSpecialTeams, dressedSkaters } from '../../src/game/lineupEdit';
+import { countLineupLegionnaires, teamForeignLimit } from '../../src/game/legionnaires';
+import { isU20ForwardLimiter, isU20DefenseLimiter } from '../../src/game/dynasty';
+import { isUnavailable } from '../../src/game/medical';
+import { getCapSummary } from '../../src/game/cap';
+import type { Lineup } from '../../src/types';
 
 type Args = Record<string, any>;
 export function apply(input: string, action: string, seed: number, now: number, rawArgs = '{}'): string {
@@ -22,6 +28,60 @@ export function apply(input: string, action: string, seed: number, now: number, 
     switch (action) {
       case 'day': userPlayed = simulateDay(true); break;
       case 'nextSeason': store.update(s => beginNewSeason(s)); break;
+      case 'lineupSlot': {
+        const team=state.teams[state.userTeamId], P=state.players, before=team.lineup as Lineup, L=cloneLineup(before);
+        const key=args.slot, row=args.row, col=args.col, id=args.id;
+        if (id !== null && (!own(id) || !team.players.includes(id) || P[id].inVhl)) throw new Error('Игрок недоступен в основном составе');
+        const special=['pp1','pp2','pk1','pk2'].includes(key);
+        if (special) {
+          if (!Number.isInteger(col) || col < 0 || col >= (key.startsWith('pp')?5:4) || (id && !dressedSkaters(L).has(id))) throw new Error('В спецбригады можно поставить только полевого игрока из звеньев');
+          assignSpecial(L,key,col,id);
+        } else {
+          let current: string | null;
+          const scalar=['starterG','backupG','u20F','u20D'].includes(key);
+          if (scalar) current=(L as any)[key] ?? null;
+          else if (['F','D'].includes(key) && Number.isInteger(row) && row>=0 && row<(key==='F'?4:3) && Number.isInteger(col) && col>=0 && col<(key==='F'?3:2)) current=(L as any)[key][row][col];
+          else throw new Error('Неизвестное место в составе');
+          if (id && ((['starterG','backupG'].includes(key)) !== (P[id].position==='G'))) throw new Error('Недопустимое амплуа для выбранного места');
+          if (id) {
+            for (const group of [L.F,L.D]) for (const line of group) for (let i=0;i<line.length;i++) if(line[i]===id) line[i]=current;
+            for (const k of ['starterG','backupG','u20F','u20D'] as const) if(L[k]===id) L[k]=current;
+          }
+          if(scalar)(L as any)[key]=id;else (L as any)[key][row][col]=id;
+        }
+        dedupeLineup(L,before);
+        if (L.u20F && !isU20ForwardLimiter(P[L.u20F])) throw new Error('В слот U20 можно поставить только нападающего ЕАЭС до 20 лет');
+        if (L.u20D && !isU20DefenseLimiter(P[L.u20D])) throw new Error('В слот U20 можно поставить только защитника ЕАЭС до 20 лет');
+        const limit=teamForeignLimit(team,state.league.foreignLimit);
+        if(limit !== null && countLineupLegionnaires(L,P)>limit) throw new Error(`Превышен лимит легионеров в заявке: ${limit}`);
+        const used=[...L.F.flat(),...L.D.flat(),...L.pp1,...L.pp2,...L.pk1,...L.pk2,L.starterG,L.backupG,L.u20F,L.u20D].filter(Boolean) as string[];
+        for(const p of used) if(isUnavailable(P[p],state.phase))throw new Error(`${P[p]?.name ?? 'Игрок'} недоступен из-за травмы или ДСБТ`);
+        for(const p of getCapSummary(state,team.id).suspendedIds) if(used.includes(p))throw new Error(`${P[p]?.name ?? 'Игрок'} заблокирован лигой`);
+        setUserLineup(L); message='Звенья обновлены.'; break;
+      }
+      case 'specialAuto': {
+        if(!['pp','pk','all'].includes(args.kind))throw new Error('Неизвестная спецбригада');
+        const L=cloneLineup(state.teams[state.userTeamId].lineup); autoSpecialTeams(L,state.players,args.kind==='all'?undefined:args.kind); setUserLineup(L);message='Спецбригады подобраны автоматически.';break;
+      }
+      case 'days': { if(state.phase==='offseason')throw new Error('Сезон завершён'); const r=simulateDays(5,true); message=`Симулировано дней: ${r.days}. Остановка: ${r.stop}.`; break; }
+      case 'toGame': { if(state.phase==='offseason')throw new Error('Сезон завершён'); const r=simulateToNextUserGame(true); message=({userGame:'Следующий матч вашей команды готов.',offseason:'Сезон завершён.',stalled:'Симуляция остановлена.',inbox:'Появилась новая задача во входящих.'} as Record<string,string>)[r];break; }
+      case 'preseason': if(!['main','youth'].includes(args.mode))throw new Error('Неизвестный состав'); message=playPreseason(args.mode) ?? 'Предсезонный тур сейчас недоступен.'; break;
+      case 'press': if(!state.press || (args.option !== null && !state.press.options.some((x: {id:string})=>x.id===args.option)))throw new Error('Вопрос или ответ больше не доступны'); answerPress(args.option);message='Ответ на пресс-конференции сохранён.';break;
+      case 'room': { const e=(state.roomEvents??[]).find((x: {id:number})=>x.id===args.id);if(!e || !e.options.some((x: {id:string})=>x.id===args.option))throw new Error('Ситуация или ответ больше не доступны');answerRoomEvent(args.id,args.option);message='Решение в раздевалке сохранено.';break; }
+      case 'offer': if(!(state.offers??[]).some((x: {id:number})=>x.id===args.id)||typeof args.accept!=='boolean')throw new Error('Предложение больше не доступно'); message=respondOffer(args.id,args.accept) ?? (args.accept?'Предложение принято.':'Предложение отклонено.'); break;
+      case 'rfa': if(!(state.rfaOffers??[]).some((x: {id:number})=>x.id===args.id)||typeof args.match!=='boolean')throw new Error('Оффершит больше не доступен'); message=respondRfaOfferSheet(args.id,args.match) ?? (args.match?'Оффершит повторён.':'Игрок отпущен за компенсацию.');break;
+      case 'claim': if(!(state.waivers??[]).some((x: {playerId:string})=>x.playerId===args.id))throw new Error('Игрок больше не на драфте отказов');message=claimFromWaivers(args.id) ?? 'Игрок забран с драфта отказов.';break;
+      case 'tradeFlag': if(![null,'block','keep'].includes(args.flag))throw new Error('Неизвестный статус');setTradeFlag(playerId(),args.flag);message='Статус обмена обновлён.';break;
+      case 'shop': message=shopTradeBlockNow().text; break;
+      case 'pitch': if(typeof args.id!=='string'||!state.players[args.id]||(state.players[args.id].teamId&&!own(args.id))||!['role','ambition','coach','development','relocation'].includes(args.pitch))throw new Error('Недопустимые переговоры');message=pitchToPlayer(args.id,args.pitch).text;break;
+      case 'coachOffer': {
+        if(!(state.coachMarket??[]).some((c: {id:string})=>c.id===args.id)||!['head','assistant'].includes(args.role)||!Number.isFinite(args.salary)||args.salary<0||args.salary>1e9||!Number.isInteger(args.years)||args.years<1||args.years>3)throw new Error('Недопустимые условия тренера');
+        const r=offerCoachContract(args.id,args.role,{salary:args.salary,years:args.years,signingBonus:0,bonuses:[]});message=r.text+` Попыток: ${r.left}.`;break;
+      }
+      case 'coachFire': if(!['head','assistant'].includes(args.role))throw new Error('Неизвестная должность');message=fireUserCoach(args.role) ?? 'Тренер уволен.';break;
+      case 'meeting': if(!['support','demand','bonding'].includes(args.kind))throw new Error('Неизвестное собрание');message=holdTeamMeeting(args.kind) ?? 'Решение принято.';break;
+      case 'scout': if(!['player','team'].includes(args.kind)||typeof args.target!=='string'||!(args.kind==='player'?state.players[args.target]:state.teams[args.target]))throw new Error('Объект скаутинга недоступен');message=assignUserScout(args.kind,args.target) ?? 'Задание скауту выдано.';break;
+      case 'scoutCancel': if(!['player','team'].includes(args.kind)||typeof args.target!=='string')throw new Error('Недопустимое задание');cancelUserScout(args.kind,args.target);message='Задание скаута отменено.';break;
       case 'autoLineup': autoFillLineup(); message = 'Звенья подобраны автоматически.'; break;
       case 'swapGoalies': swapStarterBackup(); message = 'Вратари поменялись местами.'; break;
       case 'role': {
