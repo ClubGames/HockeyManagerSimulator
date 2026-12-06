@@ -13,12 +13,14 @@ public partial class LeagueScreen : Control
     public enum ScreenKind { Career, Friendly, Shootout }
     private readonly ScreenKind _kind;
     private List<LeagueCatalog.Team> _teams = new();
+    private Dictionary<string, List<LeagueCatalog.Uniform>> _uniforms = new();
+    private string _homeKit = "home", _awayKit = "away";
     private LeagueCatalog.Team? _mine, _opponent;
     private bool _opponentTab, _away, _spectator;
     private string _query = "", _conference = "", _sort = "conf";
     private ScrollContainer _scroll = null!;
     private GridContainer _grid = null!;
-    private VBoxContainer _selection = null!, _details = null!;
+    private VBoxContainer _selection = null!, _details = null!, _kits = null!;
     private Label _hint = null!;
     public event Action? Closed;
     public LeagueScreen(ScreenKind kind) { _kind = kind; }
@@ -39,7 +41,7 @@ public partial class LeagueScreen : Control
             DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }; header.AddChild(fullscreen);
         content.AddChild(Label("ПРОТОТИП GODOT: выбор клубов доступен, сама игра пока не перенесена", 12, Ice));
-        try { _teams = LeagueCatalog.Load(); }
+        try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
         catch (Exception e) { content.AddChild(Label("Не удалось загрузить встроенную лигу: " + e.Message, 14, Accent)); back.GrabFocus(); LayoutPage(); return; }
         if (_kind == ScreenKind.Career) BuildCareer(content); else BuildQuick(content);
         Resized += LayoutPage; LayoutPage(); back.GrabFocus();
@@ -98,9 +100,10 @@ public partial class LeagueScreen : Control
         var home = Button(_kind == ScreenKind.Shootout ? "Вы бьёте первыми" : "Вы дома", true);
         var away = Button(_kind == ScreenKind.Shootout ? "Первым бьёт соперник" : "Вы в гостях");
         home.SizeFlagsHorizontal = SizeFlags.ExpandFill; away.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        home.Pressed += () => { _away = false; home.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); away.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
-        away.Pressed += () => { _away = true; away.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); home.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
+        home.Pressed += () => { _away = false; ResetKits(); home.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); away.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
+        away.Pressed += () => { _away = true; ResetKits(); away.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); home.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
         sides.AddChild(home); sides.AddChild(away);
+        _kits = new VBoxContainer { Name = "UniformPicker" }; content.AddChild(_kits);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
         var start = Button(_kind == ScreenKind.Shootout ? "На лёд — к буллитам" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
         content.AddChild(Label("Матч, выбор формы и порядок бросающих пока не перенесены.", 12, Ice));
@@ -127,7 +130,7 @@ public partial class LeagueScreen : Control
             var city = Label(team.City, 10, Muted); city.ClipText = true; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
             var strength = Label(team.Strength.ToString(), 11, Muted); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; row.AddChild(strength);
             tile.CustomMinimumSize = new Vector2(0, 50);
-            tile.Pressed += () => { if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
+            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
             _grid.AddChild(tile);
         }
     }
@@ -142,15 +145,54 @@ public partial class LeagueScreen : Control
             texts.AddChild(Label(_mine.Name.ToUpperInvariant(), 21, Text, true)); texts.AddChild(Label($"{_mine.City} · {_mine.Conference} · {_mine.Division}", 12, Muted));
             texts.AddChild(Label($"Сила {_mine.Strength} · бюджет {_mine.Budget / 1_000_000:N0} млн ₽ · игроков {_mine.Players.Count}", 12, Ice));
             _details.AddChild(Label("СОСТАВ · ЛИДЕРЫ", 15, Text, true));
-            foreach (var player in _mine.Players.OrderByDescending(p => p.Overall).Take(10))
-                _details.AddChild(Label($"#{player.Number}   {player.Name}    {player.Position}    {player.Overall}", 12));
+            int rank = 1 + _teams.Count(t => t.Id != _mine.Id && t.Strength > _mine.Strength);
+            _details.AddChild(Label($"СИЛА СОСТАВА · №{rank} В ЛИГЕ", 15, Text, true));
+            foreach (var group in new[] { ("Атака", new[] { "Ц", "ЛК", "ПК" }, 9), ("Оборона", new[] { "ЛЗ", "ПЗ", "З" }, 6), ("Вратарь", new[] { "В", "G" }, 1) })
+            {
+                var ratings = _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderByDescending(p => p.Overall).Take(group.Item3).ToArray();
+                int score = ratings.Length == 0 ? 0 : (int)Math.Floor(ratings.Average(p => p.Overall) + .5);
+                _details.AddChild(Label($"{group.Item1}    {score}", 12, Ice));
+            }
+            _details.AddChild(Label($"Средний возраст: {_mine.Players.Average(p => p.Age):F1} · Молодёжь U23: {_mine.Players.Count(p => p.Age <= 23)}", 12, Muted));
+            foreach (var group in new[] { ("НАПАДАЮЩИЕ", new[] { "Ц", "ЛК", "ПК" }), ("ЗАЩИТНИКИ", new[] { "ЛЗ", "ПЗ", "З" }), ("ВРАТАРИ", new[] { "В", "G" }) })
+            {
+                _details.AddChild(Label(group.Item1, 15, Text, true));
+                foreach (var player in _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderByDescending(p => p.Overall))
+                    _details.AddChild(Label($"#{player.Number}   {player.Name} · {player.Age} лет · {player.Country}    {player.Position}    {player.Overall}", 12));
+            }
             _hint.Text = $"Выбран клуб «{_mine.Name}» · запуск карьеры пока недоступен"; return;
         }
         foreach (Node child in _selection.GetChildren()) { _selection.RemoveChild(child); child.QueueFree(); }
         var cards = new HBoxContainer(); _selection.AddChild(cards);
         AddCard(cards, _spectator ? "Команда 1" : "Ваш клуб", _mine, !_opponentTab, _away ? "в гостях" : "дома", () => { _opponentTab = false; RefreshSelection(); RefreshGrid(); });
         AddCard(cards, _spectator ? "Команда 2" : "Соперник", _opponent, _opponentTab, _away ? "дома" : "в гостях", () => { _opponentTab = true; RefreshSelection(); RefreshGrid(); });
+        RefreshKits();
         _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : "Клубы выбраны · игровой матч пока не перенесён";
+    }
+    private void ResetKits() { _homeKit = "home"; _awayKit = "away"; }
+    private void RefreshKits()
+    {
+        foreach (Node child in _kits.GetChildren()) { _kits.RemoveChild(child); child.QueueFree(); }
+        if (_mine == null || _opponent == null) return;
+        var body = PanelBox(_kits, "Форма на матч");
+        var cards = new HBoxContainer(); body.AddChild(cards);
+        var home = _away ? _opponent : _mine;
+        var away = _away ? _mine : _opponent;
+        AddKitCard(cards, home, true); AddKitCard(cards, away, false);
+        body.AddChild(Label("Выбор сохраняется только на время подготовки; матч пока недоступен.", 11, Muted));
+    }
+    private void AddKitCard(HBoxContainer parent, LeagueCatalog.Team team, bool home)
+    {
+        var body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; parent.AddChild(body);
+        body.AddChild(Label($"{team.Short} · {(home ? "хозяева" : "гости")}", 12, Muted));
+        if (!_uniforms.TryGetValue(team.Id, out var kits) || kits.Count == 0) { body.AddChild(Label("Форма недоступна", 12, Accent)); return; }
+        string selected = home ? _homeKit : _awayKit;
+        int index = kits.FindIndex(k => k.Id == selected); if (index < 0) index = 0;
+        var choice = new OptionButton { Name = home ? "HomeUniform" : "AwayUniform", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (var kit in kits) choice.AddItem(kit.Name);
+        choice.Select(index); body.AddChild(choice);
+        var preview = new UniformPreview(kits[index]); body.AddChild(preview);
+        choice.ItemSelected += i => { var kit = kits[(int)i]; if (home) _homeKit = kit.Id; else _awayKit = kit.Id; preview.SetKit(kit); };
     }
     private void AddCard(HBoxContainer parent, string title, LeagueCatalog.Team? team, bool active, string side, Action onPress)
     {
@@ -169,7 +211,10 @@ public partial class LeagueScreen : Control
     {
         if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga") throw new Exception("Built-in league is missing or incorrect");
         foreach (var club in _teams)
+        {
             if (GD.Load<Texture2D>(LeagueCatalog.Base + club.Logo) == null) throw new Exception("Club logo missing: " + club.Id);
+            if (!_uniforms.TryGetValue(club.Id, out var kits) || kits.Count != 4 || kits[0].Id != "home" || kits[1].Id != "away") throw new Exception("Club uniforms missing: " + club.Id);
+        }
         var startName = _kind == ScreenKind.Career ? "StartCareer" : "StartMatch";
         if (FindChild(startName, true, false) is not Button start || !start.Disabled) throw new Exception("Unported start must be disabled");
         var team = _grid.FindChild("Team_vyuga", true, false) as Button;
@@ -186,6 +231,13 @@ public partial class LeagueScreen : Control
             var other = _grid.FindChild("Team_vyuga", true, false) as Button;
             if (other == null || !_opponentTab) throw new Exception("Opponent selection failed"); other.EmitSignal(Godot.Button.SignalName.Pressed);
             if (_opponent?.Id != "vyuga") throw new Exception("Opponent selection failed");
+            var home = FindChild("HomeUniform", true, false) as OptionButton;
+            var away = FindChild("AwayUniform", true, false) as OptionButton;
+            if (home == null || away == null || home.ItemCount != 4 || away.ItemCount != 4) throw new Exception("Uniform picker missing");
+            home.Select(2); home.EmitSignal(OptionButton.SignalName.ItemSelected, 2L);
+            if (_homeKit != "home-alt") throw new Exception("Uniform selection failed");
+            ResetKits(); RefreshKits();
+            if (_homeKit != "home" || _awayKit != "away") throw new Exception("Uniform reset failed");
         }
     }
     internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1;

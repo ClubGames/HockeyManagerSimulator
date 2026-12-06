@@ -12,7 +12,7 @@ for (const subset of ['cyrillic', 'latin']) for (const weight of ['500', '700'])
   const name = `oswald-${subset}-${weight}-normal.woff2`;
   pairs.push([`node_modules/@fontsource/oswald/files/${name}`, base + `fonts/${name}`]);
 }
-for (const file of ['roster.json', 'mod.json', ...readdirSync('public/mods/HL_2627/logos').map(x => `logos/${x}`)]) {
+for (const file of ['roster.json', 'mod.json', 'uniforms.json', ...readdirSync('public/mods/HL_2627/logos').map(x => `logos/${x}`)]) {
   pairs.push([`public/mods/HL_2627/${file}`, `${base}mods/HL_2627/${file}`]);
 }
 for (const [source, copy] of pairs) assert.deepEqual(readFileSync(copy), readFileSync(source), `${copy} differs from ${source}`);

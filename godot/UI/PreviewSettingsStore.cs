@@ -34,6 +34,12 @@ internal sealed class PreviewSettingsStore
         ["videoSlowmo"] = Toggle(true), ["videoGraphics"] = Toggle(true),
         ["sound"] = Toggle(true), ["soundVolume"] = Volume("80"), ["soundCrowd"] = Choice("normal", "off|Выкл", "quiet|Тихо", "normal|Обычно", "loud|Громко"),
         ["musicVolume"] = Volume("60"), ["uiSounds"] = Toggle(true), ["soundOrgan"] = Toggle(true),
+        ["touchSize"] = Choice("1", ".8|80%", "1|100%", "1.2|120%", "1.4|140%"),
+        ["touchAlpha"] = Choice("normal", "faint|Еле видно", "normal|Обычно", "solid|Плотно"),
+        ["touchLefty"] = Choice("false", "false|Правша", "true|Левша"), ["touchStick"] = Choice("float", "float|Плавающий", "fixed|Закреплённый"),
+        ["touchSkill"] = Toggle(true), ["touchHaptics"] = Toggle(true),
+        ["touchShiftX"] = new("0", Enumerable.Range(0, 161).Select(i => (i.ToString(), i.ToString())).ToArray()),
+        ["touchShiftY"] = new("0", Enumerable.Range(0, 141).Select(i => (i.ToString(), i.ToString())).ToArray()),
         ["simOpenReport"] = Toggle(true), ["simConfirm"] = Toggle(true),
     };
     private readonly string _path;

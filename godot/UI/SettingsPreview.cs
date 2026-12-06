@@ -18,7 +18,7 @@ public partial class SettingsPreview : Control
     private PanelContainer _panel = null!;
     private ColorRect _backdrop = null!;
     private PreviewSettingsStore _settings = null!;
-    private string _tab = "match", _query = "";
+    private string _tab = "match", _query = "", _device = "keyboard";
     private bool _confirmReset, _closing;
     private Tween? _animation;
     private Button? _resetButton;
@@ -47,6 +47,7 @@ public partial class SettingsPreview : Control
     public override void _Ready()
     {
         _settings = new PreviewSettingsStore("user://preview-settings.cfg", OS.HasFeature("mobile"));
+        _device = OS.HasFeature("mobile") ? "touch" : "keyboard";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _backdrop = new ColorRect { Color = new Color(0, 0, 0, .7f) }; AddChild(_backdrop); _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _backdrop.GuiInput += e => { if (e is InputEventMouseButton m && m.Pressed && m.ButtonIndex == MouseButton.Left) RequestClose(); };
@@ -98,9 +99,11 @@ public partial class SettingsPreview : Control
         foreach (Node child in _rows.GetChildren()) { _rows.RemoveChild(child); child.QueueFree(); }
         UpdateTabStyles();
         if (_tab == "match" && _query.Length == 0) AddProfiles();
+        if (_tab == "controls" && _query.Length == 0) AddDeviceTabs();
         string section = ""; VBoxContainer? group = null; int count = 0;
         foreach (var row in SettingsRows.All)
         {
+            if (_query.Length == 0 && row.Tab == "controls" && _device != "touch") continue;
             if (_query.Length == 0 ? row.Tab != _tab : !$"{row.Label} {row.Hint}".Contains(_query, StringComparison.OrdinalIgnoreCase)) continue;
             if (section != row.Section)
             {
@@ -111,8 +114,10 @@ public partial class SettingsPreview : Control
             }
             AddRow(group!, row.Key, row.Label, row.Hint); count++;
         }
-        if ((_tab == "controls" && _query.Length == 0) || (_query.Length > 0 && "управление клавиатура геймпад сенсорный экран".Contains(_query, StringComparison.OrdinalIgnoreCase)))
-        { _rows.AddChild(TextLabel("Управление и переназначение клавиш ещё не перенесены.", 13, Muted)); count++; }
+        if (_tab == "controls" && _query.Length == 0 && _device != "touch")
+        { ControlReference.Add(_rows, _device == "gamepad"); count++; }
+        if (_tab == "controls" && _query.Length == 0 && _device == "touch")
+        { AddTouchPreview(); count++; }
         if (count == 0) _rows.AddChild(TextLabel("Ничего не найдено", 13, Muted));
         var bottom = new HBoxContainer(); _rows.AddChild(bottom);
         bool changedAny = PreviewSettingsStore.Specs.Keys.Any(_settings.Changed);
@@ -131,6 +136,28 @@ public partial class SettingsPreview : Control
         _rows.AddChild(TextLabel("Настройки хранятся отдельно в прототипе Godot и не изменяют данные оригинала.", 11, Muted));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
         _animateKey = "";
+    }
+    private void AddDeviceTabs()
+    {
+        var row = new HFlowContainer(); _rows.AddChild(row);
+        foreach (var (id, title) in new[] { ("keyboard", "Клавиатура"), ("gamepad", "Геймпад"), ("touch", "Сенсорный экран") })
+        {
+            var button = StyledButton(title, id == _device); button.Name = "Device_" + id; row.AddChild(button);
+            button.Pressed += () => { _device = id; Refresh(false); };
+        }
+    }
+    private void AddTouchPreview()
+    {
+        var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(Panel2, Line, 10)); _rows.AddChild(box);
+        var body = new VBoxContainer(); box.AddChild(body);
+        body.AddChild(TextLabel("ПОЛОЖЕНИЕ КНОПОК", 15, Text));
+        body.AddChild(TextLabel("Перетащите кнопки на макете телефона или двигайте стрелками.", 11, Muted));
+        var value = TextLabel("", 11, Muted);
+        void Update() { value.Text = $"Сдвиг: {_settings.Get("touchShiftX")} × {_settings.Get("touchShiftY")} px"; if (_resetButton != null) _resetButton.Disabled = !PreviewSettingsStore.Specs.Keys.Any(_settings.Changed); UpdateTabStyles(); }
+        var preview = new TouchPreview(_settings, Update) { Name = "TouchMap" }; body.AddChild(preview); body.AddChild(value);
+        var reset = StyledButton("Вернуть раскладку по умолчанию"); reset.Name = "ResetTouch"; body.AddChild(reset);
+        reset.Pressed += () => { foreach (var key in new[] { "touchSize", "touchAlpha", "touchLefty", "touchStick", "touchSkill", "touchHaptics", "touchShiftX", "touchShiftY" }) _settings.Set(key, _settings.Default(key)); Refresh(); };
+        Update();
     }
     private void UpdateTabStyles()
     {
@@ -220,6 +247,9 @@ public partial class SettingsPreview : Control
         if (_rows.FindChild("Row_musicVolume", true, false) == null || _rows.FindChild("Row_showFps", true, false) != null) throw new Exception("Settings search failed");
         ((Button)_tabs.GetChild(2)).EmitSignal(Button.SignalName.Pressed);
         if (_tab != "controls" || _query != "") throw new Exception("Settings tabs failed");
+        var touch = _rows.FindChild("Device_touch", true, false) as Button;
+        if (touch == null) throw new Exception("Control device tabs missing"); touch.EmitSignal(Button.SignalName.Pressed);
+        if (_rows.FindChild("Control_touchSize", true, false) == null || _rows.FindChild("TouchMap", true, false) == null) throw new Exception("Touch settings missing");
         foreach (var row in SettingsRows.All) if (!PreviewSettingsStore.Specs.ContainsKey(row.Key)) throw new Exception("Missing setting spec: " + row.Key);
         var testPath = "user://preview-settings-smoke.cfg";
         var original = _settings;
@@ -238,9 +268,9 @@ public partial class SettingsPreview : Control
         store.Reset();
         _settings = original;
         if (store.Get("playDifficulty") != "pro" || store.Get("showFps") != "false") throw new Exception("Incorrect defaults");
-        store.Set("showFps", "true"); store.Set("playDifficulty", "star");
+        store.Set("showFps", "true"); store.Set("playDifficulty", "star"); store.Set("touchLefty", "true"); store.Set("touchShiftX", "42");
         var loaded = new PreviewSettingsStore(testPath, false);
-        if (loaded.Get("showFps") != "true" || loaded.Get("playDifficulty") != "star") throw new Exception("Settings persistence failed");
+        if (loaded.Get("showFps") != "true" || loaded.Get("playDifficulty") != "star" || loaded.Get("touchLefty") != "true" || loaded.Get("touchShiftX") != "42") throw new Exception("Settings persistence failed");
         loaded.Reset(); if (loaded.Get("showFps") != "false") throw new Exception("Settings reset failed");
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(testPath));
     }
