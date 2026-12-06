@@ -172,7 +172,7 @@ void fragment() {
         float textY = inline ? 0 : logoSize + (landscape ? 8 : 20);
         float textWidth = Math.Max(40, leftWidth - textX);
         _english.Position = new Vector2(textX, textY); _english.Size = new Vector2(textWidth, 20);
-        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline ? 105 : landscape ? 78 : 132);
+        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline ? 105 : landscape ? 100 : 132);
         _heading.AddThemeFontSizeOverride("normal_font_size", inline ? (w < 420 ? 23 : 27) : landscape ? 30 : w < 768 ? 42 : 46);
         _description.Visible = columns && !landscape;
         _description.Position = new Vector2(0, textY + 170); _description.Size = new Vector2(Math.Min(leftWidth, 450), 44);
@@ -379,7 +379,10 @@ void fragment() {
             async System.Threading.Tasks.Task Wait() { await ToSignal(GetTree().CreateTimer(.35), SceneTreeTimer.SignalName.Timeout); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             async System.Threading.Tasks.Task Capture(string name)
             {
-                await Wait(); var image = GetViewport().GetTexture().GetImage();
+                await Wait();
+                if (_screen == null && _settings == null && _heading.GetContentHeight() > _heading.Size.Y + 1) throw new Exception("Menu title is clipped: " + name);
+                if (_screen == null && _settings == null && _description.Visible && _heading.Position.Y + _heading.GetContentHeight() > _description.Position.Y + 1) throw new Exception("Menu title overlaps description: " + name);
+                var image = GetViewport().GetTexture().GetImage();
                 if (image == null || image.IsEmpty() || image.SavePng(System.IO.Path.Combine(output, name + ".png")) != Error.Ok) throw new Exception("Screenshot failed: " + name);
             }
             string dimensions=OS.GetEnvironment("HMS_LAYOUT_SIZE");

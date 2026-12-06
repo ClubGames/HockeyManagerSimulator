@@ -499,5 +499,5 @@ public partial class LeagueScreen : Control
             if (_homeKit != "home" || _awayKit != "away") throw new Exception("Uniform reset failed");
         }
     }
-    internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1;
+    internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && (_grid == null || _grid.Size.X <= _scroll.Size.X + 1);
 }

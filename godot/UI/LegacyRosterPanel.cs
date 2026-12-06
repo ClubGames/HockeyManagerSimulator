@@ -59,7 +59,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
         var tools = new HFlowContainer(); AddChild(tools);
         var search = new LineEdit { Name = "RosterSearch", PlaceholderText = "Поиск игрока", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(150, 32), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         search.TextChanged += value => { _query = value.Trim(); ClearDetail(); Refresh(); }; tools.AddChild(search);
-        var sort = new OptionButton { Name = "RosterSort", FitToLongestItem = false, ClipText = true };
+        var sort = new OptionButton { Name = "RosterSort", FitToLongestItem = false, ClipText = true, CustomMinimumSize = new Vector2(130, 32) };
         foreach (var title in new[] { "По рейтингу", "По имени", "По возрасту", "По номеру", "По потенциалу" }) sort.AddItem(title);
         sort.ItemSelected += i => { _sort = new[] { "overall", "name", "age", "number", "potential" }[(int)i]; _ascending = _sort == "name"; Refresh(); }; tools.AddChild(sort);
         var direction = Button("↑↓"); direction.TooltipText = "Изменить направление сортировки"; direction.Pressed += () => { _ascending = !_ascending; Refresh(); }; tools.AddChild(direction);

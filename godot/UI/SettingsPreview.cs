@@ -237,7 +237,8 @@ public partial class SettingsPreview : Control
     }
     internal bool LayoutIsVisible() => _panel.Position.X >= 0 && _panel.Position.Y >= 0 &&
         _panel.Position.X + _panel.Size.X <= Size.X + 1 && _panel.Position.Y + _panel.Size.Y <= Size.Y + 1 &&
-        _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _panel.Modulate.A > .99f;
+        _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _panel.Modulate.A > .99f &&
+        _tabs.GetChildren().OfType<Control>().All(tab=>tab.Position.X>=0 && tab.Position.X+tab.Size.X<=_tabs.Size.X+1 && tab.Position.Y+tab.Size.Y<=_tabs.Size.Y+1);
     internal void CloseForSmoke() => RequestClose();
     internal void Smoke()
     {

@@ -149,6 +149,8 @@ public partial class LegacyStandingsPreview : Control
     public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
     internal bool LayoutIsVisible()
     {
+        if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarScore", "Label", true, false))
+            if (node is Label score && (score.Size.X < 51 || score.GetLineCount() > 1)) return false;
         Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, _ => _standings };
         return _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && visible.Size.X <= _scroll.Size.X + 1;
     }

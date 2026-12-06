@@ -56,33 +56,15 @@ jobs:
           done
           HMS_TEST_DPI=320 HMS_LAYOUT_SIZE=390x844 HMS_LAYOUT_SUFFIX=_scaled HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution 780x1688 --path godot -- --layout-capture
           test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 40
-      - name: Review menu_1366x768 part 1
+      - name: Review settings_390x844 part 1
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_1366x768 0
-      - name: Review menu_1366x768 part 2
+        run: bash godot/tests/layout/annotate.sh settings_390x844 0
+      - name: Review settings_390x844 part 2
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_1366x768 1
-      - name: Review menu_1366x768 part 3
+        run: bash godot/tests/layout/annotate.sh settings_390x844 1
+      - name: Review settings_390x844 part 3
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_1366x768 2
-      - name: Review play_844x390 part 1
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh play_844x390 0
-      - name: Review play_844x390 part 2
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh play_844x390 1
-      - name: Review play_844x390 part 3
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh play_844x390 2
-      - name: Review roster_390x844 part 1
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh roster_390x844 0
-      - name: Review roster_390x844 part 2
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh roster_390x844 1
-      - name: Review roster_390x844 part 3
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh roster_390x844 2
+        run: bash godot/tests/layout/annotate.sh settings_390x844 2
       - name: Review schedule_390x844 part 1
         if: matrix.platform == 'windows'
         run: bash godot/tests/layout/annotate.sh schedule_390x844 0
@@ -92,6 +74,24 @@ jobs:
       - name: Review schedule_390x844 part 3
         if: matrix.platform == 'windows'
         run: bash godot/tests/layout/annotate.sh schedule_390x844 2
+      - name: Review play_844x390 part 1
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh play_844x390 0
+      - name: Review play_844x390 part 2
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh play_844x390 1
+      - name: Review play_844x390 part 3
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh play_844x390 2
+      - name: Review menu_390x844_scaled part 1
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh menu_390x844_scaled 0
+      - name: Review menu_390x844_scaled part 2
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh menu_390x844_scaled 1
+      - name: Review menu_390x844_scaled part 3
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh menu_390x844_scaled 2
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:
