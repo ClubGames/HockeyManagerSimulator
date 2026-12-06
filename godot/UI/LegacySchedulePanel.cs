@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using static HockeyManagerSimulator.UI.PreviewUi;
+using static HockeyManagerSimulator.UI.LegacyViewData;
+
+namespace HockeyManagerSimulator.UI;
+
+// Read-only subset of Schedule: monthly calendar and filtered game list.
+internal partial class LegacySchedulePanel : VBoxContainer
+{
+    private sealed record Game(int Day, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So);
+    private readonly List<List<Game>> _days = new();
+    private readonly Dictionary<string, string> _names = new(), _short = new();
+    private readonly List<DateTime> _months = new();
+    private readonly string _userId;
+    private readonly int _today, _regular, _year;
+    private int _month, _selected, _listPage;
+    private string _view = "grid", _filter = "all";
+    private VBoxContainer _body = null!;
+    internal LegacySchedulePanel(JsonElement state)
+    {
+        _userId = GetText(state, "userTeamId", ""); _today = Math.Max(0, Int(state, "day") ?? 0);
+        string season = GetText(Member(state, "league"), "season", "2025/26");
+        _year = season.Length >= 4 && int.TryParse(season[..4], out int year) && year >= 1 && year <= 9900 ? year : 2025;
+        var teams = Member(state, "teams");
+        if (teams.ValueKind == JsonValueKind.Object) foreach (var entry in teams.EnumerateObject())
+        { _names[entry.Name] = GetText(entry.Value, "name", entry.Name); _short[entry.Name] = GetText(entry.Value, "short", _names[entry.Name]); }
+        var schedule = Member(state, "schedule");
+        int firstPlayoff = -1;
+        if (schedule.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var day in schedule.EnumerateArray())
+            {
+                if (_days.Count >= 5000) break;
+                var games = new List<Game>();
+                if (day.ValueKind == JsonValueKind.Array) foreach (var game in day.EnumerateArray())
+                {
+                    if (game.ValueKind != JsonValueKind.Object || games.Count >= 500) continue;
+                    var result = Member(game, "result"); string kind = GetText(game, "kind", "regular");
+                    if (kind == "playoff" && firstPlayoff < 0) firstPlayoff = _days.Count;
+                    games.Add(new Game(_days.Count, GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so")));
+                }
+                _days.Add(games);
+            }
+        }
+        _regular = firstPlayoff < 0 ? _days.Count : firstPlayoff;
+        for (int day = 0; day < _days.Count; day++)
+        {
+            var d = Date(day); var m = new DateTime(d.Year, d.Month, 1);
+            if (_months.Count == 0 || _months[^1] != m) _months.Add(m);
+        }
+        _selected = Math.Min(_today, Math.Max(0, _days.Count - 1));
+        if (_days.Count > 0) { var d = Date(_selected); _month = Math.Max(0, _months.FindIndex(m => m.Year == d.Year && m.Month == d.Month)); }
+    }
+    private DateTime Date(int day)
+    {
+        // schedule.ts seasonDateObj: playoffs advance every two days.
+        int count = Math.Max(1, _regular), safe = Math.Max(0, day);
+        int offset = safe < count ? safe : count + 1 + (safe - count) * 2;
+        return new DateTime(_year, 9, 1).AddDays(offset);
+    }
+    private string DateText(int day) => Date(day).ToString("d MMMM, ddd", CultureInfo.GetCultureInfo("ru-RU"));
+    private string NameOf(string id) => _names.TryGetValue(id, out var s) ? s : id.Length > 0 ? id : "—";
+    private string ShortOf(string id) => _short.TryGetValue(id, out var s) ? s : NameOf(id);
+    private bool IsMine(Game g) => g.Home == _userId || g.Away == _userId;
+    private string Score(Game g) => g.HomeScore.HasValue && g.AwayScore.HasValue ? $"{g.AwayScore}:{g.HomeScore}{(g.So ? " Б" : g.Ot ? " ОТ" : "")}" : g.Played ? "счёт недоступен" : "VS";
+    public override void _Ready()
+    {
+        Name = "ScheduleView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
+        AddChild(Label("КАЛЕНДАРЬ", 20, Text, true));
+        AddChild(Label("Календарь и результаты из файла · только просмотр. Матчи и протоколы пока не открываются.", 12, Ice));
+        _body = new VBoxContainer { Name = "CalendarBody", SizeFlagsHorizontal = SizeFlags.ExpandFill }; AddChild(_body); Refresh();
+    }
+    private void Refresh()
+    {
+        foreach (Node child in _body.GetChildren()) { _body.RemoveChild(child); child.QueueFree(); }
+        if (_days.Count == 0) { _body.AddChild(Label("В сохранении нет календаря", 13, Muted)); return; }
+        var views = new HFlowContainer(); _body.AddChild(views);
+        foreach (var (id, text) in new[] { ("grid", "Календарь по дням недели"), ("list", "Список матчей") })
+        {
+            var b = Button(text, _view == id); b.Name = "CalendarView_" + id; views.AddChild(b);
+            b.Pressed += () => { _view = id; _listPage = 0; Refresh(); };
+        }
+        if (_view == "grid") DrawMonth(); else DrawList();
+    }
+    private void DrawMonth()
+    {
+        var nav = new HBoxContainer(); _body.AddChild(nav);
+        var prev = Button("‹"); prev.Name = "CalendarPrev"; prev.Disabled = _month <= 0; nav.AddChild(prev);
+        prev.Pressed += () => { _month--; Refresh(); };
+        var title = Label(_months[_month].ToString("MMMM yyyy", CultureInfo.GetCultureInfo("ru-RU")).ToUpperInvariant(), 17, Text, true); title.HorizontalAlignment = HorizontalAlignment.Center; nav.AddChild(title);
+        var next = Button("›"); next.Name = "CalendarNext"; next.Disabled = _month >= _months.Count - 1; nav.AddChild(next);
+        next.Pressed += () => { _month++; Refresh(); };
+        var grid = new GridContainer { Name = "CalendarGrid", Columns = 7, SizeFlagsHorizontal = SizeFlags.ExpandFill }; grid.AddThemeConstantOverride("h_separation", 3); grid.AddThemeConstantOverride("v_separation", 3); _body.AddChild(grid);
+        foreach (string wd in new[] { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" }) { var label = Label(wd, 11, Muted); label.HorizontalAlignment = HorizontalAlignment.Center; grid.AddChild(label); }
+        var month = _months[_month]; int lead = ((int)month.DayOfWeek + 6) % 7;
+        for (int i = 0; i < lead; i++) grid.AddChild(new Control());
+        var dayMap = new Dictionary<int, int>();
+        for (int d = 0; d < _days.Count; d++) { var dt = Date(d); if (dt.Year == month.Year && dt.Month == month.Month) dayMap[dt.Day] = d; }
+        for (int dom = 1; dom <= DateTime.DaysInMonth(month.Year, month.Month); dom++)
+        {
+            bool exists = dayMap.TryGetValue(dom, out int index); Game? own = exists ? _days[index].FirstOrDefault(IsMine) : null;
+            string text = dom.ToString();
+            if (own != null)
+            {
+                bool home = own.Home == _userId; string opponent = home ? own.Away : own.Home;
+                string score = own.HomeScore.HasValue && own.AwayScore.HasValue ? home ? $"{own.HomeScore}:{own.AwayScore}" : $"{own.AwayScore}:{own.HomeScore}" : home ? "дом" : "выезд";
+                text += $"\n{ShortOf(opponent)}\n{score}";
+            }
+            var b = Button(text, exists && index == _selected); b.Name = exists ? "CalendarDay_" + index : "CalendarEmpty_" + dom;
+            b.AddThemeFontSizeOverride("font_size", 10); b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.CustomMinimumSize = new Vector2(0, 52); b.ClipText = true; b.Disabled = !exists;
+            if (exists && index == _today) b.AddThemeStyleboxOverride("normal", Box(new Color(Accent.R, Accent.G, Accent.B, .16f), Accent));
+            if (exists) b.Pressed += () => { _selected = index; Refresh(); }; grid.AddChild(b);
+        }
+        AddDayGames(_selected);
+    }
+    private void AddDayGames(int day)
+    {
+        var body = PanelBox(_body, $"Матчи дня: {DateText(day)}" + (day == _today ? " · сегодня" : ""));
+        if (_days[day].Count == 0) { body.AddChild(Label("Матчей нет", 12, Muted)); return; }
+        foreach (var g in _days[day]) AddGame(body, g);
+    }
+    private void AddGame(VBoxContainer parent, Game g)
+    {
+        var row = new HBoxContainer(); parent.AddChild(row);
+        var away = Label(NameOf(g.Away), 12, IsMine(g) ? Ice : Text); away.ClipText = true; away.AutowrapMode = TextServer.AutowrapMode.Off; away.HorizontalAlignment = HorizontalAlignment.Right; row.AddChild(away);
+        var score = Label(Score(g), 12, Ice); score.SizeFlagsHorizontal = SizeFlags.ShrinkCenter; score.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(score);
+        var home = Label(NameOf(g.Home), 12, IsMine(g) ? Ice : Text); home.ClipText = true; home.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(home);
+    }
+    private void DrawList()
+    {
+        var filters = new HFlowContainer(); _body.AddChild(filters);
+        foreach (var (id, text) in new[] { ("all", "Все матчи"), ("mine", "Моя команда"), ("po", "Плей-офф") })
+        {
+            var b = Button(text, _filter == id); b.Name = "CalendarFilter_" + id; filters.AddChild(b);
+            b.Pressed += () => { _filter = id; _listPage = 0; Refresh(); };
+        }
+        var games = _days.SelectMany(x => x).Where(g => _filter == "all" || (_filter == "mine" ? IsMine(g) : g.Kind == "playoff")).ToList();
+        const int pageSize = 60; int pages = Math.Max(1, (games.Count + pageSize - 1) / pageSize); _listPage = Math.Clamp(_listPage, 0, pages - 1);
+        var nav = new HBoxContainer(); _body.AddChild(nav);
+        var prev = Button("←"); prev.Name = "ListPrev"; prev.Disabled = _listPage == 0; nav.AddChild(prev); prev.Pressed += () => { _listPage--; Refresh(); };
+        var count = Label($"Матчи: {games.Count} · страница {_listPage + 1}/{pages}", 12, Muted); nav.AddChild(count);
+        var next = Button("→"); next.Name = "ListNext"; next.Disabled = _listPage + 1 >= pages; nav.AddChild(next); next.Pressed += () => { _listPage++; Refresh(); };
+        int lastDay = -1; VBoxContainer? panel = null;
+        foreach (var g in games.Skip(_listPage * pageSize).Take(pageSize))
+        {
+            if (lastDay != g.Day) { lastDay = g.Day; panel = PanelBox(_body, DateText(g.Day)); }
+            AddGame(panel!, g);
+        }
+        if (games.Count == 0) _body.AddChild(Label("Матчи не найдены", 12, Muted));
+    }
+    internal int Days => _days.Count;
+    internal int Games => _days.Sum(d => d.Count);
+    internal void VerifyReference(JsonElement expected)
+    {
+        foreach (var entry in expected.GetProperty("dates").EnumerateArray())
+        {
+            var values = entry.EnumerateArray().Select(x => x.GetInt32()).ToArray(); var d = Date(values[0]);
+            if (d.Year != values[1] || d.Month != values[2] || d.Day != values[3]) throw new Exception("Calendar date differs from original");
+        }
+        var played = _days.SelectMany(x => x).FirstOrDefault(g => g.Played && g.HomeScore.HasValue && g.AwayScore.HasValue);
+        if (played == null || !Score(played).StartsWith($"{played.AwayScore}:{played.HomeScore}")) throw new Exception("Calendar played score missing");
+    }
+    internal void Smoke()
+    {
+        if (_days.Count == 0) return;
+        if (FindChild("CalendarView_list", true, false) is not Button list) throw new Exception("Calendar view control missing");
+        list.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (FindChild("CalendarFilter_mine", true, false) is not Button mine) throw new Exception("Calendar filters missing");
+        mine.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (_view != "list" || _filter != "mine") throw new Exception("Calendar filter navigation failed");
+        if (FindChild("CalendarView_grid", true, false) is not Button grid) throw new Exception("Calendar back control missing");
+        grid.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (FindChild("CalendarGrid", true, false) == null) throw new Exception("Calendar grid missing");
+    }
+}

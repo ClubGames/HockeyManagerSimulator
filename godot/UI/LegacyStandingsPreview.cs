@@ -14,6 +14,12 @@ public partial class LegacyStandingsPreview : Control
     private sealed record Row(string Id, string Name, string Conference, int Games, int W, int Otw, int Sow, int L, int Otl, int Sol, int Gf, int Ga, int Points, string Last);
     private readonly List<Row> _teams = new();
     private readonly string _userId, _season;
+    private readonly JsonElement _state;
+    private readonly Dictionary<string, Button> _pages = new();
+    private VBoxContainer _standings = null!;
+    private LegacyRosterPanel _roster = null!;
+    private LegacySchedulePanel _calendar = null!;
+    private string _page = "standings";
     private string _mode = "both";
     private bool _full;
     private readonly Dictionary<string, Button> _modeButtons = new();
@@ -31,7 +37,7 @@ public partial class LegacyStandingsPreview : Control
     }
     public LegacyStandingsPreview(LegacySaveEnvelope.ReadResult save)
     {
-        var state = save.State;
+        var state = save.State; _state = state;
         _userId = Str(state, "userTeamId");
         _season = Str(state.GetProperty("league"), "season", "—");
         var teams = state.GetProperty("teams");
@@ -60,7 +66,14 @@ public partial class LegacyStandingsPreview : Control
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         head.AddChild(Label("СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); head.AddChild(Label("ТАБЛИЦА", 27, Text, true));
         page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
-        var modes = new HFlowContainer(); page.AddChild(modes);
+        var navigation = new HFlowContainer(); page.AddChild(navigation);
+        foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("schedule", "Календарь") })
+        {
+            var button = Button(label); button.Name = "CareerPage_" + id; navigation.AddChild(button); _pages[id] = button;
+            button.Pressed += () => SetPage(id);
+        }
+        _standings = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddThemeConstantOverride("separation", 10); page.AddChild(_standings);
+        var modes = new HFlowContainer(); _standings.AddChild(modes);
         foreach (var (id, title) in new[] { ("both", "Обе конференции"), ("Запад", "Запад"), ("Восток", "Восток"), ("all", "Общая таблица") })
         {
             var b = Button(title); b.Name = "Standings_" + id; modes.AddChild(b); _modeButtons[id] = b;
@@ -68,9 +81,17 @@ public partial class LegacyStandingsPreview : Control
         }
         _columns = Button("Все колонки"); _columns.Name = "StandingsColumns"; modes.AddChild(_columns);
         _columns.Pressed += () => { _full = !_full; DrawTables(); };
-        page.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
-        _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddChild(_table);
-        DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
+        _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
+        _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
+        _roster = new LegacyRosterPanel(_state); page.AddChild(_roster);
+        _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
+        SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
+    }
+    internal void SetPage(string page)
+    {
+        _page = page; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule";
+        foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
+        _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
     private void LayoutPage()
     {
@@ -122,6 +143,12 @@ public partial class LegacyStandingsPreview : Control
     }
     public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
     internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1;
+    internal void VerifyCareerFixture(JsonElement expected)
+    {
+        if (_roster.PlayerCount != expected.GetProperty("players").GetInt32() || _calendar.Days != expected.GetProperty("days").GetInt32() || _calendar.Games != expected.GetProperty("games").GetInt32()) throw new Exception("Career view data differs from original fixture");
+        _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.VerifyReference(expected); _roster.Smoke();
+        _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.VerifyReference(expected); _calendar.Smoke();
+    }
     internal void VerifyReference(JsonElement expected)
     {
         foreach (var (key, conference) in new (string, string?)[] { ("all", null), ("west", "Запад"), ("east", "Восток") })
@@ -138,5 +165,9 @@ public partial class LegacyStandingsPreview : Control
         if (!Ranked(null).Select(t => t.Id).SequenceEqual(new[] { "b", "a" }) || !Ranked("Запад").Select(t => t.Id).SequenceEqual(new[] { "a" })) throw new Exception("Standings ranking failed");
         _columns.EmitSignal(Godot.Button.SignalName.Pressed);
         if (!_full || _columns.Text != "Компактно") throw new Exception("Standings columns toggle failed");
+        _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.Smoke();
+        if (_page != "roster" || !_roster.Visible || _standings.Visible) throw new Exception("Roster navigation failed");
+        _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.Smoke();
+        if (_page != "schedule" || !_calendar.Visible || _roster.Visible) throw new Exception("Calendar navigation failed");
     }
 }

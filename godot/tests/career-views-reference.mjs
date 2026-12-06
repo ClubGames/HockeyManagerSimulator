@@ -1,0 +1,30 @@
+// Fixture is made by the original career engine, then projected to the fields used by the UI.
+import { build } from 'esbuild';
+import { readFileSync, writeFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+const bundle = await build({ stdin: { contents: `export * as game from './src/game/state.ts'; export * as roster from './src/game/roster.ts'; export * as dates from './src/game/schedule.ts';`, resolveDir: process.cwd() }, bundle: true, platform: 'node', format: 'cjs', write: false });
+const module = { exports: {} }; new Function('module', 'exports', bundle.outputFiles[0].text)(module, module.exports);
+const {game, roster, dates} = module.exports;
+const path = 'godot/assets/reference/career-views-smoke.json';
+function expected(s) {
+  const ps = s.teams[s.userTeamId].players.map(id => s.players[id]).filter(Boolean);
+  const sorted = arr => arr.slice().sort((a,b)=>b.overall-a.overall).map(p=>p.id);
+  return { players: ps.length, days: s.schedule.length, games: s.schedule.flat().length,
+    forwards: sorted(ps.filter(p=>['C','LW','RW'].includes(p.position))),
+    farm: sorted(ps.filter(p=>p.inVhl)), youth: ps.filter(p=>p.age<=23).sort((a,b)=>b.potential-a.potential||b.overall-a.overall).map(p=>p.id),
+    dates: [0, 12, s.schedule.length - 1].map(d=>{const x=dates.seasonDateObj(d,dates.regularSeasonLength(s.schedule),s.league.season); return [d,x.getFullYear(),x.getMonth()+1,x.getDate()];}) };
+}
+if (process.argv.includes('--update')) {
+  const s=game.createGameState(roster.parseRosterText(readFileSync('scripts/fixtures/test-roster.json','utf8')),'ska');
+  game.store.set(s); for(let i=0;i<12;i++) game.simulateDay(true);
+  const played=game.snapshot(game.store.get()); game.store.set(null);
+  // Keep actual source data without unrelated large match logs and player histories.
+  for (const p of Object.values(played.players)) for (const key of Object.keys(p)) if (!['id','name','position','age','number','country','overall','potential','skills','contract','inVhl','stats'].includes(key)) delete p[key];
+  for (const day of played.schedule) for (const g of day) if (g.result) g.result = {homeScore:g.result.homeScore,awayScore:g.result.awayScore,ot:g.result.ot,so:g.result.so};
+  for (const t of Object.values(played.teams)) for (const key of Object.keys(t)) if (!['id','name','short','conference','record','players'].includes(key)) delete t[key];
+  const state = Object.fromEntries(['userTeamId','league','players','teams','teamOrder','schedule','day'].map(k=>[k,played[k]]));
+  writeFileSync(path,JSON.stringify({format:'khl-gm-save',version:2,state,expected:expected(state)})+'\n');
+}
+const f=JSON.parse(readFileSync(path,'utf8')); assert.deepEqual(f.expected,expected(f.state));
+assert(f.state.schedule.flat().some(g=>g.played)); assert(f.expected.players>0);
+console.log(`Career views reference: ${f.expected.players} players, ${f.expected.days} days, ${f.expected.games} games`);

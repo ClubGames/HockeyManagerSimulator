@@ -97,6 +97,8 @@ public partial class LeagueScreen : Control
 
     internal bool ShowSaveForSmoke() => InspectText(SmokeSave);
     internal bool SaveLayoutIsVisible() => _saveView != null && _saveView.LayoutIsVisible();
+    internal bool ShowCareerFixtureForSmoke() => InspectText(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"));
+    internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
     private void InspectFile(string path)
     {
         using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
@@ -324,6 +326,10 @@ public partial class LeagueScreen : Control
                 if (!InspectText(fixture) || _saveView == null) throw new Exception("Standings reference fixture failed to open: " + name);
                 _saveView.VerifyReference(expectedStandings.RootElement.GetProperty("expected")); CloseSaveView();
             }
+            string careerFixture = Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json");
+            using var expectedCareer = JsonDocument.Parse(careerFixture);
+            if (!InspectText(careerFixture) || _saveView == null) throw new Exception("Career views fixture failed to open");
+            _saveView.VerifyCareerFixture(expectedCareer.RootElement.GetProperty("expected")); CloseSaveView();
         }
         else
         {
