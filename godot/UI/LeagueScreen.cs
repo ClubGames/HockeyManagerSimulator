@@ -138,6 +138,12 @@ public partial class LeagueScreen : Control
     internal bool SaveLayoutIsVisible() => _saveView != null && _saveView.LayoutIsVisible();
     internal bool ShowCareerFixtureForSmoke() => InspectText(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"));
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
+    internal bool ShowManagementFixtureForSmoke()
+    {
+        string temp = Path.Combine(OS.GetUserDataDir(), "smoke-layout-" + Guid.NewGuid().ToString("N")); var previous = _careers;
+        try { _careers = new CareerSaveRepository(temp); _mine = _teams[0]; CreateCareer(); if (_saveView == null) return false; _saveView.SetPage("manage"); return true; }
+        finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+    }
     private static bool CopyError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or FormatException or JsonException or InvalidOperationException or OverflowException;
     private void RefreshCareers()
     {
@@ -517,7 +523,7 @@ public partial class LeagueScreen : Control
             if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
             auto.EmitSignal(Godot.Button.SignalName.Pressed);
             var confirmation = management.GetChildren().OfType<ConfirmationDialog>().FirstOrDefault(d => d.DialogText.Contains("текущие звенья"));
-            if (confirmation == null) throw new Exception("Lineup confirmation missing"); confirmation.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+            if (confirmation == null) throw new Exception("Lineup confirmation missing"); confirmation.EmitSignal(AcceptDialog.SignalName.Confirmed);
             if (!_careerBusy) throw new Exception("Management did not start work");
             while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
             var managed = _careers.Load(active.Id);

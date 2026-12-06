@@ -402,6 +402,10 @@ void fragment() {
                 if (!career.ShowCareerFixtureForSmoke()) throw new Exception("Career fixture missing");
                 foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup" }) { career.SetSavePageForSmoke(page); await Capture(page + "_" + suffix); }
                 CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Career);
+                if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");
+                await Wait(); if (!management.SaveLayoutIsVisible()) throw new Exception("Management layout exceeds viewport");
+                await Capture("management_" + suffix); CloseScreen();
             }
             GD.Print("Layout captures complete: " + output); GetTree().Quit(0);
         }

@@ -22,6 +22,24 @@ foreach(var item in fixtures)
     var output=new JsonObject{["state"]=actual.State,["randomState"]=actual.RandomState,["userPlayed"]=actual.UserPlayed};
     if(actual.Message!=null)output["message"]=actual.Message;
     if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));
+    if(c["rejected"]?.GetValue<bool>()==true)
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"hms-management-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            var repo=new CareerSaveRepository(dir); var original=(JsonObject)input.DeepClone();original["godotSimulationRandom"]=seed;var slot=repo.Create(original);var service=new CareerSimulationService(repo,kernel);
+            var saved=service.Advance(slot.Id,slot.Revision,action,now,c["args"] as JsonObject);var reloaded=repo.Load(slot.Id);
+            string id=c["args"]!["id"]!.GetValue<string>();
+            if(reloaded.State["players"]![id]!["talks"] == null || saved.Message != actual.Message || reloaded.Revision!=slot.Revision+1)throw new Exception("Rejected offer or feedback was not persisted");
+            var expected=CareerSnapshot.Create(actual.State);expected["godotSimulationRandom"]=actual.RandomState;
+            if(!JsonNode.DeepEquals(reloaded.State,expected))throw new Exception("Management reload mismatch: "+Diff(reloaded.State,expected,"$"));
+            var dayExpected=kernel.Apply(reloaded.State,"day",actual.RandomState,now); var day=service.Advance(slot.Id,reloaded.Revision,"day",now);
+            var daySnapshot=CareerSnapshot.Create(dayExpected.State);daySnapshot["godotSimulationRandom"]=dayExpected.RandomState;
+            if(!JsonNode.DeepEquals(repo.Load(slot.Id).State,daySnapshot))throw new Exception("Management followed by day differs");
+            Console.WriteLine("Rejected offer, attempts, feedback, reload and subsequent game day passed.");
+        }
+        finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+    }
     if(count==0)
     {
         string dir=Path.Combine(Path.GetTempPath(),"hms-day-"+Guid.NewGuid().ToString("N"));
