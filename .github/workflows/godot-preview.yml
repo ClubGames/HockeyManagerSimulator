@@ -53,17 +53,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/layout-captures"
           HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x1200x24' "$GODOT" --rendering-method gl_compatibility --path godot -- --layout-capture
           test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 30
-      - name: Expose portrait samples as annotations for review
+      - name: Review menu portrait
         if: matrix.platform == 'windows'
-        run: |
-          for name in menu_390x844 settings_390x844 career_390x844 club_390x844 lineup_390x844; do
-            convert "$RUNNER_TEMP/layout-captures/$name.png" -quality 42 "$RUNNER_TEMP/$name.jpg"
-            i=0
-            while IFS= read -r part; do
-              echo "::notice title=layout-$name-$i::$part"
-              i=$((i+1))
-            done < <(base64 -w0 "$RUNNER_TEMP/$name.jpg" | fold -w 40000)
-          done
+        run: bash godot/tests/layout/annotate.sh menu_390x844
+      - name: Review settings portrait
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh settings_390x844
+      - name: Review career portrait
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh career_390x844
+      - name: Review club portrait
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh club_390x844
+      - name: Review lineup portrait
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh lineup_390x844
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:
