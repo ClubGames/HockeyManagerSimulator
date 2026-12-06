@@ -169,7 +169,7 @@ public partial class LeagueScreen : Control
     {
         if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga") throw new Exception("Built-in league is missing or incorrect");
         var team = _grid.FindChild("Team_vyuga", true, false) as Button;
-        if (team == null) throw new Exception("Team tile missing"); team.EmitSignal(Button.SignalName.Pressed);
+        if (team == null) throw new Exception("Team tile missing"); team.EmitSignal(Godot.Button.SignalName.Pressed);
         if (_mine?.Id != "vyuga") throw new Exception("Team selection failed");
         if (_kind == ScreenKind.Career)
         {
@@ -180,7 +180,7 @@ public partial class LeagueScreen : Control
         else
         {
             var other = _grid.FindChild("Team_vyuga", true, false) as Button;
-            if (other == null || !_opponentTab) throw new Exception("Opponent selection failed"); other.EmitSignal(Button.SignalName.Pressed);
+            if (other == null || !_opponentTab) throw new Exception("Opponent selection failed"); other.EmitSignal(Godot.Button.SignalName.Pressed);
             if (_opponent?.Id != "vyuga") throw new Exception("Opponent selection failed");
         }
     }
