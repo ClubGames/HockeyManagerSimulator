@@ -26,6 +26,7 @@ public partial class MainMenu : Control
     private AcceptDialog _unavailable = null!;
     private Font? _cyrillicBold, _cyrillicMedium, _latinMedium;
     private bool _play;
+    private SettingsPreview? _settings;
     private bool _compact;
     private readonly List<Button> _items = new();
 
@@ -145,7 +146,7 @@ void fragment() {
         {
             Tile("play", "ИГРАТЬ", "Карьера, буллиты, товарищеский матч", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
             Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi — телефон или компьютер", "⇄", Ice, y, width, height, ShowUnavailable); y += height + gap;
-            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, ShowUnavailable);
+            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
         }
         for (int i = 0; i < _items.Count; i++)
         {
@@ -180,6 +181,19 @@ void fragment() {
         _play = play; Layout();
         if (_items.Count > 0) _items[0].GrabFocus();
     }
+    private void OpenSettings()
+    {
+        if (_settings != null) return;
+        _settings = new SettingsPreview { Name = "SettingsPreview" };
+        AddChild(_settings);
+        _settings.Closed += CloseSettings;
+    }
+    private void CloseSettings()
+    {
+        if (_settings == null) return;
+        RemoveChild(_settings); _settings.QueueFree(); _settings = null;
+        if (_items.Count > 2) _items[2].GrabFocus();
+    }
     private void ShowUnavailable() => _unavailable.PopupCentered();
     private void ToggleFullscreen()
     {
@@ -189,7 +203,7 @@ void fragment() {
     }
     public override void _UnhandledInput(InputEvent e)
     {
-        if (_play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
+        if (_settings == null && _play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
     }
     private void RunSmoke()
     {
@@ -200,6 +214,10 @@ void fragment() {
             if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");
             SetLevel(false);
             if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
+            _items[2].EmitSignal(Button.SignalName.Pressed);
+            if (_settings == null) throw new Exception("Settings did not open");
+            _settings.Smoke(); CloseSettings();
+            if (_settings != null) throw new Exception("Settings did not close");
             foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
             {
                 Size = viewport; Layout();

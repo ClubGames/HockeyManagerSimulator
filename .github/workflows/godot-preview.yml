@@ -1,0 +1,90 @@
+name: Godot experimental preview exports
+
+on:
+  push:
+    branches: [arena/83bd66e9-hockeymanagersimulator]
+    paths: ['godot/**', '.github/workflows/godot-preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: Export ${{ matrix.platform }} preview
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows, android]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot .NET and templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot/releases/download/4.4.1-stable
+          wget -q "$base/Godot_v4.4.1-stable_mono_linux_x86_64.zip" -O /tmp/editor.zip
+          wget -q "$base/Godot_v4.4.1-stable_mono_export_templates.tpz" -O /tmp/templates.zip
+          unzip -q /tmp/editor.zip -d /tmp/editor
+          GODOT=$(find /tmp/editor -type f -name 'Godot_v4.4.1-stable_mono_linux.x86_64' -print -quit)
+          test -n "$GODOT"
+          echo "GODOT=$GODOT" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable.mono"
+          unzip -q /tmp/templates.zip -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.4.1.stable.mono/"
+      - name: Import and test menu and settings
+        run: |
+          "$GODOT" --headless --editor --path godot --import
+          dotnet build godot/HockeyManagerSimulator.csproj
+          "$GODOT" --headless --path godot -- --menu-smoke
+      - name: Export Windows preview
+        if: matrix.platform == 'windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/windows"
+          "$GODOT" --headless --path godot --export-debug 'Windows Preview' "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
+          test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
+          test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.pck"
+          cd "$RUNNER_TEMP/windows"
+          zip -qr "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Windows.zip" .
+      - name: Configure Android SDK and debug signing
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platform-tools/adb"
+          test -f "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          mkdir -p "$HOME/.config/godot"
+          # A fresh debug key is deliberately not the original app's signing key.
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/preview.keystore" -storepass android -keypass android -alias androiddebugkey -dname 'CN=Godot Preview Debug' -keyalg RSA -keysize 2048 -validity 10000
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/preview.keystore" >> "$GITHUB_ENV"
+          echo 'GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey' >> "$GITHUB_ENV"
+          echo 'GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android' >> "$GITHUB_ENV"
+      - name: Export and inspect Android preview
+        if: matrix.platform == 'android'
+        run: |
+          "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk"
+          test -s HockeyManagerGodotPreview-Android-arm64.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose HockeyManagerGodotPreview-Android-arm64.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk | grep "package: name='com.clubgames.hockeymanager.godotpreview'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-preview-${{ matrix.platform }}
+          path: HockeyManagerGodotPreview-*
+          if-no-files-found: error
+          retention-days: 30
