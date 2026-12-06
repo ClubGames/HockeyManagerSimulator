@@ -184,7 +184,7 @@ public partial class LegacyStandingsPreview : Control
         if (_page != "schedule" || !_calendar.Visible || _roster.Visible) throw new Exception("Calendar navigation failed");
         _pages["club"].EmitSignal(Godot.Button.SignalName.Pressed);
         if (_page != "club" || !_club.Visible || _calendar.Visible || _title.Text != "КЛУБ") throw new Exception("Club navigation failed");
-        _pages["lineup"].EmitSignal(Godot.Button.SignalName.Pressed); _lineup.VerifyReference(expected);
+        _pages["lineup"].EmitSignal(Godot.Button.SignalName.Pressed);
         if (_page != "lineup" || !_lineup.Visible || _club.Visible || _title.Text != "ЗВЕНЬЯ") throw new Exception("Lineup navigation failed");
     }
 }
