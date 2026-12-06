@@ -52,9 +52,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick
           mkdir -p "$RUNNER_TEMP/layout-captures"
           for size in 1366x768 844x390 390x844; do
-            HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture
+            if ! HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
+              echo "::error title=Layout capture failed::$size $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
+            fi
           done
-          HMS_TEST_DPI=320 HMS_LAYOUT_SIZE=390x844 HMS_LAYOUT_SUFFIX=_scaled HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution 780x1688 --path godot -- --layout-capture
+          if ! HMS_TEST_DPI=320 HMS_LAYOUT_SIZE=390x844 HMS_LAYOUT_SUFFIX=_scaled HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution 780x1688 --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
+            echo "::error title=Layout capture failed::scaled $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
+          fi
           test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 40
       - name: Review settings_390x844 part 1
         if: matrix.platform == 'windows'
