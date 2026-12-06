@@ -527,7 +527,7 @@ public partial class LeagueScreen : Control
                 var service = new CareerSimulationService(_careers, new CareerSimulationKernel(code));
                 var advanced = service.Advance(active.Id, active.Revision, "day", 1700000000000);
                 if (advanced.Slot.State["day"]!.GetValue<int>() != 1 || _careers.Load(created.Id).Revision != advanced.Slot.Revision) throw new Exception("Career day did not persist");
-                RefreshCareers(); OpenCareer(created.Id); if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Button) throw new Exception("Career simulation view failed"); CloseSaveView();
+                RefreshCareers(); OpenCareer(created.Id); if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Godot.Button) throw new Exception("Career simulation view failed"); CloseSaveView();
                 if (_careerSlots.FindChild("CareerDelete_" + created.Id, true, false) is not Button deleteCareer) throw new Exception("Career delete missing");
                 deleteCareer.EmitSignal(Godot.Button.SignalName.Pressed); _deleteCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _deleteCareerConfirm.Hide();
                 if (_careers.List().Count != 0) throw new Exception("Career delete failed");
