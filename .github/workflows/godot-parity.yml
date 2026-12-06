@@ -93,4 +93,5 @@ jobs:
           dotnet-version: '8.0.x'
       - run: npm ci --no-audit --no-fund
       - run: node godot/runtime/build-career-kernel.mjs
+        if: matrix.os == 'ubuntu-latest'
       - run: node godot/tests/career-simulation/parity.mjs
