@@ -11,7 +11,16 @@ public static class HealthRecovery
     public sealed record Notice(string Type,string Text,string? Team);
     private static string? S(JsonObject o,string k)=>o[k]?.GetValue<string>();
     private static bool B(JsonObject o,string k)=>o[k]?.GetValue<bool>()??false;
-    private static double N(JsonObject o,string k)=>o[k]?.GetValue<double>()??0;
+    private static double N(JsonObject o,string k)
+    {
+        if (o[k] is not JsonValue v) return 0;
+        if (v.TryGetValue<double>(out var d)) return d;
+        if (v.TryGetValue<int>(out var i)) return i;
+        if (v.TryGetValue<long>(out var l)) return l;
+        if (v.TryGetValue<float>(out var f)) return f;
+        if (v.TryGetValue<decimal>(out var m)) return (double)m;
+        throw new FormatException("Expected numeric field " + k);
+    }
     private static JsonObject O(JsonNode? n)=>n as JsonObject??throw new FormatException("Expected object");
     private static JsonArray A(JsonNode? n)=>n as JsonArray??throw new FormatException("Expected array");
     public static int CalendarStep(int day,int regularDays)

@@ -13,4 +13,12 @@ foreach(var c in cases)
     var actual=new JsonObject { ["players"]=state["players"]!.DeepClone(),["notices"]=JsonSerializer.SerializeToNode(notices,options) };
     if(!JsonNode.DeepEquals(actual,c["expected"]))throw new Exception($"health recovery mismatch {count}: {actual} vs {c["expected"]}");count++;
 }
-Console.WriteLine($"Post-day health recovery parity: {count} real-source scenarios passed.");
+// States may also be built in C#, not just parsed from JSON: int-valued JsonValues must work too.
+var direct = new JsonObject {
+    ["day"] = 1, ["userTeamId"] = "a", ["schedule"] = new JsonArray { new JsonArray() },
+    ["teams"] = new JsonObject { ["a"] = new JsonObject { ["facilities"] = new JsonObject { ["medical"] = 2 } } },
+    ["players"] = new JsonObject { ["g"] = new JsonObject { ["id"] = "g", ["name"] = "G", ["teamId"] = "a", ["position"] = "G", ["fatigue"] = 20, ["injury"] = new JsonObject { ["days"] = 2, ["daySustained"] = 0 } } }
+};
+HealthRecovery.Apply(direct, 1);
+if (direct["players"]!["g"]!["fatigue"]!.GetValue<double>() != 8 || direct["players"]!["g"]!["injury"]!["days"]!.GetValue<int>() != 2) throw new Exception("C#-constructed numeric values failed");
+Console.WriteLine($"Post-day health recovery parity: {count} real-source scenarios and constructed state passed.");
