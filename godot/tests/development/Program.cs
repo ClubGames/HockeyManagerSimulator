@@ -10,6 +10,10 @@ foreach(var c in cases)
     uint seed=c!["seed"]!.GetValue<uint>();int calls=0;double Random(){seed=unchecked(seed*1664525+1013904223);calls++;return seed/4294967296.0;}
     var data=c["input"]!.AsObject();JsonNode? value=null;
     switch(c["action"]!.GetValue<string>()){
+        case "career-create":
+            var createCoaches=new CoachingManagement.Resources(JsonNode.Parse(File.ReadAllText("godot/assets/reference/coaches.json"))!.AsObject());
+            Random(); // JS createGameState consumes a random value for its save ID.
+            value=CareerCreation.Create(data,c["team"]!.GetValue<string>(),c["saveId"]!.GetValue<string>(),c["createdAt"]!.GetValue<long>(),Random,createCoaches);break;
         case "coach-normalize":
             var coachRes=new CoachingManagement.Resources(JsonNode.Parse(File.ReadAllText("godot/assets/reference/coaches.json"))!.AsObject());
             value=CoachingManagement.NormalizeCoach(c["raw"],data,coachRes);break;

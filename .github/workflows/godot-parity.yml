@@ -51,6 +51,9 @@ jobs:
       - run: node godot/tests/development/offseason-integrated-parity.mjs
       - run: node godot/tests/development/season-flow-parity.mjs
       - run: node godot/tests/development/preseason-parity.mjs
+      - run: node godot/tests/development/builtin-roster-reference.mjs
+      - run: node godot/tests/development/creation-parity.mjs
+      - run: dotnet run --project godot/tests/career-saves/CareerSaves.csproj
       - run: node godot/tests/development/coaches-reference.mjs
       - run: node godot/tests/development/coaching-parity.mjs
       - run: node godot/tests/development/new-season-parity.mjs

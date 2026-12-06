@@ -5,6 +5,7 @@ using System.IO;
 using HockeyManagerSimulator.Game;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
 
@@ -31,6 +32,11 @@ public partial class LeagueScreen : Control
     private Button? _inspectSave, _generateSchedule;
     private GeneratedScheduleView? _generatedSchedule;
     private PreviewCopyRepository _copies = null!;
+    private CareerSaveRepository _careers = null!;
+    private VBoxContainer _careerSlots = null!;
+    private Button? _createCareer;
+    private ConfirmationDialog _createCareerConfirm = null!, _deleteCareerConfirm = null!, _restoreCareerConfirm = null!;
+    private CareerSaveRepository.Slot? _selectedCareer;
     private VBoxContainer _copyList = null!;
     private bool _copyImport;
     private ConfirmationDialog _deleteCopy = null!;
@@ -73,7 +79,15 @@ public partial class LeagueScreen : Control
     }
     private void BuildCareer(VBoxContainer content)
     {
-        var saves = PanelBox(content, "Продолжить карьеру");
+        var slots = PanelBox(content, "Карьеры Godot · пока только просмотр");
+        slots.AddChild(Label("Созданные здесь карьеры пока нельзя продолжить: матчи и игровой день ещё не перенесены.", 13, Muted));
+        _careers = new CareerSaveRepository(ProjectSettings.GlobalizePath("user://careers"));
+        _careerSlots = new VBoxContainer { Name = "CareerSlots", SizeFlagsHorizontal = SizeFlags.ExpandFill }; slots.AddChild(_careerSlots);
+        _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Слот Godot и его резервная копия будут удалены. Сохранения оригинальной игры не изменятся." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
+        _restoreCareerConfirm = new ConfirmationDialog { Title = "Восстановить резервную копию?", DialogText = "Будет восстановлена предыдущая версия слота. Изменения после неё могут быть потеряны." }; AddChild(_restoreCareerConfirm); _restoreCareerConfirm.Confirmed += RestoreCareer;
+        _createCareerConfirm = new ConfirmationDialog { Title = "Создать заготовку карьеры?", DialogText = "Будет создан отдельный слот Godot. Играть и переходить к матчам пока нельзя." }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
+        RefreshCareers();
+        var saves = PanelBox(content, "Сохранения оригинальной игры");
         saves.AddChild(Label("Продолжение карьеры ещё не перенесено. Экспортированный JSON можно просмотреть или скопировать в отдельное хранилище Godot; оригинал не изменяется.", 13, Muted));
         _inspectSave = Button("Просмотреть карьеру из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
         _saveStatus = Label("Выберите сохранение, экспортированное из оригинальной игры.", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
@@ -109,7 +123,8 @@ public partial class LeagueScreen : Control
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
-        var start = Button("Начать карьеру"); start.Name = "StartCareer"; start.Disabled = true; content.AddChild(start);
+        _createCareer = Button("Создать заготовку карьеры · без матчей"); _createCareer.Name = "StartCareer"; _createCareer.Disabled = true; content.AddChild(_createCareer);
+        _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
         RefreshGrid(); RefreshSelection();
     }
     private const string SmokeSave = """
@@ -120,7 +135,60 @@ public partial class LeagueScreen : Control
     internal bool SaveLayoutIsVisible() => _saveView != null && _saveView.LayoutIsVisible();
     internal bool ShowCareerFixtureForSmoke() => InspectText(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"));
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
-    private static bool CopyError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or FormatException or JsonException;
+    private static bool CopyError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or FormatException or JsonException or InvalidOperationException or OverflowException;
+    private void RefreshCareers()
+    {
+        foreach (Node child in _careerSlots.GetChildren()) { _careerSlots.RemoveChild(child); child.QueueFree(); }
+        try
+        {
+            var entries = _careers.List(); _careerSlots.AddChild(Label($"СЛОТЫ GODOT · {entries.Count}/64", 12, Ice, true));
+            if (entries.Count == 0) _careerSlots.AddChild(Label("Слотов пока нет", 12, Muted));
+            foreach (var entry in entries)
+            {
+                var row = new HFlowContainer(); _careerSlots.AddChild(row);
+                var open = Button(entry.Name); open.Name = "CareerOpen_" + entry.Id; open.ClipText = true; open.CustomMinimumSize = new Vector2(120, 32); open.Disabled = entry.Damaged; row.AddChild(open); open.Pressed += () => OpenCareer(entry.Id);
+                if (entry.Damaged && entry.HasBackup)
+                {
+                    var restore = Button("Восстановить резервную копию"); restore.Name = "CareerRestore_" + entry.Id; row.AddChild(restore);
+                    restore.Pressed += () => { _selectedCareer = entry; _restoreCareerConfirm.PopupCentered(); };
+                }
+                var delete = Button("Удалить"); delete.Name = "CareerDelete_" + entry.Id; row.AddChild(delete);
+                delete.Pressed += () => { _selectedCareer = entry; _deleteCareerConfirm.PopupCentered(); };
+            }
+        }
+        catch (Exception e) when (CopyError(e)) { _careerSlots.AddChild(Label("Не удалось прочитать слоты: " + e.Message, 12, Accent)); }
+    }
+    private void CreateCareer()
+    {
+        if (_mine == null) return;
+        try
+        {
+            var roster = JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"))!.AsObject();
+            var resources = new CoachingManagement.Resources(JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json"))!.AsObject());
+            var state = CareerCreation.Create(roster, _mine.Id, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Random.Shared.NextDouble, resources);
+            var slot = _careers.Create(state); RefreshCareers(); _hint.Text = "Заготовка сохранена в слот Godot. Продолжение и матчи пока недоступны."; OpenCareer(slot.Id);
+        }
+        catch (Exception e) when (CopyError(e)) { _hint.Text = "Не удалось создать карьеру: " + e.Message; }
+    }
+    private void OpenCareer(string id)
+    {
+        try { var slot = _careers.Load(id); if (InspectText(slot.State.ToJsonString())) _saveStatus.Text = "Слот Godot открыт для просмотра; игровой день и матчи пока недоступны."; }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось открыть слот: " + e.Message; RefreshCareers(); }
+    }
+    private void DeleteCareer()
+    {
+        if (_selectedCareer == null) return;
+        try { if (_selectedCareer.Damaged) _careers.DeleteDamaged(_selectedCareer.Id); else _careers.Delete(_selectedCareer.Id, _selectedCareer.Revision); _saveStatus.Text = "Слот Godot удалён; оригинальные сохранения не изменены."; }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось удалить слот: " + e.Message; }
+        _selectedCareer = null; RefreshCareers();
+    }
+    private void RestoreCareer()
+    {
+        if (_selectedCareer == null) return;
+        try { _careers.RestoreDamaged(_selectedCareer.Id); _saveStatus.Text = "Предыдущая версия слота восстановлена."; }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось восстановить слот: " + e.Message; }
+        _selectedCareer = null; RefreshCareers();
+    }
     private void RefreshCopies()
     {
         foreach (Node child in _copyList.GetChildren()) { _copyList.RemoveChild(child); child.QueueFree(); }
@@ -287,6 +355,7 @@ public partial class LeagueScreen : Control
         if (_kind == ScreenKind.Career)
         {
             if (_generateSchedule != null) _generateSchedule.Disabled = _mine == null;
+            if (_createCareer != null) _createCareer.Disabled = _mine == null;
             foreach (Node child in _details.GetChildren()) { _details.RemoveChild(child); child.QueueFree(); }
             if (_mine == null) { _details.AddChild(Label("Выберите клуб — здесь появится его состав.", 13, Muted)); return; }
             var heading = new HBoxContainer(); _details.AddChild(heading); heading.AddChild(Logo(_mine, 56));
@@ -314,7 +383,7 @@ public partial class LeagueScreen : Control
                 foreach (var player in _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderBy(p => p.InFarm).ThenByDescending(p => p.Overall))
                     _details.AddChild(Label($"#{player.Number}   {player.Name} · {player.Age} лет · {player.Country}{(player.InFarm ? " · ВЛ" : "")}    {player.Position}    {player.Overall}", 12, player.InFarm ? Muted : Text));
             }
-            _hint.Text = $"Выбран клуб «{_mine.Name}» · запуск карьеры пока недоступен"; return;
+            _hint.Text = $"Выбран клуб «{_mine.Name}» · доступно создание заготовки, матчи пока недоступны"; return;
         }
         foreach (Node child in _selection.GetChildren()) { _selection.RemoveChild(child); child.QueueFree(); }
         var cards = new HBoxContainer(); _selection.AddChild(cards);
@@ -389,7 +458,7 @@ public partial class LeagueScreen : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
-        if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null) return;
+        if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible))) return;
         Closed?.Invoke(); GetViewport().SetInputAsHandled();
     }
     internal void Smoke()
@@ -415,6 +484,18 @@ public partial class LeagueScreen : Control
         if (_kind == ScreenKind.Career)
         {
             if (_generateSchedule == null || _generateSchedule.Disabled) throw new Exception("Generated calendar button unavailable");
+            if (_createCareer == null || _createCareer.Disabled) throw new Exception("Career draft button unavailable");
+            string tempCareers = Path.Combine(OS.GetUserDataDir(), "smoke-careers-" + Guid.NewGuid().ToString("N")); var previousCareers = _careers;
+            try
+            {
+                _careers = new CareerSaveRepository(tempCareers); _createCareer.EmitSignal(Button.SignalName.Pressed); _createCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _createCareerConfirm.Hide();
+                if (_careers.List().Count != 1 || _saveView == null) throw new Exception("Career draft creation failed: " + _hint.Text);
+                CloseSaveView(); var created = _careers.List()[0]; OpenCareer(created.Id); if (_saveView == null) throw new Exception("Career draft reopen failed"); CloseSaveView();
+                if (_careerSlots.FindChild("CareerDelete_" + created.Id, true, false) is not Button deleteCareer) throw new Exception("Career delete missing");
+                deleteCareer.EmitSignal(Button.SignalName.Pressed); _deleteCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _deleteCareerConfirm.Hide();
+                if (_careers.List().Count != 0) throw new Exception("Career delete failed");
+            }
+            finally { _careers = previousCareers; if (Directory.Exists(tempCareers)) Directory.Delete(tempCareers, true); RefreshCareers(); }
             var generated = BuiltInSeason.Generate(_teams);
             using (var reference = JsonDocument.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-schedule-smoke.json")))
             {
