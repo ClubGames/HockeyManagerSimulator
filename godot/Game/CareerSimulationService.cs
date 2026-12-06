@@ -15,6 +15,7 @@ public sealed class CareerSimulationService
         // Load before starting, and compare again under the repository lock when committing. If the
         // engine throws or another writer wins, no partial simulation is ever saved.
         var loaded=saves.Load(id);if(loaded.Revision!=revision)throw new InvalidOperationException("Карьера уже изменена; откройте её заново.");
+        if(loaded.State["godotMatch"]!=null)throw new InvalidOperationException("Сначала завершите или отмените текущий матч.");
         uint seed=loaded.State["godotSimulationRandom"] is JsonValue v&&v.TryGetValue<uint>(out uint n)?n:CareerSimulationKernel.NewSeed();
         var result=kernel.Apply(loaded.State,action,seed,now,args);
         var snapshot=CareerSnapshot.Create(result.State);snapshot["godotSimulationRandom"]=result.RandomState;

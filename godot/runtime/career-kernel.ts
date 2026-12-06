@@ -1,5 +1,6 @@
 // JSON-only bridge to the original game rules; Godot owns persistence and UI.
-import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach, setUserTrainingWeek, prepareUserOpponent, markUserDecision } from '../../src/game/state';
+import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach, setUserTrainingWeek, prepareUserOpponent, markUserDecision, makeUserSim, commitUserResult } from '../../src/game/state';
+import { __godotResetPressSeq } from '../../src/game/press';
 import { beginNewSeason } from '../../src/game/offseason';
 import { clearTradeCache } from '../../src/game/ai';
 import { cloneLineup, dedupeLineup, assignSpecial, autoSpecialTeams, dressedSkaters } from '../../src/game/lineupEdit';
@@ -23,10 +24,32 @@ export function apply(input: string, action: string, seed: number, now: number, 
   try {
     const maxId = (state.news ?? []).reduce((max: number, n: { id?: number }) => Math.max(max, typeof n?.id === 'number' ? n.id : 0), 0);
     clearTradeCache(); __godotSetNewsId(maxId + 1); store.set(state);
-    let userPlayed = false, message: string | undefined;
+    let userPlayed = false, message: string | undefined, match: any;
     const own = (id: unknown) => typeof id === 'string' && state.players[id]?.teamId === state.userTeamId;
     const playerId = () => { if (!own(args.id)) throw new Error('Игрок не принадлежит вашему клубу'); return args.id as string; };
     switch (action) {
+      case 'coachMatch': {
+        if(state.phase==='offseason'||!Array.isArray(args.steps)||args.steps.length>34||!Number.isInteger(args.gameId)||typeof args.commit!=='boolean') throw new Error('Недопустимое состояние матча');
+        const game=(state.schedule[state.day]??[]).find((g: any)=>g.id===args.gameId&&!g.played&&(g.home===state.userTeamId||g.away===state.userTeamId));
+        if(!game)throw new Error('Сегодняшний матч недоступен');
+        const {sim}=makeUserSim(state,game), side=game.home===state.userTeamId?0:1;
+        for(const step of args.steps) {
+          if(!step||typeof step!=='object'||sim.status==='done'||!['balanced','aggressive','trap'].includes(step.forecheck)||!['balanced','shoot','cycle'].includes(step.style)||!['normal','early','never'].includes(step.pullGoalie)||typeof step.shortBench!=='boolean'||typeof step.emptyNet!=='boolean'||typeof step.timeout!=='boolean'||typeof step.swapGoalie!=='boolean')throw new Error('Недопустимое решение на скамейке');
+          sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});
+          sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
+          if(step.timeout && !sim.useTeamTimeout(side,sim.sec))throw new Error('Тайм-аут уже использован');
+          if(step.swapGoalie){const L=cloneLineup(sim.team(side).lineup);if(!L.backupG || !state.players[L.backupG] || isUnavailable(state.players[L.backupG],state.phase))throw new Error('Запасной вратарь недоступен');const old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
+          if(sim.status==='so'){
+            const candidates=sim.shootoutCandidates(side),selected=step.shooters??[];
+            if(!Array.isArray(selected)||selected.length>3||new Set(selected).size!==selected.length||selected.some((id: string)=>!candidates.includes(id)))throw new Error('Недопустимые исполнители буллитов');
+            const order=[...selected];for(const id of candidates)if(order.length<3&&!order.includes(id))order.push(id);sim.soOrder[side]=order;
+            sim.simShootout();
+          } else if(sim.status==='ot') sim.simOT(); else sim.simPeriod();
+        }
+        match={gameId:game.id,home:game.home,away:game.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};
+        if(args.commit){if(sim.status!=='done')throw new Error('Матч ещё не завершён');__godotResetPressSeq();commitUserResult(game.id,sim.result());userPlayed=true;message='Матч и игровой день сохранены.';}
+        break;
+      }
       case 'day': userPlayed = simulateDay(true); break;
       case 'nextSeason': store.update(s => beginNewSeason(s)); break;
       case 'lineupSlot': {
@@ -136,6 +159,6 @@ export function apply(input: string, action: string, seed: number, now: number, 
       default: throw new Error('Неизвестное действие карьеры');
     }
     const result = store.get();
-    return JSON.stringify({ state: result, randomState: rng, userPlayed, ...(message === undefined ? {} : { message }) });
+    return JSON.stringify({ state: result, randomState: rng, userPlayed, ...(message === undefined ? {} : { message }), ...(match === undefined ? {} : { match }) });
   } finally { store.set(null); clearTradeCache(); Math.random = random; Date.now = time; }
 }

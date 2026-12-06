@@ -1,8 +1,9 @@
+import vm from 'node:vm';import assert from 'node:assert/strict';
 import {build} from 'esbuild';import {spawnSync} from 'node:child_process';import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {pathToFileURL} from 'node:url';
 const dir=mkdtempSync(join(tmpdir(),'hms-simulation-'));
 try{
- const file=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state';export * as off from './src/game/offseason';export * as edit from './src/game/lineupEdit';export {clearTradeCache} from './src/game/ai';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'news-id',setup(b){b.onLoad({filter:/[\\/]src[\\/]game[\\/]state\.ts$/},args=>({loader:'ts',contents:readFileSync(args.path,'utf8')+'\nexport function __godotSetNewsId(id: number) { newsId = id; }\n'}));}}]});
- const {game,off,edit,clearTradeCache}=await import(pathToFileURL(file));const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));const chosen=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.teams=chosen;roster.gamesPerTeam=8;delete roster.calendarEvents;const state=game.createGameState(roster,chosen[0].id);state.preseason.done=true;const first=state.schedule.findIndex(day=>day.length>0);state.day=first;
+ const file=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state';export * as off from './src/game/offseason';export * as edit from './src/game/lineupEdit';export {__godotResetPressSeq} from './src/game/press';export {clearTradeCache} from './src/game/ai';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'news-id',setup(b){b.onLoad({filter:/[\\/]src[\\/]game[\\/]press\.ts$/},args=>({loader:'ts',contents:readFileSync(args.path,'utf8')+'\nexport function __godotResetPressSeq() { pressSeq = 1; }\n'}));b.onLoad({filter:/[\\/]src[\\/]game[\\/]state\.ts$/},args=>({loader:'ts',contents:readFileSync(args.path,'utf8')+'\nexport function __godotSetNewsId(id: number) { newsId = id; }\n'}));}}]});
+ const {game,off,edit,clearTradeCache,__godotResetPressSeq}=await import(pathToFileURL(file));const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));const chosen=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.teams=chosen;roster.gamesPerTeam=8;delete roster.calendarEvents;const state=game.createGameState(roster,chosen[0].id);state.preseason.done=true;const first=state.schedule.findIndex(day=>day.length>0);state.day=first;
  const cases=[];for(let v=0;v<3;v++){
   const input=structuredClone(state);if(v===1){input.userTeamId=chosen[2].id;input.preseason.done=false;}if(v===2){input.day=0;input.news=[];}
   let x=(v*1151+427)>>>0;const old=Math.random,now=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;let output;
@@ -144,5 +145,55 @@ try{
  } finally {Math.random=savedRandom;Date.now=savedClock;clearTradeCache();}
  console.log(`Managed career: ${steps.length} persisted steps, ${pressCount} press answers, ${roomCount} room decisions.`);
  cases.push({input:managedInput,action:'managedCycle',steps,seed:393939,now:1700000000000,expected:managedExpected});
+ // Independently drive the original GameSim, comparing every intermission and the committed day.
+ const matchInput=structuredClone(initial);matchInput.day=matchInput.schedule.findIndex(d=>d.some(g=>g.home===matchInput.userTeamId||g.away===matchInput.userTeamId));
+ const fixtureGame=matchInput.schedule[matchInput.day].find(g=>g.home===matchInput.userTeamId||g.away===matchInput.userTeamId);
+ const matchSteps=[];let finalMatch;
+ const basic={forecheck:'balanced',style:'balanced',pullGoalie:'normal',shortBench:false,emptyNet:false,timeout:false,swapGoalie:false,shooters:[]};
+ function matchReference(steps,commit,initialSeed=462971,base=matchInput){
+  let rng=initialSeed;const random=Math.random,clock=Date.now;Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296};Date.now=()=>1700000000000;
+  try{
+   clearTradeCache();const s=structuredClone(base);game.__godotSetNewsId(Math.max(0,...s.news.map(n=>n.id))+1);game.store.set(s);
+   const g=s.schedule[s.day].find(g=>g.id===fixtureGame.id),sim=game.makeUserSim(s,g).sim,side=g.home===s.userTeamId?0:1;
+   for(const step of steps){
+    sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
+    if(step.timeout)sim.useTeamTimeout(side,sim.sec);
+    if(step.swapGoalie){const L=edit.cloneLineup(sim.team(side).lineup),old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
+    if(sim.status==='so'){const order=[...step.shooters];for(const id of sim.shootoutCandidates(side))if(order.length<3&&!order.includes(id))order.push(id);sim.soOrder[side]=order;sim.simShootout();}
+    else if(sim.status==='ot')sim.simOT();else sim.simPeriod();
+   }
+   const match={gameId:g.id,home:g.home,away:g.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};
+   const copied=structuredClone(match);if(commit){__godotResetPressSeq();game.commitUserResult(g.id,sim.result());}
+   const out={state:game.store.get(),randomState:rng,userPlayed:commit,...(commit?{message:'Матч и игровой день сохранены.'}:{}),match:copied};game.store.set(null);return out;
+  }finally{Math.random=random;Date.now=clock;clearTradeCache();}
+ }
+ for(let i=0;i<34;i++){
+  const preview=matchReference(matchSteps,false);cases.push({input:matchInput,action:'coachMatch',args:{gameId:fixtureGame.id,steps:structuredClone(matchSteps),commit:false},seed:462971,now:1700000000000,expected:preview});
+  if(preview.match.status==='done'){finalMatch=matchReference(matchSteps,true);break;}
+  const step={...basic,forecheck:i===1?'trap':'aggressive',style:i===1?'cycle':'shoot',shortBench:i===2,timeout:i===1,swapGoalie:i===1&&!!preview.match.backup,shooters:preview.match.status==='so'?preview.match.shootoutCandidates.slice(0,3):[]};matchSteps.push(step);
+ }
+ if(!finalMatch)throw Error('Coached match did not end');
+ cases.push({input:matchInput,action:'coachMatch',args:{gameId:fixtureGame.id,steps:matchSteps,commit:true},seed:462971,now:1700000000000,expected:finalMatch,matchSession:true});
+ // Cover both regular-season shootouts and playoff overtime, including home bench.
+ for(const playoff of [false,true]){
+  const base=structuredClone(matchInput);const g=base.schedule[base.day].find(g=>g.id===fixtureGame.id);base.userTeamId=g.home;if(playoff)g.kind='playoff';
+  let found=false;
+  for(let seed=1;seed<=180&&!found;seed++){
+   const decisions=[{...basic},{...basic},{...basic}];let r=matchReference(decisions,false,seed,base);
+   if(r.match.status!=='ot')continue;
+   decisions.push({...basic});r=matchReference(decisions,false,seed,base);
+   if(!playoff&&r.match.status!=='so')continue;
+   if(!playoff){decisions.push({...basic,shooters:r.match.shootoutCandidates.slice(0,3).reverse()});r=matchReference(decisions,false,seed,base);if(r.match.status!=='done')throw Error('Shootout did not finish');}
+   cases.push({input:base,action:'coachMatch',args:{gameId:g.id,steps:decisions,commit:false},seed,now:1700000000000,expected:r});found=true;
+  }
+  if(!found)throw Error('Unable to construct overtime/shootout fixture');
+ }
+ console.log(`Coached match: ${matchSteps.length} independently replayed blocks, tactics, timeout, goalie change and final day.`);
+ const context=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/career-kernel.js','utf8'),context);
+ for(const c of cases.filter(c=>c.action==='coachMatch')){
+  const got=JSON.parse(context.HockeyCareerKernel.apply(JSON.stringify(c.input),c.action,c.seed,c.now,JSON.stringify(c.args)));
+  assert.deepStrictEqual(got,JSON.parse(JSON.stringify(c.expected)),'Coached match differs from original');
+ }
+
  const path=join(dir,'fixture.json');writeFileSync(path,JSON.stringify(cases));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/career-simulation/CareerSimulation.csproj','--',path],{stdio:'inherit',timeout:600000});if(p.error)throw p.error;process.exitCode=p.status??1;
 }finally{rmSync(dir,{recursive:true,force:true});}

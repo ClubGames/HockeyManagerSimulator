@@ -6185,6 +6185,9 @@ var HockeyCareerKernel = (() => {
     return `\u041F\u0440\u0435\u0441\u0441-\u043A\u043E\u043D\u0444\u0435\u0440\u0435\u043D\u0446\u0438\u044F (${pc.title ?? pc.topic}): \xAB${o.text}\xBB${parts.length ? " \u2014 \u0438\u0442\u043E\u0433: " + parts.join(", ") : ""}`;
   }
   var fanGateMult = (fans = 60) => 0.88 + clamp(fans, 0, 100) * 2e-3;
+  function __godotResetPressSeq() {
+    pressSeq = 1;
+  }
 
   // src/game/cap.ts
   var CAP_GRACE_DAYS = 7;
@@ -8727,6 +8730,15 @@ var HockeyCareerKernel = (() => {
     const s = state.players[own.starterG], b = L.starterG ? state.players[L.starterG] : null;
     if (s && b) addNews(state, "info", `\u0420\u043E\u0442\u0430\u0446\u0438\u044F \u0432\u0440\u0430\u0442\u0430\u0440\u0435\u0439: ${s.name} \u0443\u0441\u0442\u0430\u043B (\u0441\u0432\u0435\u0436\u0435\u0441\u0442\u044C ${goalieFreshness(s)}%) \u2014 \u0432 \u0432\u043E\u0440\u043E\u0442\u0430\u0445 ${b.name}.`, U);
   }
+  function makeUserSim(state, g) {
+    const preparation = { ...state, teams: { ...state.teams, [g.home]: { ...state.teams[g.home] }, [g.away]: { ...state.teams[g.away] } } };
+    const home = prepareLineup(preparation, g.home);
+    const away = prepareLineup(preparation, g.away);
+    const derby = getDerby(state.teams[g.home], state.teams[g.away]);
+    const sim = new GameSim(buildSimTeam(state, g.home, home), buildSimTeam(state, g.away, away), state.players, g.kind === "playoff", derby);
+    sim.userSide = g.home === state.userTeamId ? 0 : g.away === state.userTeamId ? 1 : null;
+    return { sim, home, away };
+  }
   function applyRecord(t, gf, ga, beyond, so, win) {
     const r = t.record;
     r.gp++;
@@ -9258,6 +9270,17 @@ var HockeyCareerKernel = (() => {
       }
     });
     return result;
+  }
+  function commitUserResult(gameId, result, uniforms) {
+    store.update((state) => {
+      const g = (state.schedule[state.day] ?? []).find((x) => x.id === gameId);
+      if (!g || g.played) return;
+      if (uniforms) g.uniforms = uniforms;
+      commitResult(state, g, result);
+      for (const o of state.schedule[state.day]) if (!o.played) commitResult(state, o, runGame(state, o));
+      state.day += 1;
+      postDay(state);
+    });
   }
   function computeAwards(state) {
     const P = state.players;
@@ -10199,13 +10222,53 @@ var HockeyCareerKernel = (() => {
       clearTradeCache();
       __godotSetNewsId(maxId + 1);
       store.set(state);
-      let userPlayed = false, message;
+      let userPlayed = false, message, match;
       const own = (id) => typeof id === "string" && state.players[id]?.teamId === state.userTeamId;
       const playerId = () => {
         if (!own(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u043D\u0430\u0434\u043B\u0435\u0436\u0438\u0442 \u0432\u0430\u0448\u0435\u043C\u0443 \u043A\u043B\u0443\u0431\u0443");
         return args.id;
       };
       switch (action) {
+        case "coachMatch": {
+          if (state.phase === "offseason" || !Array.isArray(args.steps) || args.steps.length > 34 || !Number.isInteger(args.gameId) || typeof args.commit !== "boolean") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u043C\u0430\u0442\u0447\u0430");
+          const game = (state.schedule[state.day] ?? []).find((g) => g.id === args.gameId && !g.played && (g.home === state.userTeamId || g.away === state.userTeamId));
+          if (!game) throw new Error("\u0421\u0435\u0433\u043E\u0434\u043D\u044F\u0448\u043D\u0438\u0439 \u043C\u0430\u0442\u0447 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+          const { sim } = makeUserSim(state, game), side = game.home === state.userTeamId ? 0 : 1;
+          for (const step of args.steps) {
+            if (!step || typeof step !== "object" || sim.status === "done" || !["balanced", "aggressive", "trap"].includes(step.forecheck) || !["balanced", "shoot", "cycle"].includes(step.style) || !["normal", "early", "never"].includes(step.pullGoalie) || typeof step.shortBench !== "boolean" || typeof step.emptyNet !== "boolean" || typeof step.timeout !== "boolean" || typeof step.swapGoalie !== "boolean") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u043D\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0435");
+            sim.setTactics(side, { forecheck: step.forecheck, style: step.style, pullGoalie: step.pullGoalie });
+            sim.setShortBench(side, step.shortBench);
+            sim.setForceEmptyNet(side, step.emptyNet);
+            if (step.timeout && !sim.useTeamTimeout(side, sim.sec)) throw new Error("\u0422\u0430\u0439\u043C-\u0430\u0443\u0442 \u0443\u0436\u0435 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D");
+            if (step.swapGoalie) {
+              const L = cloneLineup(sim.team(side).lineup);
+              if (!L.backupG || !state.players[L.backupG] || isUnavailable(state.players[L.backupG], state.phase)) throw new Error("\u0417\u0430\u043F\u0430\u0441\u043D\u043E\u0439 \u0432\u0440\u0430\u0442\u0430\u0440\u044C \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+              const old = L.starterG;
+              L.starterG = L.backupG;
+              L.backupG = old;
+              sim.setLineup(side, L);
+              sim.setGoalie(side, L.starterG);
+            }
+            if (sim.status === "so") {
+              const candidates = sim.shootoutCandidates(side), selected = step.shooters ?? [];
+              if (!Array.isArray(selected) || selected.length > 3 || new Set(selected).size !== selected.length || selected.some((id) => !candidates.includes(id))) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0438\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u0438 \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432");
+              const order = [...selected];
+              for (const id of candidates) if (order.length < 3 && !order.includes(id)) order.push(id);
+              sim.soOrder[side] = order;
+              sim.simShootout();
+            } else if (sim.status === "ot") sim.simOT();
+            else sim.simPeriod();
+          }
+          match = { gameId: game.id, home: game.home, away: game.away, period: sim.period, status: sim.status, score: sim.score, shots: sim.shots, stats: sim.stats, periodScores: sim.periodScores, goalie: sim.goalies[side], backup: sim.team(side).lineup.backupG, timeoutUsed: sim.timeoutUsed[side], tactics: sim.tactics[side], shortBench: sim.shortBench[side], emptyNet: sim.forceEmptyNet[side], shootoutCandidates: sim.status === "so" ? sim.shootoutCandidates(side) : [], events: sim.events.filter((e) => ["goal", "penalty", "so_goal", "so_miss", "period_start", "period_end", "info"].includes(e.type)).slice(-60) };
+          if (args.commit) {
+            if (sim.status !== "done") throw new Error("\u041C\u0430\u0442\u0447 \u0435\u0449\u0451 \u043D\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
+            __godotResetPressSeq();
+            commitUserResult(game.id, sim.result());
+            userPlayed = true;
+            message = "\u041C\u0430\u0442\u0447 \u0438 \u0438\u0433\u0440\u043E\u0432\u043E\u0439 \u0434\u0435\u043D\u044C \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.";
+          }
+          break;
+        }
         case "day":
           userPlayed = simulateDay(true);
           break;
@@ -10440,7 +10503,7 @@ var HockeyCareerKernel = (() => {
           throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043A\u0430\u0440\u044C\u0435\u0440\u044B");
       }
       const result = store.get();
-      return JSON.stringify({ state: result, randomState: rng, userPlayed, ...message === void 0 ? {} : { message } });
+      return JSON.stringify({ state: result, randomState: rng, userPlayed, ...message === void 0 ? {} : { message }, ...match === void 0 ? {} : { match } });
     } finally {
       store.set(null);
       clearTradeCache();

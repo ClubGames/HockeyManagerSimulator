@@ -109,6 +109,7 @@ public partial class LegacyStandingsPreview : Control
                 foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
                 page.AddChild(Label("Быстрая симуляция остановится при новой важной задаче; уже ожидающие решения проверьте во входящих заранее.", 11, Muted));
             }
+            var matchPanel = new CareerMatchPanel(_state); page.AddChild(matchPanel); matchPanel.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
             int pending=0; foreach(string key in new[]{"roomEvents","offers","rfaOffers"}) if(_state.TryGetProperty(key,out var list) && list.ValueKind==JsonValueKind.Array)pending+=list.GetArrayLength();
             if(_state.TryGetProperty("press",out var currentPress)&&currentPress.ValueKind==JsonValueKind.Object)pending++;
             if(pending>0)page.AddChild(Label($"Ожидают решения: {pending} · откройте вкладку «Входящие».",13,Accent,true));

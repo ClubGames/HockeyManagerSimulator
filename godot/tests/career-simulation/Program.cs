@@ -49,7 +49,27 @@ foreach(var item in fixtures)
     if(!JsonNode.DeepEquals(input,before))throw new Exception("Input mutated");
     var output=new JsonObject{["state"]=actual.State,["randomState"]=actual.RandomState,["userPlayed"]=actual.UserPlayed};
     if(actual.Message!=null)output["message"]=actual.Message;
+    if(actual.Match!=null)output["match"]=actual.Match.DeepClone();
     if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));
+    if(c["matchSession"]?.GetValue<bool>()==true)
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"hms-match-"+Guid.NewGuid().ToString("N"));
+        try {
+            string source=File.ReadAllText("godot/assets/runtime/career-kernel.js");var repo=new CareerSaveRepository(dir);var start=(JsonObject)input.DeepClone();start["godotSimulationRandom"]=seed;
+            var slot=repo.Create(start);var session=new CareerMatchSession(repo,kernel,source);long id=c["args"]!["gameId"]!.GetValue<long>();
+            slot=session.Start(slot.Id,slot.Revision,id,now);var initialRevision=slot.Revision;
+            try { new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,"day",now);throw new Exception("Concurrent day accepted"); } catch(InvalidOperationException) {}
+            foreach(var command in c["args"]!["steps"]!.AsArray()) { slot=session.Advance(slot.Id,slot.Revision,command!.AsObject());slot=repo.Load(slot.Id);session=new CareerMatchSession(repo,new CareerSimulationKernel(source,TimeSpan.FromMinutes(5)),source); }
+            try {session.Commit(slot.Id,initialRevision);throw new Exception("Stale commit accepted");}catch(InvalidOperationException){}
+            var complete=session.Commit(slot.Id,slot.Revision);var wanted=CareerSnapshot.Create(actual.State);wanted["godotSimulationRandom"]=actual.RandomState;
+            if(!JsonNode.DeepEquals(complete.State,wanted))throw new Exception("Coach match commit differs: "+Diff(complete.State,wanted,"$"));
+            try { session.Commit(slot.Id,slot.Revision);throw new Exception("Duplicate commit accepted"); } catch(InvalidOperationException) {}
+            var another=repo.Create(start);another=session.Start(another.Id,another.Revision,id,now);another=session.Advance(another.Id,another.Revision,c["args"]!["steps"]![0]!.AsObject());
+            var consumed=another.State["godotMatch"]!["randomAfter"]!.GetValue<uint>();another=session.Cancel(another.Id,another.Revision);
+            if(another.State["godotMatch"]!=null||another.State["godotSimulationRandom"]!.GetValue<uint>()!=consumed||another.State["day"]!.GetValue<int>()!=input["day"]!.GetValue<int>())throw new Exception("Match cancellation lost RNG or advanced the day");
+            Console.WriteLine("Coached match journal, reload each block, stale/duplicate commit, cancellation and RNG passed.");
+        } finally {if(Directory.Exists(dir))Directory.Delete(dir,true);}
+    }
     if(c["rejected"]?.GetValue<bool>()==true)
     {
         string dir=Path.Combine(Path.GetTempPath(),"hms-management-"+Guid.NewGuid().ToString("N"));

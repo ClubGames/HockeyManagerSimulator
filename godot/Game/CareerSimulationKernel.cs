@@ -14,7 +14,7 @@ public sealed class CareerSimulationKernel
     private readonly Engine engine;
     private readonly object gate=new();
     private bool invalid;
-    public sealed record Result(JsonObject State,uint RandomState,bool UserPlayed,string? Message=null);
+    public sealed record Result(JsonObject State,uint RandomState,bool UserPlayed,string? Message=null,JsonObject? Match=null);
     public CareerSimulationKernel(string source,TimeSpan? timeout=null)
     {
         if(string.IsNullOrWhiteSpace(source))throw new ArgumentException("Career simulation script is missing",nameof(source));
@@ -34,7 +34,7 @@ public sealed class CareerSimulationKernel
                 string text=engine.Evaluate("HockeyCareerKernel.apply(__hmsInput, __hmsAction, __hmsSeed, __hmsNow, __hmsArgs)").AsString();
                 var output=JsonNode.Parse(text) as JsonObject??throw new FormatException("Invalid simulation result");
                 var updated=output["state"] as JsonObject??throw new FormatException("Missing simulation state");output.Remove("state");
-                uint seed=output["randomState"]!.GetValue<uint>();bool played=output["userPlayed"]!.GetValue<bool>();return new Result(updated,seed,played,output["message"]?.GetValue<string>());
+                uint seed=output["randomState"]!.GetValue<uint>();bool played=output["userPlayed"]!.GetValue<bool>();return new Result(updated,seed,played,output["message"]?.GetValue<string>(),output["match"] as JsonObject);
             }
             catch { invalid=true; throw; }
         }

@@ -211,8 +211,23 @@ public partial class LeagueScreen : Control
             try
             {
                 _careerKernel ??= new CareerSimulationKernel(source);
-                var service = new CareerSimulationService(repository, _careerKernel);
-                step = service.Advance(slot.Id, slot.Revision, action, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), args);
+                if (action.StartsWith("match", StringComparison.Ordinal))
+                {
+                    var match = new CareerMatchSession(repository, _careerKernel, source);
+                    var saved = action switch {
+                        "matchStart" => match.Start(slot.Id,slot.Revision,args["gameId"]!.GetValue<long>(),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
+                        "matchAdvance" => match.Advance(slot.Id,slot.Revision,args),
+                        "matchCommit" => match.Commit(slot.Id,slot.Revision),
+                        "matchCancel" => match.Cancel(slot.Id,slot.Revision),
+                        _ => throw new InvalidOperationException("Неизвестная команда матча.")
+                    };
+                    step = new CareerSimulationService.Step(saved, action == "matchCommit", action == "matchCommit" ? "Матч и игровой день сохранены." : action == "matchCancel" ? "Матч отменён; сыгранные периоды не учтены." : "Ход матча сохранён.");
+                }
+                else
+                {
+                    var service = new CareerSimulationService(repository, _careerKernel);
+                    step = service.Advance(slot.Id, slot.Revision, action, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), args);
+                }
             }
             catch (Exception e) { _careerKernel = null; error = e.Message; }
             Callable.From(() =>
@@ -565,6 +580,22 @@ public partial class LeagueScreen : Control
             if(!_careerBusy)throw new Exception("Lineup edit did not start");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             var afterLineup=_careers.Load(active.Id);if(afterLineup.State["teams"]![afterLineup.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![0]![0]!.GetValue<string>()!=chosen || _saveView?.CurrentPage!="lineup")throw new Exception("Lineup edit not saved");
             CloseSaveView(); OpenCareer(active.Id);if(_careers.Load(active.Id).Revision!=afterLineup.Revision)throw new Exception("Decisions did not reopen");CloseSaveView();
+            // Play an actual user game through the period controls; reopen between blocks.
+            var matchSlot=_careers.Load(active.Id);string user=matchSlot.State["userTeamId"]!.GetValue<string>();
+            int matchDay=Enumerable.Range(matchSlot.State["day"]!.GetValue<int>(),matchSlot.State["schedule"]!.AsArray().Count-matchSlot.State["day"]!.GetValue<int>()).First(i=>matchSlot.State["schedule"]![i]!.AsArray().Any(g=>g!["played"]!.GetValue<bool>()==false&&(g["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)));
+            matchSlot.State["day"]=matchDay;matchSlot.State["press"]=null;matchSlot=_careers.Save(matchSlot.Id,matchSlot.Revision,matchSlot.State);OpenCareer(matchSlot.Id);
+            if(_saveView?.FindChild("CareerMatchStart",true,false) is not Godot.Button startMatch)throw new Exception("Coach match start missing");startMatch.EmitSignal(Godot.Button.SignalName.Pressed);
+            while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            for(int block=0;block<34;block++)
+            {
+                matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]==null)throw new Exception("Match journal missing");
+                CloseSaveView();OpenCareer(matchSlot.Id);
+                if(_saveView?.FindChild("CareerMatchCommit",true,false) is Godot.Button finish){finish.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);break;}
+                if(_saveView?.FindChild("CareerMatchAdvance",true,false) is not Godot.Button next)throw new Exception("Period control missing");next.EmitSignal(Godot.Button.SignalName.Pressed);
+                while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            }
+            matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!=null||matchSlot.State["day"]!.GetValue<int>()!=matchDay+1)throw new Exception("Coached match was not committed");CloseSaveView();
+            GD.Print("Career coaching match UI and reload passed");
             GD.Print("Career UI match-day, decisions and lineup smoke passed");
         }
         finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); RefreshCareers(); }
