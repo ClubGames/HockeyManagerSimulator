@@ -46,6 +46,18 @@ jobs:
           "$GODOT" --headless --editor --path godot --import
           dotnet build godot/HockeyManagerSimulator.csproj
           "$GODOT" --headless --path godot -- --menu-smoke
+      - name: Capture real layouts for review
+        if: matrix.platform == 'windows'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          mkdir -p "$RUNNER_TEMP/layout-captures"
+          HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x1200x24' "$GODOT" --rendering-method gl_compatibility --path godot -- --layout-capture
+          test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 30
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'windows'
+        with:
+          name: godot-layout-captures
+          path: ${{ runner.temp }}/layout-captures/*.png
       - name: Export Windows preview
         if: matrix.platform == 'windows'
         run: |

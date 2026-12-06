@@ -98,6 +98,7 @@ void fragment() {
         FadeNavigation();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
+        if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--layout-capture")) RunLayoutCapture();
     }
 
     private static Label Label(string text, Color color, int size, Font? font = null)
@@ -342,6 +343,39 @@ void fragment() {
         CloseScreen();
         GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
+    // Render real viewport screenshots for visual review in CI (not used by the release).
+    private async void RunLayoutCapture()
+    {
+        try
+        {
+            string output = OS.GetEnvironment("HMS_LAYOUT_OUTPUT");
+            if (string.IsNullOrEmpty(output)) throw new Exception("HMS_LAYOUT_OUTPUT is required");
+            System.IO.Directory.CreateDirectory(output);
+            async System.Threading.Tasks.Task Wait() { await ToSignal(GetTree().CreateTimer(.35), SceneTreeTimer.SignalName.Timeout); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); }
+            async System.Threading.Tasks.Task Capture(string name)
+            {
+                await Wait(); var image = GetViewport().GetTexture().GetImage();
+                if (image == null || image.IsEmpty() || image.SavePng(System.IO.Path.Combine(output, name + ".png")) != Error.Ok) throw new Exception("Screenshot failed: " + name);
+            }
+            foreach (var viewport in new[] { new Vector2I(1366,768), new Vector2I(844,390), new Vector2I(390,844) })
+            {
+                DisplayServer.WindowSetSize(viewport); await Wait(); string suffix = $"{viewport.X}x{viewport.Y}";
+                SetLevel(false); await Capture("menu_" + suffix);
+                SetLevel(true); await Capture("play_" + suffix);
+                OpenSettings(); await Capture("settings_" + suffix); CloseSettings();
+                OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix); CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Career);
+                if (_screen is not LeagueScreen career) throw new Exception("Career missing");
+                await Capture("career_" + suffix);
+                if (!career.ShowCareerFixtureForSmoke()) throw new Exception("Career fixture missing");
+                foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup" }) { career.SetSavePageForSmoke(page); await Capture(page + "_" + suffix); }
+                CloseScreen();
+            }
+            GD.Print("Layout captures complete: " + output); GetTree().Quit(0);
+        }
+        catch (Exception e) { GD.PushError("Layout capture failed: " + e); GetTree().Quit(1); }
+    }
+
     private void RunSmoke()
     {
         try
