@@ -88,3 +88,30 @@ jobs:
           path: HockeyManagerGodotPreview-*
           if-no-files-found: error
           retention-days: 30
+
+  publish-preview:
+    name: Publish isolated prerelease
+    needs: export
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish preview]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: godot-preview-*
+          merge-multiple: true
+          path: preview
+      - name: Verify files and publish separate prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: godot-preview-${{ github.run_id }}
+          TARGET: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          cd preview
+          test -s HockeyManagerGodotPreview-Windows.zip
+          test -s HockeyManagerGodotPreview-Android-arm64.apk
+          sha256sum HockeyManagerGodotPreview-* > SHA256SUMS.txt
+          gh release create "$TAG" --target "$TARGET" --prerelease --title "Godot preview $TAG" --notes 'Experimental, incomplete Godot migration: menu and read-only settings preview only, not a playable game. Windows ZIP must be extracted. Android arm64 APK uses a distinct package ID and a temporary debug signing key; a future build signed with another key cannot update it in place. No device testing or visual parity is claimed. The original app release is unchanged.' HockeyManagerGodotPreview-Windows.zip HockeyManagerGodotPreview-Android-arm64.apk SHA256SUMS.txt
