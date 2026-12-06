@@ -1,5 +1,5 @@
 // JSON-only bridge to the original game rules; Godot owns persistence and UI.
-import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach } from '../../src/game/state';
+import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach, setUserTrainingWeek, prepareUserOpponent, markUserDecision } from '../../src/game/state';
 import { beginNewSeason } from '../../src/game/offseason';
 import { clearTradeCache } from '../../src/game/ai';
 import { cloneLineup, dedupeLineup, assignSpecial, autoSpecialTeams, dressedSkaters } from '../../src/game/lineupEdit';
@@ -7,6 +7,7 @@ import { countLineupLegionnaires, teamForeignLimit } from '../../src/game/legion
 import { isU20ForwardLimiter, isU20DefenseLimiter } from '../../src/game/dynasty';
 import { isUnavailable } from '../../src/game/medical';
 import { getCapSummary } from '../../src/game/cap';
+import { nextUserGame } from '../../src/game/schedule';
 import type { Lineup } from '../../src/types';
 
 type Args = Record<string, any>;
@@ -102,6 +103,9 @@ export function apply(input: string, action: string, seed: number, now: number, 
         if (p.age > 23 || !['balanced','sniper','playmaker','twoway','intensive','goalie_reflex','goalie_pos'].includes(args.plan) || (p.position === 'G' ? ['sniper','playmaker','twoway'].includes(args.plan) : ['goalie_reflex','goalie_pos'].includes(args.plan))) throw new Error('Недопустимый план развития');
         setTrainingPlan(id,args.plan); message = 'План развития обновлён.'; break;
       }
+      case 'week': if(args.days!==null && (!Array.isArray(args.days)||args.days.length!==7||args.days.some((d: string)=>!['balanced','attack','defense','special','recovery','chemistry','skills'].includes(d))))throw new Error('Недопустимое расписание тренировок');message=setUserTrainingWeek(args.days)??(args.days?'Недельный цикл сохранён.':'Недельный цикл выключен.');break;
+      case 'prepare': {const game=nextUserGame(state,state.userTeamId);if(!game||game.id!==args.id||!['balance','pressure','control','safe'].includes(args.plan))throw new Error('Ближайший матч или план недоступны');message=prepareUserOpponent(game.id,args.plan)??'План подготовки к сопернику сохранён.';break;}
+      case 'checkpoint': message=markUserDecision()??'Решение отмечено.';break;
       case 'trainingAuto': autoAssignYouthPlans(); message = 'Планы молодых игроков подобраны автоматически.'; break;
       case 'farm': message = sendToVhlOrWaivers(playerId()) ?? 'Решение по фарм-клубу принято.'; break;
       case 'recall': message = recallFromVhl(playerId()) ?? 'Игрок вызван из фарм-клуба.'; break;

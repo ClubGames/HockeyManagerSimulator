@@ -18,6 +18,10 @@ try{
   ['tactics',{forecheck:'aggressive',style:'cycle',pullGoalie:'early'},a=>{game.setUserTactics(a);return 'Тактика обновлена.'}],
   ['focus',{focus:'attack'},a=>game.setUserTeamFocus(a.focus)??'План подготовки обновлён.'],
   ['training',{id:youth.id,plan:'sniper'},a=>{game.setTrainingPlan(a.id,a.plan);return 'План развития обновлён.'}],
+  ['week',{days:['recovery','attack','attack','special','skills','chemistry','balanced']},a=>game.setUserTrainingWeek(a.days)??'Недельный цикл сохранён.'],
+  ['week',{days:null},a=>game.setUserTrainingWeek(a.days)??'Недельный цикл выключен.'],
+  ['prepare',{id:state.schedule.flat().find(g=>!g.played&&(g.home===state.userTeamId||g.away===state.userTeamId)).id,plan:'pressure'},a=>game.prepareUserOpponent(a.id,a.plan)??'План подготовки к сопернику сохранён.'],
+  ['checkpoint',{},()=>game.markUserDecision()??'Решение отмечено.'],
   ['trainingAuto',{},()=>{game.autoAssignYouthPlans();return 'Планы молодых игроков подобраны автоматически.'}],
   ['farm',{id:skater.id},a=>game.sendToVhlOrWaivers(a.id)??'Решение по фарм-клубу принято.'],
   ['recall',{id:farm.id},a=>game.recallFromVhl(a.id)??'Игрок вызван из фарм-клуба.'],
@@ -121,6 +125,11 @@ try{
   const U=game.store.get().teams[game.store.get().userTeamId],id=U.lineup.F[1][0];
   step('lineupSlot',{slot:'F',row:0,col:0,id},()=>{const s=game.store.get(),before=s.teams[s.userTeamId].lineup,L=edit.cloneLineup(before),cur=L.F[0][0];for(const group of [L.F,L.D])for(const line of group)for(let i=0;i<line.length;i++)if(line[i]===id)line[i]=cur;for(const k of ['starterG','backupG','u20F','u20D'])if(L[k]===id)L[k]=cur;L.F[0][0]=id;edit.dedupeLineup(L,before);game.setUserLineup(L);});
   step('tactics',{forecheck:'trap',style:'shoot',pullGoalie:'normal'},()=>game.setUserTactics({forecheck:'trap',style:'shoot',pullGoalie:'normal'}));
+  step('week',{days:['recovery','attack','attack','special','skills','chemistry','balanced']},()=>game.setUserTrainingWeek(['recovery','attack','attack','special','skills','chemistry','balanced']));
+  const next=game.store.get().schedule.flat().find(g=>!g.played&&(g.home===game.store.get().userTeamId||g.away===game.store.get().userTeamId));
+  step('prepare',{id:next.id,plan:'pressure'},()=>game.prepareUserOpponent(next.id,'pressure'));
+  step('checkpoint',{},()=>game.markUserDecision());
+  step('specialAuto',{kind:'all'},()=>{const s=game.store.get(),L=edit.cloneLineup(s.teams[s.userTeamId].lineup);edit.autoSpecialTeams(L,s.players);game.setUserLineup(L);});
   let days=0;
   while(game.store.get().phase!=='offseason'&&days++<100){
    while(game.store.get().press){const opt=game.store.get().press.options[0].id;step('press',{option:opt},()=>game.answerPress(opt));pressCount++;}

@@ -535,6 +535,8 @@ public partial class LeagueScreen : Control
             if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Godot.Button) throw new Exception("Career did not reopen after simulation");
             _saveView!.SetPage("manage");
             if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
+            if (_saveView.FindChild("ContractPlayer",true,false) is not OptionButton contractPlayer || _saveView.FindChild("ContractSalary",true,false) is not SpinBox contractSalary || contractPlayer.ItemCount<2) throw new Exception("Contract form missing");
+            contractPlayer.Select(1);string targetId=contractPlayer.GetItemMetadata(1).AsString();contractSalary.Value=42.5;
             auto.EmitSignal(Godot.Button.SignalName.Pressed);
             var confirmation = management.GetChildren().OfType<ConfirmationDialog>().FirstOrDefault(d => d.DialogText.Contains("текущие звенья"));
             if (confirmation == null) throw new Exception("Lineup confirmation missing"); confirmation.EmitSignal(AcceptDialog.SignalName.Confirmed);
@@ -542,6 +544,7 @@ public partial class LeagueScreen : Control
             while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
             var managed = _careers.Load(active.Id);
             if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
+            if(_saveView.ManagementForm?.Target!=targetId||_saveView.ManagementForm?.Salary!=42.5)throw new Exception("Contract form was lost after a decision");
             CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
             // Test a decision and manual lineup through the real controls and disk service.
             managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();
