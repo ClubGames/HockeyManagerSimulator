@@ -129,10 +129,10 @@ internal partial class LegacySchedulePanel : VBoxContainer
     }
     private void AddGame(VBoxContainer parent, Game g)
     {
-        var row = new HBoxContainer(); parent.AddChild(row);
-        var away = Label(NameOf(g.Away), 12, IsMine(g) ? Ice : Text); away.ClipText = true; away.AutowrapMode = TextServer.AutowrapMode.WordSmart; away.HorizontalAlignment = HorizontalAlignment.Right; row.AddChild(away);
-        var score = Label(Score(g), 12, Ice); score.Name = "CalendarScore"; score.AutowrapMode = TextServer.AutowrapMode.Off; score.CustomMinimumSize = new Vector2(52, 0); score.SizeFlagsHorizontal = SizeFlags.ShrinkCenter; score.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(score);
-        var home = Label(NameOf(g.Home), 12, IsMine(g) ? Ice : Text); home.ClipText = true; home.AutowrapMode = TextServer.AutowrapMode.WordSmart; row.AddChild(home);
+        // A single wrapping label keeps both club names visible on narrow screens.
+        // Separate expanding Labels collapse to zero width in a compact HBox in Godot.
+        var row=Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}",12,IsMine(g)?Ice:Text);
+        row.Name="CalendarGameLine";row.HorizontalAlignment=HorizontalAlignment.Center;parent.AddChild(row);
     }
     private void DrawList()
     {
