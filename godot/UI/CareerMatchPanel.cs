@@ -39,6 +39,14 @@ public partial class CareerMatchPanel : VBoxContainer
         box.AddChild(Label($"{Team(home)}  {score[0].GetInt32()} : {score[1].GetInt32()}  {Team(away)}",20,Ice,true));
         string stage=status switch {"done"=>"Матч завершён", "so"=>"Серия буллитов", "ot"=>"Овертайм", _=>view.GetProperty("period").GetInt32()==0?"Перед матчем":$"Перерыв после периода {view.GetProperty("period").GetInt32()}"};
         box.AddChild(Label($"{stage} · броски {shots[0].GetInt32()} : {shots[1].GetInt32()}",13,Text));
+        if(view.TryGetProperty("periodScores",out var periods)&&periods.ValueKind==JsonValueKind.Array&&periods.GetArrayLength()>0)
+            box.AddChild(Label("По периодам: "+string.Join(" · ",periods.EnumerateArray().Select(p=>$"{p[0].GetInt32()}:{p[1].GetInt32()}")),12,Muted));
+        if(view.TryGetProperty("stats",out var stats)&&stats.ValueKind==JsonValueKind.Array&&stats.GetArrayLength()==2)
+        {
+            int Stat(int side,string key)=>stats[side].TryGetProperty(key,out var value)&&value.TryGetInt32(out int n)?n:0;
+            box.AddChild(Label($"Большинство {Stat(0,"ppGoals")}/{Stat(0,"ppChances")} : {Stat(1,"ppGoals")}/{Stat(1,"ppChances")} · штраф {Stat(0,"pim")} : {Stat(1,"pim")} мин · силовые {Stat(0,"hits")} : {Stat(1,"hits")}",12,Muted));
+        }
+
         var goalie=S(view,"goalie");var backup=S(view,"backup");box.AddChild(Label($"Вратарь: {Player(goalie)} · запасной: {(backup.Length>0?Player(backup):"нет")}",12,Muted));
         var log=PanelBox(box,"Последние события");
         if(view.TryGetProperty("events",out var events)&&events.ValueKind==JsonValueKind.Array)

@@ -15,7 +15,7 @@ public partial class LegacyStandingsPreview : Control
     private sealed record Row(string Id, string Name, string Conference, int Games, int W, int Otw, int Sow, int L, int Otl, int Sol, int Gf, int Ga, int Points, string Last);
     private readonly List<Row> _teams = new();
     private readonly string _userId, _season;
-    private readonly bool _careerSlot;
+    private readonly bool _careerSlot, _matchInProgress;
     private Button? _stepButton, _backButton;
     private Label? _stepStatus;
     public event Action<string, JsonObject>? CareerAction;
@@ -54,7 +54,7 @@ public partial class LegacyStandingsPreview : Control
     public LegacyStandingsPreview(LegacySaveEnvelope.ReadResult save, bool careerSlot = false)
     {
         _careerSlot = careerSlot;
-        var state = save.State; _state = state;
+        var state = save.State; _state = state; _matchInProgress=careerSlot && state.TryGetProperty("godotMatch",out var activeMatch) && activeMatch.ValueKind==JsonValueKind.Object;
         _userId = Str(state, "userTeamId");
         _season = Str(state.GetProperty("league"), "season", "—");
         var teams = state.GetProperty("teams");
@@ -109,6 +109,7 @@ public partial class LegacyStandingsPreview : Control
                 foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
                 page.AddChild(Label("Быстрая симуляция остановится при новой важной задаче; уже ожидающие решения проверьте во входящих заранее.", 11, Muted));
             }
+            if (_matchInProgress) foreach(var advance in _advanceButtons) advance.Disabled=true;
             var matchPanel = new CareerMatchPanel(_state); page.AddChild(matchPanel); matchPanel.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
             int pending=0; foreach(string key in new[]{"roomEvents","offers","rfaOffers"}) if(_state.TryGetProperty(key,out var list) && list.ValueKind==JsonValueKind.Array)pending+=list.GetArrayLength();
             if(_state.TryGetProperty("press",out var currentPress)&&currentPress.ValueKind==JsonValueKind.Object)pending++;
@@ -149,7 +150,7 @@ public partial class LegacyStandingsPreview : Control
     }
     internal void SetCareerBusy(bool busy, string message)
     {
-        foreach(var button in _advanceButtons) button.Disabled = busy;
+        foreach(var button in _advanceButtons) button.Disabled = busy || _matchInProgress;
         if (_backButton != null) _backButton.Disabled = busy;
         if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message); _lineup?.SetStatus(message); _inbox?.SetStatus(message);
     }
