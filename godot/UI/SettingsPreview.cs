@@ -1,83 +1,217 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace HockeyManagerSimulator.UI;
 
-// Navigation/search scaffold only: no settings are changed or persisted yet.
+// UI and preview-local values only; gameplay and sound consumers are not ported yet.
 public partial class SettingsPreview : Control
 {
     private static readonly string[] Tabs = { "Матч", "Игра за хоккеиста", "Управление", "Повторы и видео", "Звук", "Прочее" };
     private static readonly string[] Ids = { "match", "play", "controls", "replays", "sound", "other" };
-    private readonly Color _line = Color.FromHtml("#24354f"), _muted = Color.FromHtml("#93a4bc"), _ice = Color.FromHtml("#8fd8f0");
+    private static readonly Color Bg = Color.FromHtml("#0b1420"), Panel = Color.FromHtml("#121d2e"), Panel2 = Color.FromHtml("#182639"), Line = Color.FromHtml("#24354f"), Muted = Color.FromHtml("#93a4bc"), Ice = Color.FromHtml("#8fd8f0"), Text = Color.FromHtml("#e8eef5");
     private LineEdit _search = null!;
     private HBoxContainer _tabs = null!;
     private VBoxContainer _rows = null!;
-    private string _tab = "match";
-    private string _query = "";
+    private ScrollContainer _scroll = null!;
+    private PanelContainer _panel = null!;
+    private ColorRect _backdrop = null!;
+    private PreviewSettingsStore _settings = null!;
+    private string _tab = "match", _query = "";
+    private bool _confirmReset, _closing;
+    private Tween? _animation;
+    private Button? _resetButton;
     public event Action? Closed;
 
+    private static StyleBoxFlat Box(Color fill, Color border, int margin = 0)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = margin, ContentMarginRight = margin, ContentMarginTop = margin, ContentMarginBottom = margin };
+        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(5); return box;
+    }
+    private static Label TextLabel(string text, int size, Color color)
+    {
+        var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        label.AddThemeFontSizeOverride("font_size", size); label.AddThemeColorOverride("font_color", color); return label;
+    }
+    private static Button StyledButton(string text, bool selected = false)
+    {
+        var b = new Button { Text = text, FocusMode = FocusModeEnum.All };
+        b.AddThemeFontSizeOverride("font_size", 12); b.AddThemeColorOverride("font_color", selected ? Bg : Text);
+        b.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Bg, selected ? Ice : Line, 5));
+        b.AddThemeStyleboxOverride("hover", Box(selected ? Ice : Panel2, Ice, 5));
+        b.AddThemeStyleboxOverride("focus", Box(new Color(0, 0, 0, 0), Ice, 5));
+        return b;
+    }
     public override void _Ready()
     {
+        _settings = new PreviewSettingsStore("user://preview-settings.cfg", OS.HasFeature("mobile"));
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var backdrop = new ColorRect { Color = new Color(0, 0, 0, .72f) }; AddChild(backdrop); backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var center = new CenterContainer(); AddChild(center); center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(300, 250), SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
-        var box = new StyleBoxFlat { BgColor = Color.FromHtml("#121d2e"), BorderColor = _line, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 12, ContentMarginBottom = 12 };
-        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(6); panel.AddThemeStyleboxOverride("panel", box);
-        center.AddChild(panel);
-        void ResizePanel() { panel.CustomMinimumSize = new Vector2(Math.Max(260, Math.Min(800, Size.X - 32)), Math.Max(220, Math.Min(700, Size.Y - 32))); }
-        Resized += ResizePanel; ResizePanel();
-        var content = new VBoxContainer(); panel.AddChild(content);
-        var title = new Label { Text = "НАСТРОЙКИ" }; title.AddThemeFontSizeOverride("font_size", 20); content.AddChild(title);
-        var warning = new Label { Text = "ПРОТОТИП: настройки пока не действуют и не сохраняются", AutowrapMode = TextServer.AutowrapMode.WordSmart }; warning.AddThemeColorOverride("font_color", _ice); content.AddChild(warning);
-        _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true }; content.AddChild(_search);
-        _search.TextChanged += text => { _query = text.Trim(); Refresh(); };
+        _backdrop = new ColorRect { Color = new Color(0, 0, 0, .7f) }; AddChild(_backdrop); _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _backdrop.GuiInput += e => { if (e is InputEventMouseButton m && m.Pressed && m.ButtonIndex == MouseButton.Left) RequestClose(); };
+        _panel = new PanelContainer(); _panel.AddThemeStyleboxOverride("panel", Box(Panel, Line, 14)); AddChild(_panel);
+        Resized += LayoutPanel; LayoutPanel();
+        var content = new VBoxContainer(); content.AddThemeConstantOverride("separation", 8); _panel.AddChild(content);
+        var header = new HBoxContainer(); content.AddChild(header);
+        header.AddChild(TextLabel("НАСТРОЙКИ", 20, Text));
+        var closeX = StyledButton("×"); closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
+        var warning = TextLabel("ПРОТОТИП: значения сохраняются отдельно, но ещё не влияют на игру", 12, Ice); content.AddChild(warning);
+        _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
+        _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
         var tabScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 40), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         content.AddChild(tabScroll); _tabs = new HBoxContainer(); tabScroll.AddChild(_tabs);
         for (int i = 0; i < Tabs.Length; i++)
         {
-            int index = i; var button = new Button { Text = Tabs[i], Name = "Tab" + Ids[i] };
-            button.Pressed += () => { _tab = Ids[index]; _query = ""; _search.Text = ""; Refresh(); }; _tabs.AddChild(button);
+            int index = i; var button = StyledButton(Tabs[i]); button.Name = "Tab" + Ids[i];
+            button.Pressed += () => { _tab = Ids[index]; _query = ""; _search.Text = ""; _confirmReset = false; Refresh(false); }; _tabs.AddChild(button);
         }
-        var scroll = new ScrollContainer { SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        content.AddChild(scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; scroll.AddChild(_rows);
-        var close = new Button { Text = "Готово", Name = "Close", SizeFlagsHorizontal = SizeFlags.ShrinkEnd }; close.Pressed += () => Closed?.Invoke(); content.AddChild(close);
-        Refresh();
+        _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _scroll.AddChild(_rows);
+        var close = StyledButton("Готово", true); close.Name = "Close"; close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; close.Pressed += RequestClose; content.AddChild(close);
+        Refresh(false);
+        _panel.Modulate = new Color(1, 1, 1, 0); _backdrop.Modulate = new Color(1, 1, 1, 0);
+        _animation = CreateTween().SetParallel();
+        _animation.TweenProperty(_panel, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+        _animation.TweenProperty(_backdrop, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
     }
-    private void Refresh()
+    private void LayoutPanel()
     {
+        if (_panel == null) return;
+        var w = Math.Max(220, Math.Min(800, Size.X - 32));
+        var h = Math.Max(200, Math.Min(Size.Y - 32, Size.Y * .92f));
+        _panel.Position = new Vector2((Size.X - w) / 2, (Size.Y - h) / 2); _panel.Size = new Vector2(w, h);
+    }
+    private void RequestClose()
+    {
+        if (_closing) return; _closing = true; MouseFilter = MouseFilterEnum.Stop;
+        _animation?.Kill(); _animation = CreateTween().SetParallel();
+        _animation.TweenProperty(_panel, "modulate:a", 0.0, .2).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+        _animation.TweenProperty(_panel, "position:y", _panel.Position.Y + 10, .2).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+        _animation.TweenProperty(_backdrop, "modulate:a", 0.0, .2).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.In);
+        _animation.Chain().TweenCallback(Callable.From(() => Closed?.Invoke()));
+    }
+    private void Refresh(bool keepScroll = true)
+    {
+        int scroll = keepScroll ? _scroll.ScrollVertical : 0;
         foreach (Node child in _rows.GetChildren()) { _rows.RemoveChild(child); child.QueueFree(); }
-        for (int i = 0; i < _tabs.GetChildCount(); i++)
-            if (_tabs.GetChild(i) is Button button) button.Modulate = _query.Length == 0 && Ids[i] == _tab ? _ice : Colors.White;
-        string section = ""; int count = 0;
+        UpdateTabStyles();
+        if (_tab == "match" && _query.Length == 0) AddProfiles();
+        string section = ""; VBoxContainer? group = null; int count = 0;
         foreach (var row in SettingsRows.All)
         {
-            if (_query.Length == 0 ? row.Tab != _tab : !($"{row.Section} {row.Label} {row.Hint}".Contains(_query, StringComparison.OrdinalIgnoreCase))) continue;
+            if (_query.Length == 0 ? row.Tab != _tab : !$"{row.Label} {row.Hint}".Contains(_query, StringComparison.OrdinalIgnoreCase)) continue;
             if (section != row.Section)
             {
-                section = row.Section; var heading = new Label { Text = section.ToUpperInvariant() }; heading.AddThemeFontSizeOverride("font_size", 17); _rows.AddChild(heading);
+                section = row.Section; var panel = new PanelContainer(); panel.AddThemeStyleboxOverride("panel", Box(new Color(Panel2.R, Panel2.G, Panel2.B, .4f), Line, 10)); _rows.AddChild(panel);
+                group = new VBoxContainer(); panel.AddChild(group); var heading = TextLabel(section.ToUpperInvariant(), 16, Text);
+                var font = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2"); if (font != null) heading.AddThemeFontOverride("font", font);
+                group.AddChild(heading); group.AddChild(new HSeparator());
             }
-            var line = new Label { Text = row.Label + "  ·  недоступно", AutowrapMode = TextServer.AutowrapMode.WordSmart }; line.AddThemeFontSizeOverride("font_size", 14); _rows.AddChild(line);
-            if (row.Hint.Length > 0) { var hint = new Label { Text = row.Hint, AutowrapMode = TextServer.AutowrapMode.WordSmart }; hint.AddThemeFontSizeOverride("font_size", 12); hint.AddThemeColorOverride("font_color", _muted); _rows.AddChild(hint); }
-            var divider = new HSeparator(); _rows.AddChild(divider); count++;
+            AddRow(group!, row.Key, row.Label, row.Hint); count++;
         }
         if ((_tab == "controls" && _query.Length == 0) || (_query.Length > 0 && "управление клавиатура геймпад сенсорный экран".Contains(_query, StringComparison.OrdinalIgnoreCase)))
-        { _rows.AddChild(new Label { Text = "Управление и переназначение клавиш ещё не перенесены.", AutowrapMode = TextServer.AutowrapMode.WordSmart }); count++; }
-        if (count == 0) _rows.AddChild(new Label { Text = "Ничего не найдено" });
+        { _rows.AddChild(TextLabel("Управление и переназначение клавиш ещё не перенесены.", 13, Muted)); count++; }
+        if (count == 0) _rows.AddChild(TextLabel("Ничего не найдено", 13, Muted));
+        var bottom = new HBoxContainer(); _rows.AddChild(bottom);
+        bool changedAny = PreviewSettingsStore.Specs.Keys.Any(_settings.Changed);
+        _resetButton = null;
+        if (_confirmReset)
+        {
+            bottom.AddChild(TextLabel("Сбросить все настройки?", 12, Text));
+            var yes = StyledButton("Да, сбросить"); yes.Pressed += () => { _settings.Reset(); _confirmReset = false; Refresh(); }; bottom.AddChild(yes);
+            var no = StyledButton("Нет"); no.Pressed += () => { _confirmReset = false; Refresh(); }; bottom.AddChild(no);
+        }
+        else
+        {
+            var reset = StyledButton("Сбросить настройки"); _resetButton = reset; reset.Disabled = !changedAny;
+            reset.Pressed += () => { _confirmReset = true; Refresh(); }; bottom.AddChild(reset);
+        }
+        _rows.AddChild(TextLabel("Настройки хранятся отдельно в прототипе Godot и не изменяют данные оригинала.", 11, Muted));
+        _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
+    }
+    private void UpdateTabStyles()
+    {
+        for (int i = 0; i < _tabs.GetChildCount(); i++)
+        {
+            var button = (Button)_tabs.GetChild(i); bool selected = _query.Length == 0 && Ids[i] == _tab;
+            button.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Bg, selected ? Ice : Line, 5));
+            button.AddThemeColorOverride("font_color", selected ? Bg : Muted);
+            bool changed = SettingsRows.All.Any(row => row.Tab == Ids[i] && _settings.Changed(row.Key));
+            button.Text = Tabs[i] + (changed ? " •" : "");
+        }
+    }
+    private void AddRow(VBoxContainer group, string key, string label, string hint)
+    {
+        var row = new VBoxContainer { Name = "Row_" + key, SizeFlagsHorizontal = SizeFlags.ExpandFill }; group.AddChild(row);
+        var heading = new HBoxContainer(); row.AddChild(heading); heading.AddChild(TextLabel(label, 14, Text));
+        var reset = StyledButton("↺"); reset.Visible = _settings.Changed(key); reset.TooltipText = "Вернуть как было по умолчанию"; reset.Pressed += () => { _settings.Set(key, _settings.Default(key)); Refresh(); }; heading.AddChild(reset);
+        if (hint.Length > 0) row.AddChild(TextLabel(hint, 11, Muted));
+        var spec = PreviewSettingsStore.Specs[key];
+        bool disabled = (key is "replayQuality" or "replayCamera" or "replayPrewarm") && _settings.Get("replay3d") == "false" || (key is "soundVolume" or "soundCrowd" or "musicVolume" or "uiSounds" or "soundOrgan") && _settings.Get("sound") == "false";
+        if (spec.Slider)
+        {
+            var box = new HBoxContainer(); row.AddChild(box);
+            var slider = new HSlider { MinValue = 0, MaxValue = 100, Step = 5, Value = int.Parse(_settings.Get(key)), CustomMinimumSize = new Vector2(180, 24), Editable = !disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill, Name = "Control_" + key };
+            var value = TextLabel($"{slider.Value}%", 12, Muted); value.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+            slider.ValueChanged += n => { _settings.Set(key, ((int)n).ToString()); value.Text = $"{n}%"; reset.Visible = _settings.Changed(key); if (_resetButton != null) _resetButton.Disabled = !PreviewSettingsStore.Specs.Keys.Any(_settings.Changed); UpdateTabStyles(); };
+            box.AddChild(slider); box.AddChild(value);
+        }
+        else if (key == "replayCamera" || key == "replaySpeed")
+        {
+            var choice = new OptionButton { Name = "Control_" + key, Disabled = disabled, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+            for (int i = 0; i < spec.Options.Length; i++) { choice.AddItem(spec.Options[i].Label); if (spec.Options[i].Value == _settings.Get(key)) choice.Select(i); }
+            choice.ItemSelected += i => { _settings.Set(key, spec.Options[(int)i].Value); Refresh(); }; row.AddChild(choice);
+        }
+        else
+        {
+            var choices = new HFlowContainer { Name = "Control_" + key, SizeFlagsHorizontal = SizeFlags.ExpandFill }; choices.AddThemeConstantOverride("h_separation", 2); choices.AddThemeConstantOverride("v_separation", 2); row.AddChild(choices);
+            foreach (var option in spec.Options)
+            {
+                var button = StyledButton(option.Label, option.Value == _settings.Get(key)); button.Disabled = disabled;
+                button.Pressed += () => { _settings.Set(key, option.Value); Refresh(); }; choices.AddChild(button);
+            }
+        }
+        group.AddChild(new HSeparator());
+    }
+    private void AddProfiles()
+    {
+        var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(new Color(Panel2.R, Panel2.G, Panel2.B, .4f), Line, 10)); _rows.AddChild(box);
+        var body = new VBoxContainer(); box.AddChild(body); body.AddChild(TextLabel("БЫСТРАЯ НАСТРОЙКА ГРАФИКИ", 15, Text));
+        var buttons = new HFlowContainer(); body.AddChild(buttons);
+        foreach (var profile in new[] { ("Максимум", "high", true), ("Баланс", "auto", true), ("Экономия", "standard", false) })
+        {
+            var b = StyledButton(profile.Item1); buttons.AddChild(b);
+            b.Pressed += () =>
+            {
+                string on = profile.Item3 ? "true" : "false";
+                _settings.SetMany(new Dictionary<string, string> { ["replay3d"] = on, ["replayQuality"] = profile.Item2, ["replayPrewarm"] = on,
+                    ["matchView"] = profile.Item3 ? "3d" : "2d", ["matchIntro"] = on, ["matchReplays"] = on, ["matchOutro"] = on,
+                    ["matchMinimap"] = on, ["videoQuality"] = profile.Item3 ? "view" : "fast" }); Refresh();
+            };
+        }
     }
     public override void _UnhandledInput(InputEvent e)
     {
-        if (!e.IsActionPressed("ui_cancel")) return;
+        if (_closing || !e.IsActionPressed("ui_cancel")) return;
         if (_query.Length > 0) { _search.Text = ""; _query = ""; Refresh(); }
-        else Closed?.Invoke();
+        else RequestClose();
         GetViewport().SetInputAsHandled();
     }
     internal void Smoke()
     {
-        if (_rows.GetChildCount() < 2) throw new Exception("Settings rows missing");
+        if (_rows.FindChild("Row_showFps", true, false) == null) throw new Exception("Settings rows missing");
         _search.Text = "музыка"; _query = _search.Text; Refresh();
-        if (_rows.GetChildCount() < 2) throw new Exception("Settings search failed");
+        if (_rows.FindChild("Row_musicVolume", true, false) == null || _rows.FindChild("Row_showFps", true, false) != null) throw new Exception("Settings search failed");
         ((Button)_tabs.GetChild(2)).EmitSignal(Button.SignalName.Pressed);
         if (_tab != "controls" || _query != "") throw new Exception("Settings tabs failed");
+        foreach (var row in SettingsRows.All) if (!PreviewSettingsStore.Specs.ContainsKey(row.Key)) throw new Exception("Missing setting spec: " + row.Key);
+        var testPath = "user://preview-settings-smoke.cfg";
+        var store = new PreviewSettingsStore(testPath, false); store.Reset();
+        if (store.Get("playDifficulty") != "pro" || store.Get("showFps") != "false") throw new Exception("Incorrect defaults");
+        store.Set("showFps", "true"); store.Set("playDifficulty", "star");
+        var loaded = new PreviewSettingsStore(testPath, false);
+        if (loaded.Get("showFps") != "true" || loaded.Get("playDifficulty") != "star") throw new Exception("Settings persistence failed");
+        loaded.Reset(); if (loaded.Get("showFps") != "false") throw new Exception("Settings reset failed");
+        DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(testPath));
     }
 }

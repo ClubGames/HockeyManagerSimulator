@@ -19,6 +19,8 @@ public partial class MainMenu : Control
     private static readonly Color Accent = Color.FromHtml("#e5323e");
     private static readonly Color Ice = Color.FromHtml("#8fd8f0");
     private Control _brand = null!, _nav = null!;
+    private TextureRect _arena = null!;
+    private Tween? _navFade;
     private TextureRect _logo = null!;
     private Label _english = null!, _description = null!, _footer = null!, _notice = null!;
     private RichTextLabel _heading = null!;
@@ -35,10 +37,15 @@ public partial class MainMenu : Control
         _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
         _cyrillicMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
         _latinMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-latin-500-normal.woff2");
-        var arena = new TextureRect { Name = "Arena", Texture = GD.Load<Texture2D>("res://assets/reference/arena.jpg"),
+        _arena = new TextureRect { Name = "Arena", Texture = GD.Load<Texture2D>("res://assets/reference/arena.jpg"),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             MouseFilter = MouseFilterEnum.Ignore };
-        AddChild(arena); arena.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        AddChild(_arena); _arena.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        // menu-pan in src/index.css: 38s ease-in-out alternate, pivot at 50% 60%.
+        _arena.Scale = new Vector2(1.06f, 1.06f);
+        var pan = CreateTween().SetLoops().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
+        pan.TweenProperty(_arena, "scale", new Vector2(1.12f, 1.12f), 38);
+        pan.TweenProperty(_arena, "scale", new Vector2(1.06f, 1.06f), 38);
         var shade = new ColorRect { Name = "ArenaShade", MouseFilter = MouseFilterEnum.Ignore };
         var shader = new Shader { Code = @"shader_type canvas_item;
 void fragment() {
@@ -50,6 +57,15 @@ void fragment() {
 }" };
         shade.Material = new ShaderMaterial { Shader = shader };
         AddChild(shade); shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var glint = new ColorRect { Name = "MenuGlint", MouseFilter = MouseFilterEnum.Ignore };
+        glint.Material = new ShaderMaterial { Shader = new Shader { Code = @"shader_type canvas_item;
+void fragment() {
+  float p = smoothstep(0.55, 1.0, mod(TIME, 9.0) / 9.0);
+  float center = mix(1.55, -0.35, p);
+  float band = max(0.0, 1.0 - abs(UV.x + UV.y * 0.15 - center) / 0.22);
+  COLOR = vec4(1.0, 1.0, 1.0, band * 0.06);
+}" } };
+        AddChild(glint); glint.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         _brand = new Control { Name = "Brand", MouseFilter = MouseFilterEnum.Ignore }; AddChild(_brand);
         _logo = new TextureRect { Name = "GameLogo", Texture = GD.Load<Texture2D>("res://assets/reference/icon-game.png"),
@@ -76,6 +92,9 @@ void fragment() {
         AddChild(_unavailable);
         Resized += Layout;
         Layout();
+        _brand.Modulate = new Color(1, 1, 1, 0);
+        CreateTween().TweenProperty(_brand, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+        FadeNavigation();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
     }
@@ -96,6 +115,7 @@ void fragment() {
     {
         float w = Size.X, h = Size.Y;
         if (w <= 0 || h <= 0) return;
+        _arena.PivotOffset = new Vector2(w * .5f, h * .6f);
         bool landscape = w > h && h <= 560;
         bool columns = w >= 768 || landscape;
         _compact = landscape;
@@ -162,6 +182,17 @@ void fragment() {
         button.AddThemeStyleboxOverride("hover", Box(Panel, tone == Line ? Muted : tone));
         button.AddThemeStyleboxOverride("focus", Box(new Color(0, 0, 0, 0), Ice));
         button.Pressed += () => action(); _nav.AddChild(button); _items.Add(button);
+        // Original tile hover/focus translates 4px over 150ms.
+        Tween? motion = null; bool hovered = false, focused = false;
+        void MoveTile()
+        {
+            motion?.Kill(); motion = button.CreateTween();
+            motion.TweenProperty(button, "position:x", hovered || focused ? 4.0 : 0.0, .15).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+        }
+        button.MouseEntered += () => { hovered = true; MoveTile(); };
+        button.MouseExited += () => { hovered = false; MoveTile(); };
+        button.FocusEntered += () => { focused = true; MoveTile(); };
+        button.FocusExited += () => { focused = false; MoveTile(); };
         var bar = new ColorRect { Color = tone, Position = Vector2.Zero, Size = new Vector2(4, height), MouseFilter = MouseFilterEnum.Ignore }; button.AddChild(bar);
         var iconColor = tone == Line ? Text : tone;
         var circle = new Panel { Position = new Vector2(16, (height - 44) / 2), Size = new Vector2(44, 44), MouseFilter = MouseFilterEnum.Ignore };
@@ -179,8 +210,14 @@ void fragment() {
     }
     private void SetLevel(bool play)
     {
-        _play = play; Layout();
+        _play = play; Layout(); FadeNavigation();
         if (_items.Count > 0) _items[0].GrabFocus();
+    }
+    private void FadeNavigation()
+    {
+        _navFade?.Kill(); _nav.Modulate = new Color(1, 1, 1, 0);
+        _navFade = CreateTween();
+        _navFade.TweenProperty(_nav, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
     }
     private void OpenSettings()
     {
