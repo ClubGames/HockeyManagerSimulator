@@ -62,7 +62,7 @@ public static class ResultAccounting
     }
     /// <param name="farEastHome">Result of the original isFarEastClub for the home team.</param>
     /// <param name="derbyMoraleMultiplier">Original derby morale multiplier, or 1 for a non-derby.</param>
-    /// <remarks>Mutates normalized state, game and players; caller must only apply an uncommitted game once. Excludes revenue, injuries, coaching, playoffs series, scouting, news and all other commitResult effects.</remarks>
+    /// <remarks>Mutates normalized state, game and players; caller must only apply an uncommitted game once. Includes the playoff series result, but excludes revenue, injuries, coaching, scouting, press and other commitResult effects. Do not also call PlayoffBracket.RecordResult for this game.</remarks>
     public static List<Notice> Apply(JsonObject state,JsonObject game,JsonObject result,bool farEastHome,double derbyMoraleMultiplier=1,string leagueName="ХЛ")
     {
         var notices=new List<Notice>();var teams=O(state["teams"]);var players=O(state["players"]);string homeId=S(game,"home")!,awayId=S(game,"away")!;
@@ -98,6 +98,8 @@ public static class ResultAccounting
             string? captain=S(club,"captainId");bool steady=captain!=null&&players[captain] is JsonObject c&&c["injury"]==null&&N(c,"morale")>=70;
             double swing=won?3:beyond?-1:steady?-2:-3;p["morale"]=Math.Clamp(N(p,"morale")+Round(swing*derbyMoraleMultiplier)+N(line,"goals")*2+N(line,"assists"),30,99);
         }
+        var seriesNotice=PlayoffBracket.RecordResult(state,game,winner);
+        if(seriesNotice!=null)notices.Add(new(seriesNotice.Type,seriesNotice.Text,seriesNotice.Team));
         return notices;
     }
 }
