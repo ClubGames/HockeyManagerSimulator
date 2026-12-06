@@ -75,7 +75,7 @@ internal partial class LegacyClubPanel : VBoxContainer
         else
         {
             if(Member(_team,"facilities").ValueKind!=JsonValueKind.Object)facility.AddChild(Label("Уровни рассчитаны из бюджета по правилу оригинала; файл не изменён.",12,Muted));
-            Facility(facility,"Медицинский центр и реабилитация",_facilities.Medical,$"Срок травм −{Math.Floor((1-MedicalRules.MedicalDurationMult(_facilities.Medical))*100+.5)}%, риск −{Math.Floor((1-MedicalRules.MedicalRiskMult(_facilities.Medical))*100+.5}%, отдых вратарей +{MedicalRules.MedicalGoalieRestRecovery(_facilities.Medical)}/день");
+            Facility(facility,"Медицинский центр и реабилитация",_facilities.Medical,$"Срок травм −{Math.Floor((1-MedicalRules.MedicalDurationMult(_facilities.Medical))*100+.5)}%, риск −{Math.Floor((1-MedicalRules.MedicalRiskMult(_facilities.Medical))*100+.5)}%, отдых вратарей +{MedicalRules.MedicalGoalieRestRecovery(_facilities.Medical)}/день");
             Facility(facility,"Академия и штаб развития",_facilities.Academy,$"Прогресс U23 ×{MedicalRules.AcademyXpMult(_facilities.Academy):F2} · потенциал +{_facilities.Academy-1}");
             Facility(facility,"Домашняя арена и коммерция",_facilities.Arena,$"Пример кассы домашнего матча: {Money(MedicalRules.ComputeHomeGateRevenue(_facilities.Arena,_phase=="playoffs",false,50))}");
             Facility(facility,"Скаутское бюро и видеоаналитика",_facilities.Scouting,$"Разброс потенциала ±{MedicalRules.ScoutingMaxSpread(_facilities.Scouting)} · множитель запросов {MedicalRules.ScoutingDemandMult(_facilities.Scouting):0.000}");

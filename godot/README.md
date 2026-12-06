@@ -50,6 +50,10 @@
   Сверено с оригиналом на 1977 случаях; симуляция Матча звёзд и интеграция этих
   правил в игровой цикл ещё не перенесены. Клуб и лазарет доступны для просмотра
   в экспортированном сохранении без изменения файла.
+- `Game/HealthRecovery.cs` — дневное восстановление вратарей и травм из части
+  `postDay`, включая шаг календаря плей-офф, ДСБТ и уведомления. Сверяется с
+  соответствующим фрагментом оригинала на 432 сценариях. Остальная симуляция дня
+  и её подключение к карьере ещё не перенесены.
 - `Game/CareerSnapshot.cs` — порт `snapshot` из `state.ts`: копирует состояние,
   сокращает журналы и сохраняет карты бросков 12 последних сыгранных матчей клуба.
   Сверен с оригиналом на реальной карьере и 50 дополнительных случаях; пока не
@@ -107,6 +111,7 @@ node godot/tests/schedule/builtin-reference.mjs
 node godot/tests/calendar-files/parity.mjs
 node godot/tests/career-stats/parity.mjs
 node godot/tests/medical/parity.mjs
+node godot/tests/health-recovery/parity.mjs
 dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
 ```
 
