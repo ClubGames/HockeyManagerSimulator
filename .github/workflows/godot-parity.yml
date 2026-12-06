@@ -51,6 +51,11 @@ jobs:
       - run: node godot/tests/development/offseason-integrated-parity.mjs
       - run: node godot/tests/development/season-flow-parity.mjs
       - run: node godot/tests/development/preseason-parity.mjs
+      - run: node godot/tests/development/coaches-reference.mjs
+      - run: node godot/tests/development/coaching-parity.mjs
+      - run: node godot/tests/development/new-season-parity.mjs
+      - run: node godot/tests/development/new-season-parity.mjs --real
+      - run: node godot/tests/development/season-flow-parity.mjs --new-season
       - run: dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
       - name: Build Godot C# project
         run: dotnet build godot/HockeyManagerSimulator.csproj

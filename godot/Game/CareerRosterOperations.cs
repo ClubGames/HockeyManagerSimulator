@@ -27,7 +27,7 @@ public static class CareerRosterOperations
         var proxy=new Chemistry.Team{Players=Ids(team["players"]),CaptainId=S(team,"captainId"),AssistantIds=team["assistantIds"] is JsonArray a?a.Select(x=>x!.GetValue<string>()).ToArray():Array.Empty<string>()};
         Chemistry.EnsureCaptains(proxy,dict);team["captainId"]=proxy.CaptainId;var assistants=new JsonArray();foreach(string id in proxy.AssistantIds!)assistants.Add(id);team["assistantIds"]=assistants;
     }
-    private static void RebuildLineup(JsonObject state,JsonObject team)
+    public static void RebuildLineup(JsonObject state,JsonObject team)
     {
         var capPlayers=new Dictionary<string,CapManagement.Player>();var lineupPlayers=new Dictionary<string,Lineups.Player>();
         foreach(var item in O(state["players"]))if(item.Value is JsonObject p)

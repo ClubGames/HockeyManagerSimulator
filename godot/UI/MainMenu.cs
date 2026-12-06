@@ -415,6 +415,9 @@ void fragment() {
             var juniorNames = System.Text.Json.Nodes.JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/junior-names.json")) as System.Text.Json.Nodes.JsonObject;
             if (juniorNames?["RU_FIRST"] is not System.Text.Json.Nodes.JsonArray names || names.Count == 0)
                 throw new Exception("Junior name resource missing or empty");
+            var coachData = System.Text.Json.Nodes.JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json")) as System.Text.Json.Nodes.JsonObject;
+            if (coachData?["staff"] is not System.Text.Json.Nodes.JsonObject staff || staff.Count == 0)
+                throw new Exception("Coach resource missing or empty");
             if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
             _items[0].EmitSignal(Button.SignalName.Pressed);
             if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");

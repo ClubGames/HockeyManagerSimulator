@@ -10,8 +10,28 @@ foreach(var c in cases)
     uint seed=c!["seed"]!.GetValue<uint>();int calls=0;double Random(){seed=unchecked(seed*1664525+1013904223);calls++;return seed/4294967296.0;}
     var data=c["input"]!.AsObject();JsonNode? value=null;
     switch(c["action"]!.GetValue<string>()){
+        case "coach-normalize":
+            var coachRes=new CoachingManagement.Resources(JsonNode.Parse(File.ReadAllText("godot/assets/reference/coaches.json"))!.AsObject());
+            value=CoachingManagement.NormalizeCoach(c["raw"],data,coachRes);break;
+        case "management":
+            var managementRes=new CoachingManagement.Resources(JsonNode.Parse(File.ReadAllText("godot/assets/reference/coaches.json"))!.AsObject());
+            CoachingManagement.Ensure(data,managementRes);break;
+        case "new-season-real":
+            var newRes=new CoachingManagement.Resources(JsonNode.Parse(File.ReadAllText("godot/assets/reference/coaches.json"))!.AsObject());
+            var realNews=new List<NewSeasonTransition.Notice>();NewSeasonTransition.Begin(data,Random,newRes,()=>{},realNews);
+            value=JsonSerializer.SerializeToNode(realNews,opts);break;
+        case "new-season":
+            var newSeasonNews=new List<NewSeasonTransition.Notice>();
+            NewSeasonTransition.Begin(data,Random, t=>{var m=t["management"]!.AsObject();m["normalizedByTest"]=true;return m;},()=>{},newSeasonNews);
+            value=JsonSerializer.SerializeToNode(newSeasonNews,opts);break;
         case "preseason-create":value=PreseasonTournament.Create(data,Random);break;
         case "preseason-table":value=new JsonObject{["table"]=PreseasonTournament.Table(data),["next"]=PreseasonTournament.NextRound(data)};break;
+        case "finish-and-start":
+            var flowNames=new DraftClassGenerator.NamePools(JsonNode.Parse(File.ReadAllText("godot/assets/reference/junior-names.json"))!.AsObject());
+            var flowCoaches=new CoachingManagement.Resources(JsonNode.Parse(File.ReadAllText("godot/assets/reference/coaches.json"))!.AsObject());
+            var flowNotes=new List<PlayoffBracket.Notice>();bool flowFinished=CareerSeasonFlow.Finish(data,Random,flowNames,()=>{},flowNotes);
+            if(flowFinished){var nextNotes=new List<NewSeasonTransition.Notice>();NewSeasonTransition.Begin(data,Random,flowCoaches,()=>{},nextNotes);foreach(var note in nextNotes)flowNotes.Add(new PlayoffBracket.Notice(note.Type,note.Text,note.Team));}
+            value=new JsonObject{["finished"]=flowFinished,["notices"]=JsonSerializer.SerializeToNode(flowNotes,opts)};break;
         case "finish-real":
             var finishNames=new DraftClassGenerator.NamePools(JsonNode.Parse(File.ReadAllText("godot/assets/reference/junior-names.json"))!.AsObject());
             var finishNotes=new List<PlayoffBracket.Notice>();bool finished=CareerSeasonFlow.Finish(data,Random,finishNames,()=>{},finishNotes);

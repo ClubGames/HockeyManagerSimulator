@@ -34,7 +34,7 @@ public static class SeasonSettlement
         if(digits>0)str=str.Insert(str.Length-digits,".");return (negative?"-":"")+str;
     }
     private static string Fixed(double x,int digits)=>JsFixed(x,digits).Replace('.',',');
-    private static string Money(double v)
+    internal static string Money(double v)
     {
         string sign=v<0?"−":"";double a=Math.Abs(v);
         return a>=1_000_000_000?sign+Fixed(a/1_000_000_000,2)+" млрд ₽":a>=1_000_000?sign+Fixed(a/1_000_000,1)+" млн ₽":a>=1_000?sign+Round(a/1_000).ToString(CultureInfo.InvariantCulture)+" тыс. ₽":sign+a.ToString(CultureInfo.InvariantCulture)+" ₽";
