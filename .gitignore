@@ -4,3 +4,8 @@ dist/
 .DS_Store
 *.local
 roster.example.json
+
+# Godot / .NET migration workspace
+godot/.godot/
+godot/**/bin/
+godot/**/obj/
