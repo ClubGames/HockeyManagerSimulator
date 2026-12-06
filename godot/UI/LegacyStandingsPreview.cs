@@ -121,6 +121,7 @@ public partial class LegacyStandingsPreview : Control
         if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
     }
     public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
+    internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1;
     internal void Smoke()
     {
         if (FindChild("Standings_all", true, false) is not Button button) throw new Exception("Standings controls missing");

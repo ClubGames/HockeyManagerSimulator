@@ -317,6 +317,15 @@ void fragment() {
             if (!league.LayoutIsVisible()) { GD.PushError($"Startup smoke: league layout invalid {viewport}"); GetTree().Quit(1); return; }
         }
         CloseScreen();
+        OpenLeague(LeagueScreen.ScreenKind.Career);
+        if (_screen is not LeagueScreen career || !career.ShowSaveForSmoke()) { GD.PushError("Startup smoke: save preview missing"); GetTree().Quit(1); return; }
+        foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
+        {
+            Size = viewport; Layout();
+            await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
+            if (!career.SaveLayoutIsVisible()) { GD.PushError($"Startup smoke: save preview layout invalid {viewport}"); GetTree().Quit(1); return; }
+        }
+        CloseScreen();
         GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
     private void RunSmoke()
