@@ -16,6 +16,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private sealed record Player(string Id, string Name, string Position, int? Number, int? Age, int? Overall, int? Potential, bool Farm, JsonElement Raw);
     private readonly List<Player> _players = new();
     private readonly string _teamName, _season;
+    private readonly int? _day;
+    private readonly int _regularDays;
     private readonly Dictionary<string, string> _teamNames = new();
     private string _group = "F", _sort = "overall", _query = "";
     private bool _ascending;
@@ -26,7 +28,10 @@ internal partial class LegacyRosterPanel : VBoxContainer
     {
         var teams = Member(state, "teams");
         var team = Member(teams, GetText(state, "userTeamId", ""));
-        _teamName = GetText(team, "name"); _season = GetText(Member(state, "league"), "season", "2025/26");
+        _teamName = GetText(team, "name"); _season = GetText(Member(state, "league"), "season", "2025/26"); _day = Int(state, "day");
+        var schedule=Member(state,"schedule"); int regular=0;
+        if(schedule.ValueKind==JsonValueKind.Array) foreach(var day in schedule.EnumerateArray()) { if(day.ValueKind==JsonValueKind.Array && day.EnumerateArray().Any(g=>GetText(g,"kind","")=="playoff"))break; regular++;if(regular>=5000)break; }
+        _regularDays=regular;
         if (teams.ValueKind == JsonValueKind.Object) foreach (var t in teams.EnumerateObject()) _teamNames[t.Name] = GetText(t.Value, "short", t.Name);
         var ids = Member(team, "players"); var players = Member(state, "players");
         if (ids.ValueKind != JsonValueKind.Array || players.ValueKind != JsonValueKind.Object) return;
@@ -86,7 +91,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
         if (selected.Count == 0) _list.AddChild(Label("Нет игроков для отображения", 12, Muted));
         foreach (var player in selected)
         {
-            var b = Button($"#{Val(player.Number)}  {player.Name} · {Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{(player.Farm ? " · ВЛ" : "")}");
+            var b = Button($"#{Val(player.Number)}  {player.Name} · {Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}");
             b.Name = "RosterPlayer_" + player.Id; b.Alignment = HorizontalAlignment.Left; b.ClipText = true; _list.AddChild(b);
             b.Pressed += () => ShowPlayer(player);
         }
@@ -97,6 +102,16 @@ internal partial class LegacyRosterPanel : VBoxContainer
         ClearDetail(); var p = player.Raw; var body = PanelBox(_detail, player.Name);
         var close = Button("Закрыть карточку"); close.Name = "PlayerClose"; close.Pressed += ClearDetail; body.AddChild(close);
         body.AddChild(Label($"№{Val(player.Number)} · {Position(player.Position)} · {Val(player.Age)} лет · {GetText(p, "country")} · рейтинг {Val(player.Overall)} · потенциал {Val(player.Potential)}", 13, Ice));
+        var rawInjury = Member(p, "injury");
+        var injuryDays = Int(rawInjury, "days");
+        if (rawInjury.ValueKind == JsonValueKind.Object && injuryDays is >= 1 and <= 5000)
+        {
+            string date="";int year=SeasonSchedule.StartYear(_season);
+            if (_day is >= 0 and <= 5000 && year is >= 100 and <= 9900) date=" · возвращение ~"+MedicalRules.InjuryReturnDate(_day.Value,injuryDays.Value,_regularDays,_season);
+            var health=Label($"Травма: {GetText(rawInjury,"name")} · {MedicalRules.FormatInjuryDays(injuryDays.Value)}{date}"+(Bool(p,"inLtir")?" · ДСБТ":"")+(Bool(p,"playingThroughInjury")?" · на уколах":""),12,Accent);
+            health.Name="PlayerInjury";body.AddChild(health);
+        }
+        else if (Bool(p,"inLtir")) {var health=Label("Игрок в ДСБТ",12,Accent);health.Name="PlayerInjury";body.AddChild(health);}
         var contract = Member(p, "contract");
         body.AddChild(Label($"Контракт: {Money(Long(contract, "salary"))} · лет: {Val(Int(contract, "years"))}", 12, Muted));
         var stats = Member(p, "stats");
@@ -150,6 +165,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
         search.Text = "unlikely-player-xxx"; if (!_count.Text.StartsWith("Показано 0")) throw new Exception("Roster search failed");
         search.Text = "";
         if (_players.Count > 0) { ShowPlayer(_players[0]); if (_detail.GetChildCount() == 0) throw new Exception("Player details failed");
+            if ((Int(Member(_players[0].Raw,"injury"),"days") is >= 1 and <= 5000 || Bool(_players[0].Raw,"inLtir")) && _detail.FindChild("PlayerInjury", true, false)==null) throw new Exception("Player injury details missing");
             if (Member(_players[0].Raw, "history").ValueKind == JsonValueKind.Array && _detail.FindChild("PlayerHistory", true, false) == null) throw new Exception("Player career history missing"); ClearDetail(); }
     }
 }

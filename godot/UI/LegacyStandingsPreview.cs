@@ -19,6 +19,7 @@ public partial class LegacyStandingsPreview : Control
     private VBoxContainer _standings = null!;
     private LegacyRosterPanel _roster = null!;
     private LegacySchedulePanel _calendar = null!;
+    private LegacyClubPanel _club = null!;
     private string _page = "standings";
     private string _mode = "both";
     private bool _full;
@@ -67,7 +68,7 @@ public partial class LegacyStandingsPreview : Control
         head.AddChild(Label("СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); head.AddChild(Label("ТАБЛИЦА", 27, Text, true));
         page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
         var navigation = new HFlowContainer(); page.AddChild(navigation);
-        foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("schedule", "Календарь") })
+        foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("schedule", "Календарь"), ("club", "Клуб") })
         {
             var button = Button(label); button.Name = "CareerPage_" + id; navigation.AddChild(button); _pages[id] = button;
             button.Pressed += () => SetPage(id);
@@ -85,11 +86,12 @@ public partial class LegacyStandingsPreview : Control
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
         _roster = new LegacyRosterPanel(_state); page.AddChild(_roster);
         _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
+        _club = new LegacyClubPanel(_state); page.AddChild(_club);
         SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
     }
     internal void SetPage(string page)
     {
-        _page = page; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule";
+        _page = page; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -148,6 +150,8 @@ public partial class LegacyStandingsPreview : Control
         if (_roster.PlayerCount != expected.GetProperty("players").GetInt32() || _calendar.Days != expected.GetProperty("days").GetInt32() || _calendar.Games != expected.GetProperty("games").GetInt32()) throw new Exception("Career view data differs from original fixture");
         _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.VerifyReference(expected); _roster.Smoke();
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.VerifyReference(expected); _calendar.Smoke();
+        _pages["club"].EmitSignal(Godot.Button.SignalName.Pressed); _club.VerifyReference(expected);
+        if (_page != "club" || !_club.Visible || _calendar.Visible) throw new Exception("Club navigation failed");
     }
     internal void VerifyReference(JsonElement expected)
     {
@@ -169,5 +173,7 @@ public partial class LegacyStandingsPreview : Control
         if (_page != "roster" || !_roster.Visible || _standings.Visible) throw new Exception("Roster navigation failed");
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.Smoke();
         if (_page != "schedule" || !_calendar.Visible || _roster.Visible) throw new Exception("Calendar navigation failed");
+        _pages["club"].EmitSignal(Godot.Button.SignalName.Pressed);
+        if (_page != "club" || !_club.Visible || _calendar.Visible) throw new Exception("Club navigation failed");
     }
 }

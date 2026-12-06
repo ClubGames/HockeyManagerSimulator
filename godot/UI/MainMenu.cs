@@ -323,7 +323,7 @@ void fragment() {
         {
             Size = viewport; Layout();
             await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
-            foreach (string page in new[] { "standings", "roster", "schedule" })
+            foreach (string page in new[] { "standings", "roster", "schedule", "club" })
             {
                 career.SetSavePageForSmoke(page);
                 await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
