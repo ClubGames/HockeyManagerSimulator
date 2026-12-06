@@ -22,10 +22,12 @@ jobs:
         shell: pwsh
         run: |
           $exe = "$env:RUNNER_TEMP/old/unpacked/HockeyManagerGodotPreview.exe"
+          $files = Get-ChildItem "$env:RUNNER_TEMP/old/unpacked" -Recurse -File | Select-Object -First 16 -ExpandProperty FullName
+          Write-Output ("::notice::files=" + (($files -replace [regex]::Escape("$env:RUNNER_TEMP/old/unpacked/"), '') -join ', '))
           foreach ($mode in @('headless', 'windowed')) {
             $out = "$env:RUNNER_TEMP/$mode.out"
             $err = "$env:RUNNER_TEMP/$mode.err"
-            $arguments = if ($mode -eq 'headless') { '--headless -- --menu-smoke' } else { '-- --menu-smoke' }
+            $arguments = if ($mode -eq 'headless') { '--verbose --headless -- --menu-smoke' } else { '--verbose -- --menu-smoke' }
             $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
             if (!$p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; Write-Output "::warning::$mode timed out"; continue }
             $p.Refresh()
