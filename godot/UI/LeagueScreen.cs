@@ -194,7 +194,7 @@ public partial class LeagueScreen : Control
                 var service = new CareerSimulationService(repository, _careerKernel);
                 step = service.Advance(slot.Id, slot.Revision, action, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             }
-            catch (Exception e) { error = e.Message; }
+            catch (Exception e) { _careerKernel = null; error = e.Message; }
             Callable.From(() =>
             {
                 if (!GodotObject.IsInstanceValid(this)) return;

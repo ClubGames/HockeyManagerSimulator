@@ -32,7 +32,9 @@ foreach(var item in fixtures)
             try{service.Advance(slot.Id,slot.Revision,"day",now);throw new Exception("Stale simulation was accepted");}catch(InvalidOperationException){}
             try{service.Advance(slot.Id,2,"nextSeason",now);throw new Exception("Invalid season transition accepted");}catch(Jint.Runtime.JavaScriptException){}
             if(repo.Load(slot.Id).Revision!=2||repo.LoadBackup(slot.Id).Revision!=1)throw new Exception("Failed transaction changed slot");
-            Console.WriteLine("Career day transaction, reload, backup and stale/invalid actions passed.");
+            try{kernel.Apply(input,"day",seed,now);throw new Exception("Failed engine was reused");}catch(InvalidOperationException){}
+            kernel=new CareerSimulationKernel(File.ReadAllText("godot/assets/runtime/career-kernel.js"),TimeSpan.FromMinutes(5));
+            Console.WriteLine("Career day transaction, reload, backup, stale/invalid actions and engine reset passed.");
         }
         finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }

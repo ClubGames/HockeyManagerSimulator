@@ -9,6 +9,13 @@ try{
   try{const s=structuredClone(input);game.__godotSetNewsId(Math.max(0,...s.news.map(n=>n.id))+1);game.store.set(s);const userPlayed=game.simulateDay(true);output={state:game.store.get(),randomState:x,userPlayed};game.store.set(null);}finally{Math.random=old;Date.now=now;}
   cases.push({input,action:'day',seed:v*1151+427,now:1700000000000,expected:output});
  }
+ // A full-size 24-club match day checks the shipped roster and real daily workload.
+ const fullRoster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
+ const full=game.createGameState(fullRoster,fullRoster.teams[0].id);full.preseason.done=true;full.day=full.schedule.reduce((best,day,i)=>day.length>full.schedule[best].length?i:best,0);
+ const fullInput=structuredClone(full);let fullSeed=1234567;const oldRandom=Math.random,oldTime=Date.now;
+ Math.random=()=>{fullSeed=(Math.imul(fullSeed,1664525)+1013904223)>>>0;return fullSeed/4294967296};Date.now=()=>1700000000000;let fullOutput;
+ try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...full.news.map(n=>n.id))+1);game.store.set(full);const userPlayed=game.simulateDay(true);fullOutput={state:game.store.get(),randomState:fullSeed,userPlayed};game.store.set(null);}finally{Math.random=oldRandom;Date.now=oldTime;clearTradeCache();}
+ console.log(`Full built-in league day: ${fullInput.schedule[fullInput.day].length} games.`);cases.push({input:fullInput,action:'day',seed:1234567,now:1700000000000,expected:fullOutput});
  // A complete short league: regular games, full best-of-seven playoffs, offseason and a new season.
  const shortRoster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
  shortRoster.teams=[shortRoster.teams[0],shortRoster.teams[1],shortRoster.teams[12],shortRoster.teams[13]];shortRoster.gamesPerTeam=2;delete shortRoster.calendarEvents;

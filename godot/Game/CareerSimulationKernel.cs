@@ -13,11 +13,12 @@ public sealed class CareerSimulationKernel
 {
     private readonly Engine engine;
     private readonly object gate=new();
+    private bool invalid;
     public sealed record Result(JsonObject State,uint RandomState,bool UserPlayed);
     public CareerSimulationKernel(string source,TimeSpan? timeout=null)
     {
         if(string.IsNullOrWhiteSpace(source))throw new ArgumentException("Career simulation script is missing",nameof(source));
-        engine=new Engine(options=>options.TimeoutInterval(timeout??TimeSpan.FromMinutes(2)));
+        engine=new Engine(options=>options.TimeoutInterval(timeout??TimeSpan.FromMinutes(5)));
         engine.Execute(source);
     }
     /// <summary>Works on a serialized copy; the supplied state is never modified on failure.</summary>
@@ -26,11 +27,16 @@ public sealed class CareerSimulationKernel
         if(action is not ("day" or "nextSeason"))throw new ArgumentException("Unknown career action",nameof(action));
         lock(gate)
         {
-            engine.SetValue("__hmsInput",state.ToJsonString());engine.SetValue("__hmsAction",action);engine.SetValue("__hmsSeed",(double)randomState);engine.SetValue("__hmsNow",(double)now);
-            string text=engine.Evaluate("HockeyCareerKernel.apply(__hmsInput, __hmsAction, __hmsSeed, __hmsNow)").AsString();
-            var output=JsonNode.Parse(text) as JsonObject??throw new FormatException("Invalid simulation result");
-            var updated=output["state"] as JsonObject??throw new FormatException("Missing simulation state");output.Remove("state");
-            uint seed=output["randomState"]!.GetValue<uint>();bool played=output["userPlayed"]!.GetValue<bool>();return new Result(updated,seed,played);
+            if(invalid)throw new InvalidOperationException("Simulation engine must be recreated after an error.");
+            try
+            {
+                engine.SetValue("__hmsInput",state.ToJsonString());engine.SetValue("__hmsAction",action);engine.SetValue("__hmsSeed",(double)randomState);engine.SetValue("__hmsNow",(double)now);
+                string text=engine.Evaluate("HockeyCareerKernel.apply(__hmsInput, __hmsAction, __hmsSeed, __hmsNow)").AsString();
+                var output=JsonNode.Parse(text) as JsonObject??throw new FormatException("Invalid simulation result");
+                var updated=output["state"] as JsonObject??throw new FormatException("Missing simulation state");output.Remove("state");
+                uint seed=output["randomState"]!.GetValue<uint>();bool played=output["userPlayed"]!.GetValue<bool>();return new Result(updated,seed,played);
+            }
+            catch { invalid=true; throw; }
         }
     }
     public static uint NewSeed()=>BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4),0);
