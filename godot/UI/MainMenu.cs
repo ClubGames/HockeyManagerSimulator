@@ -351,7 +351,7 @@ void fragment() {
             string output = OS.GetEnvironment("HMS_LAYOUT_OUTPUT");
             if (string.IsNullOrEmpty(output)) throw new Exception("HMS_LAYOUT_OUTPUT is required");
             System.IO.Directory.CreateDirectory(output);
-            async System.Threading.Tasks.Task Wait() { await ToSignal(GetTree().CreateTimer(.35), SceneTreeTimer.SignalName.Timeout); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); }
+            async System.Threading.Tasks.Task Wait() { await ToSignal(GetTree().CreateTimer(.35), SceneTreeTimer.SignalName.Timeout); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             async System.Threading.Tasks.Task Capture(string name)
             {
                 await Wait(); var image = GetViewport().GetTexture().GetImage();
