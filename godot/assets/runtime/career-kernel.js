@@ -8262,6 +8262,12 @@ var HockeyCareerKernel = (() => {
     clearTradeCache();
     return { expiring, progressions, revenue: 0, retired, draft };
   }
+  function letGoUser(state, id) {
+    const p = state.players[id];
+    toFreeAgency(state, id, null);
+    if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+    if (p) addNews(state, "trade", `${p.name} \u043F\u043E\u043A\u0438\u0434\u0430\u0435\u0442 ${state.teams[state.userTeamId].name} \u043A\u0430\u043A \u043D\u0435\u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u043D\u043E \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0439 \u0430\u0433\u0435\u043D\u0442`, state.userTeamId);
+  }
   function qualifyUserRfa(state, id) {
     const p = state.players[id];
     const U = state.userTeamId;
@@ -9501,6 +9507,12 @@ var HockeyCareerKernel = (() => {
     });
     return err;
   }
+  function setTradeBlockWants(patch) {
+    store.update((state) => {
+      const tb = ensureTradeBlock(state);
+      tb.wants = { ...tb.wants, ...patch };
+    });
+  }
   function shopTradeBlockNow() {
     let out = { ok: false, text: "" };
     store.update((state) => {
@@ -9865,6 +9877,34 @@ var HockeyCareerKernel = (() => {
     });
     return err;
   }
+  function acquireRfaRights(playerId, price) {
+    let out = { ok: false, reason: "" };
+    store.update((state) => {
+      const p = state.players[playerId];
+      const U = state.userTeamId;
+      const t = state.teams[U];
+      if (!p || !p.rightsTeamId || p.rightsTeamId === U || p.teamId) {
+        out = { ok: false, reason: "\u0421\u043F\u043E\u0440\u0442\u0438\u0432\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u0430 \u044D\u0442\u043E\u0433\u043E \u0438\u0433\u0440\u043E\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0434\u043B\u044F \u0432\u044B\u043A\u0443\u043F\u0430" };
+        return;
+      }
+      if (t.budget < price) {
+        out = { ok: false, reason: "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0441\u0440\u0435\u0434\u0441\u0442\u0432 \u0432 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 \u043A\u043B\u0443\u0431\u0430" };
+        return;
+      }
+      const holder = state.teams[p.rightsTeamId];
+      t.budget -= price;
+      if (holder) holder.budget += price;
+      p.rightsTeamId = U;
+      addNews(
+        state,
+        "trade",
+        `\xAB${t.name}\xBB \u0432\u044B\u043A\u0443\u043F\u0438\u043B\u0430 \u0443 \xAB${holder?.name ?? LG()}\xBB \u0441\u043F\u043E\u0440\u0442\u0438\u0432\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u0430 \u041E\u0421\u0410 \u043D\u0430 ${p.name} \u0437\u0430 ${formatMoney(price)}!`,
+        U
+      );
+      out = { ok: true, reason: `\u0421\u043F\u043E\u0440\u0442\u0438\u0432\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u0430 \u041E\u0421\u0410 \u043D\u0430 ${p.name} \u043F\u0435\u0440\u0435\u0448\u043B\u0438 \u0432 \xAB${t.name}\xBB!` };
+    });
+    return out;
+  }
   function respondRfaOfferSheet(offerId, matchOffer) {
     let err = null;
     store.update((state) => {
@@ -9964,6 +10004,14 @@ var HockeyCareerKernel = (() => {
       }
     });
   }
+  function toggleHallOfFameJersey(entryId) {
+    store.update((state) => {
+      const item = (state.hallOfFame ?? []).find((h) => h.id === entryId);
+      if (item && item.teamId === state.userTeamId) {
+        item.jerseyRetired = !item.jerseyRetired;
+      }
+    });
+  }
   function releasePlayer(id) {
     let err = null;
     store.update((state) => {
@@ -9985,6 +10033,9 @@ var HockeyCareerKernel = (() => {
       addNews(state, "trade", `${t.name} \u0440\u0430\u0441\u0442\u043E\u0440\u0433\u0430\u0435\u0442 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${p.name}${cost > 0 ? `; \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \u0438\u0433\u0440\u043E\u043A\u0443 \u2014 ${formatMoney(cost)}${deadNote}` : ""}`, U);
     });
     return err;
+  }
+  function letGo(id) {
+    store.update((state) => letGoUser(state, id));
   }
   function placePlayerInLtir(playerId) {
     let err = null;
@@ -10362,6 +10413,27 @@ var HockeyCareerKernel = (() => {
           setTradeFlag(playerId(), args.flag);
           message = "\u0421\u0442\u0430\u0442\u0443\u0441 \u043E\u0431\u043C\u0435\u043D\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D.";
           break;
+        case "tradeWants": {
+          const { positions, minOvr, maxAge, maxSalary } = args;
+          if (!Array.isArray(positions) || positions.length > 5 || new Set(positions).size !== positions.length || positions.some((p) => !["C", "LW", "RW", "D", "G"].includes(p)) || !Number.isInteger(minOvr) || minOvr < 0 || minOvr > 85 || !Number.isInteger(maxAge) || maxAge < 20 || maxAge > 40 || !Number.isFinite(maxSalary) || maxSalary < 0 || maxSalary > 1e9) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u043F\u043E\u0436\u0435\u043B\u0430\u043D\u0438\u044F \u043A \u043E\u0431\u043C\u0435\u043D\u0443");
+          setTradeBlockWants({ positions, minOvr, maxAge, maxSalary });
+          message = "\u041F\u043E\u0436\u0435\u043B\u0430\u043D\u0438\u044F \u043A \u043E\u0431\u043C\u0435\u043D\u0443 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u044B.";
+          break;
+        }
+        case "buyRights": {
+          const p = state.players[args.id];
+          if (!p || p.teamId || !p.rightsTeamId || p.rightsTeamId === state.userTeamId || !state.freeAgents.includes(args.id) || !isRfaEligibleAge(p.age)) throw new Error("\u041F\u0440\u0430\u0432\u0430 \u0438\u0433\u0440\u043E\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B");
+          const window2 = tradeWindow(state);
+          if (!window2.open) throw new Error(window2.text);
+          const price = Math.round(offerSheetCompensation(p.contract.salary || 25e6, p.overall) * 0.75);
+          message = acquireRfaRights(args.id, price).reason;
+          break;
+        }
+        case "hallJersey":
+          if (typeof args.id !== "string" || !(state.hallOfFame ?? []).some((h) => h.id === args.id && h.teamId === state.userTeamId)) throw new Error("\u0417\u0430\u043F\u0438\u0441\u044C \u043A\u043B\u0443\u0431\u0430 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430");
+          toggleHallOfFameJersey(args.id);
+          message = "\u0421\u0442\u0430\u0442\u0443\u0441 \u043D\u043E\u043C\u0435\u0440\u0430 \u0438\u0437\u043C\u0435\u043D\u0451\u043D.";
+          break;
         case "shop":
           message = shopTradeBlockNow().text;
           break;
@@ -10465,8 +10537,13 @@ var HockeyCareerKernel = (() => {
           message = releasePlayer(playerId()) ?? "\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0440\u0430\u0441\u0442\u043E\u0440\u0433\u043D\u0443\u0442.";
           break;
         case "qualify":
-          if (state.phase !== "offseason") throw new Error("\u041A\u0432\u0430\u043B\u0438\u0444\u0438\u0446\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0438\u0433\u0440\u043E\u043A\u0430 \u043C\u043E\u0436\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u044C\u0435");
+          if (state.phase !== "offseason" || !state.offseason?.expiring?.includes(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u0432\u0445\u043E\u0434\u0438\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0441\u0442\u0435\u043A\u0430\u044E\u0449\u0438\u0445 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u0432");
           message = tenderQualifyingOffer(playerId()) ?? "\u041A\u0432\u0430\u043B\u0438\u0444\u0438\u043A\u0430\u0446\u0438\u043E\u043D\u043D\u043E\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E.";
+          break;
+        case "letGo":
+          if (state.phase !== "offseason" || !state.offseason?.expiring?.includes(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u0432\u0445\u043E\u0434\u0438\u0442 \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u0438\u0441\u0442\u0435\u043A\u0430\u044E\u0449\u0438\u0445 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u0432");
+          letGo(playerId());
+          message = "\u0418\u0433\u0440\u043E\u043A \u043E\u0442\u043F\u0443\u0449\u0435\u043D \u0431\u0435\u0437 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u043F\u0440\u0430\u0432.";
           break;
         case "contract": {
           if (typeof args.id !== "string" || !state.players[args.id] || state.players[args.id].teamId && !own(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u043E\u0432");
@@ -10485,7 +10562,7 @@ var HockeyCareerKernel = (() => {
           break;
         }
         case "draft": {
-          if (state.phase !== "offseason" || !state.offseason?.draft || state.offseason.draft.completed || !state.offseason.draft.prospects.some((p) => p.id === args.id)) throw new Error("\u042E\u043D\u0438\u043E\u0440 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u0432\u044B\u0431\u043E\u0440\u0430");
+          if (state.phase !== "offseason" || !state.offseason?.draft || state.offseason.draft.completed || currentDraftTeamId(state.offseason.draft) !== state.userTeamId || !state.offseason.draft.prospects.some((p) => p.id === args.id)) throw new Error("\u042E\u043D\u0438\u043E\u0440 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u0432\u044B\u0431\u043E\u0440\u0430");
           const name = pickJuniorProspect(args.id);
           message = name ? `\u0412\u044B\u0431\u0440\u0430\u043D \u0438\u0433\u0440\u043E\u043A: ${name}.` : "\u0412\u044B\u0431\u043E\u0440 \u043D\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043B\u0441\u044F.";
           break;

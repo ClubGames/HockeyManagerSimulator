@@ -21,6 +21,7 @@ public partial class LegacyStandingsPreview : Control
     public event Action<string, JsonObject>? CareerAction;
     private CareerManagementPanel? _management;
     private CareerInboxPanel? _inbox;
+    private CareerOffseasonPanel? _offseason;
     private readonly List<Button> _advanceButtons = new();
     internal string CurrentPage => _page;
     internal string SelectedPlayer => _management?.SelectedPlayer ?? "";
@@ -128,6 +129,7 @@ public partial class LegacyStandingsPreview : Control
             button.Pressed += () => SetPage(id);
         }
         if (_careerSlot) { var inboxButton=Button("Входящие"); inboxButton.Name="CareerPage_inbox"; navigation.AddChild(inboxButton); _pages["inbox"]=inboxButton; inboxButton.Pressed += () => SetPage("inbox"); }
+        if (_careerSlot) { var button=Button("Сезон и межсезонье");button.Name="CareerPage_offseason";navigation.AddChild(button);_pages["offseason"]=button;button.Pressed+=()=>SetPage("offseason"); }
         if (_careerSlot) { var button = Button("Управление"); button.Name = "CareerPage_manage"; navigation.AddChild(button); _pages["manage"] = button; button.Pressed += () => SetPage("manage"); }
         _standings = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddThemeConstantOverride("separation", 10); page.AddChild(_standings);
         var modes = new HFlowContainer(); _standings.AddChild(modes);
@@ -146,23 +148,24 @@ public partial class LegacyStandingsPreview : Control
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
         if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); }
         if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
+        if (_careerSlot) { _offseason=new CareerOffseasonPanel(_state);page.AddChild(_offseason);_offseason.ActionRequested+=(action,args)=>CareerAction?.Invoke(action,args);_offseason.NegotiateRequested+=id=>{SetPage("manage");_management?.SelectContract(id);if(_management?.ContractControl is Control target)Callable.From(()=>_scroll.EnsureControlVisible(target)).CallDeferred();}; }
         SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
     }
     internal void SetCareerBusy(bool busy, string message)
     {
         foreach(var button in _advanceButtons) button.Disabled = busy || _matchInProgress;
         if (_backButton != null) _backButton.Disabled = busy;
-        if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message); _lineup?.SetStatus(message); _inbox?.SetStatus(message);
+        if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message); _lineup?.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message);
     }
     internal void RestoreCareerView(string page, string player, int lineupSlot, int scroll, CareerManagementPanel.Form? form, string message, bool showResult)
     {
-        SetPage(page); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
+        SetPage(page); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical,scroll);
         if(showResult && message.Length>0) { var notice=new AcceptDialog { Title="Результат решения", DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered(); }
     }
     internal void SetPage(string page)
     {
-        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox";
+        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -231,7 +234,7 @@ public partial class LegacyStandingsPreview : Control
     {
         if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarGameLine", "Label", true, false))
             if (node is Label line && (line.Size.X < 100 || line.GetVisibleLineCount() < line.GetLineCount())) return false;
-        Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, _ => _standings };
+        Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, "offseason" when _offseason != null => _offseason, _ => _standings };
         return (FindChild("CareerMatchAdvance",true,false) is not Control match || match.Size.X <= _scroll.Size.X + 1) && _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && visible.Size.X <= _scroll.Size.X + 1;
     }
     internal void VerifyCareerFixture(JsonElement expected)

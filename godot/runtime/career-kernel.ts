@@ -1,11 +1,12 @@
 // JSON-only bridge to the original game rules; Godot owns persistence and UI.
-import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach, setUserTrainingWeek, prepareUserOpponent, markUserDecision, makeUserSim, commitUserResult } from '../../src/game/state';
+import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach, setUserTrainingWeek, prepareUserOpponent, markUserDecision, makeUserSim, commitUserResult, letGo, acquireRfaRights, setTradeBlockWants, toggleHallOfFameJersey } from '../../src/game/state';
 import { __godotResetPressSeq } from '../../src/game/press';
 import { beginNewSeason } from '../../src/game/offseason';
-import { clearTradeCache } from '../../src/game/ai';
+import { clearTradeCache, tradeWindow } from '../../src/game/ai';
+import { offerSheetCompensation, isRfaEligibleAge } from '../../src/game/khlRules';
 import { cloneLineup, dedupeLineup, assignSpecial, autoSpecialTeams, dressedSkaters } from '../../src/game/lineupEdit';
 import { countLineupLegionnaires, teamForeignLimit } from '../../src/game/legionnaires';
-import { isU20ForwardLimiter, isU20DefenseLimiter } from '../../src/game/dynasty';
+import { currentDraftTeamId, isU20ForwardLimiter, isU20DefenseLimiter } from '../../src/game/dynasty';
 import { isUnavailable } from '../../src/game/medical';
 import { getCapSummary } from '../../src/game/cap';
 import { nextUserGame } from '../../src/game/schedule';
@@ -96,6 +97,18 @@ export function apply(input: string, action: string, seed: number, now: number, 
       case 'rfa': if(!(state.rfaOffers??[]).some((x: {id:number})=>x.id===args.id)||typeof args.match!=='boolean')throw new Error('Оффершит больше не доступен'); message=respondRfaOfferSheet(args.id,args.match) ?? (args.match?'Оффершит повторён.':'Игрок отпущен за компенсацию.');break;
       case 'claim': if(!(state.waivers??[]).some((x: {playerId:string})=>x.playerId===args.id))throw new Error('Игрок больше не на драфте отказов');message=claimFromWaivers(args.id) ?? 'Игрок забран с драфта отказов.';break;
       case 'tradeFlag': if(![null,'block','keep'].includes(args.flag))throw new Error('Неизвестный статус');setTradeFlag(playerId(),args.flag);message='Статус обмена обновлён.';break;
+      case 'tradeWants': {
+        const {positions,minOvr,maxAge,maxSalary}=args;
+        if(!Array.isArray(positions)||positions.length>5||new Set(positions).size!==positions.length||positions.some((p: string)=>!['C','LW','RW','D','G'].includes(p))||!Number.isInteger(minOvr)||minOvr<0||minOvr>85||!Number.isInteger(maxAge)||maxAge<20||maxAge>40||!Number.isFinite(maxSalary)||maxSalary<0||maxSalary>1e9)throw new Error('Недопустимые пожелания к обмену');
+        setTradeBlockWants({positions,minOvr,maxAge,maxSalary});message='Пожелания к обмену сохранены.';break;
+      }
+      case 'buyRights': {
+        const p=state.players[args.id];if(!p||p.teamId||!p.rightsTeamId||p.rightsTeamId===state.userTeamId||!state.freeAgents.includes(args.id)||!isRfaEligibleAge(p.age))throw new Error('Права игрока недоступны');
+        const window=tradeWindow(state);if(!window.open)throw new Error(window.text);
+        const price=Math.round(offerSheetCompensation(p.contract.salary||25000000,p.overall)*0.75);
+        message=acquireRfaRights(args.id,price).reason;break;
+      }
+      case 'hallJersey': if(typeof args.id!=='string'||!(state.hallOfFame??[]).some((h: {id:string,teamId:string})=>h.id===args.id&&h.teamId===state.userTeamId))throw new Error('Запись клуба не найдена');toggleHallOfFameJersey(args.id);message='Статус номера изменён.';break;
       case 'shop': message=shopTradeBlockNow().text; break;
       case 'pitch': if(typeof args.id!=='string'||!state.players[args.id]||(state.players[args.id].teamId&&!own(args.id))||!['role','ambition','coach','development','relocation'].includes(args.pitch))throw new Error('Недопустимые переговоры');message=pitchToPlayer(args.id,args.pitch).text;break;
       case 'coachOffer': {
@@ -136,7 +149,8 @@ export function apply(input: string, action: string, seed: number, now: number, 
       case 'activate': message = activatePlayerFromLtir(playerId()) ?? 'Игрок выведен из ДСБТ.'; break;
       case 'playHurt': message = togglePlayThroughInjury(playerId()) ?? 'Решение об игре с травмой обновлено.'; break;
       case 'release': message = releasePlayer(playerId()) ?? 'Контракт расторгнут.'; break;
-      case 'qualify': if (state.phase !== 'offseason') throw new Error('Квалифицировать игрока можно только в межсезонье'); message = tenderQualifyingOffer(playerId()) ?? 'Квалификационное предложение отправлено.'; break;
+      case 'qualify': if (state.phase !== 'offseason'||!state.offseason?.expiring?.includes(args.id)) throw new Error('Игрок не входит в список истекающих контрактов'); message = tenderQualifyingOffer(playerId()) ?? 'Квалификационное предложение отправлено.'; break;
+      case 'letGo': if(state.phase!=='offseason'||!state.offseason?.expiring?.includes(args.id))throw new Error('Игрок не входит в список истекающих контрактов');letGo(playerId());message='Игрок отпущен без сохранения прав.';break;
       case 'contract': {
         if (typeof args.id !== 'string' || !state.players[args.id] || (state.players[args.id].teamId && !own(args.id))) throw new Error('Игрок недоступен для переговоров');
         if (!Number.isFinite(args.salary) || args.salary <= 0 || args.salary > 1e9 || !Number.isInteger(args.years) || args.years < 1 || args.years > 5) throw new Error('Некорректный оклад или срок');
@@ -151,7 +165,7 @@ export function apply(input: string, action: string, seed: number, now: number, 
         const r = proposeTrade(args.partner,give,get,cash); message = r.reason; break;
       }
       case 'draft': {
-        if (state.phase !== 'offseason' || !state.offseason?.draft || state.offseason.draft.completed || !state.offseason.draft.prospects.some((p: {id:string}) => p.id === args.id)) throw new Error('Юниор недоступен для выбора');
+        if (state.phase !== 'offseason' || !state.offseason?.draft || state.offseason.draft.completed || currentDraftTeamId(state.offseason.draft)!==state.userTeamId || !state.offseason.draft.prospects.some((p: {id:string}) => p.id === args.id)) throw new Error('Юниор недоступен для выбора');
         const name = pickJuniorProspect(args.id); message = name ? `Выбран игрок: ${name}.` : 'Выбор не состоялся.'; break;
       }
       case 'draftAuto': if (state.phase !== 'offseason') throw new Error('Драфт доступен в межсезонье'); finishJuniorDraftAuto(); message = 'Оставшиеся выборы выполнены автоматически.'; break;

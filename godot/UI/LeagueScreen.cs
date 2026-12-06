@@ -171,6 +171,24 @@ public partial class LeagueScreen : Control
     internal void ScrollMatchForSmoke() => _saveView?.ScrollMatchForSmoke();
     internal string MatchLayoutReport() => _saveView?.MatchLayoutReport() ?? "missing view";
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
+    private CareerSaveRepository.Loaded MakeOffseasonFixture(CareerSaveRepository.Loaded slot)
+    {
+        var state=slot.State;string user=state["userTeamId"]!.GetValue<string>();var team=state["teams"]![user]!.AsObject();var ids=team["players"]!.AsArray();
+        string first=ids[0]!.GetValue<string>(),second=ids[1]!.GetValue<string>();
+        state["players"]![first]!["age"]=25;state["players"]![first]!["contract"]!["years"]=0;state["players"]![second]!["contract"]!["years"]=0;
+        var free=state["freeAgents"]!.AsArray()[0]!.GetValue<string>();var prospect=(JsonObject)state["players"]![free]!.DeepClone();prospect["id"]="smoke-prospect";prospect["teamId"]=null;state["players"]!["smoke-prospect"]=prospect;
+        state["phase"]="offseason";state["press"]=null;
+        state["offseason"]=new JsonObject{["expiring"]=new JsonArray(first,second),["progressions"]=new JsonArray(new JsonObject{["id"]=first,["from"]=70,["to"]=72,["plan"]="sniper"}),["revenue"]=10000000,["retired"]=new JsonArray(),["draft"]=new JsonObject{["rounds"]=1,["pickIndex"]=0,["order"]=new JsonArray(user),["prospects"]=new JsonArray(new JsonObject{["id"]="smoke-prospect",["grade"]="A",["school"]="Академия",["tag"]="Топ-проспект",["potRange"]=new JsonArray(75,85)}),["picks"]=new JsonArray(),["completed"]=false}};
+        state["summaries"]=new JsonArray(new JsonObject{["season"]=state["league"]!["season"]!.DeepClone(),["champion"]=user,["regularWinner"]=user,["userResult"]="Чемпион",["userPoints"]=80,["userPlace"]=1,["awards"]=new JsonArray(new JsonObject{["title"]="Бомбардир",["player"]=first,["team"]=user,["value"]="60 очков"}),["revenue"]=100000000,["payroll"]=50000000,["boardBonus"]=1000000});
+        state["hallOfFame"]=new JsonArray(new JsonObject{["id"]="legend-smoke",["name"]="Ветеран",["position"]="C",["number"]=9,["teamId"]=user,["teamName"]=team["name"]!.DeepClone(),["retiredSeason"]=state["league"]!["season"]!.DeepClone(),["age"]=40,["peakOverall"]=85,["gp"]=500,["goals"]=100,["assists"]=200,["wins"]=0,["shutouts"]=0,["jerseyRetired"]=false});
+        return _careers.Save(slot.Id,slot.Revision,state);
+    }
+    internal bool ShowOffseasonFixtureForSmoke()
+    {
+        string temp=Path.Combine(OS.GetUserDataDir(),"smoke-offseason-layout-"+Guid.NewGuid().ToString("N"));var previous=_careers;
+        try{_careers=new CareerSaveRepository(temp);_mine=_teams[0];CreateCareer();if(_saveView==null)return false;CloseSaveView();var slot=MakeOffseasonFixture(_careers.Load(_careers.List()[0].Id));OpenCareer(slot.Id);if(_saveView==null)return false;_saveView.SetPage("offseason");return true;}
+        finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
+    }
     internal bool ShowManagementFixtureForSmoke()
     {
         string temp = Path.Combine(OS.GetUserDataDir(), "smoke-layout-" + Guid.NewGuid().ToString("N")); var previous = _careers;
@@ -257,7 +275,7 @@ public partial class LeagueScreen : Control
                 if (error != null) { view.SetCareerBusy(false, "Не удалось подтвердить результат. Откройте слот заново: " + error); return; }
                 string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm;
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
-                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page == "manage");
+                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
             }).CallDeferred();
         });
     }
@@ -571,6 +589,9 @@ public partial class LeagueScreen : Control
             if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
             if (_saveView.FindChild("ContractPlayer",true,false) is not OptionButton contractPlayer || _saveView.FindChild("ContractSalary",true,false) is not SpinBox contractSalary || contractPlayer.ItemCount<2) throw new Exception("Contract form missing");
             contractPlayer.Select(1);string targetId=contractPlayer.GetItemMetadata(1).AsString();contractSalary.Value=42.5;
+            if(_saveView.FindChild("ContractBonusKind",true,false) is not OptionButton bonusKind||_saveView.FindChild("ContractBonusAmount",true,false) is not SpinBox bonusAmount||_saveView.FindChild("ContractBonusAdd",true,false) is not Godot.Button bonusAdd)throw new Exception("Multi-bonus form missing");
+            bonusKind.Select(1);bonusAmount.Value=1;bonusAdd.EmitSignal(Godot.Button.SignalName.Pressed);bonusKind.Select(2);bonusAmount.Value=2;bonusAdd.EmitSignal(Godot.Button.SignalName.Pressed);
+
             auto.EmitSignal(Godot.Button.SignalName.Pressed);
             var confirmation = management.GetChildren().OfType<ConfirmationDialog>().FirstOrDefault(d => d.DialogText.Contains("текущие звенья"));
             if (confirmation == null) throw new Exception("Lineup confirmation missing"); confirmation.EmitSignal(AcceptDialog.SignalName.Confirmed);
@@ -579,7 +600,7 @@ public partial class LeagueScreen : Control
             var managed = _careers.Load(active.Id);
             if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
             var restoredForm=_saveView.ManagementForm;
-            if(restoredForm==null || restoredForm.Target!=targetId || Math.Abs(restoredForm.Salary-42.5)>0.0001)throw new Exception($"Contract form was lost after a decision: target {restoredForm?.Target} expected {targetId}, salary {restoredForm?.Salary}");
+            if(restoredForm==null || restoredForm.Bonuses.Length!=2 || restoredForm.Target!=targetId || Math.Abs(restoredForm.Salary-42.5)>0.0001)throw new Exception($"Contract form was lost after a decision: target {restoredForm?.Target} expected {targetId}, salary {restoredForm?.Salary}");
             CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
             // Test a decision and manual lineup through the real controls and disk service.
             managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();
@@ -614,6 +635,23 @@ public partial class LeagueScreen : Control
                 while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             }
             matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!=null||matchSlot.State["day"]!.GetValue<int>()!=matchDay+1)throw new Exception("Coached match was not committed");CloseSaveView();
+            // Offseason decisions exercise actual controls and are persisted before the next season.
+            var off=MakeOffseasonFixture(_careers.Load(matchSlot.Id));string first=off.State["offseason"]!["expiring"]![0]!.GetValue<string>(),second=off.State["offseason"]!["expiring"]![1]!.GetValue<string>();
+            OpenCareer(off.Id);_saveView!.SetPage("offseason");
+            if(_saveView.FindChild("OffseasonNegotiate_"+first,true,false) is not Godot.Button negotiate)throw new Exception("Offseason negotiation missing");negotiate.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(_saveView.CurrentPage!="manage"||_saveView.FindChild("ContractPlayer",true,false) is not OptionButton offTarget||offTarget.GetItemMetadata(offTarget.Selected).AsString()!=first)throw new Exception("Offseason negotiation target failed");_saveView.SetPage("offseason");
+            void Confirm(string name,string text){if(_saveView?.FindChild(name,true,false) is not Godot.Button b)throw new Exception("Missing "+name);b.EmitSignal(Godot.Button.SignalName.Pressed);var d=_saveView.FindChildren("*","ConfirmationDialog",true,false).OfType<ConfirmationDialog>().FirstOrDefault(x=>x.DialogText.Contains(text));if(d==null)throw new Exception("Confirmation missing: "+name);d.EmitSignal(AcceptDialog.SignalName.Confirmed);d.Hide();}
+            Confirm("OffseasonQualify_"+first,"права ОСА");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            off=_careers.Load(off.Id);if(off.State["players"]![first]!["teamId"]!=null||off.State["players"]![first]!["rightsTeamId"]!.GetValue<string>()!=user)throw new Exception("Qualifying offer not saved");
+            Confirm("OffseasonLetGo_"+second,"без сохранения прав");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            off=_careers.Load(off.Id);if(off.State["players"]![second]!["teamId"]!=null||off.State["players"]![second]!["rightsTeamId"]!=null)throw new Exception("Release not saved");
+            if(_saveView?.FindChild("OffseasonDraftPick",true,false) is not Godot.Button draftPick)throw new Exception("Draft choice missing");draftPick.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            off=_careers.Load(off.Id);if(off.State["offseason"]!["draft"]!["picks"]!.AsArray().Count!=1)throw new Exception("Draft choice not saved");
+            Confirm("HallJersey_legend-smoke","статус номера");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            off=_careers.Load(off.Id);if(!off.State["hallOfFame"]![0]!["jerseyRetired"]!.GetValue<bool>())throw new Exception("Jersey decision not saved");
+            Confirm("OffseasonNextSeason","Оставшийся драфт");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            off=_careers.Load(off.Id);if(off.State["phase"]!.GetValue<string>()!="season"||off.State["offseason"]!=null)throw new Exception("Next season not saved");CloseSaveView();
+            GD.Print("Career offseason UI, decisions, draft and next season passed");
             GD.Print("Career coaching match UI and reload passed");
             GD.Print("Career UI match-day, decisions and lineup smoke passed");
         }

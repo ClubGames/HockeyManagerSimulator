@@ -416,6 +416,10 @@ void fragment() {
                 if (_screen is not LeagueScreen match || !match.ShowMatchFixtureForSmoke()) throw new Exception("Coach match fixture missing");
                 await Wait(); if(!match.SaveLayoutIsVisible())throw new Exception("Coach match layout exceeds viewport: " + match.MatchLayoutReport());
                 await Capture("coach_match_" + suffix);match.ScrollMatchForSmoke();await Capture("coach_controls_" + suffix);CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Career);
+                if (_screen is not LeagueScreen offseason || !offseason.ShowOffseasonFixtureForSmoke()) throw new Exception("Offseason fixture missing");
+                await Wait();if(!offseason.SaveLayoutIsVisible())throw new Exception("Offseason layout exceeds viewport");
+                await Capture("offseason_" + suffix);CloseScreen();
             }
             GD.Print("Layout captures complete: " + output); GetTree().Quit(0);
         }

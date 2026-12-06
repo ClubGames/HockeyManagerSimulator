@@ -51,6 +51,16 @@ foreach(var item in fixtures)
     if(actual.Message!=null)output["message"]=actual.Message;
     if(actual.Match!=null)output["match"]=actual.Match.DeepClone();
     if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));
+    if(c["persistAction"]?.GetValue<bool>()==true)
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"hms-offseason-"+Guid.NewGuid().ToString("N"));
+        try {
+            var repo=new CareerSaveRepository(dir);var initial=(JsonObject)input.DeepClone();initial["godotSimulationRandom"]=seed;var slot=repo.Create(initial);
+            var saved=new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,action,now,c["args"] as JsonObject);var expected=CareerSnapshot.Create(actual.State);expected["godotSimulationRandom"]=actual.RandomState;
+            if(saved.Message!=actual.Message||!JsonNode.DeepEquals(repo.Load(slot.Id).State,expected))throw new Exception("Offseason decision did not survive reload: "+action);
+            try {new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,action,now,c["args"] as JsonObject);throw new Exception("Stale offseason decision accepted");}catch(InvalidOperationException){}
+        } finally {if(Directory.Exists(dir))Directory.Delete(dir,true);}
+    }
     if(c["matchSession"]?.GetValue<bool>()==true)
     {
         string dir=Path.Combine(Path.GetTempPath(),"hms-match-"+Guid.NewGuid().ToString("N"));

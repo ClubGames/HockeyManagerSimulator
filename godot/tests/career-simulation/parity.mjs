@@ -34,6 +34,8 @@ try{
   ['trade',{partner:rival.id,give:[skater.id,own[1].id],get:[rival.players[0]],cash:5000000},a=>game.proposeTrade(a.partner,a.give,a.get,a.cash).reason],
   ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false,signing:1000000,bonuses:[{kind:'playoffs',target:0,amount:1000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`}],
   ['coachPitch',{id:state.coachMarket[0].id,pitch:'authority',years:2},a=>game.pitchToCoach(a.id,a.pitch,a.years).text],
+  ['tradeWants',{positions:['C','D'],minOvr:74,maxAge:28,maxSalary:25000000},a=>{game.setTradeBlockWants(a);return 'Пожелания к обмену сохранены.';}],
+  ['contract',{id:fa.id,salary:100000000,years:2,nmc:false,twoWay:false,signing:2000000,bonuses:[{kind:'playoffs',target:0,amount:1000000},{kind:'cup',target:0,amount:2000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`}],
   ['tradeFlag',{id:skater.id,flag:'block'},a=>{game.setTradeFlag(a.id,a.flag);return 'Статус обмена обновлён.'}],
   ['shop',{},()=>game.shopTradeBlockNow().text],
   ['pitch',{id:fa.id,pitch:'ambition'},a=>game.pitchToPlayer(a.id,a.pitch).text],
@@ -104,11 +106,30 @@ try{
  for(const [action,args,fn] of [
   ['draft',{id:prospect.id},a=>{const name=game.pickJuniorProspect(a.id);return name?`Выбран игрок: ${name}.`:'Выбор не состоялся.';}],
   ['draftAuto',{},()=>{game.finishJuniorDraftAuto();return 'Оставшиеся выборы выполнены автоматически.';}],
-  ['qualify',{id:offseason.teams[offseason.userTeamId].players[0]},a=>game.tenderQualifyingOffer(a.id)??'Квалификационное предложение отправлено.'],
+
  ]){
   let x=707;const random=Math.random,time=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
   try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...offseason.news.map(n=>n.id))+1);game.store.set(structuredClone(offseason));const message=fn(args);const expected={state:game.store.get(),randomState:x,userPlayed:false,message};game.store.set(null);cases.push({input:offseason,action,args,seed:707,now:1700000000000,expected});}finally{Math.random=random;Date.now=time;clearTradeCache();}
  }
+ // Explicit expiring contracts, RFA rights, and own hall entries; compare original mutations.
+ const expiringInput=structuredClone(offseason);const eid=expiringInput.teams[expiringInput.userTeamId].players.find(id=>expiringInput.players[id].age<28);
+ if(!eid)throw Error('No qualifying player');expiringInput.offseason.expiring=[eid];expiringInput.players[eid].contract.years=0;
+ const rightsInput=structuredClone(state);rightsInput.players[fa.id].age=25;rightsInput.players[fa.id].rightsTeamId=rival.id;rightsInput.players[fa.id].teamId=null;
+ const hallInput=structuredClone(state);hallInput.hallOfFame=[{id:'legend-test',teamId:state.userTeamId,name:'Ветеран',jerseyRetired:false}];
+ for(const [input,action,args,fn] of [
+  [expiringInput,'qualify',{id:eid},a=>game.tenderQualifyingOffer(a.id)??'Квалификационное предложение отправлено.'],
+  [expiringInput,'letGo',{id:eid},a=>{game.letGo(a.id);return 'Игрок отпущен без сохранения прав.';}],
+  [rightsInput,'buyRights',{id:fa.id},a=>{const p=game.store.get().players[a.id],salary=p.contract.salary||25000000,tier=p.overall>=83?.45:p.overall>=78?.32:p.overall>=74?.22:.14;const price=Math.round(Math.max(3000000,Math.round(salary*tier/500000)*500000)*.75);return game.acquireRfaRights(a.id,price).reason;}],
+  [hallInput,'hallJersey',{id:'legend-test'},a=>{game.toggleHallOfFameJersey(a.id);return 'Статус номера изменён.';}],
+ ]){
+  let x=1729;const random=Math.random,clock=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
+  try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const message=fn(args),expected={state:game.store.get(),randomState:x,userPlayed:false,message};game.store.set(null);cases.push({input,action,args,seed:1729,now:1700000000000,expected,persistAction:true});}finally{Math.random=random;Date.now=clock;clearTradeCache();}
+ }
+ for(const [input,action,args] of [
+  [state,'qualify',{id:youth.id}], [expiringInput,'qualify',{id:expiringInput.teams[expiringInput.userTeamId].players.find(id=>id!==eid)}],
+  [expiringInput,'letGo',{id:rival.players[0]}], [state,'buyRights',{id:fa.id}], [hallInput,'hallJersey',{id:'missing'}],
+  [state,'tradeWants',{positions:['C','C'],minOvr:0,maxAge:40,maxSalary:0}], [state,'tradeWants',{positions:[],minOvr:0,maxAge:40,maxSalary:-1}],
+ ])cases.push({input,action,args,seed:1729,now:1700000000000,invalid:true});
  for(const args of [
   {slot:'F',row:0,col:0,id:rival.players[0]},
   {slot:'F',row:0,col:0,id:own.find(p=>p.position==='G').id},
@@ -130,6 +151,7 @@ try{
   const next=game.store.get().schedule.flat().find(g=>!g.played&&(g.home===game.store.get().userTeamId||g.away===game.store.get().userTeamId));
   step('prepare',{id:next.id,plan:'pressure'},()=>game.prepareUserOpponent(next.id,'pressure'));
   step('checkpoint',{},()=>game.markUserDecision());
+  step('tradeWants',{positions:['D'],minOvr:65,maxAge:30,maxSalary:25000000},()=>game.setTradeBlockWants({positions:['D'],minOvr:65,maxAge:30,maxSalary:25000000}));
   step('specialAuto',{kind:'all'},()=>{const s=game.store.get(),L=edit.cloneLineup(s.teams[s.userTeamId].lineup);edit.autoSpecialTeams(L,s.players);game.setUserLineup(L);});
   let days=0;
   while(game.store.get().phase!=='offseason'&&days++<100){
@@ -138,6 +160,7 @@ try{
    step('day',{},()=>game.simulateDay(true));
   }
   if(game.store.get().phase!=='offseason'||!pressCount)throw Error('Managed season did not finish or generate a press conference');
+  const exp=game.store.get().offseason.expiring;const q=exp.find(id=>game.store.get().players[id].age<28);if(q)step('qualify',{id:q},()=>game.tenderQualifyingOffer(q));const release=game.store.get().offseason.expiring[0];if(release)step('letGo',{id:release},()=>game.letGo(release));
   const pr=game.store.get().offseason.draft.prospects[0];step('draft',{id:pr.id},()=>game.pickJuniorProspect(pr.id));
   step('draftAuto',{},()=>game.finishJuniorDraftAuto());
   step('nextSeason',{},()=>game.store.update(s=>off.beginNewSeason(s)));
@@ -190,9 +213,9 @@ try{
  }
  console.log(`Coached match: ${matchSteps.length} independently replayed blocks, tactics, timeout, goalie change and final day.`);
  const context=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/career-kernel.js','utf8'),context);
- for(const c of cases.filter(c=>c.action==='coachMatch')){
+ for(const c of cases.filter(c=>c.action==='coachMatch'||c.persistAction)){
   const got=JSON.parse(context.HockeyCareerKernel.apply(JSON.stringify(c.input),c.action,c.seed,c.now,JSON.stringify(c.args)));
-  assert.deepStrictEqual(got,JSON.parse(JSON.stringify(c.expected)),'Coached match differs from original');
+  assert.deepStrictEqual(got,JSON.parse(JSON.stringify(c.expected)),'Career action differs from original');
  }
 
  const path=join(dir,'fixture.json');writeFileSync(path,JSON.stringify(cases));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/career-simulation/CareerSimulation.csproj','--',path],{stdio:'inherit',timeout:600000});if(p.error)throw p.error;process.exitCode=p.status??1;
