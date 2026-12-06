@@ -53,21 +53,51 @@ jobs:
           mkdir -p "$RUNNER_TEMP/layout-captures"
           HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x1200x24' "$GODOT" --rendering-method gl_compatibility --path godot -- --layout-capture
           test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 30
-      - name: Review menu portrait
+      - name: Review menu portrait part 1
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_390x844
-      - name: Review settings portrait
+        run: bash godot/tests/layout/annotate.sh menu_390x844 0
+      - name: Review menu portrait part 2
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh settings_390x844
-      - name: Review career portrait
+        run: bash godot/tests/layout/annotate.sh menu_390x844 1
+      - name: Review menu portrait part 3
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh career_390x844
-      - name: Review club portrait
+        run: bash godot/tests/layout/annotate.sh menu_390x844 2
+      - name: Review settings portrait part 1
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh club_390x844
-      - name: Review lineup portrait
+        run: bash godot/tests/layout/annotate.sh settings_390x844 0
+      - name: Review settings portrait part 2
         if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh lineup_390x844
+        run: bash godot/tests/layout/annotate.sh settings_390x844 1
+      - name: Review settings portrait part 3
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh settings_390x844 2
+      - name: Review career portrait part 1
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh career_390x844 0
+      - name: Review career portrait part 2
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh career_390x844 1
+      - name: Review career portrait part 3
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh career_390x844 2
+      - name: Review club portrait part 1
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh club_390x844 0
+      - name: Review club portrait part 2
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh club_390x844 1
+      - name: Review club portrait part 3
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh club_390x844 2
+      - name: Review lineup portrait part 1
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh lineup_390x844 0
+      - name: Review lineup portrait part 2
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh lineup_390x844 1
+      - name: Review lineup portrait part 3
+        if: matrix.platform == 'windows'
+        run: bash godot/tests/layout/annotate.sh lineup_390x844 2
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:
