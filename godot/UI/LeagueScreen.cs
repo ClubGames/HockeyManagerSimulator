@@ -168,6 +168,10 @@ public partial class LeagueScreen : Control
     internal void Smoke()
     {
         if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga") throw new Exception("Built-in league is missing or incorrect");
+        foreach (var club in _teams)
+            if (GD.Load<Texture2D>(LeagueCatalog.Base + club.Logo) == null) throw new Exception("Club logo missing: " + club.Id);
+        var startName = _kind == ScreenKind.Career ? "StartCareer" : "StartMatch";
+        if (FindChild(startName, true, false) is not Button start || !start.Disabled) throw new Exception("Unported start must be disabled");
         var team = _grid.FindChild("Team_vyuga", true, false) as Button;
         if (team == null) throw new Exception("Team tile missing"); team.EmitSignal(Godot.Button.SignalName.Pressed);
         if (_mine?.Id != "vyuga") throw new Exception("Team selection failed");

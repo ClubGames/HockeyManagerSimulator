@@ -234,21 +234,21 @@ void fragment() {
         if (_screen != null || _settings != null) return;
         var screen = new LeagueScreen(kind) { Name = "LeagueScreen" };
         _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
-        _fullscreen.FocusMode = FocusModeEnum.None; AddChild(screen); screen.Closed += CloseScreen;
+        _fullscreen.FocusMode = FocusModeEnum.None; _fullscreen.Hide(); _nav.Hide(); AddChild(screen); screen.Closed += CloseScreen;
     }
     private void OpenOnline()
     {
         if (_screen != null || _settings != null) return;
         var screen = new OnlinePreview { Name = "OnlineScreen" };
         _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
-        _fullscreen.FocusMode = FocusModeEnum.None; AddChild(screen); screen.Closed += CloseScreen;
+        _fullscreen.FocusMode = FocusModeEnum.None; _fullscreen.Hide(); _nav.Hide(); AddChild(screen); screen.Closed += CloseScreen;
     }
     private void CloseScreen()
     {
         if (_screen == null) return;
         RemoveChild(_screen); _screen.QueueFree(); _screen = null;
         foreach (var item in _items) item.FocusMode = FocusModeEnum.All;
-        _fullscreen.FocusMode = FocusModeEnum.All;
+        _fullscreen.FocusMode = FocusModeEnum.All; _nav.Show(); _fullscreen.Show();
         if (_items.Count > 0) _items[0].GrabFocus();
     }
     private void OpenSettings()
@@ -310,8 +310,12 @@ void fragment() {
         OpenLeague(LeagueScreen.ScreenKind.Friendly);
         if (_screen is not LeagueScreen league) { GD.PushError("Startup smoke: league screen missing"); GetTree().Quit(1); return; }
         league.Smoke();
-        await ToSignal(GetTree().CreateTimer(.25), SceneTreeTimer.SignalName.Timeout);
-        if (!league.LayoutIsVisible()) { GD.PushError("Startup smoke: league layout invalid"); GetTree().Quit(1); return; }
+        foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
+        {
+            Size = viewport; Layout();
+            await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
+            if (!league.LayoutIsVisible()) { GD.PushError($"Startup smoke: league layout invalid {viewport}"); GetTree().Quit(1); return; }
+        }
         CloseScreen();
         GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
@@ -322,14 +326,19 @@ void fragment() {
             if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
             _items[0].EmitSignal(Button.SignalName.Pressed);
             if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");
-            foreach (var kind in new[] { LeagueScreen.ScreenKind.Career, LeagueScreen.ScreenKind.Friendly, LeagueScreen.ScreenKind.Shootout })
+            for (int i = 0; i < 3; i++)
             {
-                OpenLeague(kind);
+                _items[i].EmitSignal(Button.SignalName.Pressed);
                 if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
-                screen.Smoke(); CloseScreen();
+                screen.Smoke();
+                var back = screen.FindChild("Back", true, false) as Button;
+                if (back == null) throw new Exception("League back button missing");
+                back.EmitSignal(Button.SignalName.Pressed);
+                if (_screen != null) throw new Exception("League back navigation failed");
             }
             SetLevel(false);
-            OpenOnline(); if (_screen is not OnlinePreview) throw new Exception("Online screen did not open"); CloseScreen();
+            _items[1].EmitSignal(Button.SignalName.Pressed);
+            if (_screen is not OnlinePreview) throw new Exception("Online screen did not open"); CloseScreen();
             if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
             _items[2].EmitSignal(Button.SignalName.Pressed);
             if (_settings == null) throw new Exception("Settings did not open");
