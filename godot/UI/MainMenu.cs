@@ -30,6 +30,7 @@ public partial class MainMenu : Control
     private Font? _cyrillicBold, _cyrillicMedium, _latinMedium;
     private bool _play;
     private SettingsPreview? _settings;
+    private Control? _screen;
     private bool _compact;
     private readonly List<Button> _items = new();
 
@@ -167,19 +168,19 @@ void fragment() {
             back.AddThemeStyleboxOverride("normal", Box(Bg, Line, 2)); back.Pressed += () => SetLevel(false); _nav.AddChild(back);
             var title = Label("▌ ИГРАТЬ", Text, 18, _cyrillicMedium); title.Position = new Vector2(88, 1); title.Size = new Vector2(width - 88, 25); _nav.AddChild(title);
             y = 35;
-            Tile("career", "КАРЬЕРА", "Возьмите клуб: звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, ShowUnavailable); y += height + gap;
-            Tile("shootout", "БУЛЛИТЫ", "Серия буллитов: вы бьёте, вратарь соперника — компьютер", "1:1", Ice, y, width, height, ShowUnavailable); y += height + gap;
-            Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, ShowUnavailable);
+            Tile("career", "КАРЬЕРА", "Возьмите клуб: звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
+            Tile("shootout", "БУЛЛИТЫ", "Серия буллитов: вы бьёте, вратарь соперника — компьютер", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
+            Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Friendly));
         }
         else
         {
             Tile("play", "ИГРАТЬ", "Карьера, буллиты, товарищеский матч", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
-            Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi — телефон или компьютер", "⇄", Ice, y, width, height, ShowUnavailable); y += height + gap;
+            Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi — телефон или компьютер", "⇄", Ice, y, width, height, OpenOnline); y += height + gap;
             Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
         }
         for (int i = 0; i < _items.Count; i++)
         {
-            if (_settings != null) _items[i].FocusMode = FocusModeEnum.None;
+            if (_settings != null || _screen != null) _items[i].FocusMode = FocusModeEnum.None;
             _items[i].FocusNeighborTop = _items[(i + _items.Count - 1) % _items.Count].GetPath();
             _items[i].FocusNeighborBottom = _items[(i + 1) % _items.Count].GetPath();
         }
@@ -228,6 +229,28 @@ void fragment() {
         _navFade = CreateTween();
         _navFade.TweenProperty(_nav, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
     }
+    private void OpenLeague(LeagueScreen.ScreenKind kind)
+    {
+        if (_screen != null || _settings != null) return;
+        var screen = new LeagueScreen(kind) { Name = "LeagueScreen" };
+        _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
+        _fullscreen.FocusMode = FocusModeEnum.None; AddChild(screen); screen.Closed += CloseScreen;
+    }
+    private void OpenOnline()
+    {
+        if (_screen != null || _settings != null) return;
+        var screen = new OnlinePreview { Name = "OnlineScreen" };
+        _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
+        _fullscreen.FocusMode = FocusModeEnum.None; AddChild(screen); screen.Closed += CloseScreen;
+    }
+    private void CloseScreen()
+    {
+        if (_screen == null) return;
+        RemoveChild(_screen); _screen.QueueFree(); _screen = null;
+        foreach (var item in _items) item.FocusMode = FocusModeEnum.All;
+        _fullscreen.FocusMode = FocusModeEnum.All;
+        if (_items.Count > 0) _items[0].GrabFocus();
+    }
     private void OpenSettings()
     {
         if (_settings != null) return;
@@ -254,7 +277,7 @@ void fragment() {
     }
     public override void _UnhandledInput(InputEvent e)
     {
-        if (_settings == null && _play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
+        if (_settings == null && _screen == null && _play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
     }
     // Wait several frames before exiting to exercise an exported build's real startup/render loop.
     private async void RunStartupSmoke()
@@ -284,6 +307,12 @@ void fragment() {
         _settings.CloseForSmoke();
         await ToSignal(GetTree().CreateTimer(.4), SceneTreeTimer.SignalName.Timeout);
         if (_settings != null) { GD.PushError("Startup smoke: settings close animation failed"); GetTree().Quit(1); return; }
+        OpenLeague(LeagueScreen.ScreenKind.Friendly);
+        if (_screen is not LeagueScreen league) { GD.PushError("Startup smoke: league screen missing"); GetTree().Quit(1); return; }
+        league.Smoke();
+        await ToSignal(GetTree().CreateTimer(.25), SceneTreeTimer.SignalName.Timeout);
+        if (!league.LayoutIsVisible()) { GD.PushError("Startup smoke: league layout invalid"); GetTree().Quit(1); return; }
+        CloseScreen();
         GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
     private void RunSmoke()
@@ -293,7 +322,14 @@ void fragment() {
             if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
             _items[0].EmitSignal(Button.SignalName.Pressed);
             if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");
+            foreach (var kind in new[] { LeagueScreen.ScreenKind.Career, LeagueScreen.ScreenKind.Friendly, LeagueScreen.ScreenKind.Shootout })
+            {
+                OpenLeague(kind);
+                if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
+                screen.Smoke(); CloseScreen();
+            }
             SetLevel(false);
+            OpenOnline(); if (_screen is not OnlinePreview) throw new Exception("Online screen did not open"); CloseScreen();
             if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
             _items[2].EmitSignal(Button.SignalName.Pressed);
             if (_settings == null) throw new Exception("Settings did not open");

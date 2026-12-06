@@ -1,0 +1,59 @@
+using Godot;
+
+namespace HockeyManagerSimulator.UI;
+
+internal static class PreviewUi
+{
+    internal static readonly Color Bg = Color.FromHtml("#0b1420"), Panel = Color.FromHtml("#121d2e"), Panel2 = Color.FromHtml("#182639"),
+        Line = Color.FromHtml("#24354f"), Text = Color.FromHtml("#e8eef5"), Muted = Color.FromHtml("#93a4bc"),
+        Ice = Color.FromHtml("#8fd8f0"), Accent = Color.FromHtml("#e5323e");
+    internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = pad, ContentMarginRight = pad, ContentMarginTop = pad, ContentMarginBottom = pad };
+        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(5); return box;
+    }
+    internal static Label Label(string text, int size = 14, Color? color = null, bool heading = false)
+    {
+        var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        label.AddThemeFontSizeOverride("font_size", size); label.AddThemeColorOverride("font_color", color ?? Text);
+        if (heading) { var font = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2"); if (font != null) label.AddThemeFontOverride("font", font); }
+        return label;
+    }
+    internal static Button Button(string text, bool selected = false)
+    {
+        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.All };
+        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", Text);
+        b.AddThemeStyleboxOverride("normal", Box(selected ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, selected ? Ice : Line));
+        b.AddThemeStyleboxOverride("hover", Box(Panel, Ice));
+        b.AddThemeStyleboxOverride("focus", Box(new Color(0, 0, 0, 0), Ice));
+        return b;
+    }
+    internal static VBoxContainer PanelBox(Control parent, string title)
+    {
+        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", Box(Panel, Line, 12)); parent.AddChild(panel);
+        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; body.AddThemeConstantOverride("separation", 8); panel.AddChild(body);
+        if (title.Length > 0) { body.AddChild(Label(title.ToUpperInvariant(), 17, Text, true)); body.AddChild(new HSeparator()); }
+        return body;
+    }
+    internal static TextureRect Logo(LeagueCatalog.Team team, int size)
+    {
+        // Only paths shipped as local reference assets are accepted.
+        string path = LeagueCatalog.Base + team.Logo;
+        var image = new TextureRect { Texture = GD.Load<Texture2D>(path), CustomMinimumSize = new Vector2(size, size),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
+        return image;
+    }
+    internal static ColorRect Background()
+    {
+        var c = new ColorRect { Color = Bg, MouseFilter = Control.MouseFilterEnum.Ignore };
+        c.Material = new ShaderMaterial { Shader = new Shader { Code = @"shader_type canvas_item;
+void fragment() {
+ vec3 base = vec3(0.043, 0.078, 0.125);
+ float glow = max(0.0, 1.0 - distance(UV, vec2(0.5, -0.1)) / 0.65) * 0.13;
+ float line = step(abs(UV.x - 0.25), 0.001) + step(abs(UV.x - 0.75), 0.001);
+ float red = step(abs(UV.x - 0.5), 0.001);
+ COLOR = vec4(base + vec3(0.56, 0.85, 0.94) * glow + vec3(0.56, 0.85, 0.94) * line * 0.06 + vec3(0.9, 0.2, 0.24) * red * 0.08, 1.0);
+}" } };
+        return c;
+    }
+}
