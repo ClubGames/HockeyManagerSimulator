@@ -49,7 +49,7 @@ jobs:
       - name: Capture real layouts for review
         if: matrix.platform == 'windows'
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
           mkdir -p "$RUNNER_TEMP/layout-captures"
           for size in 1366x768 844x390 390x844; do
             if ! HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
@@ -60,42 +60,6 @@ jobs:
             echo "::error title=Layout capture failed::scaled $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
           fi
           test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 40
-      - name: Review settings_390x844 part 1
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh settings_390x844 0
-      - name: Review settings_390x844 part 2
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh settings_390x844 1
-      - name: Review settings_390x844 part 3
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh settings_390x844 2
-      - name: Review schedule_390x844 part 1
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh schedule_390x844 0
-      - name: Review schedule_390x844 part 2
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh schedule_390x844 1
-      - name: Review schedule_390x844 part 3
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh schedule_390x844 2
-      - name: Review play_844x390 part 1
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh play_844x390 0
-      - name: Review play_844x390 part 2
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh play_844x390 1
-      - name: Review play_844x390 part 3
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh play_844x390 2
-      - name: Review menu_390x844_scaled part 1
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_390x844_scaled 0
-      - name: Review menu_390x844_scaled part 2
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_390x844_scaled 1
-      - name: Review menu_390x844_scaled part 3
-        if: matrix.platform == 'windows'
-        run: bash godot/tests/layout/annotate.sh menu_390x844_scaled 2
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:
