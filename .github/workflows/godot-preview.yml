@@ -53,6 +53,10 @@ jobs:
           "$GODOT" --headless --path godot --export-debug 'Windows Preview' "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
           test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
           test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.pck"
+          # The .NET export plugin is disabled when the solution is missing; an EXE
+          # and PCK alone are not a usable C# game.
+          find "$RUNNER_TEMP/windows" -name 'HockeyManagerSimulator.dll' -print -quit | grep -q .
+          find "$RUNNER_TEMP/windows" -iname 'hostfxr.dll' -print -quit | grep -q .
           cd "$RUNNER_TEMP/windows"
           zip -qr "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Windows.zip" .
       - name: Configure Android SDK and debug signing
@@ -80,6 +84,9 @@ jobs:
         run: |
           "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk"
           test -s HockeyManagerGodotPreview-Android-arm64.apk
+          unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'libhostfxr.so' "$RUNNER_TEMP/apk-files.txt"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose HockeyManagerGodotPreview-Android-arm64.apk
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk | grep "package: name='com.clubgames.hockeymanager.godotpreview'"
       - uses: actions/upload-artifact@v4
@@ -89,9 +96,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  windows-smoke:
+    name: Run exported Windows build
+    needs: export
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: godot-preview-windows
+          path: preview
+      - name: Unpack and start actual EXE
+        shell: pwsh
+        run: |
+          Expand-Archive preview/HockeyManagerGodotPreview-Windows.zip "$env:RUNNER_TEMP/game"
+          $exe = "$env:RUNNER_TEMP/game/HockeyManagerGodotPreview.exe"
+          foreach ($mode in @('headless-menu', 'windowed-startup')) {
+            $out = "$env:RUNNER_TEMP/$mode.out"
+            $err = "$env:RUNNER_TEMP/$mode.err"
+            $arguments = if ($mode -eq 'headless-menu') { '--headless -- --menu-smoke' } else { '-- --startup-smoke' }
+            $expected = if ($mode -eq 'headless-menu') { 'Main menu smoke passed' } else { 'Exported startup smoke passed' }
+            $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            if (!$p.WaitForExit(120000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
+            $p.Refresh()
+            $stdout = Get-Content $out -Raw -ErrorAction SilentlyContinue
+            $stderr = Get-Content $err -Raw -ErrorAction SilentlyContinue
+            Write-Output "$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr"
+            if ($p.ExitCode -ne 0 -or !$stdout.Contains($expected)) { throw "$mode failed" }
+          }
+
   publish-preview:
     name: Publish isolated prerelease
-    needs: export
+    needs: [export, windows-smoke]
     if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish preview]')
     runs-on: ubuntu-latest
     permissions:
@@ -113,5 +148,8 @@ jobs:
           cd preview
           test -s HockeyManagerGodotPreview-Windows.zip
           test -s HockeyManagerGodotPreview-Android-arm64.apk
+          unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'libhostfxr.so' "$RUNNER_TEMP/apk-files.txt"
           sha256sum HockeyManagerGodotPreview-* > SHA256SUMS.txt
           gh release create "$TAG" --target "$TARGET" --prerelease --title "Godot preview $TAG" --notes 'Experimental, incomplete Godot migration: menu and read-only settings preview only, not a playable game. Windows ZIP must be extracted. Android arm64 APK uses a distinct package ID and a temporary debug signing key; a future build signed with another key cannot update it in place. No device testing or visual parity is claimed. The original app release is unchanged.' HockeyManagerGodotPreview-Windows.zip HockeyManagerGodotPreview-Android-arm64.apk SHA256SUMS.txt

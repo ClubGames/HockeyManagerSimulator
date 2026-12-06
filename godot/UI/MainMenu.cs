@@ -77,6 +77,7 @@ void fragment() {
         Resized += Layout;
         Layout();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
+        if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
     }
 
     private static Label Label(string text, Color color, int size, Font? font = null)
@@ -204,6 +205,16 @@ void fragment() {
     public override void _UnhandledInput(InputEvent e)
     {
         if (_settings == null && _play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
+    }
+    // Wait several frames before exiting to exercise an exported build's real startup/render loop.
+    private async void RunStartupSmoke()
+    {
+        await ToSignal(GetTree().CreateTimer(3), SceneTreeTimer.SignalName.Timeout);
+        if (_items.Count != 3 || _items[0].Name.ToString() != "play")
+        {
+            GD.PushError("Startup smoke: main menu missing"); GetTree().Quit(1); return;
+        }
+        GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
     private void RunSmoke()
     {
