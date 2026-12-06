@@ -380,8 +380,8 @@ void fragment() {
             async System.Threading.Tasks.Task Capture(string name)
             {
                 await Wait();
-                if (_screen == null && _settings == null && _heading.GetContentHeight() > _heading.Size.Y + 1) throw new Exception("Menu title is clipped: " + name);
-                if (_screen == null && _settings == null && _description.Visible && _heading.Position.Y + _heading.GetContentHeight() > _description.Position.Y + 1) throw new Exception("Menu title overlaps description: " + name);
+                if (_screen == null && _settings == null && _heading.GetContentHeight() > _heading.Size.Y + 1) throw new Exception($"Menu title is clipped: {name}; content={_heading.GetContentHeight()} box={_heading.Size.Y}");
+                if (_screen == null && _settings == null && _description.Visible && _heading.Position.Y + _heading.GetContentHeight() > _description.Position.Y + 1) throw new Exception($"Menu title overlaps description: {name}; bottom={_heading.Position.Y+_heading.GetContentHeight()} description={_description.Position.Y}");
                 var image = GetViewport().GetTexture().GetImage();
                 if (image == null || image.IsEmpty() || image.SavePng(System.IO.Path.Combine(output, name + ".png")) != Error.Ok) throw new Exception("Screenshot failed: " + name);
             }
