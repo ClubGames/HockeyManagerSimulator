@@ -172,7 +172,7 @@ void fragment() {
         float textY = inline ? 0 : logoSize + (landscape ? 8 : 20);
         float textWidth = Math.Max(40, leftWidth - textX);
         _english.Position = new Vector2(textX, textY); _english.Size = new Vector2(textWidth, 20);
-        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline ? 105 : landscape ? 100 : 132);
+        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline ? 105 : landscape ? 100 : 145);
         _heading.AddThemeFontSizeOverride("normal_font_size", inline ? (w < 420 ? 23 : 27) : landscape ? 30 : w < 768 ? 42 : 46);
         _description.Visible = columns && !landscape;
         _description.Position = new Vector2(0, textY + 170); _description.Size = new Vector2(Math.Min(leftWidth, 450), 44);
