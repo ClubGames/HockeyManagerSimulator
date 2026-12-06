@@ -544,7 +544,8 @@ public partial class LeagueScreen : Control
             while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
             var managed = _careers.Load(active.Id);
             if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
-            if(_saveView.ManagementForm?.Target!=targetId||_saveView.ManagementForm?.Salary!=42.5)throw new Exception("Contract form was lost after a decision");
+            var restoredForm=_saveView.ManagementForm;
+            if(restoredForm==null || restoredForm.Target!=targetId || Math.Abs(restoredForm.Salary-42.5)>0.0001)throw new Exception($"Contract form was lost after a decision: target {restoredForm?.Target} expected {targetId}, salary {restoredForm?.Salary}");
             CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
             // Test a decision and manual lineup through the real controls and disk service.
             managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();
