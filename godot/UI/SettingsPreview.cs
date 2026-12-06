@@ -186,7 +186,7 @@ public partial class SettingsPreview : Control
             slider.ValueChanged += n => { _settings.Set(key, ((int)n).ToString()); value.Text = $"{n}%"; reset.Visible = _settings.Changed(key); if (_resetButton != null) _resetButton.Disabled = !PreviewSettingsStore.Specs.Keys.Any(_settings.Changed); UpdateTabStyles(); };
             box.AddChild(slider); box.AddChild(value);
         }
-        else if (spec.Options.Length == 2 && spec.Options[0].Value == "false" && spec.Options[1].Value == "true")
+        else if (key != "touchLefty" && spec.Options.Length == 2 && spec.Options[0].Value == "false" && spec.Options[1].Value == "true")
         {
             bool current = _settings.Get(key) == "true";
             bool previous = _animateKey == key ? _previousValue == "true" : current;

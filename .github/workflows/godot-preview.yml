@@ -122,7 +122,11 @@ jobs:
             $stdout = Get-Content $out -Raw -ErrorAction SilentlyContinue
             $stderr = Get-Content $err -Raw -ErrorAction SilentlyContinue
             Write-Output "$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr"
-            if ($p.ExitCode -ne 0 -or !$stdout.Contains($expected)) { throw "$mode failed" }
+            if ($p.ExitCode -ne 0 -or !$stdout.Contains($expected)) {
+              $detail = ("$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr" -replace "`r", '' -replace "`n", '%0A')
+              Write-Output "::error::$detail"
+              throw "$mode failed"
+            }
           }
 
   publish-preview:
