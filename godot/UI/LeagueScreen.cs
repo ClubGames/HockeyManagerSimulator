@@ -28,7 +28,8 @@ public partial class LeagueScreen : Control
     private Label _hint = null!, _saveStatus = null!;
     private FileDialog? _saveDialog;
     private LegacyStandingsPreview? _saveView;
-    private Button? _inspectSave;
+    private Button? _inspectSave, _generateSchedule;
+    private GeneratedScheduleView? _generatedSchedule;
     private PreviewCopyRepository _copies = null!;
     private VBoxContainer _copyList = null!;
     private bool _copyImport;
@@ -106,6 +107,8 @@ public partial class LeagueScreen : Control
         var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
         _details = PanelBox(content, "Клуб");
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
+        _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
+        _generateSchedule.Pressed += OpenGeneratedSchedule;
         var start = Button("Начать карьеру"); start.Name = "StartCareer"; start.Disabled = true; content.AddChild(start);
         RefreshGrid(); RefreshSelection();
     }
@@ -197,6 +200,28 @@ public partial class LeagueScreen : Control
         view.Closed += CloseSaveView;
         return true;
     }
+    private void OpenGeneratedSchedule()
+    {
+        if (_mine == null || _generatedSchedule != null) return;
+        try
+        {
+            var generated = BuiltInSeason.Generate(_teams);
+            _generatedSchedule = new GeneratedScheduleView(BuiltInSeason.AsCalendarState(_teams, _mine.Id, generated));
+            _scroll.Hide(); AddChild(_generatedSchedule); _generatedSchedule.Closed += CloseGeneratedSchedule;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException or ArgumentException)
+        { _hint.Text = "Не удалось сформировать календарь: " + e.Message; }
+    }
+    private void CloseGeneratedSchedule()
+    {
+        if (_generatedSchedule == null) return;
+        RemoveChild(_generatedSchedule); _generatedSchedule.QueueFree(); _generatedSchedule = null; _scroll.Show(); _generateSchedule?.GrabFocus();
+    }
+    internal bool GeneratedLayoutIsVisible() => _generatedSchedule != null && _generatedSchedule.LayoutIsVisible();
+    internal bool ShowGeneratedForSmoke()
+    {
+        _mine = _teams.FirstOrDefault(); OpenGeneratedSchedule(); return _generatedSchedule != null;
+    }
     private void CloseSaveView()
     {
         if (_saveView == null) return;
@@ -261,6 +286,7 @@ public partial class LeagueScreen : Control
     {
         if (_kind == ScreenKind.Career)
         {
+            if (_generateSchedule != null) _generateSchedule.Disabled = _mine == null;
             foreach (Node child in _details.GetChildren()) { _details.RemoveChild(child); child.QueueFree(); }
             if (_mine == null) { _details.AddChild(Label("Выберите клуб — здесь появится его состав.", 13, Muted)); return; }
             var heading = new HBoxContainer(); _details.AddChild(heading); heading.AddChild(Logo(_mine, 56));
@@ -363,7 +389,7 @@ public partial class LeagueScreen : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
-        if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null) return;
+        if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null) return;
         Closed?.Invoke(); GetViewport().SetInputAsHandled();
     }
     internal void Smoke()
@@ -388,6 +414,30 @@ public partial class LeagueScreen : Control
         if (_mine?.Id != "vyuga") throw new Exception("Team selection failed");
         if (_kind == ScreenKind.Career)
         {
+            if (_generateSchedule == null || _generateSchedule.Disabled) throw new Exception("Generated calendar button unavailable");
+            var generated = BuiltInSeason.Generate(_teams);
+            using (var reference = JsonDocument.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-schedule-smoke.json")))
+            {
+                var expected = reference.RootElement;
+                if (generated.NextId != expected.GetProperty("nextId").GetInt32() || generated.Days.Count != expected.GetProperty("days").GetArrayLength()) throw new Exception("Built-in schedule length differs");
+                int d = 0;
+                foreach (var day in expected.GetProperty("days").EnumerateArray())
+                {
+                    if (generated.Days[d].Count != day.GetArrayLength()) throw new Exception("Built-in schedule games differ at day " + d);
+                    int i = 0; foreach (var original in day.EnumerateArray())
+                    {
+                        var game = generated.Days[d][i++];
+                        if (game.Id != original.GetProperty("id").GetInt32() || game.Day != original.GetProperty("day").GetInt32() || game.Home != original.GetProperty("home").GetString() || game.Away != original.GetProperty("away").GetString()) throw new Exception("Built-in schedule game differs at day " + d);
+                    }
+                    d++;
+                }
+            }
+            _generateSchedule.EmitSignal(Godot.Button.SignalName.Pressed);
+            if (_generatedSchedule == null || _scroll.Visible) throw new Exception("Generated calendar navigation failed");
+            _generatedSchedule.Smoke();
+            if (_generatedSchedule.FindChild("GeneratedBack", true, false) is not Button generatedBack) throw new Exception("Generated calendar back missing");
+            generatedBack.EmitSignal(Godot.Button.SignalName.Pressed);
+            if (_generatedSchedule != null || !_scroll.Visible) throw new Exception("Generated calendar back failed");
             var search = FindChild("TeamSearch", true, false) as LineEdit;
             if (search == null) throw new Exception("Search missing"); search.Text = "не найдено"; _query = search.Text; RefreshGrid();
             if (_grid.GetChildCount() != 0) throw new Exception("Team search failed");

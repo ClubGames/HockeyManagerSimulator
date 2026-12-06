@@ -331,6 +331,15 @@ void fragment() {
             }
         }
         CloseScreen();
+        OpenLeague(LeagueScreen.ScreenKind.Career);
+        if (_screen is not LeagueScreen generatedCareer || !generatedCareer.ShowGeneratedForSmoke()) { GD.PushError("Startup smoke: generated calendar missing"); GetTree().Quit(1); return; }
+        foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
+        {
+            Size = viewport; Layout();
+            await ToSignal(GetTree().CreateTimer(.15), SceneTreeTimer.SignalName.Timeout);
+            if (!generatedCareer.GeneratedLayoutIsVisible()) { GD.PushError($"Startup smoke: generated calendar layout invalid {viewport}"); GetTree().Quit(1); return; }
+        }
+        CloseScreen();
         GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
     private void RunSmoke()

@@ -17,12 +17,14 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private readonly Dictionary<string, string> _names = new(), _short = new();
     private readonly List<DateTime> _months = new();
     private readonly string _userId;
+    private readonly bool _generated;
     private readonly int _today, _regular, _year;
     private int _month, _selected, _listPage;
     private string _view = "grid", _filter = "all";
     private VBoxContainer _body = null!;
-    internal LegacySchedulePanel(JsonElement state)
+    internal LegacySchedulePanel(JsonElement state, bool generated = false)
     {
+        _generated = generated;
         _userId = GetText(state, "userTeamId", ""); _today = Math.Max(0, Int(state, "day") ?? 0);
         string season = GetText(Member(state, "league"), "season", "2025/26");
         _year = season.Length >= 4 && int.TryParse(season[..4], out int year) && year >= 1 && year <= 9900 ? year : 2025;
@@ -73,7 +75,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     {
         Name = "ScheduleView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
         AddChild(Label("КАЛЕНДАРЬ", 20, Text, true));
-        AddChild(Label("Календарь и результаты из файла · только просмотр. Матчи и протоколы пока не открываются.", 12, Ice));
+        AddChild(Label(_generated ? "Предварительный календарь · только просмотр. Матчи пока не запускаются." : "Календарь и результаты из файла · только просмотр. Матчи и протоколы пока не открываются.", 12, Ice));
         _body = new VBoxContainer { Name = "CalendarBody", SizeFlagsHorizontal = SizeFlags.ExpandFill }; AddChild(_body); Refresh();
     }
     private void Refresh()
