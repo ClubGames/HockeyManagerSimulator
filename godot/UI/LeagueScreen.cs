@@ -21,7 +21,8 @@ public partial class LeagueScreen : Control
     private string _query = "", _conference = "", _sort = "conf";
     private ScrollContainer _scroll = null!;
     private GridContainer _grid = null!;
-    private VBoxContainer _selection = null!, _details = null!, _kits = null!;
+    private VBoxContainer _selection = null!, _details = null!, _kits = null!, _shooterBox = null!;
+    private readonly List<string> _shooters = new();
     private Label _hint = null!;
     public event Action? Closed;
     public LeagueScreen(ScreenKind kind) { _kind = kind; }
@@ -105,9 +106,10 @@ public partial class LeagueScreen : Control
         away.Pressed += () => { _away = true; ResetKits(); away.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); home.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
         sides.AddChild(home); sides.AddChild(away);
         _kits = new VBoxContainer { Name = "UniformPicker" }; content.AddChild(_kits);
+        _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
         var start = Button(_kind == ScreenKind.Shootout ? "На лёд — к буллитам" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
-        content.AddChild(Label("Матч, выбор формы и порядок бросающих пока не перенесены.", 12, Ice));
+        content.AddChild(Label("Запуск матча пока не перенесён.", 12, Ice));
         RefreshGrid(); RefreshSelection();
     }
     private void BuildGrid(VBoxContainer parent)
@@ -131,7 +133,7 @@ public partial class LeagueScreen : Control
             var city = Label(team.City, 10, Muted); city.ClipText = true; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
             var strength = Label(team.Strength.ToString(), 11, Muted); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; row.AddChild(strength);
             tile.CustomMinimumSize = new Vector2(0, 50);
-            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
+            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
             _grid.AddChild(tile);
         }
     }
@@ -172,7 +174,7 @@ public partial class LeagueScreen : Control
         var cards = new HBoxContainer(); _selection.AddChild(cards);
         AddCard(cards, _spectator ? "Команда 1" : "Ваш клуб", _mine, !_opponentTab, _away ? "в гостях" : "дома", () => { _opponentTab = false; RefreshSelection(); RefreshGrid(); });
         AddCard(cards, _spectator ? "Команда 2" : "Соперник", _opponent, _opponentTab, _away ? "дома" : "в гостях", () => { _opponentTab = true; RefreshSelection(); RefreshGrid(); });
-        RefreshKits();
+        RefreshKits(); RefreshShooters();
         _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : "Клубы выбраны · игровой матч пока не перенесён";
     }
     private void ResetKits() { _homeKit = "home"; _awayKit = "away"; }
@@ -200,6 +202,36 @@ public partial class LeagueScreen : Control
         var preview = new UniformPreview(kits[index]); body.AddChild(preview);
         choice.ItemSelected += i => { var kit = kits[(int)i]; if (home) _homeKit = kit.Id; else _awayKit = kit.Id; preview.SetKit(kit); };
     }
+    private void RefreshShooters()
+    {
+        foreach (Node child in _shooterBox.GetChildren()) { _shooterBox.RemoveChild(child); child.QueueFree(); }
+        if (_kind != ScreenKind.Shootout || _mine == null || _opponent == null) return;
+        var candidates = QuickLineup.Candidates(_mine);
+        if (candidates.Count == 0) return;
+        // As in QuickPlay, retain valid selected players then fill missing places in ranked order.
+        var ids = candidates.Select(p => p.Id).ToHashSet();
+        var current = _shooters.Where(ids.Contains).Concat(candidates.Select(p => p.Id).Where(id => !_shooters.Contains(id))).Take(3).ToList();
+        _shooters.Clear(); _shooters.AddRange(current);
+        var body = PanelBox(_shooterBox, "Исполнители буллитов");
+        var choices = new HFlowContainer(); body.AddChild(choices);
+        for (int slot = 0; slot < current.Count; slot++)
+        {
+            int index = slot;
+            var column = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; choices.AddChild(column);
+            column.AddChild(Label($"{slot + 1}-й бросок", 11, Muted));
+            var choice = new OptionButton { Name = "Shooter" + slot, SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false, ClipText = true, CustomMinimumSize = new Vector2(100, 0) };
+            foreach (var player in candidates) choice.AddItem($"{player.Name} · бросок {player.Shooting:0}");
+            choice.Select(candidates.FindIndex(p => p.Id == current[slot])); column.AddChild(choice);
+            choice.ItemSelected += i =>
+            {
+                string id = candidates[(int)i].Id;
+                int other = _shooters.IndexOf(id);
+                if (other >= 0 && other != index) _shooters[other] = _shooters[index];
+                _shooters[index] = id; RefreshShooters();
+            };
+        }
+        body.AddChild(Label("По три разных игрока от команды. Если счёт равный — по одному броску до первого промаха, бросать может любой полевой игрок.", 11, Muted));
+    }
     private void AddCard(HBoxContainer parent, string title, LeagueCatalog.Team? team, bool active, string side, Action onPress)
     {
         var b = Button("", active); b.CustomMinimumSize = new Vector2(0, 125); b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.Pressed += () => onPress(); parent.AddChild(b);
@@ -221,6 +253,8 @@ public partial class LeagueScreen : Control
         {
             var reference = expected.RootElement.GetProperty(club.Id);
             if (club.Strength != reference.GetProperty("strength").GetInt32()) throw new Exception("Club strength differs from original: " + club.Id);
+            var originalCandidates = reference.GetProperty("candidates").EnumerateArray().Select(x => x.GetString()).ToArray();
+            if (!QuickLineup.Candidates(club).Select(p => p.Id).SequenceEqual(originalCandidates)) throw new Exception("Shootout candidate order differs from original: " + club.Id);
             foreach (var player in club.Players)
                 if (player.Overall != reference.GetProperty("players").GetProperty(player.Id).GetInt32()) throw new Exception("Player rating differs from original: " + player.Id);
             if (GD.Load<Texture2D>(LeagueCatalog.Base + club.Logo) == null) throw new Exception("Club logo missing: " + club.Id);
@@ -242,6 +276,14 @@ public partial class LeagueScreen : Control
             var other = _grid.FindChild("Team_vyuga", true, false) as Button;
             if (other == null || !_opponentTab) throw new Exception("Opponent selection failed"); other.EmitSignal(Godot.Button.SignalName.Pressed);
             if (_opponent?.Id != "vyuga") throw new Exception("Opponent selection failed");
+            if (_kind == ScreenKind.Shootout)
+            {
+                var select = FindChild("Shooter0", true, false) as OptionButton;
+                if (select == null || _shooters.Count != 3 || _shooters.Distinct().Count() != 3) throw new Exception("Shooter picker missing");
+                string first = _shooters[0], second = _shooters[1];
+                select.Select(1); select.EmitSignal(OptionButton.SignalName.ItemSelected, 1L);
+                if (_shooters[0] != second || _shooters[1] != first || _shooters.Distinct().Count() != 3) throw new Exception("Shooter swap failed");
+            }
             var home = FindChild("HomeUniform", true, false) as OptionButton;
             var away = FindChild("AwayUniform", true, false) as OptionButton;
             if (home == null || away == null || home.ItemCount != 4 || away.ItemCount != 4) throw new Exception("Uniform picker missing");

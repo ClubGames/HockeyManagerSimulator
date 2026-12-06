@@ -10,7 +10,7 @@ namespace HockeyManagerSimulator.UI;
 internal static class LeagueCatalog
 {
     internal const string Base = "res://assets/reference/mods/HL_2627/";
-    internal sealed record Player(string Id, string Name, string Position, int Overall, int Number, int Age, string Country, bool InFarm);
+    internal sealed record Player(string Id, string Name, string Position, int Overall, int Number, int Age, string Country, bool InFarm, double Shooting, double PuckControl, double Skating);
     internal sealed record Coach(string Name, string Role, string Label);
     internal sealed record Uniform(string Id, string Name, string Jersey, string Trim, string Trim2, string NumberFill, string NumberStroke);
     internal sealed record Team(string Id, string Name, string Short, string City, string Conference,
@@ -44,7 +44,8 @@ internal static class LeagueCatalog
                 var skills = new Dictionary<string, double?>();
                 foreach (var skill in p.GetProperty("skills").EnumerateObject()) if (skill.Value.ValueKind == JsonValueKind.Number) skills[skill.Name] = skill.Value.GetDouble();
                 int overall = (int)HockeyManagerSimulator.Game.Ratings.ComputeOverall(new HockeyManagerSimulator.Game.Ratings.Player(ratingPosition, skills));
-                players.Add(new Player(p.GetProperty("id").GetString() ?? "", p.GetProperty("name").GetString() ?? "", position, overall, p.GetProperty("number").GetInt32(), p.GetProperty("age").GetInt32(), p.GetProperty("country").GetString() ?? "", p.TryGetProperty("inVhl", out var farm) && farm.ValueKind == JsonValueKind.True));
+                double Skill(string key) => skills.TryGetValue(key, out var value) && value.HasValue ? value.Value : 65;
+                players.Add(new Player(p.GetProperty("id").GetString() ?? "", p.GetProperty("name").GetString() ?? "", position, overall, p.GetProperty("number").GetInt32(), p.GetProperty("age").GetInt32(), p.GetProperty("country").GetString() ?? "", p.TryGetProperty("inVhl", out var farm) && farm.ValueKind == JsonValueKind.True, Skill("shooting"), Skill("puckControl"), Skill("skating")));
             }
             var coaches = new List<Coach>();
             if (t.TryGetProperty("coaches", out var staff)) foreach (var c in staff.EnumerateArray())
