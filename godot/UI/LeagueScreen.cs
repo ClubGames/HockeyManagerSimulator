@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
 
@@ -215,8 +216,13 @@ public partial class LeagueScreen : Control
     internal void Smoke()
     {
         if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga" || _teams[0].Strength != 81 || _teams[0].Players.Count(p => p.InFarm) != 3) throw new Exception("Built-in league is missing or incorrect");
+        using var expected = JsonDocument.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/club-ratings.json"));
         foreach (var club in _teams)
         {
+            var reference = expected.RootElement.GetProperty(club.Id);
+            if (club.Strength != reference.GetProperty("strength").GetInt32()) throw new Exception("Club strength differs from original: " + club.Id);
+            foreach (var player in club.Players)
+                if (player.Overall != reference.GetProperty("players").GetProperty(player.Id).GetInt32()) throw new Exception("Player rating differs from original: " + player.Id);
             if (GD.Load<Texture2D>(LeagueCatalog.Base + club.Logo) == null) throw new Exception("Club logo missing: " + club.Id);
             if (!_uniforms.TryGetValue(club.Id, out var kits) || kits.Count != 4 || kits[0].Id != "home" || kits[1].Id != "away") throw new Exception("Club uniforms missing: " + club.Id);
         }
