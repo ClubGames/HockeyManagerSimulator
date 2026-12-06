@@ -226,6 +226,11 @@ public partial class LegacyStandingsPreview : Control
         if(p is Control body){parts.Add($"body={body.Size.X} min={body.GetCombinedMinimumSize().X}");foreach(Node n in body.GetChildren())if(n is Control c)parts.Add($"{c.GetType().Name}:{c.Size.X:0}/{c.GetCombinedMinimumSize().X:0}");}
         parts.Add($"scroll={_scroll.Size.X:0} standings={_standings.Size.X:0} button={panel.Size.X:0}");return string.Join(";",parts);
     }
+    internal void ScrollOffseasonForSmoke(bool draft)
+    {
+        Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();
+        if(target==null)throw new InvalidOperationException("Offseason capture target missing");_scroll.EnsureControlVisible(target);
+    }
     internal void ScrollMatchForSmoke()
     {
         if(FindChild("CareerMatchAdvance",true,false) is Control target)_scroll.EnsureControlVisible(target);

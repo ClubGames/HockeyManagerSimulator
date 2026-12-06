@@ -419,7 +419,8 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen offseason || !offseason.ShowOffseasonFixtureForSmoke()) throw new Exception("Offseason fixture missing");
                 await Wait();if(!offseason.SaveLayoutIsVisible())throw new Exception("Offseason layout exceeds viewport");
-                await Capture("offseason_" + suffix);CloseScreen();
+                await Capture("offseason_" + suffix);offseason.ScrollOffseasonForSmoke(false);await Capture("offseason_contracts_" + suffix);
+                offseason.ScrollOffseasonForSmoke(true);await Capture("offseason_draft_" + suffix);CloseScreen();
             }
             GD.Print("Layout captures complete: " + output); GetTree().Quit(0);
         }

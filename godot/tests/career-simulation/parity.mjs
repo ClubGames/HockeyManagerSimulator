@@ -120,7 +120,7 @@ try{
  for(const [input,action,args,fn] of [
   [expiringInput,'qualify',{id:eid},a=>game.tenderQualifyingOffer(a.id)??'Квалификационное предложение отправлено.'],
   [expiringInput,'letGo',{id:eid},a=>{game.letGo(a.id);return 'Игрок отпущен без сохранения прав.';}],
-  [rightsInput,'buyRights',{id:fa.id},a=>{const p=game.store.get().players[a.id],salary=p.contract.salary||25000000,tier=p.overall>=83?.45:p.overall>=78?.32:p.overall>=74?.22:.14;const price=Math.round(Math.max(3000000,Math.round(salary*tier/500000)*500000)*.75);return game.acquireRfaRights(a.id,price).reason;}],
+  [rightsInput,'buyRights',{id:fa.id,price:-999999},a=>{const p=game.store.get().players[a.id],salary=p.contract.salary||25000000,tier=p.overall>=83?.45:p.overall>=78?.32:p.overall>=74?.22:.14;const price=Math.round(Math.max(3000000,Math.round(salary*tier/500000)*500000)*.75);return game.acquireRfaRights(a.id,price).reason;}],
   [hallInput,'hallJersey',{id:'legend-test'},a=>{game.toggleHallOfFameJersey(a.id);return 'Статус номера изменён.';}],
  ]){
   let x=1729;const random=Math.random,clock=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
