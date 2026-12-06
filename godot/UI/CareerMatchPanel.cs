@@ -56,7 +56,8 @@ public partial class CareerMatchPanel : VBoxContainer
             var style=Choice("Атака",S(tactics,"style"),("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
             var pull=Choice("Автоматическое снятие вратаря",S(tactics,"pullGoalie"),("normal","Обычное"),("early","Раннее"),("never","Не снимать"));
             CheckButton Check(string text,bool on=false,bool disabled=false){var c=new CheckButton{Text=text,ButtonPressed=on,Disabled=disabled};box.AddChild(c);return c;}
-            var shortBench=Check("Играть в три звена",B(view,"shortBench"));var empty=Check("Снять вратаря на следующий период",B(view,"emptyNet"));
+            var shortBench=Check("Играть в три звена",B(view,"shortBench"));var empty=Check("Снять вратаря",B(view,"emptyNet"));
+            box.AddChild(Label("Снятие действует в следующем игровом отрезке.",11,Muted));
             var timeout=Check("Взять тайм-аут",false,B(view,"timeoutUsed"));var swap=Check("Поменять вратаря",false,backup.Length==0);
             var shooters=new System.Collections.Generic.List<OptionButton>();
             if(status=="so"&&view.TryGetProperty("shootoutCandidates",out var candidates))
@@ -67,7 +68,7 @@ public partial class CareerMatchPanel : VBoxContainer
             var next=Button(status=="so"?"Провести буллиты":status=="ot"?"Играть овертайм":"Играть период");next.Name="CareerMatchAdvance";box.AddChild(next);
             next.Pressed+=()=>{var list=new JsonArray();foreach(var shooter in shooters)list.Add(Selected(shooter));ActionRequested?.Invoke("matchAdvance",new JsonObject{["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull),["shortBench"]=shortBench.ButtonPressed,["emptyNet"]=empty.ButtonPressed,["timeout"]=timeout.ButtonPressed,["swapGoalie"]=swap.ButtonPressed,["shooters"]=list});};
         }
-        else {var finish=Button("Подтвердить результат и продолжить сезон");finish.Name="CareerMatchCommit";box.AddChild(finish);finish.Pressed+=()=>ActionRequested?.Invoke("matchCommit",new JsonObject());}
+        else {var finish=Button("Подтвердить результат");finish.Name="CareerMatchCommit";box.AddChild(finish);finish.Pressed+=()=>ActionRequested?.Invoke("matchCommit",new JsonObject());}
         var cancel=Button("Отменить матч");cancel.Name="CareerMatchCancel";box.AddChild(cancel);
         var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
         box.AddChild(Label("После каждого периода ход сохраняется. Другие решения карьеры доступны после завершения или отмены матча.",11,Muted));
