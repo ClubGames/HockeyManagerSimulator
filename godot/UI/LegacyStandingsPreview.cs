@@ -25,6 +25,7 @@ public partial class LegacyStandingsPreview : Control
     private bool _full;
     private readonly Dictionary<string, Button> _modeButtons = new();
     private Button _columns = null!;
+    private Label _title = null!;
     private ScrollContainer _scroll = null!;
     private VBoxContainer _table = null!;
     public event Action? Closed;
@@ -65,7 +66,7 @@ public partial class LegacyStandingsPreview : Control
         var header = new HBoxContainer(); page.AddChild(header);
         var back = Button("← Назад"); back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
-        head.AddChild(Label("СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); head.AddChild(Label("ТАБЛИЦА", 27, Text, true));
+        head.AddChild(Label("СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
         page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
         var navigation = new HFlowContainer(); page.AddChild(navigation);
         foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("schedule", "Календарь"), ("club", "Клуб") })
@@ -91,7 +92,7 @@ public partial class LegacyStandingsPreview : Control
     }
     internal void SetPage(string page)
     {
-        _page = page; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club";
+        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -144,14 +145,18 @@ public partial class LegacyStandingsPreview : Control
         if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
     }
     public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
-    internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1;
+    internal bool LayoutIsVisible()
+    {
+        Control visible = _page switch { "roster" => _roster, "schedule" => _calendar, "club" => _club, _ => _standings };
+        return _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && visible.Size.X <= _scroll.Size.X + 1;
+    }
     internal void VerifyCareerFixture(JsonElement expected)
     {
         if (_roster.PlayerCount != expected.GetProperty("players").GetInt32() || _calendar.Days != expected.GetProperty("days").GetInt32() || _calendar.Games != expected.GetProperty("games").GetInt32()) throw new Exception("Career view data differs from original fixture");
         _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.VerifyReference(expected); _roster.Smoke();
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.VerifyReference(expected); _calendar.Smoke();
         _pages["club"].EmitSignal(Godot.Button.SignalName.Pressed); _club.VerifyReference(expected);
-        if (_page != "club" || !_club.Visible || _calendar.Visible) throw new Exception("Club navigation failed");
+        if (_page != "club" || !_club.Visible || _calendar.Visible || _title.Text != "КЛУБ") throw new Exception("Club navigation failed");
     }
     internal void VerifyReference(JsonElement expected)
     {
@@ -174,6 +179,6 @@ public partial class LegacyStandingsPreview : Control
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.Smoke();
         if (_page != "schedule" || !_calendar.Visible || _roster.Visible) throw new Exception("Calendar navigation failed");
         _pages["club"].EmitSignal(Godot.Button.SignalName.Pressed);
-        if (_page != "club" || !_club.Visible || _calendar.Visible) throw new Exception("Club navigation failed");
+        if (_page != "club" || !_club.Visible || _calendar.Visible || _title.Text != "КЛУБ") throw new Exception("Club navigation failed");
     }
 }
