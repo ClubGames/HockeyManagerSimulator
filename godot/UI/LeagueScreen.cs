@@ -123,7 +123,7 @@ public partial class LeagueScreen : Control
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
-        _createCareer = Button("Создать заготовку карьеры · без матчей"); _createCareer.Name = "StartCareer"; _createCareer.Disabled = true; content.AddChild(_createCareer);
+        _createCareer = Button("Создать заготовку"); _createCareer.Name = "StartCareer"; _createCareer.Disabled = true; content.AddChild(_createCareer);
         _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
         RefreshGrid(); RefreshSelection();
     }
@@ -149,7 +149,7 @@ public partial class LeagueScreen : Control
                 var open = Button(entry.Name); open.Name = "CareerOpen_" + entry.Id; open.ClipText = true; open.CustomMinimumSize = new Vector2(120, 32); open.Disabled = entry.Damaged; row.AddChild(open); open.Pressed += () => OpenCareer(entry.Id);
                 if (entry.Damaged && entry.HasBackup)
                 {
-                    var restore = Button("Восстановить резервную копию"); restore.Name = "CareerRestore_" + entry.Id; row.AddChild(restore);
+                    var restore = Button("Восстановить"); restore.Name = "CareerRestore_" + entry.Id; row.AddChild(restore);
                     restore.Pressed += () => { _selectedCareer = entry; _restoreCareerConfirm.PopupCentered(); };
                 }
                 var delete = Button("Удалить"); delete.Name = "CareerDelete_" + entry.Id; row.AddChild(delete);
