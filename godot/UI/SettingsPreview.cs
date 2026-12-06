@@ -22,6 +22,7 @@ public partial class SettingsPreview : Control
     private bool _confirmReset, _closing;
     private Tween? _animation;
     private Button? _resetButton;
+    private string _animateKey = "", _previousValue = "";
     public event Action? Closed;
 
     private static StyleBoxFlat Box(Color fill, Color border, int margin = 0)
@@ -129,6 +130,7 @@ public partial class SettingsPreview : Control
         }
         _rows.AddChild(TextLabel("Настройки хранятся отдельно в прототипе Godot и не изменяют данные оригинала.", 11, Muted));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
+        _animateKey = "";
     }
     private void UpdateTabStyles()
     {
@@ -156,6 +158,15 @@ public partial class SettingsPreview : Control
             var value = TextLabel($"{slider.Value}%", 12, Muted); value.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
             slider.ValueChanged += n => { _settings.Set(key, ((int)n).ToString()); value.Text = $"{n}%"; reset.Visible = _settings.Changed(key); if (_resetButton != null) _resetButton.Disabled = !PreviewSettingsStore.Specs.Keys.Any(_settings.Changed); UpdateTabStyles(); };
             box.AddChild(slider); box.AddChild(value);
+        }
+        else if (spec.Options.Length == 2 && spec.Options[0].Value == "false" && spec.Options[1].Value == "true")
+        {
+            bool current = _settings.Get(key) == "true";
+            bool previous = _animateKey == key ? _previousValue == "true" : current;
+            var toggle = new SettingsSwitch(current, previous) { Name = "Control_" + key, Disabled = disabled };
+            row.AddChild(toggle);
+            toggle.Pressed += () => { _previousValue = _settings.Get(key); _animateKey = key; _settings.Set(key, current ? "false" : "true"); Refresh(); };
+            if (_animateKey == key && !disabled) toggle.CallDeferred(Control.MethodName.GrabFocus);
         }
         else if (key == "replayCamera" || key == "replaySpeed")
         {
@@ -214,14 +225,14 @@ public partial class SettingsPreview : Control
         var original = _settings;
         var store = new PreviewSettingsStore(testPath, false); store.Reset();
         _settings = store; _tab = "match"; _query = ""; _search.Text = ""; Refresh(false);
-        var choices = _rows.FindChild("Control_showFps", true, false) as HFlowContainer;
-        if (choices == null) throw new Exception("Setting control missing");
-        ((Button)choices.GetChild(1)).EmitSignal(Button.SignalName.Pressed);
+        var toggle = _rows.FindChild("Control_showFps", true, false) as SettingsSwitch;
+        if (toggle == null) throw new Exception("Setting control missing");
+        toggle.EmitSignal(Button.SignalName.Pressed);
         if (_settings.Get("showFps") != "true" || !_settings.Changed("showFps")) throw new Exception("Settings control failed");
         ((Button)_tabs.GetChild(4)).EmitSignal(Button.SignalName.Pressed);
-        var sound = _rows.FindChild("Control_sound", true, false) as HFlowContainer;
+        var sound = _rows.FindChild("Control_sound", true, false) as SettingsSwitch;
         if (sound == null) throw new Exception("Sound control missing");
-        ((Button)sound.GetChild(0)).EmitSignal(Button.SignalName.Pressed);
+        sound.EmitSignal(Button.SignalName.Pressed);
         var slider = _rows.FindChild("Control_soundVolume", true, false) as HSlider;
         if (slider == null || slider.Editable) throw new Exception("Sound dependency failed");
         store.Reset();

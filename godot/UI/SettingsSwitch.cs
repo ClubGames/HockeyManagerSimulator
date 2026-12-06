@@ -1,0 +1,37 @@
+using Godot;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>A small animated switch matching SettingsPanel.tsx's 44×24 control.</summary>
+public partial class SettingsSwitch : Button
+{
+    private static readonly Color Bg = Color.FromHtml("#0b1420"), Line = Color.FromHtml("#24354f"), Muted = Color.FromHtml("#93a4bc"), Ice = Color.FromHtml("#8fd8f0");
+    private readonly bool _value;
+    private readonly bool _previous;
+    private float _position;
+
+    public SettingsSwitch(bool value, bool previous)
+    {
+        _value = value; _previous = previous; _position = previous ? 1 : 0;
+        CustomMinimumSize = new Vector2(44, 24); SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        TooltipText = value ? "Вкл" : "Выкл"; FocusMode = FocusModeEnum.All;
+        var clear = new StyleBoxEmpty();
+        AddThemeStyleboxOverride("normal", clear); AddThemeStyleboxOverride("hover", clear);
+        AddThemeStyleboxOverride("pressed", clear); AddThemeStyleboxOverride("disabled", clear);
+        var focus = new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0), BorderColor = Ice };
+        focus.SetBorderWidthAll(1); focus.SetCornerRadiusAll(12); AddThemeStyleboxOverride("focus", focus);
+    }
+    public override void _Ready()
+    {
+        if (_previous == _value) return;
+        CreateTween().TweenMethod(Callable.From<float>(p => { _position = p; QueueRedraw(); }), _position, _value ? 1.0 : 0.0, .15)
+            .SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+    }
+    public override void _Draw()
+    {
+        var track = new StyleBoxFlat { BgColor = Bg.Lerp(Ice, _position), BorderColor = Line.Lerp(Ice, _position) };
+        track.SetCornerRadiusAll(12); track.SetBorderWidthAll(1);
+        DrawStyleBox(track, new Rect2(Vector2.Zero, Size));
+        DrawCircle(new Vector2(Mathf.Lerp(11, Size.X - 11, _position), Size.Y / 2), 9, Muted.Lerp(Bg, _position));
+    }
+}
