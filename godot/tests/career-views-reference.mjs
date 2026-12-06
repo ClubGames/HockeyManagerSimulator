@@ -22,7 +22,7 @@ if (process.argv.includes('--update')) {
   game.store.set(s); for(let i=0;i<12;i++) game.simulateDay(true);
   const played=game.snapshot(game.store.get()); game.store.set(null);
   // Keep actual source data without unrelated large match logs and player histories.
-  for (const p of Object.values(played.players)) for (const key of Object.keys(p)) if (!['id','name','position','age','number','country','overall','potential','skills','contract','inVhl','stats'].includes(key)) delete p[key];
+  for (const p of Object.values(played.players)) for (const key of Object.keys(p)) if (!['id','name','position','age','number','country','overall','potential','skills','contract','inVhl','stats','history','seasonSplits'].includes(key)) delete p[key];
   for (const day of played.schedule) for (const g of day) if (g.result) g.result = {homeScore:g.result.homeScore,awayScore:g.result.awayScore,ot:g.result.ot,so:g.result.so};
   for (const t of Object.values(played.teams)) for (const key of Object.keys(t)) if (!['id','name','short','conference','record','players'].includes(key)) delete t[key];
   const state = Object.fromEntries(['userTeamId','league','players','teams','teamOrder','schedule','day'].map(k=>[k,played[k]]));

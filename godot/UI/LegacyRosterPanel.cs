@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using HockeyManagerSimulator.Game;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
 using static HockeyManagerSimulator.UI.LegacyViewData;
@@ -13,7 +15,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
 {
     private sealed record Player(string Id, string Name, string Position, int? Number, int? Age, int? Overall, int? Potential, bool Farm, JsonElement Raw);
     private readonly List<Player> _players = new();
-    private readonly string _teamName;
+    private readonly string _teamName, _season;
+    private readonly Dictionary<string, string> _teamNames = new();
     private string _group = "F", _sort = "overall", _query = "";
     private bool _ascending;
     private VBoxContainer _list = null!, _detail = null!;
@@ -21,8 +24,10 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private readonly Dictionary<string, Button> _tabs = new();
     internal LegacyRosterPanel(JsonElement state)
     {
-        var team = Member(Member(state, "teams"), GetText(state, "userTeamId", ""));
-        _teamName = GetText(team, "name");
+        var teams = Member(state, "teams");
+        var team = Member(teams, GetText(state, "userTeamId", ""));
+        _teamName = GetText(team, "name"); _season = GetText(Member(state, "league"), "season", "2025/26");
+        if (teams.ValueKind == JsonValueKind.Object) foreach (var t in teams.EnumerateObject()) _teamNames[t.Name] = GetText(t.Value, "short", t.Name);
         var ids = Member(team, "players"); var players = Member(state, "players");
         if (ids.ValueKind != JsonValueKind.Array || players.ValueKind != JsonValueKind.Object) return;
         var seen = new HashSet<string>();
@@ -97,6 +102,28 @@ internal partial class LegacyRosterPanel : VBoxContainer
         var stats = Member(p, "stats");
         if (stats.ValueKind == JsonValueKind.Object)
             body.AddChild(Label($"Сезон: игр {Val(Int(stats, "gp"))} · голы {Val(Int(stats, "goals"))} · передачи {Val(Int(stats, "assists"))} · штраф {Val(Int(stats, "pim"))}", 12));
+        if (Member(p, "history").ValueKind == JsonValueKind.Array && Member(p, "stats").ValueKind == JsonValueKind.Object)
+        {
+            try
+            {
+                var minimalState = new JsonObject { ["league"] = new JsonObject { ["season"] = _season } };
+                var playerNode = JsonNode.Parse(p.GetRawText())!.AsObject();
+                var rows = CareerStatistics.CareerRows(minimalState, playerNode);
+                var history = new VBoxContainer { Name = "PlayerHistory" }; body.AddChild(history);
+                history.AddChild(Label("КАРЬЕРА · СЕЗОНЫ И КЛУБЫ", 14, Text, true));
+                if (rows.Count == 0) history.AddChild(Label("Нет данных о сезонах", 12, Muted));
+                foreach (var node in rows)
+                {
+                    var row = node!.AsObject(); string id = row["teamId"]?.GetValue<string>() ?? "";
+                    string club = _teamNames.TryGetValue(id, out var teamName) ? teamName : id.Length == 0 ? "—" : id;
+                    string stage = row["kind"]?.GetValue<string>() == "playoff" ? "ПО" : "РЧ";
+                    string current = row["current"]?.GetValue<bool>() == true ? " · текущий" : "";
+                    history.AddChild(Label($"{row["season"]?.GetValue<string>() ?? "—"} · {club} · {stage}{current} | И {row["gp"]} · Г {row["goals"]} · П {row["assists"]} · В {row["wins"]} · СМ {row["shutouts"]}", 12, Muted));
+                }
+            }
+            catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or OverflowException)
+            { body.AddChild(Label("История карьеры недоступна: неполные данные игрока.", 12, Muted)); }
+        }
         var skills = Member(p, "skills");
         if (skills.ValueKind == JsonValueKind.Object)
         {
@@ -122,6 +149,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
         farm.EmitSignal(Godot.Button.SignalName.Pressed); if (_group != "VHL") throw new Exception("Roster tab failed");
         search.Text = "unlikely-player-xxx"; if (!_count.Text.StartsWith("Показано 0")) throw new Exception("Roster search failed");
         search.Text = "";
-        if (_players.Count > 0) { ShowPlayer(_players[0]); if (_detail.GetChildCount() == 0) throw new Exception("Player details failed"); ClearDetail(); }
+        if (_players.Count > 0) { ShowPlayer(_players[0]); if (_detail.GetChildCount() == 0) throw new Exception("Player details failed");
+            if (Member(_players[0].Raw, "history").ValueKind == JsonValueKind.Array && _detail.FindChild("PlayerHistory", true, false) == null) throw new Exception("Player career history missing"); ClearDetail(); }
     }
 }

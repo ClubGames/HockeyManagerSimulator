@@ -40,6 +40,11 @@
   перенос событий между сезонами и проверка файлов расписания модов. Эти
   низкоуровневые функции сверяются с TypeScript, но пользовательские моды пока
   не подключены к интерфейсу и созданию карьеры.
+- `Game/CareerStatistics.cs` — зачёт матчей и истории игроков, разбивка сезона
+  по клубам и стадиям и восстановление разбивок из результатов старой карьеры.
+  Сверяется с оригиналом на данных сыгранного сезона и 320 сценариях; вход должен
+  быть нормализован. История отображается в read-only карточке игрока, но запись
+  результатов и миграция сохранений к игровому циклу ещё не подключены.
 - `Game/CareerSnapshot.cs` — порт `snapshot` из `state.ts`: копирует состояние,
   сокращает журналы и сохраняет карты бросков 12 последних сыгранных матчей клуба.
   Сверен с оригиналом на реальной карьере и 50 дополнительных случаях; пока не
@@ -95,6 +100,7 @@ node godot/tests/snapshot/parity.mjs
 node godot/tests/schedule/parity.mjs
 node godot/tests/schedule/builtin-reference.mjs
 node godot/tests/calendar-files/parity.mjs
+node godot/tests/career-stats/parity.mjs
 dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
 ```
 
