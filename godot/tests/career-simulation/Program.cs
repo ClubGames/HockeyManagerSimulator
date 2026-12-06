@@ -67,7 +67,14 @@ foreach(var item in fixtures)
             var another=repo.Create(start);another=session.Start(another.Id,another.Revision,id,now);another=session.Advance(another.Id,another.Revision,c["args"]!["steps"]![0]!.AsObject());
             var consumed=another.State["godotMatch"]!["randomAfter"]!.GetValue<uint>();another=session.Cancel(another.Id,another.Revision);
             if(another.State["godotMatch"]!=null||another.State["godotSimulationRandom"]!.GetValue<uint>()!=consumed||another.State["day"]!.GetValue<int>()!=input["day"]!.GetValue<int>())throw new Exception("Match cancellation lost RNG or advanced the day");
-            Console.WriteLine("Coached match journal, reload each block, stale/duplicate commit, cancellation and RNG passed.");
+            var corrupt=repo.Create(start);corrupt=session.Start(corrupt.Id,corrupt.Revision,id,now);corrupt=session.Advance(corrupt.Id,corrupt.Revision,c["args"]!["steps"]![0]!.AsObject());
+            corrupt.State["godotMatch"]!["view"]!["score"]![0]=999;corrupt=repo.Save(corrupt.Id,corrupt.Revision,corrupt.State);
+            try {session.Advance(corrupt.Id,corrupt.Revision,c["args"]!["steps"]![1]!.AsObject());throw new Exception("Altered journal accepted");}catch(InvalidOperationException){}
+            if(repo.Load(corrupt.Id).Revision!=corrupt.Revision)throw new Exception("Altered journal changed slot");
+            var wrongVersion=new CareerMatchSession(repo,kernel,source+" // different version");
+            try {wrongVersion.Advance(corrupt.Id,corrupt.Revision,c["args"]!["steps"]![1]!.AsObject());throw new Exception("Changed engine accepted");}catch(InvalidOperationException){}
+            corrupt=wrongVersion.Cancel(corrupt.Id,corrupt.Revision);if(corrupt.State["godotMatch"]!=null)throw new Exception("Could not cancel incompatible journal");
+            Console.WriteLine("Coached match journal, reload each block, stale/duplicate commit, tampering, engine version, cancellation and RNG passed.");
         } finally {if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }
     if(c["rejected"]?.GetValue<bool>()==true)

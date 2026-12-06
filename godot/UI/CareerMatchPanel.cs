@@ -48,7 +48,7 @@ public partial class CareerMatchPanel : VBoxContainer
             var tactics=view.GetProperty("tactics");
             OptionButton Choice(string label,string current,params (string key,string text)[] choices)
             {
-                box.AddChild(Label(label,12,Muted));var option=new OptionButton { SizeFlagsHorizontal=SizeFlags.ExpandFill };box.AddChild(option);
+                box.AddChild(Label(label,12,Muted));var option=new OptionButton { SizeFlagsHorizontal=SizeFlags.ExpandFill, FitToLongestItem=false, ClipText=true };box.AddChild(option);
                 for(int i=0;i<choices.Length;i++){option.AddItem(choices[i].text);option.SetItemMetadata(i,choices[i].key);if(choices[i].key==current)option.Select(i);}return option;
             }
             string Selected(OptionButton b)=>b.GetItemMetadata(b.Selected).AsString();

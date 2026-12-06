@@ -151,6 +151,24 @@ public partial class LeagueScreen : Control
         }
         finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
+    internal bool ShowMatchFixtureForSmoke()
+    {
+        string temp=Path.Combine(OS.GetUserDataDir(),"smoke-match-layout-"+Guid.NewGuid().ToString("N"));var previous=_careers;
+        try
+        {
+            _careers=new CareerSaveRepository(temp);_mine=_teams[0];CreateCareer();if(_saveView==null)return false;CloseSaveView();
+            var slot=_careers.Load(_careers.List()[0].Id);string user=slot.State["userTeamId"]!.GetValue<string>();var schedule=slot.State["schedule"]!.AsArray();
+            int day=Enumerable.Range(0,schedule.Count).First(i=>schedule[i]!.AsArray().Any(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user));
+            slot.State["day"]=day;slot.State["preseason"]!["done"]=true;slot.State["godotSimulationRandom"]=12345;slot=_careers.Save(slot.Id,slot.Revision,slot.State);
+            var game=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!;
+            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source);
+            slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);
+            slot=session.Advance(slot.Id,slot.Revision,new JsonObject{["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()});
+            OpenCareer(slot.Id);return _saveView!=null;
+        }
+        finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
+    }
+    internal void ScrollMatchForSmoke() => _saveView?.ScrollMatchForSmoke();
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
     internal bool ShowManagementFixtureForSmoke()
     {
