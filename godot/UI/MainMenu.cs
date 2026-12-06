@@ -1,0 +1,213 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>
+/// First-stage native Godot port of src/components/MainMenu.tsx. Only the menu
+/// and its Play submenu are wired; destinations remain explicit placeholders.
+/// </summary>
+public partial class MainMenu : Control
+{
+    private static readonly Color Bg = Color.FromHtml("#0b1420");
+    private static readonly Color Panel = Color.FromHtml("#121d2e");
+    private static readonly Color Panel2 = Color.FromHtml("#182639");
+    private static readonly Color Line = Color.FromHtml("#24354f");
+    private static readonly Color Text = Color.FromHtml("#e8eef5");
+    private static readonly Color Muted = Color.FromHtml("#93a4bc");
+    private static readonly Color Accent = Color.FromHtml("#e5323e");
+    private static readonly Color Ice = Color.FromHtml("#8fd8f0");
+    private Control _brand = null!, _nav = null!;
+    private TextureRect _logo = null!;
+    private Label _english = null!, _description = null!, _footer = null!, _notice = null!;
+    private RichTextLabel _heading = null!;
+    private Button _fullscreen = null!;
+    private AcceptDialog _unavailable = null!;
+    private Font? _cyrillicBold, _cyrillicMedium, _latinMedium;
+    private bool _play;
+    private bool _compact;
+    private readonly List<Button> _items = new();
+
+    public override void _Ready()
+    {
+        _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
+        _cyrillicMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
+        _latinMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-latin-500-normal.woff2");
+        var arena = new TextureRect { Name = "Arena", Texture = GD.Load<Texture2D>("res://assets/reference/arena.jpg"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(arena); arena.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var shade = new ColorRect { Name = "ArenaShade", MouseFilter = MouseFilterEnum.Ignore };
+        var shader = new Shader { Code = @"shader_type canvas_item;
+void fragment() {
+  vec4 base = vec4(0.043, 0.078, 0.125, mix(0.40, 0.98, UV.x));
+  float red = max(0.0, 1.0 - distance(UV, vec2(0.2, 0.0)) / 0.55) * 0.16;
+  float blue = max(0.0, 1.0 - distance(UV, vec2(0.9, 1.0)) / 0.5) * 0.12;
+  base.rgb += vec3(0.90, 0.20, 0.24) * red + vec3(0.56, 0.85, 0.94) * blue;
+  COLOR = base;
+}" };
+        shade.Material = new ShaderMaterial { Shader = shader };
+        AddChild(shade); shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
+        _brand = new Control { Name = "Brand", MouseFilter = MouseFilterEnum.Ignore }; AddChild(_brand);
+        _logo = new TextureRect { Name = "GameLogo", Texture = GD.Load<Texture2D>("res://assets/reference/icon-game.png"),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            MouseFilter = MouseFilterEnum.Ignore }; _brand.AddChild(_logo);
+        _english = Label("HOCKEY SIMULATOR MANAGER", Ice, 12, _latinMedium); _brand.AddChild(_english);
+        _heading = new RichTextLabel { Name = "GameTitle", BbcodeEnabled = true, ScrollActive = false,
+            Text = "ХОККЕЙНЫЙ СИМУЛЯТОР [color=#e5323e]МЕНЕДЖЕРА[/color]", MouseFilter = MouseFilterEnum.Ignore };
+        _heading.AddThemeColorOverride("default_color", Text);
+        if (_cyrillicBold != null) _heading.AddThemeFontOverride("normal_font", _cyrillicBold);
+        _brand.AddChild(_heading);
+        _description = Label("Ведите клуб через сезон и плей-офф, выходите на лёд сами, играйте с другом по сети.", Muted, 14);
+        _description.AutowrapMode = TextServer.AutowrapMode.WordSmart; _brand.AddChild(_description);
+        _nav = new Control { Name = "Navigation" }; AddChild(_nav);
+        _footer = Label("Хоккейный Симулятор Менеджера", new Color(Muted.R, Muted.G, Muted.B, .7f), 10);
+        _footer.HorizontalAlignment = HorizontalAlignment.Center; AddChild(_footer);
+        _notice = Label("ПРОТОТИП GODOT · РАЗДЕЛЫ ЕЩЁ НЕ ПЕРЕНЕСЕНЫ", Muted, 10); AddChild(_notice);
+        _fullscreen = new Button { Name = "Fullscreen", Text = "⛶  Во весь экран", FocusMode = FocusModeEnum.All };
+        _fullscreen.AddThemeFontSizeOverride("font_size", 12); _fullscreen.AddThemeColorOverride("font_color", Muted);
+        _fullscreen.AddThemeStyleboxOverride("normal", Box(new Color(Bg.R, Bg.G, Bg.B, .7f), Line));
+        _fullscreen.AddThemeStyleboxOverride("hover", Box(Panel2, Muted));
+        _fullscreen.Pressed += ToggleFullscreen; AddChild(_fullscreen);
+        _unavailable = new AcceptDialog { Title = "Перенос интерфейса", DialogText = "Этот раздел ещё не перенесён в Godot. Исходная игра остаётся доступной." };
+        AddChild(_unavailable);
+        Resized += Layout;
+        Layout();
+        if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
+    }
+
+    private static Label Label(string text, Color color, int size, Font? font = null)
+    {
+        var label = new Label { Text = text, MouseFilter = MouseFilterEnum.Ignore };
+        label.AddThemeColorOverride("font_color", color); label.AddThemeFontSizeOverride("font_size", size);
+        if (font != null) label.AddThemeFontOverride("font", font);
+        return label;
+    }
+    private static StyleBoxFlat Box(Color fill, Color border, int radius = 6)
+    {
+        var box = new StyleBoxFlat { BgColor = fill, BorderColor = border };
+        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(radius); return box;
+    }
+    private void Layout()
+    {
+        float w = Size.X, h = Size.Y;
+        if (w <= 0 || h <= 0) return;
+        bool landscape = w > h && h <= 560;
+        bool columns = w >= 768 || landscape;
+        _compact = landscape;
+        float margin = w >= 640 ? 24 : 16;
+        float content = Math.Min(w - margin * 2, 1152);
+        float x = (w - content) / 2;
+        float gap = landscape ? 24 : 40;
+        float navWidth = columns ? Math.Min(landscape ? 400 : 430, Math.Max(landscape ? 320 : 340, content * .38f)) : content;
+        float leftWidth = columns ? Math.Max(80, content - navWidth - gap) : content;
+        float logoSize = landscape ? 64 : w >= 768 ? 160 : w >= 640 ? 112 : 80;
+        float brandHeight = columns ? (landscape ? 185 : 325) : 120;
+        float navHeight = (_play ? 35 : 0) + 3 * (landscape ? 66 : 82) + 2 * (landscape ? 8 : 10);
+        float brandY = columns ? Math.Max(12, (h - brandHeight) / 2) : Math.Max(45, (h - brandHeight - navHeight - 28) / 2);
+        float navY = columns ? Math.Max(12, (h - navHeight) / 2) : brandY + brandHeight + 28;
+        _brand.Position = new Vector2(x, brandY); _brand.Size = new Vector2(leftWidth, brandHeight);
+        _logo.Position = Vector2.Zero; _logo.Size = new Vector2(logoSize, logoSize);
+        bool inline = !columns;
+        float textX = inline ? logoSize + 16 : 0;
+        float textY = inline ? 0 : logoSize + (landscape ? 8 : 20);
+        float textWidth = Math.Max(40, leftWidth - textX);
+        _english.Position = new Vector2(textX, textY); _english.Size = new Vector2(textWidth, 20);
+        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline || landscape ? 78 : 132);
+        _heading.AddThemeFontSizeOverride("normal_font_size", landscape || w < 640 ? 30 : w < 768 ? 48 : 60);
+        _description.Visible = columns && !landscape;
+        _description.Position = new Vector2(0, textY + 156); _description.Size = new Vector2(Math.Min(leftWidth, 450), 44);
+        _nav.Position = new Vector2(columns ? x + leftWidth + gap : x, navY); _nav.Size = new Vector2(navWidth, navHeight);
+        _footer.Visible = !landscape; _footer.Position = new Vector2(0, h - 20); _footer.Size = new Vector2(w, 16);
+        _notice.Position = new Vector2(12, 8); _notice.Size = new Vector2(Math.Max(0, w - 180), 18);
+        _fullscreen.Position = new Vector2(w - 153, 12); _fullscreen.Size = new Vector2(141, 29);
+        BuildMenu();
+    }
+    private void BuildMenu()
+    {
+        foreach (Node child in _nav.GetChildren()) { _nav.RemoveChild(child); child.QueueFree(); }
+        _items.Clear();
+        float y = 0, height = _compact ? 66 : 82, gap = _compact ? 8 : 10, width = _nav.Size.X;
+        if (_play)
+        {
+            var back = new Button { Name = "Back", Text = "← Назад", Position = Vector2.Zero, Size = new Vector2(78, 27) };
+            back.AddThemeFontSizeOverride("font_size", 12); back.AddThemeColorOverride("font_color", Muted);
+            back.AddThemeStyleboxOverride("normal", Box(Bg, Line, 2)); back.Pressed += () => SetLevel(false); _nav.AddChild(back);
+            var title = Label("▌ ИГРАТЬ", Text, 18, _cyrillicMedium); title.Position = new Vector2(88, 1); title.Size = new Vector2(width - 88, 25); _nav.AddChild(title);
+            y = 35;
+            Tile("career", "КАРЬЕРА", "Возьмите клуб: звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, ShowUnavailable); y += height + gap;
+            Tile("shootout", "БУЛЛИТЫ", "Серия буллитов: вы бьёте, вратарь соперника — компьютер", "1:1", Ice, y, width, height, ShowUnavailable); y += height + gap;
+            Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, ShowUnavailable);
+        }
+        else
+        {
+            Tile("play", "ИГРАТЬ", "Карьера, буллиты, товарищеский матч", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
+            Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi — телефон или компьютер", "⇄", Ice, y, width, height, ShowUnavailable); y += height + gap;
+            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, ShowUnavailable);
+        }
+        for (int i = 0; i < _items.Count; i++)
+        {
+            _items[i].FocusNeighborTop = _items[(i + _items.Count - 1) % _items.Count].GetPath();
+            _items[i].FocusNeighborBottom = _items[(i + 1) % _items.Count].GetPath();
+        }
+    }
+    private void Tile(string id, string title, string subtitle, string icon, Color tone, float y, float width, float height, Action action)
+    {
+        var button = new Button { Name = id, Position = new Vector2(0, y), Size = new Vector2(width, height), FocusMode = FocusModeEnum.All };
+        button.AddThemeStyleboxOverride("normal", Box(new Color(Panel.R, Panel.G, Panel.B, .85f), tone));
+        button.AddThemeStyleboxOverride("hover", Box(Panel, tone == Line ? Muted : tone));
+        button.AddThemeStyleboxOverride("focus", Box(new Color(0, 0, 0, 0), Ice));
+        button.Pressed += () => action(); _nav.AddChild(button); _items.Add(button);
+        var bar = new ColorRect { Color = tone, Position = Vector2.Zero, Size = new Vector2(4, height), MouseFilter = MouseFilterEnum.Ignore }; button.AddChild(bar);
+        var iconColor = tone == Line ? Text : tone;
+        var circle = new Panel { Position = new Vector2(16, (height - 44) / 2), Size = new Vector2(44, 44), MouseFilter = MouseFilterEnum.Ignore };
+        circle.AddThemeStyleboxOverride("panel", Box(tone == Line ? Panel2 : new Color(tone.R, tone.G, tone.B, .15f), new Color(0, 0, 0, 0), 22)); button.AddChild(circle);
+        if (icon == "play" || icon == "settings" || icon == "trophy")
+        {
+            var image = new TextureRect { Texture = GD.Load<Texture2D>($"res://assets/ui/{icon}.svg"), Position = new Vector2(12, 12), Size = new Vector2(20, 20),
+                Modulate = iconColor, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                MouseFilter = MouseFilterEnum.Ignore }; circle.AddChild(image);
+        }
+        else { var symbol = Label(icon, iconColor, 20, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.Position = new Vector2(0, 8); symbol.Size = new Vector2(44, 28); circle.AddChild(symbol); }
+        var header = Label(title, Text, _compact ? 20 : 24, _cyrillicMedium); header.Position = new Vector2(76, _compact ? 8 : 13); header.Size = new Vector2(width - 104, 28); header.ClipText = true; button.AddChild(header);
+        var sub = Label(subtitle, Muted, 12); sub.Position = new Vector2(76, _compact ? 36 : 45); sub.Size = new Vector2(width - 104, 20); sub.ClipText = true; button.AddChild(sub);
+        var arrow = Label("›", Muted, 20); arrow.Position = new Vector2(width - 25, (height - 28) / 2); arrow.Size = new Vector2(18, 28); button.AddChild(arrow);
+    }
+    private void SetLevel(bool play)
+    {
+        _play = play; Layout();
+        if (_items.Count > 0) _items[0].GrabFocus();
+    }
+    private void ShowUnavailable() => _unavailable.PopupCentered();
+    private void ToggleFullscreen()
+    {
+        bool full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
+        DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+        _fullscreen.Text = full ? "⛶  Во весь экран" : "⛶  Обычный режим";
+    }
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (_play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
+    }
+    private void RunSmoke()
+    {
+        try
+        {
+            if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
+            _items[0].EmitSignal(Button.SignalName.Pressed);
+            if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");
+            SetLevel(false);
+            if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
+            foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
+            {
+                Size = viewport; Layout();
+                if (_nav.Position.X < 0 || _nav.Position.Y < 0 || _nav.Position.X + _nav.Size.X > viewport.X + 1 || _nav.Position.Y + _nav.Size.Y > viewport.Y + 1)
+                    throw new Exception($"Menu outside viewport: {viewport}");
+            }
+            GD.Print("Main menu smoke passed"); GetTree().Quit(0);
+        }
+        catch (Exception e) { GD.PushError(e.ToString()); GetTree().Quit(1); }
+    }
+}
