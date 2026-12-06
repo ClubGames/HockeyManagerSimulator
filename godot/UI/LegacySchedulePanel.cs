@@ -56,12 +56,13 @@ internal partial class LegacySchedulePanel : VBoxContainer
         _selected = Math.Min(_today, Math.Max(0, _days.Count - 1));
         if (_days.Count > 0) { var d = Date(_selected); _month = Math.Max(0, _months.FindIndex(m => m.Year == d.Year && m.Month == d.Month)); }
     }
-    private DateTime Date(int day)
+    private DateTime Date(int day) => SeasonDate(day, _regular, _year);
+    private static DateTime SeasonDate(int day, int regular, int year)
     {
         // schedule.ts seasonDateObj: playoffs advance every two days.
-        int count = Math.Max(1, _regular), safe = Math.Max(0, day);
+        int count = Math.Max(1, regular), safe = Math.Max(0, day);
         int offset = safe < count ? safe : count + 1 + (safe - count) * 2;
-        return new DateTime(_year, 9, 1).AddDays(offset);
+        return new DateTime(year, 9, 1).AddDays(offset);
     }
     private string DateText(int day) => Date(day).ToString("d MMMM, ddd", CultureInfo.GetCultureInfo("ru-RU"));
     private string NameOf(string id) => _names.TryGetValue(id, out var s) ? s : id.Length > 0 ? id : "—";
@@ -162,8 +163,14 @@ internal partial class LegacySchedulePanel : VBoxContainer
             var values = entry.EnumerateArray().Select(x => x.GetInt32()).ToArray(); var d = Date(values[0]);
             if (d.Year != values[1] || d.Month != values[2] || d.Day != values[3]) throw new Exception("Calendar date differs from original");
         }
+        foreach (var entry in expected.GetProperty("playoffDates").EnumerateArray())
+        {
+            var values = entry.EnumerateArray().Select(x => x.GetInt32()).ToArray(); var d = SeasonDate(values[0], 2, _year);
+            if (d.Year != values[1] || d.Month != values[2] || d.Day != values[3]) throw new Exception("Playoff calendar date differs from original");
+        }
         var played = _days.SelectMany(x => x).FirstOrDefault(g => g.Played && g.HomeScore.HasValue && g.AwayScore.HasValue);
-        if (played == null || !Score(played).StartsWith($"{played.AwayScore}:{played.HomeScore}")) throw new Exception("Calendar played score missing");
+        var reference = expected.GetProperty("firstPlayed");
+        if (played == null || played.Day != reference.GetProperty("day").GetInt32() || played.Home != reference.GetProperty("home").GetString() || played.Away != reference.GetProperty("away").GetString() || played.HomeScore != reference.GetProperty("homeScore").GetInt32() || played.AwayScore != reference.GetProperty("awayScore").GetInt32()) throw new Exception("Calendar result differs from original");
     }
     internal void Smoke()
     {

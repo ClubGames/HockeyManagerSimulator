@@ -9,10 +9,13 @@ const path = 'godot/assets/reference/career-views-smoke.json';
 function expected(s) {
   const ps = s.teams[s.userTeamId].players.map(id => s.players[id]).filter(Boolean);
   const sorted = arr => arr.slice().sort((a,b)=>b.overall-a.overall).map(p=>p.id);
-  return { players: ps.length, days: s.schedule.length, games: s.schedule.flat().length,
+  const first = s.schedule.flat().find(g=>g.played && g.result && Number.isInteger(g.result.homeScore) && Number.isInteger(g.result.awayScore));
+  const date = (d, regular) => {const x=dates.seasonDateObj(d,regular,s.league.season); return [d,x.getFullYear(),x.getMonth()+1,x.getDate()];};
+  return { firstPlayed: {day:first.day,home:first.home,away:first.away,homeScore:first.result.homeScore,awayScore:first.result.awayScore},
+    playoffDates: [0,1,2,3,4].map(d=>date(d,2)), players: ps.length, days: s.schedule.length, games: s.schedule.flat().length,
     forwards: sorted(ps.filter(p=>['C','LW','RW'].includes(p.position))),
     farm: sorted(ps.filter(p=>p.inVhl)), youth: ps.filter(p=>p.age<=23).sort((a,b)=>b.potential-a.potential||b.overall-a.overall).map(p=>p.id),
-    dates: [0, 12, s.schedule.length - 1].map(d=>{const x=dates.seasonDateObj(d,dates.regularSeasonLength(s.schedule),s.league.season); return [d,x.getFullYear(),x.getMonth()+1,x.getDate()];}) };
+    dates: [0, 12, s.schedule.length - 1].map(d=>date(d,dates.regularSeasonLength(s.schedule))) };
 }
 if (process.argv.includes('--update')) {
   const s=game.createGameState(roster.parseRosterText(readFileSync('scripts/fixtures/test-roster.json','utf8')),'ska');
