@@ -33,17 +33,33 @@ internal partial class CareerInboxPanel : VBoxContainer
         string Player(string id){string name=Str(Get(players,id),"name");return name.Length==0?id:name;}
         string Team(string id){string name=Str(Get(teams,id),"name");return name.Length==0?id:name;}
         string Names(JsonElement ids)=>ids.ValueKind==JsonValueKind.Array?string.Join(", ",ids.EnumerateArray().Where(e=>e.ValueKind==JsonValueKind.String).Select(e=>Player(e.GetString()??""))):"—";
+        string Effects(JsonElement option)
+        {
+            var e=Get(option,"effects");var parts=new System.Collections.Generic.List<string>();
+            foreach(var (key,label) in new[]{("morale","мораль команды"),("board","руководство"),("fans","болельщики"),("budget","бюджет"),("playerMorale","мораль игрока")}){long v=Num(e,key);if(v!=0)parts.Add(label+" "+(v>0?"+":"")+v);}
+            string pid=Str(e,"playerId");if(pid.Length>0)parts.Add("игрок: "+Player(pid));
+            if(Get(e,"promise").ValueKind==JsonValueKind.Object)parts.Add("даётся обещание");
+            string role=Str(e,"role");if(role.Length>0)parts.Add(role=="C"?"назначение капитаном":"назначение ассистентом");
+            string flag=Str(e,"tradeFlag");if(flag.Length>0)parts.Add(flag=="block"?"игрок выставлен на обмен":"игрок не продаётся");
+            return parts.Count>0?"\n"+string.Join(" · ",parts):"";
+        }
+        if(Str(_state,"phase")=="offseason")
+        {
+            var summary=Get(_state,"summaries");var plan=Get(_state,"offseason");var box=PanelBox(this,"Итоги сезона и межсезонье");
+            if(summary.ValueKind==JsonValueKind.Array&&summary.GetArrayLength()>0){var last=summary[summary.GetArrayLength()-1];box.AddChild(Label($"{Str(last,"season")} · {Str(last,"userResult")} · чемпион: {Team(Str(last,"champion"))}",13,Ice));}
+            var expiring=Get(plan,"expiring");if(expiring.ValueKind==JsonValueKind.Array){box.AddChild(Label($"Истекли контракты: {expiring.GetArrayLength()}. Переговоры и драфт — на вкладке «Управление».",12,Muted));foreach(var id in expiring.EnumerateArray())if(id.ValueKind==JsonValueKind.String)box.AddChild(Label("• "+Player(id.GetString()??""),12));}
+        }
         int count=0;var press=Get(_state,"press");
         if(press.ValueKind==JsonValueKind.Object)
         {
             count++;var box=PanelBox(this,"Пресс-конференция · "+Str(press,"title"));box.AddChild(Label(Str(press,"topic")+" · "+Str(press,"reporter"),12,Ice));box.AddChild(Label(Str(press,"question"),14));
-            var options=Get(press,"options");if(options.ValueKind==JsonValueKind.Array)foreach(var o in options.EnumerateArray()){string id=Str(o,"id"),text=Str(o,"text"),hint=Str(o,"hint");Action(box,text+(hint.Length>0?"\n"+hint:""),"press",new JsonObject{["option"]=id},null,"PressOption_"+id);}
+            var options=Get(press,"options");if(options.ValueKind==JsonValueKind.Array)foreach(var o in options.EnumerateArray()){string id=Str(o,"id"),text=Str(o,"text"),hint=Str(o,"hint");Action(box,text+Effects(o)+(hint.Length>0?"\n"+hint:""),"press",new JsonObject{["option"]=id},null,"PressOption_"+id);}
             Action(box,"Без комментариев","press",new JsonObject{["option"]=null});
         }
         var events=Get(_state,"roomEvents");if(events.ValueKind==JsonValueKind.Array)foreach(var e in events.EnumerateArray())
         {
             count++;var id=Num(e,"id");var box=PanelBox(this,"Раздевалка · "+Str(e,"title"));box.AddChild(Label(Str(e,"text"),13));box.AddChild(Label($"Ответить до дня {Num(e,"expires")}",12,Muted));
-            var options=Get(e,"options");if(options.ValueKind==JsonValueKind.Array)foreach(var o in options.EnumerateArray()){string oid=Str(o,"id"),hint=Str(o,"hint");Action(box,Str(o,"text")+(hint.Length>0?"\n"+hint:""),"room",new JsonObject{["id"]=id,["option"]=oid});}
+            var options=Get(e,"options");if(options.ValueKind==JsonValueKind.Array)foreach(var o in options.EnumerateArray()){string oid=Str(o,"id"),hint=Str(o,"hint");Action(box,Str(o,"text")+Effects(o)+(hint.Length>0?"\n"+hint:""),"room",new JsonObject{["id"]=id,["option"]=oid});}
         }
         var offers=Get(_state,"offers");if(offers.ValueKind==JsonValueKind.Array)foreach(var o in offers.EnumerateArray())
         {

@@ -90,16 +90,28 @@ public partial class LegacyStandingsPreview : Control
             _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; page.AddChild(_stepButton); _advanceButtons.Add(_stepButton);
             if (phase == "offseason")
             {
-                var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены. Проверьте переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
+                var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены, а ожидающие оффершиты очищены. Проверьте входящие, переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
                 confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => confirm.PopupCentered();
             }
             else
             {
-                _stepButton.Pressed += () => CareerAction?.Invoke("day", new JsonObject());
+                bool pendingPress = _state.TryGetProperty("press",out var press) && press.ValueKind==JsonValueKind.Object;
+                bool preseasonOpen = day==0 && _state.TryGetProperty("preseason",out var pre) && pre.ValueKind==JsonValueKind.Object && (!pre.TryGetProperty("done",out var done) || done.ValueKind!=JsonValueKind.True);
+                void BindAdvance(Button b,string command)
+                {
+                    string warning = pendingPress ? "Пресс-конференция ещё не завершена: при следующем матче она может быть заменена. Проверьте вкладку «Входящие»." : "";
+                    if(command=="toGame" && preseasonOpen) warning += " Переход к матчу может пропустить предсезонный турнир. Его можно сыграть на вкладке «Входящие».";
+                    if(warning.Length==0) b.Pressed += () => CareerAction?.Invoke(command,new JsonObject());
+                    else { var confirm=new ConfirmationDialog{Title="Продолжить симуляцию?",DialogText=warning};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
+                }
+                BindAdvance(_stepButton,"day");
                 var fast = new HFlowContainer(); page.AddChild(fast);
-                foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); fast.AddChild(b); _advanceButtons.Add(b); b.Pressed += () => CareerAction?.Invoke(cmd, new JsonObject()); }
+                foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
                 page.AddChild(Label("Быстрая симуляция остановится при новой важной задаче; уже ожидающие решения проверьте во входящих заранее.", 11, Muted));
             }
+            int pending=0; foreach(string key in new[]{"roomEvents","offers","rfaOffers"}) if(_state.TryGetProperty(key,out var list) && list.ValueKind==JsonValueKind.Array)pending+=list.GetArrayLength();
+            if(_state.TryGetProperty("press",out var currentPress)&&currentPress.ValueKind==JsonValueKind.Object)pending++;
+            if(pending>0)page.AddChild(Label($"Ожидают решения: {pending} · откройте вкладку «Входящие».",13,Accent,true));
             if (_state.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.Array)
             {
                 var latest = news.EnumerateArray().Take(3).Where(x => x.ValueKind == JsonValueKind.Object).Select(x => Str(x, "text")).Where(x => x.Length > 0).ToArray();

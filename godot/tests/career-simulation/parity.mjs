@@ -55,7 +55,7 @@ try{
   ['rfa',{id:72,match:false},s=>{s.rfaOffers=[{id:72,playerId:fa.id,fromTeamId:rival.id,rightsTeamId:s.userTeamId,salary:20000000,years:2,compensation:10000000,day:s.day}];},a=>game.respondRfaOfferSheet(a.id,a.match)??'Игрок отпущен за компенсацию.'],
   ['claim',{id:rival.players[0]},s=>{s.waivers=[{playerId:rival.players[0],fromTeamId:rival.id,postedDay:s.day,expiresDay:s.day+2}];},a=>game.claimFromWaivers(a.id)??'Игрок забран с драфта отказов.'],
   ['toGame',{},s=>{s.day=0;},()=>({userGame:'Следующий матч вашей команды готов.',offseason:'Сезон завершён.',stalled:'Симуляция остановлена.',inbox:'Появилась новая задача во входящих.'})[game.simulateToNextUserGame(true)]],
-  ['days',{},s=>{},()=>{const r=game.simulateDays(5,true);return `Симулировано дней: ${r.days}. Остановка: ${r.stop}.`}],
+  ['days',{},s=>{},()=>{const r=game.simulateDays(5,true);return `Симулировано дней: ${r.days}. ${r.stop === 'inbox' ? 'Появилась новая задача во входящих.' : 'Симуляция завершена.'}`}],
  ]){
   const input=structuredClone(state);make(input);let x=901;const random=Math.random,time=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
   try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const message=fn(args),expected={state:game.store.get(),randomState:x,userPlayed:false,message};game.store.set(null);cases.push({input,action,args,seed:901,now:1700000000000,expected});}finally{Math.random=random;Date.now=time;clearTradeCache();}

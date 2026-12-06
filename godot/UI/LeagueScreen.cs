@@ -137,6 +137,20 @@ public partial class LeagueScreen : Control
     internal bool ShowSaveForSmoke() => InspectText(SmokeSave);
     internal bool SaveLayoutIsVisible() => _saveView != null && _saveView.LayoutIsVisible();
     internal bool ShowCareerFixtureForSmoke() => InspectText(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"));
+    internal bool ShowDecisionFixtureForSmoke()
+    {
+        string temp=Path.Combine(OS.GetUserDataDir(),"smoke-inbox-"+Guid.NewGuid().ToString("N"));var previous=_careers;
+        try
+        {
+            _careers=new CareerSaveRepository(temp);_mine=_teams[0];CreateCareer();if(_saveView==null)return false;CloseSaveView();
+            var entry=_careers.List()[0];var slot=_careers.Load(entry.Id);
+            slot.State["press"]=new JsonObject { ["id"]=99,["day"]=0,["gameId"]=1,["topic"]="Команда",["question"]="Как вы оцениваете игру вашей команды в предстоящем сезоне?",["options"]=new JsonArray(
+                new JsonObject{["id"]="yes",["text"]="Мы верим в игроков и будем вместе работать над победами в каждом матче.",["effects"]=new JsonObject{["morale"]=2,["board"]=1,["fans"]=1},["hint"]="Ответ влияет на атмосферу в команде."},
+                new JsonObject{["id"]="no",["text"]="Нам предстоит много работы, и никто не должен рассчитывать на лёгкие победы.",["effects"]=new JsonObject{["morale"]=-1,["board"]=1,["fans"]=0}}) };
+            slot=_careers.Save(slot.Id,slot.Revision,slot.State);OpenCareer(slot.Id);if(_saveView==null)return false;_saveView.SetPage("inbox");return true;
+        }
+        finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
+    }
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
     internal bool ShowManagementFixtureForSmoke()
     {

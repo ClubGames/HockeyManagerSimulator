@@ -63,7 +63,7 @@ export function apply(input: string, action: string, seed: number, now: number, 
         if(!['pp','pk','all'].includes(args.kind))throw new Error('Неизвестная спецбригада');
         const L=cloneLineup(state.teams[state.userTeamId].lineup); autoSpecialTeams(L,state.players,args.kind==='all'?undefined:args.kind); setUserLineup(L);message='Спецбригады подобраны автоматически.';break;
       }
-      case 'days': { if(state.phase==='offseason')throw new Error('Сезон завершён'); const r=simulateDays(5,true); message=`Симулировано дней: ${r.days}. Остановка: ${r.stop}.`; break; }
+      case 'days': { if(state.phase==='offseason')throw new Error('Сезон завершён'); const r=simulateDays(5,true); message=`Симулировано дней: ${r.days}. ${r.stop === 'inbox' ? 'Появилась новая задача во входящих.' : 'Симуляция завершена.'}`; break; }
       case 'toGame': { if(state.phase==='offseason')throw new Error('Сезон завершён'); const r=simulateToNextUserGame(true); message=({userGame:'Следующий матч вашей команды готов.',offseason:'Сезон завершён.',stalled:'Симуляция остановлена.',inbox:'Появилась новая задача во входящих.'} as Record<string,string>)[r];break; }
       case 'preseason': if(!['main','youth'].includes(args.mode))throw new Error('Неизвестный состав'); message=playPreseason(args.mode) ?? 'Предсезонный тур сейчас недоступен.'; break;
       case 'press': if(!state.press || (args.option !== null && !state.press.options.some((x: {id:string})=>x.id===args.option)))throw new Error('Вопрос или ответ больше не доступны'); answerPress(args.option);message='Ответ на пресс-конференции сохранён.';break;
