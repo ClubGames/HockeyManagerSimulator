@@ -405,7 +405,9 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");
                 await Wait(); if (!management.SaveLayoutIsVisible()) throw new Exception("Management layout exceeds viewport");
-                await Capture("management_" + suffix); CloseScreen();
+                await Capture("management_" + suffix);
+                foreach (string page in new[] { "lineup", "inbox" }) { management.SetSavePageForSmoke(page); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Career " + page + " layout exceeds viewport"); await Capture("career_" + page + "_" + suffix); }
+                CloseScreen();
             }
             GD.Print("Layout captures complete: " + output); GetTree().Quit(0);
         }

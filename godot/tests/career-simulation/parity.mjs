@@ -1,8 +1,8 @@
 import {build} from 'esbuild';import {spawnSync} from 'node:child_process';import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {pathToFileURL} from 'node:url';
 const dir=mkdtempSync(join(tmpdir(),'hms-simulation-'));
 try{
- const file=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state';export * as off from './src/game/offseason';export {clearTradeCache} from './src/game/ai';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'news-id',setup(b){b.onLoad({filter:/[\\/]src[\\/]game[\\/]state\.ts$/},args=>({loader:'ts',contents:readFileSync(args.path,'utf8')+'\nexport function __godotSetNewsId(id: number) { newsId = id; }\n'}));}}]});
- const {game,off,clearTradeCache}=await import(pathToFileURL(file));const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));const chosen=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.teams=chosen;roster.gamesPerTeam=8;delete roster.calendarEvents;const state=game.createGameState(roster,chosen[0].id);state.preseason.done=true;const first=state.schedule.findIndex(day=>day.length>0);state.day=first;
+ const file=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state';export * as off from './src/game/offseason';export * as edit from './src/game/lineupEdit';export {clearTradeCache} from './src/game/ai';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'news-id',setup(b){b.onLoad({filter:/[\\/]src[\\/]game[\\/]state\.ts$/},args=>({loader:'ts',contents:readFileSync(args.path,'utf8')+'\nexport function __godotSetNewsId(id: number) { newsId = id; }\n'}));}}]});
+ const {game,off,edit,clearTradeCache}=await import(pathToFileURL(file));const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));const chosen=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.teams=chosen;roster.gamesPerTeam=8;delete roster.calendarEvents;const state=game.createGameState(roster,chosen[0].id);state.preseason.done=true;const first=state.schedule.findIndex(day=>day.length>0);state.day=first;
  const cases=[];for(let v=0;v<3;v++){
   const input=structuredClone(state);if(v===1){input.userTeamId=chosen[2].id;input.preseason.done=false;}if(v===2){input.day=0;input.news=[];}
   let x=(v*1151+427)>>>0;const old=Math.random,now=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;let output;
@@ -26,11 +26,39 @@ try{
   ['upgrade',{key:'academy'},a=>game.upgradeClubFacility(a.key)??'Отдел модернизирован.'],
   ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay);return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`;}],
   ['trade',{partner:rival.id,give:skater.id,get:rival.players[0]},a=>game.proposeTrade(a.partner,[a.give],[a.get],0).reason],
+  ['trade',{partner:rival.id,give:[skater.id,own[1].id],get:[rival.players[0]],cash:5000000},a=>game.proposeTrade(a.partner,a.give,a.get,a.cash).reason],
+  ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false,signing:1000000,bonuses:[{kind:'playoffs',target:0,amount:1000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`}],
+  ['coachPitch',{id:state.coachMarket[0].id,pitch:'authority',years:2},a=>game.pitchToCoach(a.id,a.pitch,a.years).text],
+  ['tradeFlag',{id:skater.id,flag:'block'},a=>{game.setTradeFlag(a.id,a.flag);return 'Статус обмена обновлён.'}],
+  ['shop',{},()=>game.shopTradeBlockNow().text],
+  ['pitch',{id:fa.id,pitch:'ambition'},a=>game.pitchToPlayer(a.id,a.pitch).text],
+  ['meeting',{kind:'support'},a=>game.holdTeamMeeting(a.kind)??'Решение принято.'],
+  ['scout',{kind:'player',target:rival.players[0]},a=>game.assignUserScout(a.kind,a.target)??'Задание скауту выдано.'],
+  ['scoutCancel',{kind:'player',target:rival.players[0]},a=>{game.cancelUserScout(a.kind,a.target);return 'Задание скаута отменено.'}],
+  ['coachOffer',{id:state.coachMarket[0].id,role:'head',salary:20000000,years:2},a=>{const r=game.offerCoachContract(a.id,a.role,{salary:a.salary,years:a.years,signingBonus:0,bonuses:[]});return r.text+` Попыток: ${r.left}.`}],
+  ['coachFire',{role:'assistant'},a=>game.fireUserCoach(a.role)??'Тренер уволен.'],
+  ['specialAuto',{kind:'all'},()=>{const s=game.store.get(),L=edit.cloneLineup(s.teams[s.userTeamId].lineup);edit.autoSpecialTeams(L,s.players);game.setUserLineup(L);return 'Спецбригады подобраны автоматически.'}],
+  ['lineupSlot',{slot:'F',row:0,col:0,id:state.teams[state.userTeamId].lineup.F[1][0]},a=>{const s=game.store.get(),before=s.teams[s.userTeamId].lineup,L=edit.cloneLineup(before),cur=L.F[0][0];for(const group of [L.F,L.D])for(const line of group)for(let i=0;i<line.length;i++)if(line[i]===a.id)line[i]=cur;for(const k of ['starterG','backupG','u20F','u20D'])if(L[k]===a.id)L[k]=cur;L.F[0][0]=a.id;edit.dedupeLineup(L,before);game.setUserLineup(L);return 'Звенья обновлены.'}],
+  ['lineupSlot',{slot:'pp1',row:0,col:0,id:state.teams[state.userTeamId].lineup.F[1][0]},a=>{const s=game.store.get(),before=s.teams[s.userTeamId].lineup,L=edit.cloneLineup(before);edit.assignSpecial(L,'pp1',0,a.id);edit.dedupeLineup(L,before);game.setUserLineup(L);return 'Звенья обновлены.'}],
  ];
  for(const [j,[action,args,fn]] of actions.entries()){
   const input=structuredClone(state);let seed=(3281+j)>>>0;const old=Math.random,now=Date.now;Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};Date.now=()=>1700000000000;
   let expected;try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const message=fn(args);expected={state:game.store.get(),randomState:seed,userPlayed:false,message};game.store.set(null);}finally{Math.random=old;Date.now=now;clearTradeCache();}
   cases.push({input,action,args,seed:3281+j,now:1700000000000,expected});
+ }
+ // Real press and room decisions, and playing preseason before the regular schedule.
+ for(const [action,args,make,fn] of [
+  ['preseason',{mode:'youth'},s=>{s.day=0;s.preseason.done=false;},a=>game.playPreseason(a.mode)??'Предсезонный тур сейчас недоступен.'],
+  ['press',{option:'yes'},s=>{s.press={id:91,day:s.day,gameId:1,topic:'Тема',question:'Вопрос?',options:[{id:'yes',text:'Да',effects:{morale:1,board:2,fans:1}}]};},a=>{game.answerPress(a.option);return 'Ответ на пресс-конференции сохранён.'}],
+  ['room',{id:91,option:'yes'},s=>{s.roomEvents=[{id:91,key:'test',day:s.day,expires:s.day+2,kind:'team',title:'Вопрос',text:'Решение',playerIds:[],options:[{id:'yes',text:'Да',effects:{morale:1,board:0,fans:0}}],fallback:'yes'}];},a=>{game.answerRoomEvent(a.id,a.option);return 'Решение в раздевалке сохранено.'}],
+  ['offer',{id:71,accept:false},s=>{s.offers=[{id:71,from:rival.id,give:[rival.players[0]],get:[skater.id],day:s.day,expires:s.day+2}];},a=>game.respondOffer(a.id,a.accept)??'Предложение отклонено.'],
+  ['rfa',{id:72,match:false},s=>{s.rfaOffers=[{id:72,playerId:fa.id,fromTeamId:rival.id,rightsTeamId:s.userTeamId,salary:20000000,years:2,compensation:10000000,day:s.day}];},a=>game.respondRfaOfferSheet(a.id,a.match)??'Игрок отпущен за компенсацию.'],
+  ['claim',{id:rival.players[0]},s=>{s.waivers=[{playerId:rival.players[0],fromTeamId:rival.id,postedDay:s.day,expiresDay:s.day+2}];},a=>game.claimFromWaivers(a.id)??'Игрок забран с драфта отказов.'],
+  ['toGame',{},s=>{s.day=0;},()=>({userGame:'Следующий матч вашей команды готов.',offseason:'Сезон завершён.',stalled:'Симуляция остановлена.',inbox:'Появилась новая задача во входящих.'})[game.simulateToNextUserGame(true)]],
+  ['days',{},s=>{},()=>{const r=game.simulateDays(5,true);return `Симулировано дней: ${r.days}. Остановка: ${r.stop}.`}],
+ ]){
+  const input=structuredClone(state);make(input);let x=901;const random=Math.random,time=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
+  try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const message=fn(args),expected={state:game.store.get(),randomState:x,userPlayed:false,message};game.store.set(null);cases.push({input,action,args,seed:901,now:1700000000000,expected});}finally{Math.random=random;Date.now=time;clearTradeCache();}
  }
  // A low extension must spend negotiation attempts even though the player refuses.
  let rejected;
@@ -76,5 +104,36 @@ try{
   let x=707;const random=Math.random,time=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
   try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...offseason.news.map(n=>n.id))+1);game.store.set(structuredClone(offseason));const message=fn(args);const expected={state:game.store.get(),randomState:x,userPlayed:false,message};game.store.set(null);cases.push({input:offseason,action,args,seed:707,now:1700000000000,expected});}finally{Math.random=random;Date.now=time;clearTradeCache();}
  }
+ for(const args of [
+  {slot:'F',row:0,col:0,id:rival.players[0]},
+  {slot:'F',row:0,col:0,id:own.find(p=>p.position==='G').id},
+  {slot:'pp1',row:0,col:0,id:farm.id},
+  {slot:'F',row:99,col:0,id:null},
+ ])cases.push({input:state,action:'lineupSlot',args,seed:112,now:1700000000000,invalid:true});
+ // End-to-end managed career: execute and persist decisions throughout a full season.
+ const managedInput=structuredClone(input);managedInput.day=0;managedInput.preseason.done=false;
+ const steps=[];let mx=393939;const savedRandom=Math.random,savedClock=Date.now;Math.random=()=>{mx=(Math.imul(mx,1664525)+1013904223)>>>0;return mx/4294967296};Date.now=()=>1700000000000;let managedExpected,pressCount=0,roomCount=0;
+ try {
+  game.store.set(structuredClone(managedInput));
+  const step=(action,args,fn)=>{const s=game.store.get();clearTradeCache();game.__godotSetNewsId(Math.max(0,...s.news.map(n=>n.id))+1);fn();game.store.set(game.snapshot(game.store.get()));steps.push({action,args});};
+  step('preseason',{mode:'youth'},()=>game.playPreseason('youth'));
+  step('autoLineup',{},()=>game.autoFillLineup());
+  const U=game.store.get().teams[game.store.get().userTeamId],id=U.lineup.F[1][0];
+  step('lineupSlot',{slot:'F',row:0,col:0,id},()=>{const s=game.store.get(),before=s.teams[s.userTeamId].lineup,L=edit.cloneLineup(before),cur=L.F[0][0];for(const group of [L.F,L.D])for(const line of group)for(let i=0;i<line.length;i++)if(line[i]===id)line[i]=cur;for(const k of ['starterG','backupG','u20F','u20D'])if(L[k]===id)L[k]=cur;L.F[0][0]=id;edit.dedupeLineup(L,before);game.setUserLineup(L);});
+  step('tactics',{forecheck:'trap',style:'shoot',pullGoalie:'normal'},()=>game.setUserTactics({forecheck:'trap',style:'shoot',pullGoalie:'normal'}));
+  let days=0;
+  while(game.store.get().phase!=='offseason'&&days++<100){
+   while(game.store.get().press){const opt=game.store.get().press.options[0].id;step('press',{option:opt},()=>game.answerPress(opt));pressCount++;}
+   for(const event of [...(game.store.get().roomEvents??[])]){const opt=event.options[0].id;step('room',{id:event.id,option:opt},()=>game.answerRoomEvent(event.id,opt));roomCount++;}
+   step('day',{},()=>game.simulateDay(true));
+  }
+  if(game.store.get().phase!=='offseason'||!pressCount)throw Error('Managed season did not finish or generate a press conference');
+  const pr=game.store.get().offseason.draft.prospects[0];step('draft',{id:pr.id},()=>game.pickJuniorProspect(pr.id));
+  step('draftAuto',{},()=>game.finishJuniorDraftAuto());
+  step('nextSeason',{},()=>game.store.update(s=>off.beginNewSeason(s)));
+  managedExpected={state:game.store.get(),randomState:mx,userPlayed:false};game.store.set(null);
+ } finally {Math.random=savedRandom;Date.now=savedClock;clearTradeCache();}
+ console.log(`Managed career: ${steps.length} persisted steps, ${pressCount} press answers, ${roomCount} room decisions.`);
+ cases.push({input:managedInput,action:'managedCycle',steps,seed:393939,now:1700000000000,expected:managedExpected});
  const path=join(dir,'fixture.json');writeFileSync(path,JSON.stringify(cases));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/career-simulation/CareerSimulation.csproj','--',path],{stdio:'inherit',timeout:600000});if(p.error)throw p.error;process.exitCode=p.status??1;
 }finally{rmSync(dir,{recursive:true,force:true});}

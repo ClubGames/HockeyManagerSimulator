@@ -44,6 +44,8 @@ internal partial class LegacyLineupPanel : VBoxContainer
         foreach(string key in new[]{"starterG","backupG","u20F","u20D"})_slots[key]=new List<string?>{Id(Member(_lineup,key))};
     }
     internal void SetStatus(string message) => _editor?.SetStatus(message);
+    internal int SelectedSlot => _editor?.SelectedSlot ?? 0;
+    internal void RestoreSlot(int slot) => _editor?.RestoreSlot(slot);
     private static Dictionary<string,double>? ReadMap(JsonElement raw)
     {
         var map=new Dictionary<string,double>();if(raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)return map;

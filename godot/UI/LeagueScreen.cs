@@ -207,9 +207,9 @@ public partial class LeagueScreen : Control
                 _careerBusy = false;
                 if (!GodotObject.IsInstanceValid(view) || _saveView != view) return;
                 if (error != null) { view.SetCareerBusy(false, "Не удалось подтвердить результат. Откройте слот заново: " + error); return; }
-                string page = view.CurrentPage, player = view.SelectedPlayer;
+                string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm;
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
-                _saveView?.RestoreCareerView(page, player, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."));
+                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page == "manage");
             }).CallDeferred();
         });
     }
@@ -529,7 +529,25 @@ public partial class LeagueScreen : Control
             var managed = _careers.Load(active.Id);
             if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
             CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
-            GD.Print("Career UI match-day smoke passed");
+            // Test a decision and manual lineup through the real controls and disk service.
+            managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();
+            foreach(var id in ownTeam["players"]!.AsArray()) { var p=managed.State["players"]![id!.GetValue<string>()]!.AsObject(); p.Remove("injury"); p["inLtir"]=false; }
+            managed.State["league"]!["salaryCap"]=10000000000L;
+            managed.State["press"]=new JsonObject { ["id"]=99,["day"]=day,["gameId"]=1,["topic"]="Тема",["question"]="Вопрос?",["options"]=new JsonArray(new JsonObject { ["id"]="yes",["text"]="Да",["effects"]=new JsonObject { ["morale"]=1,["board"]=0,["fans"]=0 } }) };
+            managed=_careers.Save(active.Id,managed.Revision,managed.State); OpenCareer(active.Id); _saveView!.SetPage("inbox");
+            if(_saveView.FindChild("PressOption_yes",true,false) is not Godot.Button answer)throw new Exception("Press decision missing");
+            answer.EmitSignal(Godot.Button.SignalName.Pressed); if(!_careerBusy)throw new Exception("Press decision did not start");
+            while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            var afterPress=_careers.Load(active.Id);if(afterPress.State["press"]!=null||_saveView?.CurrentPage!="inbox")throw new Exception("Press decision not saved");
+            _saveView!.SetPage("lineup");
+            var chosen=afterPress.State["teams"]![afterPress.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![1]![0]!.GetValue<string>();
+            if(_saveView.FindChild("LineupPlayer",true,false) is not OptionButton candidates || _saveView.FindChild("LineupApply",true,false) is not Godot.Button apply)throw new Exception("Lineup editor missing");
+            int playerIndex=-1;for(int i=0;i<candidates.ItemCount;i++)if(candidates.GetItemMetadata(i).AsString()==chosen){playerIndex=i;break;}
+            if(playerIndex<0)throw new Exception("Lineup candidate missing");candidates.Select(playerIndex);apply.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!_careerBusy)throw new Exception("Lineup edit did not start");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            var afterLineup=_careers.Load(active.Id);if(afterLineup.State["teams"]![afterLineup.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![0]![0]!.GetValue<string>()!=chosen || _saveView?.CurrentPage!="lineup")throw new Exception("Lineup edit not saved");
+            CloseSaveView(); OpenCareer(active.Id);if(_careers.Load(active.Id).Revision!=afterLineup.Revision)throw new Exception("Decisions did not reopen");CloseSaveView();
+            GD.Print("Career UI match-day, decisions and lineup smoke passed");
         }
         finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); RefreshCareers(); }
     }

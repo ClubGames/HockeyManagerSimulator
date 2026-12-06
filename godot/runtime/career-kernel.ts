@@ -1,5 +1,5 @@
 // JSON-only bridge to the original game rules; Godot owns persistence and UI.
-import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout } from '../../src/game/state';
+import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach } from '../../src/game/state';
 import { beginNewSeason } from '../../src/game/offseason';
 import { clearTradeCache } from '../../src/game/ai';
 import { cloneLineup, dedupeLineup, assignSpecial, autoSpecialTeams, dressedSkaters } from '../../src/game/lineupEdit';
@@ -78,6 +78,7 @@ export function apply(input: string, action: string, seed: number, now: number, 
         if(!(state.coachMarket??[]).some((c: {id:string})=>c.id===args.id)||!['head','assistant'].includes(args.role)||!Number.isFinite(args.salary)||args.salary<0||args.salary>1e9||!Number.isInteger(args.years)||args.years<1||args.years>3)throw new Error('Недопустимые условия тренера');
         const r=offerCoachContract(args.id,args.role,{salary:args.salary,years:args.years,signingBonus:0,bonuses:[]});message=r.text+` Попыток: ${r.left}.`;break;
       }
+      case 'coachPitch': if(!(state.coachMarket??[]).some((c: {id:string})=>c.id===args.id)||!['ambition','authority','project','staff'].includes(args.pitch)||!Number.isInteger(args.years)||args.years<1||args.years>3)throw new Error('Недопустимые переговоры с тренером');message=pitchToCoach(args.id,args.pitch,args.years).text;break;
       case 'coachFire': if(!['head','assistant'].includes(args.role))throw new Error('Неизвестная должность');message=fireUserCoach(args.role) ?? 'Тренер уволен.';break;
       case 'meeting': if(!['support','demand','bonding'].includes(args.kind))throw new Error('Неизвестное собрание');message=holdTeamMeeting(args.kind) ?? 'Решение принято.';break;
       case 'scout': if(!['player','team'].includes(args.kind)||typeof args.target!=='string'||!(args.kind==='player'?state.players[args.target]:state.teams[args.target]))throw new Error('Объект скаутинга недоступен');message=assignUserScout(args.kind,args.target) ?? 'Задание скауту выдано.';break;
@@ -112,12 +113,15 @@ export function apply(input: string, action: string, seed: number, now: number, 
       case 'contract': {
         if (typeof args.id !== 'string' || !state.players[args.id] || (state.players[args.id].teamId && !own(args.id))) throw new Error('Игрок недоступен для переговоров');
         if (!Number.isFinite(args.salary) || args.salary <= 0 || args.salary > 1e9 || !Number.isInteger(args.years) || args.years < 1 || args.years > 5) throw new Error('Некорректный оклад или срок');
-        const r = offerContract(args.id,args.salary,args.years,!!args.nmc,!!args.twoWay);
+        const signing=args.signing ?? 0, bonuses=args.bonuses ?? [];
+        if(!Number.isFinite(signing)||signing<0||signing>1e9||!Array.isArray(bonuses)||bonuses.length>11||bonuses.some((b: any)=>!b||!['goals','points','games','wins','svpct','shutouts','playoffs','round2','confFinal','final','cup'].includes(b.kind)||!Number.isFinite(b.target)||b.target<0||!Number.isFinite(b.amount)||b.amount<=0||b.amount>1e9))throw new Error('Некорректные бонусы');
+        const r = offerContract(args.id,args.salary,args.years,!!args.nmc,!!args.twoWay,{signingBonus:signing,bonuses});
         message = r.text + (r.counter ? ` Предложение игрока: ${Math.round(r.counter / 100000) / 10} млн.` : '') + ` Попыток: ${r.left}.`; break;
       }
       case 'trade': {
-        if (typeof args.partner !== 'string' || args.partner === state.userTeamId || !state.teams[args.partner] || !own(args.give) || state.players[args.get]?.teamId !== args.partner) throw new Error('Недопустимые участники обмена');
-        const r = proposeTrade(args.partner,[args.give],[args.get],0); message = r.reason; break;
+        const give=Array.isArray(args.give)?args.give:[args.give], get=Array.isArray(args.get)?args.get:[args.get], cash=args.cash ?? 0;
+        if (typeof args.partner !== 'string' || args.partner === state.userTeamId || !state.teams[args.partner] || give.length>30 || get.length>30 || new Set(give).size!==give.length || new Set(get).size!==get.length || give.some((id: unknown)=>!own(id)) || get.some((id: string)=>typeof id!=='string'||state.players[id]?.teamId !== args.partner) || !Number.isFinite(cash) || Math.abs(cash)>200000000) throw new Error('Недопустимые участники или сумма обмена');
+        const r = proposeTrade(args.partner,give,get,cash); message = r.reason; break;
       }
       case 'draft': {
         if (state.phase !== 'offseason' || !state.offseason?.draft || state.offseason.draft.completed || !state.offseason.draft.prospects.some((p: {id:string}) => p.id === args.id)) throw new Error('Юниор недоступен для выбора');

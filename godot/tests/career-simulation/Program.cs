@@ -9,6 +9,18 @@ foreach(var item in fixtures)
 {
     var c=item!.AsObject();var input=c["input"]!.AsObject();var before=input.DeepClone();
     var action=c["action"]!.GetValue<string>();uint seed=c["seed"]!.GetValue<uint>();long now=c["now"]!.GetValue<long>();
+    if(c["invalid"]?.GetValue<bool>()==true)
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"hms-invalid-lineup-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            var repo=new CareerSaveRepository(dir);var initial=(JsonObject)input.DeepClone();initial["godotSimulationRandom"]=seed;var slot=repo.Create(initial);var service=new CareerSimulationService(repo,kernel);
+            try{service.Advance(slot.Id,slot.Revision,action,now,c["args"] as JsonObject);throw new Exception("Invalid lineup edit accepted");}catch(Jint.Runtime.JavaScriptException){}
+            if(repo.Load(slot.Id).Revision!=slot.Revision||!JsonNode.DeepEquals(repo.Load(slot.Id).State,slot.State))throw new Exception("Invalid lineup edit changed save");
+        }
+        finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
+        kernel=new CareerSimulationKernel(File.ReadAllText("godot/assets/runtime/career-kernel.js"),TimeSpan.FromMinutes(5));count++;continue;
+    }
     CareerSimulationKernel.Result actual;
     if(action=="cycle")
     {
@@ -16,6 +28,22 @@ foreach(var item in fixtures)
         while(state["phase"]!.GetValue<string>()!="offseason"&&days<100){var step=kernel.Apply(state,"day",seed,now);state=CareerSnapshot.Create(step.State);seed=step.RandomState;days++;}
         if(state["phase"]!.GetValue<string>()!="offseason")throw new Exception("Cycle did not reach offseason");
         actual=kernel.Apply(state,"nextSeason",seed,now);Console.WriteLine($"Full short season: {days} days, playoffs, offseason and new season.");
+    }
+    else if(action=="managedCycle")
+    {
+        string dir=Path.Combine(Path.GetTempPath(),"hms-managed-season-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            var repo=new CareerSaveRepository(dir);var initial=(JsonObject)input.DeepClone();initial["godotSimulationRandom"]=seed;var slot=repo.Create(initial);var service=new CareerSimulationService(repo,kernel);
+            foreach(var command in c["steps"]!.AsArray())
+            {
+                slot=service.Advance(slot.Id,slot.Revision,command!["action"]!.GetValue<string>(),now,command["args"] as JsonObject).Slot;
+                var reopened=repo.Load(slot.Id);if(reopened.Revision!=slot.Revision||!JsonNode.DeepEquals(slot.State,reopened.State))throw new Exception("Managed career failed to reopen");slot=reopened;
+            }
+            seed=slot.State["godotSimulationRandom"]!.GetValue<uint>();slot.State.Remove("godotSimulationRandom");actual=new CareerSimulationKernel.Result(slot.State,seed,false);
+            Console.WriteLine($"Managed season: {c["steps"]!.AsArray().Count} transactions with reload, decisions and next season.");
+        }
+        finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }
     else actual=kernel.Apply(input,action,seed,now,c["args"] as JsonObject);
     if(!JsonNode.DeepEquals(input,before))throw new Exception("Input mutated");

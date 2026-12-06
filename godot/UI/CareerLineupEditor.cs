@@ -17,6 +17,8 @@ internal partial class CareerLineupEditor : VBoxContainer
     private OptionButton _slot = null!, _player = null!;
     private Label _current = null!, _status = null!;
     internal event Action<string,JsonObject>? ActionRequested;
+    internal int SelectedSlot => _slot?.Selected ?? 0;
+    internal void RestoreSlot(int index) { if(_slot!=null && index>=0 && index<_slot.ItemCount) { _slot.Select(index); _slot.EmitSignal(OptionButton.SignalName.ItemSelected,(long)index); } }
     internal CareerLineupEditor(JsonElement state) { _state=state; }
     private static JsonElement Get(JsonElement obj,string key) => obj.ValueKind==JsonValueKind.Object && obj.TryGetProperty(key,out var x)?x:default;
     private static string Str(JsonElement obj,string key) => Get(obj,key).ValueKind==JsonValueKind.String?Get(obj,key).GetString()??"":"";

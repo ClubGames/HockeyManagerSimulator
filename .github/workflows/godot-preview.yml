@@ -59,7 +59,7 @@ jobs:
           if ! HMS_TEST_DPI=320 HMS_LAYOUT_SIZE=390x844 HMS_LAYOUT_SUFFIX=_scaled HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution 780x1688 --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
             echo "::error title=Layout capture failed::scaled $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
           fi
-          test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 44
+          test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 52
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:

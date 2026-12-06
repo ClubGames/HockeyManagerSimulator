@@ -2167,6 +2167,12 @@ var HockeyCareerKernel = (() => {
     return { signing: Math.round(signing), bonuses: Math.round(bonuses) };
   }
   var COACH_MAX_YEARS = 3;
+  var COACH_PITCHES = {
+    ambition: { label: "\u0420\u0430\u0441\u0441\u043A\u0430\u0437\u0430\u0442\u044C \u043E \u0446\u0435\u043B\u044F\u0445 \u043A\u043B\u0443\u0431\u0430", hint: "\u0420\u0430\u0431\u043E\u0442\u0430\u0435\u0442, \u0435\u0441\u043B\u0438 \u0441\u043E\u0441\u0442\u0430\u0432 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u0441\u0438\u043B\u044C\u043D\u044B\u0439." },
+    authority: { label: "\u0413\u0430\u0440\u0430\u043D\u0442\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u043F\u043E\u043B\u043D\u043E\u043C\u043E\u0447\u0438\u044F", hint: "\u041F\u043E\u043B\u043D\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C \u043D\u0430\u0434 \u0441\u043E\u0441\u0442\u0430\u0432\u043E\u043C. \u0423\u0432\u043E\u043B\u044C\u043D\u0435\u043D\u0438\u0435 \u043E\u0431\u043E\u0439\u0434\u0451\u0442\u0441\u044F \u0432 1,5 \u0440\u0430\u0437\u0430 \u0434\u043E\u0440\u043E\u0436\u0435." },
+    project: { label: "\u0414\u043E\u043B\u0433\u043E\u0441\u0440\u043E\u0447\u043D\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442", hint: "\u0423\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u0440\u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u0435 \u043E\u0442 2 \u043B\u0435\u0442." },
+    staff: { label: "\u0411\u044E\u0434\u0436\u0435\u0442 \u043D\u0430 \u0448\u0442\u0430\u0431", hint: "\u0412\u0438\u0434\u0435\u043E\u0430\u043D\u0430\u043B\u0438\u0442\u0438\u043A\u0438 \u0438 \u0441\u043F\u0435\u0446\u0438\u0430\u043B\u0438\u0441\u0442\u044B \u043F\u043E \u0432\u044B\u0431\u043E\u0440\u0443 \u0442\u0440\u0435\u043D\u0435\u0440\u0430 \u2014 \u0441\u0440\u0430\u0437\u0443 \u0438\u0437 \u0431\u044E\u0434\u0436\u0435\u0442\u0430.", cost: 3e6 }
+  };
   function coachTalks(state, c) {
     const t = state.coachTalks?.[c.id];
     return t && t.key === talksKey(state) ? t : { key: talksKey(state), left: TALKS };
@@ -2205,6 +2211,36 @@ var HockeyCareerKernel = (() => {
   }
   function coachFloor(state, c, role, years, teamId = state.userTeamId) {
     return Math.round(coachAsk(state, c, role, years, teamId) * (0.86 + 0.1 * seeded(`${c.id}|${talksKey(state)}`)()));
+  }
+  function coachPitchAvailable(state, c, pitch, teamId) {
+    if (coachTalks(state, c).pitched?.includes(pitch)) return "\u0423\u0436\u0435 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D\u043E \u0432 \u044D\u0442\u0438\u0445 \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u0430\u0445";
+    if (pitch === "staff" && (state.teams[teamId]?.budget ?? 0) < (COACH_PITCHES.staff.cost ?? 0)) return "\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0441\u0440\u0435\u0434\u0441\u0442\u0432";
+    return null;
+  }
+  function pitchCoach(state, c, teamId, pitch, years) {
+    const why = coachPitchAvailable(state, c, pitch, teamId);
+    if (why) return { ok: false, delta: 0, text: why };
+    const talks = openCoachTalks(state, c);
+    let delta = 0, text = "";
+    if (pitch === "ambition") {
+      const r = strengthFraction(state, teamId);
+      delta = r <= 0.33 ? 8 : r <= 0.66 ? 3 : -4;
+      text = delta > 0 ? `${c.name} \u0432\u0438\u0434\u0438\u0442, \u0447\u0442\u043E \u0441 \u044D\u0442\u0438\u043C \u0441\u043E\u0441\u0442\u0430\u0432\u043E\u043C \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0431\u0435\u0436\u0434\u0430\u0442\u044C.` : `${c.name} \u043D\u0435 \u0432\u0435\u0440\u0438\u0442 \u0432 \u0430\u043C\u0431\u0438\u0446\u0438\u0438 \u043F\u0440\u0438 \u0442\u0430\u043A\u043E\u043C \u0441\u043E\u0441\u0442\u0430\u0432\u0435.`;
+    } else if (pitch === "authority") {
+      delta = 7;
+      text = `${c.name} \u0446\u0435\u043D\u0438\u0442 \u043F\u043E\u043B\u043D\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u043E\u043B\u044C \u043D\u0430\u0434 \u0441\u043E\u0441\u0442\u0430\u0432\u043E\u043C. \u041A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \u043F\u0440\u0438 \u0443\u0432\u043E\u043B\u044C\u043D\u0435\u043D\u0438\u0438 \u0432\u044B\u0440\u0430\u0441\u0442\u0435\u0442 \u0432 1,5 \u0440\u0430\u0437\u0430.`;
+    } else if (pitch === "project") {
+      delta = years >= 2 ? 6 : -2;
+      text = years >= 2 ? `${c.name} \u0433\u043E\u0442\u043E\u0432 \u0441\u0442\u0440\u043E\u0438\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443 \u043D\u0430 \u0433\u043E\u0434\u044B.` : "\u0414\u043E\u043B\u0433\u043E\u0441\u0440\u043E\u0447\u043D\u044B\u0439 \u043F\u0440\u043E\u0435\u043A\u0442 \u0441 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u043C \u043D\u0430 \u0433\u043E\u0434 \u0437\u0432\u0443\u0447\u0438\u0442 \u043D\u0435\u0443\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E.";
+    } else {
+      state.teams[teamId].budget -= COACH_PITCHES.staff.cost ?? 0;
+      delta = 5;
+      text = `${c.name} \u043F\u043E\u043B\u0443\u0447\u0438\u0442 \u0441\u0432\u043E\u0438\u0445 \u0441\u043F\u0435\u0446\u0438\u0430\u043B\u0438\u0441\u0442\u043E\u0432 \u0432 \u0448\u0442\u0430\u0431.`;
+    }
+    talks.boost = (talks.boost ?? 0) + delta;
+    talks.pitched = [...talks.pitched ?? [], pitch];
+    talks.notes = [...talks.notes ?? [], text];
+    return { ok: true, delta, text };
   }
   function evaluateCoachOffer(state, c, role, terms, teamId = state.userTeamId) {
     const cur = coachTalks(state, c);
@@ -8548,6 +8584,20 @@ var HockeyCareerKernel = (() => {
     });
     return out;
   }
+  function pitchToCoach(id, pitch, years) {
+    let out = { ok: false, text: "\u0422\u0440\u0435\u043D\u0435\u0440 \u0443\u0436\u0435 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D" };
+    store.update((s) => {
+      const c = s.coachMarket?.find((x) => x.id === id);
+      if (!c) return;
+      if (coachTalks(s, c).left <= 0) {
+        out = { ok: false, text: `${c.name} \u043F\u0440\u0435\u0440\u0432\u0430\u043B \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u044B.` };
+        return;
+      }
+      const r = pitchCoach(s, c, s.userTeamId, pitch, years);
+      out = { ok: r.ok, text: r.ok ? `${r.text} (${r.delta >= 0 ? "+" : ""}${r.delta} \u043A \u0438\u043D\u0442\u0435\u0440\u0435\u0441\u0443)` : r.text };
+    });
+    return out;
+  }
   function offerCoachContract(id, role, terms) {
     let out = { ok: false, text: "\u0422\u0440\u0435\u043D\u0435\u0440 \u0443\u0436\u0435 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D", left: 0 };
     store.update((s) => {
@@ -10205,6 +10255,10 @@ var HockeyCareerKernel = (() => {
           message = r.text + ` \u041F\u043E\u043F\u044B\u0442\u043E\u043A: ${r.left}.`;
           break;
         }
+        case "coachPitch":
+          if (!(state.coachMarket ?? []).some((c) => c.id === args.id) || !["ambition", "authority", "project", "staff"].includes(args.pitch) || !Number.isInteger(args.years) || args.years < 1 || args.years > 3) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u044B \u0441 \u0442\u0440\u0435\u043D\u0435\u0440\u043E\u043C");
+          message = pitchToCoach(args.id, args.pitch, args.years).text;
+          break;
         case "coachFire":
           if (!["head", "assistant"].includes(args.role)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u0434\u043E\u043B\u0436\u043D\u043E\u0441\u0442\u044C");
           message = fireUserCoach(args.role) ?? "\u0422\u0440\u0435\u043D\u0435\u0440 \u0443\u0432\u043E\u043B\u0435\u043D.";
@@ -10284,13 +10338,16 @@ var HockeyCareerKernel = (() => {
         case "contract": {
           if (typeof args.id !== "string" || !state.players[args.id] || state.players[args.id].teamId && !own(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u043E\u0432");
           if (!Number.isFinite(args.salary) || args.salary <= 0 || args.salary > 1e9 || !Number.isInteger(args.years) || args.years < 1 || args.years > 5) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043E\u043A\u043B\u0430\u0434 \u0438\u043B\u0438 \u0441\u0440\u043E\u043A");
-          const r = offerContract(args.id, args.salary, args.years, !!args.nmc, !!args.twoWay);
+          const signing = args.signing ?? 0, bonuses = args.bonuses ?? [];
+          if (!Number.isFinite(signing) || signing < 0 || signing > 1e9 || !Array.isArray(bonuses) || bonuses.length > 11 || bonuses.some((b) => !b || !["goals", "points", "games", "wins", "svpct", "shutouts", "playoffs", "round2", "confFinal", "final", "cup"].includes(b.kind) || !Number.isFinite(b.target) || b.target < 0 || !Number.isFinite(b.amount) || b.amount <= 0 || b.amount > 1e9)) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0435 \u0431\u043E\u043D\u0443\u0441\u044B");
+          const r = offerContract(args.id, args.salary, args.years, !!args.nmc, !!args.twoWay, { signingBonus: signing, bonuses });
           message = r.text + (r.counter ? ` \u041F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0438\u0433\u0440\u043E\u043A\u0430: ${Math.round(r.counter / 1e5) / 10} \u043C\u043B\u043D.` : "") + ` \u041F\u043E\u043F\u044B\u0442\u043E\u043A: ${r.left}.`;
           break;
         }
         case "trade": {
-          if (typeof args.partner !== "string" || args.partner === state.userTeamId || !state.teams[args.partner] || !own(args.give) || state.players[args.get]?.teamId !== args.partner) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430");
-          const r = proposeTrade(args.partner, [args.give], [args.get], 0);
+          const give = Array.isArray(args.give) ? args.give : [args.give], get = Array.isArray(args.get) ? args.get : [args.get], cash = args.cash ?? 0;
+          if (typeof args.partner !== "string" || args.partner === state.userTeamId || !state.teams[args.partner] || give.length > 30 || get.length > 30 || new Set(give).size !== give.length || new Set(get).size !== get.length || give.some((id) => !own(id)) || get.some((id) => typeof id !== "string" || state.players[id]?.teamId !== args.partner) || !Number.isFinite(cash) || Math.abs(cash) > 2e8) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 \u0438\u043B\u0438 \u0441\u0443\u043C\u043C\u0430 \u043E\u0431\u043C\u0435\u043D\u0430");
+          const r = proposeTrade(args.partner, give, get, cash);
           message = r.reason;
           break;
         }

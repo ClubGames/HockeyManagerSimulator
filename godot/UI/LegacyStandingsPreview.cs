@@ -24,6 +24,9 @@ public partial class LegacyStandingsPreview : Control
     private readonly List<Button> _advanceButtons = new();
     internal string CurrentPage => _page;
     internal string SelectedPlayer => _management?.SelectedPlayer ?? "";
+    internal int SelectedLineupSlot => _lineup?.SelectedSlot ?? 0;
+    internal int ScrollOffset => _scroll.ScrollVertical;
+    internal CareerManagementPanel.Form? ManagementForm => _management?.Capture();
     private readonly JsonElement _state;
     private readonly Dictionary<string, Button> _pages = new();
     private VBoxContainer _standings = null!;
@@ -137,9 +140,11 @@ public partial class LegacyStandingsPreview : Control
         if (_backButton != null) _backButton.Disabled = busy;
         if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message); _lineup?.SetStatus(message); _inbox?.SetStatus(message);
     }
-    internal void RestoreCareerView(string page, string player, string message)
+    internal void RestoreCareerView(string page, string player, int lineupSlot, int scroll, CareerManagementPanel.Form? form, string message, bool showResult)
     {
-        SetPage(page); _management?.RestorePlayer(player); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
+        SetPage(page); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
+        _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical,scroll);
+        if(showResult && message.Length>0) { var notice=new AcceptDialog { Title="Результат решения", DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered(); }
     }
     internal void SetPage(string page)
     {
