@@ -488,11 +488,11 @@ public partial class LeagueScreen : Control
             string tempCareers = Path.Combine(OS.GetUserDataDir(), "smoke-careers-" + Guid.NewGuid().ToString("N")); var previousCareers = _careers;
             try
             {
-                _careers = new CareerSaveRepository(tempCareers); _createCareer.EmitSignal(Button.SignalName.Pressed); _createCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _createCareerConfirm.Hide();
+                _careers = new CareerSaveRepository(tempCareers); _createCareer.EmitSignal(Godot.Button.SignalName.Pressed); _createCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _createCareerConfirm.Hide();
                 if (_careers.List().Count != 1 || _saveView == null) throw new Exception("Career draft creation failed: " + _hint.Text);
                 CloseSaveView(); var created = _careers.List()[0]; OpenCareer(created.Id); if (_saveView == null) throw new Exception("Career draft reopen failed"); CloseSaveView();
                 if (_careerSlots.FindChild("CareerDelete_" + created.Id, true, false) is not Button deleteCareer) throw new Exception("Career delete missing");
-                deleteCareer.EmitSignal(Button.SignalName.Pressed); _deleteCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _deleteCareerConfirm.Hide();
+                deleteCareer.EmitSignal(Godot.Button.SignalName.Pressed); _deleteCareerConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed); _deleteCareerConfirm.Hide();
                 if (_careers.List().Count != 0) throw new Exception("Career delete failed");
             }
             finally { _careers = previousCareers; if (Directory.Exists(tempCareers)) Directory.Delete(tempCareers, true); RefreshCareers(); }
