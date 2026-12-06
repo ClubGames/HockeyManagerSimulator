@@ -214,6 +214,14 @@ public partial class LegacyStandingsPreview : Control
         if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
     }
     public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
+    internal string MatchLayoutReport()
+    {
+        var panel=FindChild("CareerMatchAdvance",true,false) as Control;
+        if(panel==null)return "missing match controls";
+        var p=panel.GetParent();var parts=new List<string>();
+        if(p is Control body){parts.Add($"body={body.Size.X} min={body.GetCombinedMinimumSize().X}");foreach(Node n in body.GetChildren())if(n is Control c)parts.Add($"{c.GetType().Name}:{c.Size.X:0}/{c.GetCombinedMinimumSize().X:0}");}
+        parts.Add($"scroll={_scroll.Size.X:0} standings={_standings.Size.X:0} button={panel.Size.X:0}");return string.Join(";",parts);
+    }
     internal void ScrollMatchForSmoke()
     {
         if(FindChild("CareerMatchAdvance",true,false) is Control target)_scroll.EnsureControlVisible(target);
