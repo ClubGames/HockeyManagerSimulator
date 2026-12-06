@@ -26,6 +26,12 @@
   контрактов, отказов, льгот фарм-клуба и ДСБТ, расчёт ФОТ и его превышения,
   выкуп, штрафы и очки. ИИ предложений, драфт отказов, отстранения и сводка
   потолка зарплат пока не перенесены; эти расчёты ещё не подключены к игре.
+- `Game/Skating.cs`, `Game/PlayStyle.cs`, `Game/SkateGait.cs` — ускорение и
+  торможение на льду, индивидуальный стиль и переменные анимации катания из
+  `skating.ts`, `playStyle.ts`, `skateGait.ts`. Они пока не управляют сценой.
+- `assets/reference/` — точные копии фона меню, логотипа, базовой модели тела
+  и используемых Oswald-шрифтов. Форма, экипировка, освещение и сцены остаются
+  процедурными и ещё не перенесены; наличие файлов не означает визуальное совпадение.
 - Тесты сравнивают C# непосредственно с результатами исходного TypeScript,
   включая границы, отсутствующие навыки, травмы и выбор штрафов по фиксированным
   случайным значениям. Это не проверка всей игры.
@@ -46,6 +52,8 @@ node --experimental-strip-types godot/tests/geometry-parity.mjs
 node --experimental-strip-types godot/tests/penalties/parity.mjs
 node --experimental-strip-types godot/tests/ratings/parity.mjs
 node godot/tests/contracts/parity.mjs
+node godot/tests/skating/parity.mjs
+node godot/tests/reference-assets.mjs
 ```
 
 При необходимости путь к `dotnet` задаётся переменной `DOTNET`. Тестовый проект
