@@ -1,0 +1,121 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using HockeyManagerSimulator.Game;
+using static HockeyManagerSimulator.UI.PreviewUi;
+
+namespace HockeyManagerSimulator.UI;
+
+// Read-only view of an explicitly selected original career export. Never saves or migrates it.
+public partial class LegacyStandingsPreview : Control
+{
+    private sealed record Row(string Id, string Name, string Conference, int Games, int W, int Otw, int Sow, int L, int Otl, int Sol, int Gf, int Ga, int Points, string Last);
+    private readonly List<Row> _teams = new();
+    private readonly string _userId, _season;
+    private string _mode = "both";
+    private bool _full;
+    private readonly Dictionary<string, Button> _modeButtons = new();
+    private Button _columns = null!;
+    private ScrollContainer _scroll = null!;
+    private VBoxContainer _table = null!;
+    public event Action? Closed;
+
+    private static string Str(JsonElement obj, string key, string fallback = "") => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
+    private static int Num(JsonElement obj, string key) => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : 0;
+    public LegacyStandingsPreview(LegacySaveEnvelope.ReadResult save)
+    {
+        var state = save.State;
+        _userId = Str(state, "userTeamId");
+        _season = Str(state.GetProperty("league"), "season", "—");
+        var teams = state.GetProperty("teams");
+        var seen = new HashSet<string>();
+        foreach (var item in state.GetProperty("teamOrder").EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String) throw new FormatException("Некорректный порядок команд");
+            string id = item.GetString() ?? "";
+            if (!seen.Add(id) || !teams.TryGetProperty(id, out var t) || t.ValueKind != JsonValueKind.Object || !t.TryGetProperty("record", out var r) || r.ValueKind != JsonValueKind.Object)
+                throw new FormatException("В файле отсутствуют данные одной из команд");
+            _teams.Add(new Row(id, Str(t, "name", id), Str(t, "conference"), Num(r,"gp"), Num(r,"w"), Num(r,"otw"), Num(r,"sow"), Num(r,"l"), Num(r,"otl"), Num(r,"sol"), Num(r,"gf"), Num(r,"ga"), Num(r,"points"), r.TryGetProperty("last", out var last) && last.ValueKind == JsonValueKind.Array ? string.Join(" ", last.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).TakeLast(5)) : ""));
+        }
+        if (_teams.Count == 0 || !_teams.Any(t => t.Id == _userId)) throw new FormatException("В файле нет команды игрока в списке лиги");
+    }
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var bg = Background(); AddChild(bg); bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
+        var page = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddThemeConstantOverride("separation", 12); _scroll.AddChild(page);
+        var header = new HBoxContainer(); page.AddChild(header);
+        var back = Button("← Назад"); back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
+        head.AddChild(Label("СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); head.AddChild(Label("ТАБЛИЦА", 27, Text, true));
+        page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
+        var modes = new HFlowContainer(); page.AddChild(modes);
+        foreach (var (id, title) in new[] { ("both", "Обе конференции"), ("Запад", "Запад"), ("Восток", "Восток"), ("all", "Общая таблица") })
+        {
+            var b = Button(title); b.Name = "Standings_" + id; modes.AddChild(b); _modeButtons[id] = b;
+            b.Pressed += () => { _mode = id; DrawTables(); };
+        }
+        _columns = Button("Все колонки"); _columns.Name = "StandingsColumns"; modes.AddChild(_columns);
+        _columns.Pressed += () => { _full = !_full; DrawTables(); };
+        page.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
+        _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddChild(_table);
+        DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
+    }
+    private void LayoutPage()
+    {
+        float width = Math.Max(1, Math.Min(1024, Size.X - 24));
+        _scroll.Position = new Vector2((Size.X - width) / 2, 16); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32));
+    }
+    private void DrawTables()
+    {
+        foreach (var (id, button) in _modeButtons)
+            button.AddThemeStyleboxOverride("normal", Box(id == _mode ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == _mode ? Ice : Line));
+        _columns.Text = _full ? "Компактно" : "Все колонки";
+        foreach (Node child in _table.GetChildren()) { _table.RemoveChild(child); child.QueueFree(); }
+        if (_mode == "both") { AddTable("Конференция «Запад»", "Запад"); AddTable("Конференция «Восток»", "Восток"); }
+        else if (_mode == "all") AddTable("Общая таблица · Кубок Контина", null);
+        else AddTable($"Конференция «{_mode}»", _mode);
+    }
+    private void AddTable(string title, string? conference)
+    {
+        var body = PanelBox(_table, title);
+        var ordered = _teams.Select(t => new Standings.Team(t.Id, t.Conference, new Standings.Record(t.Points,t.W,t.Otw,t.Gf,t.Ga))).ToDictionary(t => t.Id);
+        var ids = _teams.Select(t => t.Id).ToList();
+        var rows = Standings.Rank(ids, ordered, conference);
+        var byId = _teams.ToDictionary(t => t.Id);
+        var horizontal = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        body.AddChild(horizontal);
+        var grid = new GridContainer { Columns = _full ? 13 : 7, SizeFlagsHorizontal = SizeFlags.ExpandFill }; grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 5); horizontal.AddChild(grid);
+        void Cell(string text, Color color, bool expand = false)
+        {
+            var label = Label(text, 12, color); label.AutowrapMode = TextServer.AutowrapMode.Off; label.ClipText = expand;
+            label.SizeFlagsHorizontal = expand ? SizeFlags.ExpandFill : SizeFlags.ShrinkEnd; grid.AddChild(label);
+        }
+        Cell("#", Muted); Cell("Команда", Muted, true);
+        foreach (var text in (_full ? new[] { "И", "В", "ВОТ", "ВБ", "ПОТ", "ПБ", "П", "Ш", "±", "О", "Форма" } : new[] { "И", "В", "П", "±", "О" })) Cell(text, Muted);
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var t = byId[rows[i].Id]; var color = t.Id == _userId ? Ice : Text;
+            Cell((i + 1).ToString(), Muted); Cell(t.Name + (t.Id == _userId ? " · вы" : ""), color, true);
+            Cell(t.Games.ToString(), color); Cell((_full ? t.W : t.W + t.Otw + t.Sow).ToString(), color);
+            if (_full) { Cell(t.Otw.ToString(), Muted); Cell(t.Sow.ToString(), Muted); Cell(t.Otl.ToString(), Muted); Cell(t.Sol.ToString(), Muted); }
+            Cell((_full ? t.L : t.L + t.Otl + t.Sol).ToString(), color);
+            if (_full) Cell($"{t.Gf}:{t.Ga}", Muted);
+            var diff = t.Gf - t.Ga; Cell(diff > 0 ? "+" + diff : diff.ToString(), color); Cell(t.Points.ToString(), Ice);
+            if (_full) Cell(t.Last, Muted);
+        }
+        if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
+    }
+    public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
+    internal void Smoke()
+    {
+        if (FindChild("Standings_all", true, false) is not Button button) throw new Exception("Standings controls missing");
+        button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (_mode != "all" || _table.GetChildCount() != 1) throw new Exception("Standings mode failed");
+        _columns.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (!_full || _columns.Text != "Компактно") throw new Exception("Standings columns toggle failed");
+    }
+}

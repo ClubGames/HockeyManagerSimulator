@@ -23,7 +23,10 @@ public partial class LeagueScreen : Control
     private GridContainer _grid = null!;
     private VBoxContainer _selection = null!, _details = null!, _kits = null!, _shooterBox = null!;
     private readonly List<string> _shooters = new();
-    private Label _hint = null!;
+    private Label _hint = null!, _saveStatus = null!;
+    private FileDialog? _saveDialog;
+    private LegacyStandingsPreview? _saveView;
+    private Button? _inspectSave;
     public event Action? Closed;
     public LeagueScreen(ScreenKind kind) { _kind = kind; }
 
@@ -61,7 +64,13 @@ public partial class LeagueScreen : Control
     private void BuildCareer(VBoxContainer content)
     {
         var saves = PanelBox(content, "Продолжить карьеру");
-        saves.AddChild(Label("Сохранения ещё не перенесены. Оригинальные сохранения не открываются и не изменяются.", 13, Muted));
+        saves.AddChild(Label("Продолжение карьеры ещё не перенесено. Можно проверить экспортированный JSON и посмотреть его таблицу; файл не изменяется.", 13, Muted));
+        _inspectSave = Button("Просмотреть таблицу из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
+        _saveStatus = Label("Выберите сохранение, экспортированное из оригинальной игры.", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
+        _saveDialog = new FileDialog { Title = "Экспортированная карьера · только просмотр", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem };
+        _saveDialog.AddFilter("*.json", "JSON"); AddChild(_saveDialog);
+        _inspectSave.Pressed += () => _saveDialog.PopupCenteredRatio(.85f);
+        _saveDialog.FileSelected += InspectFile;
         content.AddChild(Label("НОВАЯ КАРЬЕРА", 22, Text, true));
         content.AddChild(Label("Выберите мод и клуб — новая карьера займёт отдельный слот и не затронет существующие сохранения.", 13, Muted));
         var mod = PanelBox(content, "Моды");
@@ -81,6 +90,32 @@ public partial class LeagueScreen : Control
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         var start = Button("Начать карьеру"); start.Name = "StartCareer"; start.Disabled = true; content.AddChild(start);
         RefreshGrid(); RefreshSelection();
+    }
+    private void InspectFile(string path)
+    {
+        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
+        if (file == null) { _saveStatus.Text = "Не удалось открыть файл. Оригинал не изменён."; return; }
+        // Bound memory consumption on malformed or accidentally selected large files.
+        if (file.GetLength() > 32 * 1024 * 1024) { _saveStatus.Text = "Файл слишком велик для просмотра (максимум 32 МБ)."; return; }
+        InspectText(file.GetAsText());
+    }
+    private bool InspectText(string text)
+    {
+        if (!HockeyManagerSimulator.Game.LegacySaveEnvelope.TryRead(text, out var save) || save == null)
+        { _saveStatus.Text = "Это не распознанное сохранение карьеры. Файл не изменён."; return false; }
+        LegacyStandingsPreview view;
+        try { view = new LegacyStandingsPreview(save); }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        { _saveStatus.Text = "Не удалось прочитать таблицу: " + e.Message; return false; }
+        _saveStatus.Text = "Сохранение открыто только для просмотра; импорт и продолжение пока недоступны.";
+        _saveView = view; _scroll.Hide(); AddChild(view);
+        view.Closed += CloseSaveView;
+        return true;
+    }
+    private void CloseSaveView()
+    {
+        if (_saveView == null) return;
+        RemoveChild(_saveView); _saveView.QueueFree(); _saveView = null; _scroll.Show(); _inspectSave?.GrabFocus();
     }
     private void BuildQuick(VBoxContainer content)
     {
@@ -243,6 +278,7 @@ public partial class LeagueScreen : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
+        if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null) return;
         Closed?.Invoke(); GetViewport().SetInputAsHandled();
     }
     internal void Smoke()
@@ -270,6 +306,13 @@ public partial class LeagueScreen : Control
             var search = FindChild("TeamSearch", true, false) as LineEdit;
             if (search == null) throw new Exception("Search missing"); search.Text = "не найдено"; _query = search.Text; RefreshGrid();
             if (_grid.GetChildCount() != 0) throw new Exception("Team search failed");
+            if (InspectText("{}")) throw new Exception("Invalid save accepted");
+            const string snapshot = """
+            {"format":"khl-gm-save","state":{"userTeamId":"a","league":{"season":"2026/27"},"players":{},"schedule":[],"teamOrder":["a","b"],"teams":{"a":{"name":"A","conference":"Запад","record":{"gp":2,"w":1,"points":2}},"b":{"name":"B","conference":"Восток","record":{"gp":1,"w":1,"points":2}}}}}
+            """;
+            if (!InspectText(snapshot) || _saveView == null || _scroll.Visible) throw new Exception("Read-only save view failed");
+            _saveView.Smoke(); CloseSaveView();
+            if (_saveView != null || !_scroll.Visible) throw new Exception("Save view back navigation failed");
         }
         else
         {
