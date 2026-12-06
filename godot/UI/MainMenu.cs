@@ -21,6 +21,7 @@ public partial class MainMenu : Control
     private Control _brand = null!, _nav = null!;
     private TextureRect _arena = null!;
     private Tween? _navFade;
+    private float _panProgress;
     private TextureRect _logo = null!;
     private Label _english = null!, _description = null!, _footer = null!, _notice = null!;
     private RichTextLabel _heading = null!;
@@ -42,10 +43,9 @@ public partial class MainMenu : Control
             MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_arena); _arena.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         // menu-pan in src/index.css: 38s ease-in-out alternate, pivot at 50% 60%.
-        _arena.Scale = new Vector2(1.06f, 1.06f);
         var pan = CreateTween().SetLoops().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
-        pan.TweenProperty(_arena, "scale", new Vector2(1.12f, 1.12f), 38);
-        pan.TweenProperty(_arena, "scale", new Vector2(1.06f, 1.06f), 38);
+        pan.TweenMethod(Callable.From<float>(SetPan), 0.0, 1.0, 38);
+        pan.TweenMethod(Callable.From<float>(SetPan), 1.0, 0.0, 38);
         var shade = new ColorRect { Name = "ArenaShade", MouseFilter = MouseFilterEnum.Ignore };
         var shader = new Shader { Code = @"shader_type canvas_item;
 void fragment() {
@@ -111,11 +111,19 @@ void fragment() {
         var box = new StyleBoxFlat { BgColor = fill, BorderColor = border };
         box.SetBorderWidthAll(1); box.SetCornerRadiusAll(radius); return box;
     }
+    private void SetPan(float progress)
+    {
+        _panProgress = progress;
+        float scale = Mathf.Lerp(1.06f, 1.12f, progress);
+        _arena.Scale = new Vector2(scale, scale);
+        _arena.Position = new Vector2(Mathf.Lerp(-.012f, .012f, progress) * Size.X, -.01f * progress * Size.Y);
+    }
     private void Layout()
     {
         float w = Size.X, h = Size.Y;
         if (w <= 0 || h <= 0) return;
         _arena.PivotOffset = new Vector2(w * .5f, h * .6f);
+        SetPan(_panProgress);
         bool landscape = w > h && h <= 560;
         bool columns = w >= 768 || landscape;
         _compact = landscape;
@@ -171,6 +179,7 @@ void fragment() {
         }
         for (int i = 0; i < _items.Count; i++)
         {
+            if (_settings != null) _items[i].FocusMode = FocusModeEnum.None;
             _items[i].FocusNeighborTop = _items[(i + _items.Count - 1) % _items.Count].GetPath();
             _items[i].FocusNeighborBottom = _items[(i + 1) % _items.Count].GetPath();
         }
@@ -223,6 +232,8 @@ void fragment() {
     {
         if (_settings != null) return;
         _settings = new SettingsPreview { Name = "SettingsPreview" };
+        foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
+        _fullscreen.FocusMode = FocusModeEnum.None;
         AddChild(_settings);
         _settings.Closed += CloseSettings;
     }
@@ -230,6 +241,8 @@ void fragment() {
     {
         if (_settings == null) return;
         RemoveChild(_settings); _settings.QueueFree(); _settings = null;
+        foreach (var item in _items) item.FocusMode = FocusModeEnum.All;
+        _fullscreen.FocusMode = FocusModeEnum.All;
         if (_items.Count > 2) _items[2].GrabFocus();
     }
     private void ShowUnavailable() => _unavailable.PopupCentered();
@@ -251,6 +264,26 @@ void fragment() {
         {
             GD.PushError("Startup smoke: main menu missing"); GetTree().Quit(1); return;
         }
+        if (_nav.Modulate.A < .99f || _arena.Scale.X <= 1.06f)
+        {
+            GD.PushError("Startup smoke: menu animation did not advance"); GetTree().Quit(1); return;
+        }
+        OpenSettings();
+        await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
+        if (_settings == null || !_settings.LayoutIsVisible())
+        {
+            GD.PushError("Startup smoke: settings layout is not visible"); GetTree().Quit(1); return;
+        }
+        foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
+        {
+            Size = viewport; Layout();
+            await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
+            if (_settings == null || !_settings.LayoutIsVisible())
+            { GD.PushError($"Startup smoke: settings outside viewport {viewport}"); GetTree().Quit(1); return; }
+        }
+        _settings.CloseForSmoke();
+        await ToSignal(GetTree().CreateTimer(.4), SceneTreeTimer.SignalName.Timeout);
+        if (_settings != null) { GD.PushError("Startup smoke: settings close animation failed"); GetTree().Quit(1); return; }
         GD.Print("Exported startup smoke passed"); GetTree().Quit(0);
     }
     private void RunSmoke()

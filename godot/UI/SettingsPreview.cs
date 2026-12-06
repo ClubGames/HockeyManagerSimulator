@@ -69,6 +69,7 @@ public partial class SettingsPreview : Control
         content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _scroll.AddChild(_rows);
         var close = StyledButton("Готово", true); close.Name = "Close"; close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; close.Pressed += RequestClose; content.AddChild(close);
         Refresh(false);
+        closeX.GrabFocus();
         _panel.Modulate = new Color(1, 1, 1, 0); _backdrop.Modulate = new Color(1, 1, 1, 0);
         _animation = CreateTween().SetParallel();
         _animation.TweenProperty(_panel, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
@@ -197,6 +198,10 @@ public partial class SettingsPreview : Control
         else RequestClose();
         GetViewport().SetInputAsHandled();
     }
+    internal bool LayoutIsVisible() => _panel.Position.X >= 0 && _panel.Position.Y >= 0 &&
+        _panel.Position.X + _panel.Size.X <= Size.X + 1 && _panel.Position.Y + _panel.Size.Y <= Size.Y + 1 &&
+        _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _panel.Modulate.A > .99f;
+    internal void CloseForSmoke() => RequestClose();
     internal void Smoke()
     {
         if (_rows.FindChild("Row_showFps", true, false) == null) throw new Exception("Settings rows missing");
@@ -206,7 +211,21 @@ public partial class SettingsPreview : Control
         if (_tab != "controls" || _query != "") throw new Exception("Settings tabs failed");
         foreach (var row in SettingsRows.All) if (!PreviewSettingsStore.Specs.ContainsKey(row.Key)) throw new Exception("Missing setting spec: " + row.Key);
         var testPath = "user://preview-settings-smoke.cfg";
+        var original = _settings;
         var store = new PreviewSettingsStore(testPath, false); store.Reset();
+        _settings = store; _tab = "match"; _query = ""; _search.Text = ""; Refresh(false);
+        var choices = _rows.FindChild("Control_showFps", true, false) as HFlowContainer;
+        if (choices == null) throw new Exception("Setting control missing");
+        ((Button)choices.GetChild(1)).EmitSignal(Button.SignalName.Pressed);
+        if (_settings.Get("showFps") != "true" || !_settings.Changed("showFps")) throw new Exception("Settings control failed");
+        ((Button)_tabs.GetChild(4)).EmitSignal(Button.SignalName.Pressed);
+        var sound = _rows.FindChild("Control_sound", true, false) as HFlowContainer;
+        if (sound == null) throw new Exception("Sound control missing");
+        ((Button)sound.GetChild(0)).EmitSignal(Button.SignalName.Pressed);
+        var slider = _rows.FindChild("Control_soundVolume", true, false) as HSlider;
+        if (slider == null || slider.Editable) throw new Exception("Sound dependency failed");
+        store.Reset();
+        _settings = original;
         if (store.Get("playDifficulty") != "pro" || store.Get("showFps") != "false") throw new Exception("Incorrect defaults");
         store.Set("showFps", "true"); store.Set("playDifficulty", "star");
         var loaded = new PreviewSettingsStore(testPath, false);
