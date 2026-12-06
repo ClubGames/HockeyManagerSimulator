@@ -88,6 +88,7 @@ jobs:
           test -s HockeyManagerGodotPreview-Android-arm64.apk
           unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           echo "::notice::APK dotnet files: $(grep -Ei 'HockeyManagerSimulator|hostfxr|coreclr|dotnet|\.pck' "$RUNNER_TEMP/apk-files.txt" | head -30 | tr '\n' '|')"
+          echo "::notice::APK native libraries: $(grep 'lib/arm64-v8a/' "$RUNNER_TEMP/apk-files.txt" | head -100 | tr '\n' '|')"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'libhostfxr.so' "$RUNNER_TEMP/apk-files.txt"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose HockeyManagerGodotPreview-Android-arm64.apk
@@ -154,6 +155,7 @@ jobs:
           test -s HockeyManagerGodotPreview-Android-arm64.apk
           unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           echo "::notice::APK dotnet files: $(grep -Ei 'HockeyManagerSimulator|hostfxr|coreclr|dotnet|\.pck' "$RUNNER_TEMP/apk-files.txt" | head -30 | tr '\n' '|')"
+          echo "::notice::APK native libraries: $(grep 'lib/arm64-v8a/' "$RUNNER_TEMP/apk-files.txt" | head -100 | tr '\n' '|')"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'libhostfxr.so' "$RUNNER_TEMP/apk-files.txt"
           sha256sum HockeyManagerGodotPreview-* > SHA256SUMS.txt
