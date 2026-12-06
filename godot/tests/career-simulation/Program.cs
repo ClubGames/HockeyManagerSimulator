@@ -17,9 +17,10 @@ foreach(var item in fixtures)
         if(state["phase"]!.GetValue<string>()!="offseason")throw new Exception("Cycle did not reach offseason");
         actual=kernel.Apply(state,"nextSeason",seed,now);Console.WriteLine($"Full short season: {days} days, playoffs, offseason and new season.");
     }
-    else actual=kernel.Apply(input,action,seed,now);
+    else actual=kernel.Apply(input,action,seed,now,c["args"] as JsonObject);
     if(!JsonNode.DeepEquals(input,before))throw new Exception("Input mutated");
     var output=new JsonObject{["state"]=actual.State,["randomState"]=actual.RandomState,["userPlayed"]=actual.UserPlayed};
+    if(actual.Message!=null)output["message"]=actual.Message;
     if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));
     if(count==0)
     {

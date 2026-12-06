@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Godot;
 using HockeyManagerSimulator.Game;
 using static HockeyManagerSimulator.UI.PreviewUi;
@@ -17,7 +18,10 @@ public partial class LegacyStandingsPreview : Control
     private readonly bool _careerSlot;
     private Button? _stepButton, _backButton;
     private Label? _stepStatus;
-    public event Action<string>? CareerAction;
+    public event Action<string, JsonObject>? CareerAction;
+    private CareerManagementPanel? _management;
+    internal string CurrentPage => _page;
+    internal string SelectedPlayer => _management?.SelectedPlayer ?? "";
     private readonly JsonElement _state;
     private readonly Dictionary<string, Button> _pages = new();
     private VBoxContainer _standings = null!;
@@ -76,15 +80,15 @@ public partial class LegacyStandingsPreview : Control
         if (_careerSlot)
         {
             string phase = Str(_state, "phase"); int day = _state.TryGetProperty("day", out var d) && d.TryGetInt32(out int n) ? n : 0;
-            page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · день {day}. Матчи и дни считаются по правилам оригинала. Управленческие действия пока не подключены.", 12, Ice));
+            page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · день {day}. Матчи и дни считаются по правилам оригинала. Часть управления клубом доступна на вкладке «Управление».", 12, Ice));
             _stepStatus = Label("", 12, Muted); _stepStatus.Name = "CareerStepStatus"; page.AddChild(_stepStatus);
             _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; page.AddChild(_stepButton);
             if (phase == "offseason")
             {
-                var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены. Переговоры пока недоступны. Начать сезон?" }; AddChild(confirm);
-                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason"); _stepButton.Pressed += () => confirm.PopupCentered();
+                var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены. Проверьте переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
+                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => confirm.PopupCentered();
             }
-            else _stepButton.Pressed += () => CareerAction?.Invoke("day");
+            else _stepButton.Pressed += () => CareerAction?.Invoke("day", new JsonObject());
             if (_state.TryGetProperty("news", out var news) && news.ValueKind == JsonValueKind.Array)
             {
                 var latest = news.EnumerateArray().Take(3).Where(x => x.ValueKind == JsonValueKind.Object).Select(x => Str(x, "text")).Where(x => x.Length > 0).ToArray();
@@ -98,6 +102,7 @@ public partial class LegacyStandingsPreview : Control
             var button = Button(label); button.Name = "CareerPage_" + id; navigation.AddChild(button); _pages[id] = button;
             button.Pressed += () => SetPage(id);
         }
+        if (_careerSlot) { var button = Button("Управление"); button.Name = "CareerPage_manage"; navigation.AddChild(button); _pages["manage"] = button; button.Pressed += () => SetPage("manage"); }
         _standings = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddThemeConstantOverride("separation", 10); page.AddChild(_standings);
         var modes = new HFlowContainer(); _standings.AddChild(modes);
         foreach (var (id, title) in new[] { ("both", "Обе конференции"), ("Запад", "Запад"), ("Восток", "Восток"), ("all", "Общая таблица") })
@@ -113,17 +118,22 @@ public partial class LegacyStandingsPreview : Control
         _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
         _club = new LegacyClubPanel(_state); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state); page.AddChild(_lineup);
+        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
         SetPage("standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
     }
     internal void SetCareerBusy(bool busy, string message)
     {
         if (_stepButton != null) _stepButton.Disabled = busy;
         if (_backButton != null) _backButton.Disabled = busy;
-        if (_stepStatus != null) _stepStatus.Text = message;
+        if (_stepStatus != null) _stepStatus.Text = message; _management?.SetStatus(message);
+    }
+    internal void RestoreCareerView(string page, string player, string message)
+    {
+        SetPage(page); _management?.RestorePlayer(player); _management?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
     }
     internal void SetPage(string page)
     {
-        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup";
+        _page = page; _title.Text = page switch { "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }

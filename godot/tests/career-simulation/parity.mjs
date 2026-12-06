@@ -9,6 +9,29 @@ try{
   try{const s=structuredClone(input);game.__godotSetNewsId(Math.max(0,...s.news.map(n=>n.id))+1);game.store.set(s);const userPlayed=game.simulateDay(true);output={state:game.store.get(),randomState:x,userPlayed};game.store.set(null);}finally{Math.random=old;Date.now=now;}
   cases.push({input,action:'day',seed:v*1151+427,now:1700000000000,expected:output});
  }
+ // Management actions are compared with the corresponding unwrapped original functions.
+ const own=state.teams[state.userTeamId].players.map(id=>state.players[id]);const farm=own.find(p=>p.inVhl), skater=own.find(p=>p.position!=='G'&&!p.inVhl), youth=own.find(p=>p.age<=23&&p.position!=='G'), fa=state.players[state.freeAgents[0]], rival=chosen[1];
+ const actions=[
+  ['autoLineup',{},()=>{game.autoFillLineup();return 'Звенья подобраны автоматически.'}],
+  ['swapGoalies',{},()=>{game.swapStarterBackup();return 'Вратари поменялись местами.'}],
+  ['role',{id:skater.id,role:'C'},a=>{game.setTeamRole(a.id,a.role);return 'Роль игрока обновлена.'}],
+  ['tactics',{forecheck:'aggressive',style:'cycle',pullGoalie:'early'},a=>{game.setUserTactics(a);return 'Тактика обновлена.'}],
+  ['focus',{focus:'attack'},a=>game.setUserTeamFocus(a.focus)??'План подготовки обновлён.'],
+  ['training',{id:youth.id,plan:'sniper'},a=>{game.setTrainingPlan(a.id,a.plan);return 'План развития обновлён.'}],
+  ['trainingAuto',{},()=>{game.autoAssignYouthPlans();return 'Планы молодых игроков подобраны автоматически.'}],
+  ['farm',{id:skater.id},a=>game.sendToVhlOrWaivers(a.id)??'Решение по фарм-клубу принято.'],
+  ['recall',{id:farm.id},a=>game.recallFromVhl(a.id)??'Игрок вызван из фарм-клуба.'],
+  ['ltir',{id:skater.id},a=>game.placePlayerInLtir(a.id)??'Игрок переведён в ДСБТ.'],
+  ['release',{id:skater.id},a=>game.releasePlayer(a.id)??'Контракт расторгнут.'],
+  ['upgrade',{key:'academy'},a=>game.upgradeClubFacility(a.key)??'Отдел модернизирован.'],
+  ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay);return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`;}],
+  ['trade',{partner:rival.id,give:skater.id,get:rival.players[0]},a=>game.proposeTrade(a.partner,[a.give],[a.get],0).reason],
+ ];
+ for(const [j,[action,args,fn]] of actions.entries()){
+  const input=structuredClone(state);let seed=(3281+j)>>>0;const old=Math.random,now=Date.now;Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};Date.now=()=>1700000000000;
+  let expected;try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const message=fn(args);expected={state:game.store.get(),randomState:seed,userPlayed:false,message};game.store.set(null);}finally{Math.random=old;Date.now=now;clearTradeCache();}
+  cases.push({input,action,args,seed:3281+j,now:1700000000000,expected});
+ }
  // A full-size 24-club match day checks the shipped roster and real daily workload.
  const fullRoster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
  const full=game.createGameState(fullRoster,fullRoster.teams[0].id);full.preseason.done=true;full.day=full.schedule.reduce((best,day,i)=>day.length>full.schedule[best].length?i:best,0);

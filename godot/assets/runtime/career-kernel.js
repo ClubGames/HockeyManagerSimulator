@@ -532,6 +532,15 @@ var HockeyCareerKernel = (() => {
     team.chemPractice = Object.fromEntries(Object.entries(map).sort((a, b) => Number(active.includes(b[0])) - Number(active.includes(a[0])) || b[1] - a[1]).slice(0, 24));
   }
 
+  // src/game/seasonAssistant.ts
+  function recordedGames(s, team) {
+    return s.schedule.flat().filter((g) => g.played && g.result && (g.home === team || g.away === team)).sort((a, b) => a.day - b.day || a.id - b.id);
+  }
+  function checkpointDecision(s, label) {
+    const t = s.teams[s.userTeamId];
+    t.decisionLog = [...t.decisionLog ?? [], { season: s.league.season, day: s.day, label: label.slice(0, 150), playedIds: recordedGames(s, t.id).map((g) => g.id), tactics: { ...getTeamTactics(t) }, focus: t.management?.focus ?? "balanced", trainingWeek: t.weeklyTraining ? [...t.weeklyTraining.days] : void 0, units: [...t.lineup.F, ...t.lineup.D].map((ids) => ids.filter((id) => !!id).sort()) }].slice(-12);
+  }
+
   // src/game/coachData.ts
   var STAFF_SNAPSHOT = "2026/27 \xB7 23.11.2026";
   var COACH_PROFILES = {
@@ -936,6 +945,18 @@ var HockeyCareerKernel = (() => {
     for (const id in state.players) delete state.players[id].seasonSplits;
     state.splitsSeason = state.league.season;
   }
+  function pastSeasonTotals(p) {
+    const by = /* @__PURE__ */ new Map();
+    for (const h of p.history) {
+      if (h.kind === "playoff") continue;
+      const t = by.get(h.season) ?? { season: h.season, gp: 0, goals: 0, assists: 0 };
+      t.gp += h.gp;
+      t.goals += h.goals;
+      t.assists += h.assists;
+      by.set(h.season, t);
+    }
+    return [...by.values()];
+  }
 
   // src/game/board.ts
   var GOAL_TEXT = {
@@ -961,9 +982,9 @@ var HockeyCareerKernel = (() => {
   }
   function evaluateBoard(state, r) {
     const b = state.board;
-    const level = r.madePlayoffs ? 2 + r.roundsWon : r.place <= 10 ? 1 : 0;
+    const level2 = r.madePlayoffs ? 2 + r.roundsWon : r.place <= 10 ? 1 : 0;
     const need = GOAL_LEVEL[b.goal];
-    const verdict = level > need ? "exceeded" : level === need ? "met" : "failed";
+    const verdict = level2 > need ? "exceeded" : level2 === need ? "met" : "failed";
     b.confidence = Math.max(0, Math.min(100, b.confidence + (verdict === "exceeded" ? 15 : verdict === "met" ? 8 : -20)));
     let bonus = verdict === "exceeded" ? 12e7 : verdict === "met" ? 6e7 : 0;
     let text = verdict === "exceeded" ? `\u0420\u0443\u043A\u043E\u0432\u043E\u0434\u0441\u0442\u0432\u043E \u0432 \u0432\u043E\u0441\u0442\u043E\u0440\u0433\u0435: \u0437\u0430\u0434\u0430\u0447\u0430 \xAB${b.text}\xBB \u043F\u0435\u0440\u0435\u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430.` : verdict === "met" ? `\u0420\u0443\u043A\u043E\u0432\u043E\u0434\u0441\u0442\u0432\u043E \u0434\u043E\u0432\u043E\u043B\u044C\u043D\u043E: \u0437\u0430\u0434\u0430\u0447\u0430 \xAB${b.text}\xBB \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430.` : `\u0420\u0443\u043A\u043E\u0432\u043E\u0434\u0441\u0442\u0432\u043E \u043D\u0435\u0434\u043E\u0432\u043E\u043B\u044C\u043D\u043E: \u0437\u0430\u0434\u0430\u0447\u0430 \xAB${b.text}\xBB \u043D\u0435 \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u0430.`;
@@ -992,6 +1013,14 @@ var HockeyCareerKernel = (() => {
   var BONUS_KINDS = Object.keys(BONUS_DEFS);
   var STAT_KINDS = ["goals", "points", "games", "wins", "svpct", "shutouts"];
   var REGULAR_KINDS = [...STAT_KINDS, "playoffs"];
+  function bonusKindsFor(p) {
+    if (!p) return BONUS_KINDS.filter((k) => BONUS_DEFS[k].group === "team");
+    const g = p.position === "G";
+    return BONUS_KINDS.filter((k) => {
+      const grp = BONUS_DEFS[k].group;
+      return grp === "team" || grp === "any" || grp === "goalie" === g;
+    });
+  }
   function bonusText(b) {
     switch (b.kind) {
       case "goals":
@@ -1022,10 +1051,76 @@ var HockeyCareerKernel = (() => {
     }
     return out;
   }
+  function strengthFraction(state, teamId) {
+    const t = state.teams[teamId];
+    if (!t) return 0.5;
+    const mine = teamStrength(state, t);
+    const better = state.teamOrder.filter((id) => id !== teamId && teamStrength(state, state.teams[id]) > mine).length;
+    return better / Math.max(1, state.teamOrder.length - 1);
+  }
+  var erf = (x) => {
+    const s = Math.sign(x), a = Math.abs(x), t = 1 / (1 + 0.3275911 * a);
+    return s * (1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a));
+  };
+  var atLeast = (mean2, sd, target) => Math.min(0.99, Math.max(0.01, 0.5 * (1 - erf((target - mean2) / (Math.max(1e-6, sd) * Math.SQRT2)))));
+  function depthRank(state, p, teamId) {
+    const g = (x) => x.position === "G" ? "G" : x.position === "D" ? "D" : "F";
+    const t = state.teams[teamId];
+    if (!t) return 0;
+    return t.players.filter((id) => id !== p.id).map((id) => state.players[id]).filter((x) => x && !x.inVhl && g(x) === g(p) && x.overall > p.overall).length;
+  }
+  function bonusChance(state, b, teamId, p) {
+    const r = strengthFraction(state, teamId);
+    const playoffs = Math.min(0.97, Math.max(0.05, 0.97 - 0.85 * r));
+    const round2 = playoffs * (0.75 - 0.5 * r), confFinal = round2 * (0.7 - 0.45 * r), final = confFinal * (0.65 - 0.35 * r), cup = final * (0.6 - 0.2 * r);
+    switch (b.kind) {
+      case "playoffs":
+        return playoffs;
+      case "round2":
+        return round2;
+      case "confFinal":
+        return confFinal;
+      case "final":
+        return final;
+      case "cup":
+        return cup;
+      default:
+        break;
+    }
+    if (!p) return 0;
+    const G = state.league.gamesPerTeam || 68;
+    const rank2 = depthRank(state, p, teamId);
+    if (p.position === "G") {
+      const share = rank2 === 0 ? 0.82 : rank2 === 1 ? 0.25 : 0.06;
+      const games2 = G * share;
+      if (b.kind === "games") return atLeast(games2, G * 0.1, b.target - 0.5);
+      if (b.kind === "wins") return atLeast(games2 * (0.5 + (0.5 - r) * 0.3), Math.sqrt(games2 * 0.5) + 1, b.target - 0.5);
+      if (b.kind === "shutouts") {
+        const m2 = games2 * Math.max(0.02, Math.min(0.12, 0.05 + (p.overall - 72) * 4e-3));
+        return atLeast(m2, Math.sqrt(m2 * 1.3) + 0.7, b.target - 0.5);
+      }
+      if (b.kind === "svpct") return atLeast(goalieSavePct(p.overall) * 1e3 - 14, 8, b.target) * (games2 >= 24 ? 1 : 0.3);
+      return 0;
+    }
+    const top = p.position === "D" ? 4 : 6, dressed = p.position === "D" ? 6 : 12;
+    const games = G * (rank2 < top ? 0.93 : rank2 < dressed ? 0.82 : 0.45);
+    if (b.kind === "games") return atLeast(games, G * 0.12, b.target - 0.5);
+    const d = p.position === "D";
+    let goals = d ? 2e-3 * (p.overall - 60) + 0.01 : 0.0125 * (p.overall - 60) + 0.047;
+    let pts = d ? 0.021 * (p.overall - 60) + 0.095 : 0.0235 * (p.overall - 60) + 0.1;
+    const last = pastSeasonTotals(p).reverse().find((h) => h.gp >= 20);
+    if (last) {
+      goals = (goals + last.goals / last.gp) / 2;
+      pts = (pts + (last.goals + last.assists) / last.gp) / 2;
+    }
+    const role = rank2 < top / 2 ? 1.12 : rank2 < top ? 1 : 0.8;
+    const m = Math.max(0.2, (b.kind === "goals" ? goals : pts) * role * games);
+    return atLeast(m, Math.sqrt(m * 1.4) + 1, b.target - 0.5);
+  }
   function bonusEarned(state, b, teamId, p) {
     const s = p?.stats;
     const series = state.playoffs?.series ?? [];
-    const inSeries = (round) => series.some((x) => x.round === round && (x.high === teamId || x.low === teamId));
+    const inSeries = (round2) => series.some((x) => x.round === round2 && (x.high === teamId || x.low === teamId));
     switch (b.kind) {
       case "goals":
         return !!s && s.goals >= b.target;
@@ -1160,6 +1255,16 @@ var HockeyCareerKernel = (() => {
   function isRfaEligibleAge(age) {
     return age < UFA_MIN_AGE;
   }
+  function offerSheetCompensation(salary, overall) {
+    const tier = overall >= 83 ? 0.45 : overall >= 78 ? 0.32 : overall >= 74 ? 0.22 : 0.14;
+    return Math.max(3e6, Math.round(salary * tier / 5e5) * 5e5);
+  }
+  function canHaveNmc(p) {
+    return p.age >= UFA_MIN_AGE && p.overall >= 79;
+  }
+  function canSignTwoWay(p) {
+    return p.age <= 23 || p.overall <= 76;
+  }
   function hasTwoWayContract(p) {
     if (!p) return false;
     if (typeof p.contract.twoWay === "boolean") return p.contract.twoWay;
@@ -1197,6 +1302,49 @@ var HockeyCareerKernel = (() => {
   }
   function isOnWaivers(state, playerId) {
     return (state.waivers ?? []).some((w) => w.playerId === playerId);
+  }
+  function aiShouldMatchOfferSheet(state, rightsTeam, p, salary, currentTeamPayroll) {
+    if (activeKhlCount(rightsTeam.players, state.players) >= 30) return false;
+    if (rightsTeam.budget < salary) return false;
+    if (currentTeamPayroll + salary > state.league.salaryCap) return false;
+    const fl = teamForeignLimit(rightsTeam, state.league.foreignLimit);
+    if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(rightsTeam.players, state.players) >= fl) return false;
+    const fair = fairSalary(p.overall);
+    if (salary > fair * 1.32) return false;
+    if (p.overall >= 79 || p.potential >= 84) return true;
+    if (p.overall >= 74 && salary <= fair * 1.12) return Math.random() < 0.65;
+    return false;
+  }
+  function maybeGenerateAiRfaOffer(state, nextOfferId) {
+    const U = state.userTeamId;
+    const P = state.players;
+    const existing = new Set((state.rfaOffers ?? []).map((o) => o.playerId));
+    const userRfas = state.freeAgents.map((id) => P[id]).filter((p) => !!p && p.rightsTeamId === U && !existing.has(p.id) && p.overall >= 72);
+    if (!userRfas.length) return null;
+    const target = userRfas.sort((a, b) => b.overall - a.overall)[0];
+    const salary = clamp(Math.round(fairSalary(target.overall) * (1.06 + Math.random() * 0.14) / 5e5) * 5e5, 8e6, 11e7);
+    const years = target.age <= 24 ? 2 : 3;
+    const suitors = state.teamOrder.filter((tid) => tid !== U).map((tid) => state.teams[tid]).filter((t) => {
+      if (t.players.length >= 28 || t.budget < salary * 1.5) return false;
+      const pay = t.players.reduce((s, id) => s + ((P[id]?.contract.years ?? 0) > 0 ? P[id].contract.salary : 0), 0);
+      if (pay + salary > state.league.salaryCap - 15e6) return false;
+      const fl = teamForeignLimit(t, state.league.foreignLimit);
+      if (fl !== null && isLegionnaire(target) && countRosterLegionnaires(t.players, P) >= fl) return false;
+      return true;
+    });
+    if (!suitors.length) return null;
+    const from = suitors[Math.floor(Math.random() * suitors.length)];
+    const comp = offerSheetCompensation(salary, target.overall);
+    return {
+      id: nextOfferId,
+      playerId: target.id,
+      fromTeamId: from.id,
+      rightsTeamId: U,
+      salary,
+      years,
+      compensation: comp,
+      day: state.day
+    };
   }
   function processDailyWaivers(state, rankedTeamsWorstFirst, effectivePayrollFn, onNews) {
     if (!state.waivers?.length) return;
@@ -1532,6 +1680,7 @@ var HockeyCareerKernel = (() => {
   // src/game/medical.ts
   var LTIR_MIN_DAYS = 14;
   var PLAY_THROUGH_MAX_DAYS = 6;
+  var FACILITY_MAX_LEVEL = 5;
   var INJURY_TEMPLATES = [
     // Minor (3–7 days, ~54%)
     { name: "\u0423\u0448\u0438\u0431 \u0432\u0435\u0440\u0445\u043D\u0435\u0439 \u0447\u0430\u0441\u0442\u0438 \u0442\u0435\u043B\u0430", severity: "minor", minDays: 3, maxDays: 6 },
@@ -1582,28 +1731,74 @@ var HockeyCareerKernel = (() => {
     if (phase === "playoffs" && p.playingThroughInjury && p.injury.days <= PLAY_THROUGH_MAX_DAYS) return false;
     return true;
   }
+  function canPlaceInLtir(p) {
+    if (!p || !p.injury || p.inLtir) return false;
+    return p.injury.days >= LTIR_MIN_DAYS || (p.injury.totalDays ?? 0) >= LTIR_MIN_DAYS;
+  }
   function isLtirCapExempt(p) {
     return !!(p && p.inLtir);
   }
-  function medicalDurationMult(level = 1) {
-    const lv = Math.max(1, Math.min(5, level));
+  function canPlayThroughInjury(p, phase) {
+    return !!(p && phase === "playoffs" && p.injury && !p.inLtir && p.injury.days <= PLAY_THROUGH_MAX_DAYS);
+  }
+  var FACILITY_UPGRADE_COSTS = {
+    1: 8e7,
+    // 1 -> 2: 80 млн ₽
+    2: 145e6,
+    // 2 -> 3: 145 млн ₽
+    3: 23e7,
+    // 3 -> 4: 230 млн ₽
+    4: 34e7
+    // 4 -> 5: 340 млн ₽
+  };
+  function facilityUpgradeCost(currentLevel) {
+    if (currentLevel >= FACILITY_MAX_LEVEL) return null;
+    return FACILITY_UPGRADE_COSTS[Math.max(1, Math.min(4, Math.round(currentLevel)))] ?? null;
+  }
+  function defaultFacilities(budget) {
+    const rich = budget >= 175e7;
+    const mid = budget >= 14e8;
+    return {
+      medical: rich ? 2 : 1,
+      academy: mid ? 2 : 1,
+      arena: rich ? 2 : 1,
+      scouting: mid ? 2 : 1
+    };
+  }
+  function ensureFacilities(t) {
+    if (!t.facilities) {
+      t.facilities = defaultFacilities(t.budget);
+    } else {
+      t.facilities.medical = Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(t.facilities.medical || 1)));
+      t.facilities.academy = Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(t.facilities.academy || 1)));
+      t.facilities.arena = Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(t.facilities.arena || 1)));
+      t.facilities.scouting = Math.max(1, Math.min(FACILITY_MAX_LEVEL, Math.round(t.facilities.scouting || 1)));
+    }
+    return t.facilities;
+  }
+  function medicalDurationMult(level2 = 1) {
+    const lv = Math.max(1, Math.min(5, level2));
     return [1, 0.92, 0.85, 0.78, 0.72][lv - 1];
   }
-  function medicalRiskMult(level = 1) {
-    const lv = Math.max(1, Math.min(5, level));
+  function medicalRiskMult(level2 = 1) {
+    const lv = Math.max(1, Math.min(5, level2));
     return [1, 0.94, 0.88, 0.83, 0.78][lv - 1];
   }
-  function medicalGoalieRestRecovery(level = 1) {
-    const lv = Math.max(1, Math.min(5, level));
+  function medicalGoalieRestRecovery(level2 = 1) {
+    const lv = Math.max(1, Math.min(5, level2));
     return [11, 12, 14, 15, 17][lv - 1];
   }
-  function academyXpMult(level = 1) {
-    const lv = Math.max(1, Math.min(5, level));
+  function academyXpMult(level2 = 1) {
+    const lv = Math.max(1, Math.min(5, level2));
     return [1, 1.08, 1.16, 1.24, 1.32][lv - 1];
   }
-  function scoutingMaxSpread(level = 1) {
-    const lv = Math.max(1, Math.min(5, level));
+  function scoutingMaxSpread(level2 = 1) {
+    const lv = Math.max(1, Math.min(5, level2));
     return [5, 4, 3, 2, 1][lv - 1];
+  }
+  function scoutingDemandMult(level2 = 1) {
+    const lv = Math.max(1, Math.min(5, level2));
+    return [1, 0.99, 0.98, 0.97, 0.955][lv - 1];
   }
   function computeHomeGateRevenue(arenaLevel = 1, isPlayoff = false, isWeekend = false, awayPoints = 0) {
     const lv = Math.max(1, Math.min(5, arenaLevel));
@@ -1613,6 +1808,35 @@ var HockeyCareerKernel = (() => {
     const marquee = awayPoints >= 60 ? 6e5 : 0;
     return Math.round((base + marquee) * wkMult * poMult / 1e5) * 1e5;
   }
+  var FACILITY_META = [
+    {
+      key: "medical",
+      title: "\u041C\u0435\u0434\u0438\u0446\u0438\u043D\u0441\u043A\u0438\u0439 \u0446\u0435\u043D\u0442\u0440 \u0438 \u0440\u0435\u0430\u0431\u0438\u043B\u0438\u0442\u0430\u0446\u0438\u044F",
+      subtitle: "\u041A\u0440\u0438\u043E\u0441\u0430\u0443\u043D\u044B, \u041C\u0420\u0422-\u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0430 \u0438 \u0444\u0438\u0437\u0438\u043E\u0442\u0435\u0440\u0430\u043F\u0435\u0432\u0442\u044B \u043F\u0435\u0440\u0432\u043E\u0439 \u043A\u043E\u043C\u0430\u043D\u0434\u044B",
+      effectLabel: (lv) => `\u0421\u0440\u043E\u043A \u0442\u0440\u0430\u0432\u043C \u2212${Math.round((1 - medicalDurationMult(lv)) * 100)}%, \u0440\u0438\u0441\u043A \u0442\u0440\u0430\u0432\u043C \u2212${Math.round((1 - medicalRiskMult(lv)) * 100)}%, \u043E\u0442\u0434\u044B\u0445 \u0432\u0440\u0430\u0442\u0430\u0440\u0435\u0439 +${medicalGoalieRestRecovery(lv)}/\u0434\u0435\u043D\u044C`
+    },
+    {
+      key: "academy",
+      title: "\u0410\u043A\u0430\u0434\u0435\u043C\u0438\u044F \u041C\u0425\u041B \u0438 \u0448\u0442\u0430\u0431 \u0440\u0430\u0437\u0432\u0438\u0442\u0438\u044F",
+      subtitle: "\u0418\u043D\u0434\u0438\u0432\u0438\u0434\u0443\u0430\u043B\u044C\u043D\u044B\u0435 \u0442\u0440\u0435\u043D\u0435\u0440\u044B \u043F\u043E \u043A\u0430\u0442\u0430\u043D\u0438\u044E \u0438 \u0431\u0440\u043E\u0441\u043A\u0443 \u0434\u043B\u044F \u043C\u043E\u043B\u043E\u0434\u0451\u0436\u0438 U23",
+      effectLabel: (lv) => `\u041F\u0440\u043E\u0433\u0440\u0435\u0441\u0441 U23 \xD7${academyXpMult(lv).toFixed(2)}, \u0431\u043E\u043D\u0443\u0441 \u043F\u043E\u0442\u0435\u043D\u0446\u0438\u0430\u043B\u0430 \u0432\u043E\u0441\u043F\u0438\u0442\u0430\u043D\u043D\u0438\u043A\u043E\u0432 \u043D\u0430 \u0414\u0440\u0430\u0444\u0442\u0435 \u044E\u043D\u0438\u043E\u0440\u043E\u0432 +${lv - 1}`
+    },
+    {
+      key: "arena",
+      title: "\u0414\u043E\u043C\u0430\u0448\u043D\u044F\u044F \u0430\u0440\u0435\u043D\u0430 \u0438 \u043A\u043E\u043C\u043C\u0435\u0440\u0446\u0438\u044F",
+      subtitle: "VIP-\u043B\u043E\u0436\u0438, \u043C\u0430\u0442\u0447\u0434\u044D\u0439-\u0448\u043E\u0443, \u0444\u0443\u0434\u043A\u043E\u0440\u0442\u044B \u0438 \u043A\u043B\u0443\u0431\u043D\u044B\u0439 \u0440\u0438\u0442\u0435\u0439\u043B \u043D\u0430 \u0434\u043E\u043C\u0430\u0448\u043D\u0438\u0445 \u0438\u0433\u0440\u0430\u0445",
+      effectLabel: (lv) => `\u0411\u0430\u0437\u043E\u0432\u0430\u044F \u043A\u0430\u0441\u0441\u0430 \u0434\u043E\u043C\u0430\u0448\u043D\u0435\u0433\u043E \u043C\u0430\u0442\u0447\u0430 ~${(computeHomeGateRevenue(lv, false, false) / 1e6).toFixed(1)} \u043C\u043B\u043D \u20BD (\u0432 \u043F\u043B\u0435\u0439-\u043E\u0444\u0444 \xD71.55)`
+    },
+    {
+      key: "scouting",
+      title: "\u0421\u043A\u0430\u0443\u0442\u0441\u043A\u043E\u0435 \u0431\u044E\u0440\u043E \u0438 \u0432\u0438\u0434\u0435\u043E\u0430\u043D\u0430\u043B\u0438\u0442\u0438\u043A\u0430",
+      // (read when shown: the farm league of the open career)
+      get subtitle() {
+        return `\u0420\u0435\u0433\u0438\u043E\u043D\u0430\u043B\u044C\u043D\u0430\u044F \u0441\u0435\u0442\u044C \u0441\u043A\u0430\u0443\u0442\u043E\u0432 \u041C\u0425\u041B/${FL()} \u0438 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043D\u0430\u044F \u0430\u043D\u0430\u043B\u0438\u0442\u0438\u043A\u0430 \u0440\u044B\u043D\u043A\u0430`;
+      },
+      effectLabel: (lv) => `\u0420\u0430\u0437\u0431\u0440\u043E\u0441 \u043F\u043E\u0442\u0435\u043D\u0446\u0438\u0430\u043B\u0430 \u043D\u0430 \u0434\u0440\u0430\u0444\u0442\u0435 \xB1${scoutingMaxSpread(lv)}, \u0437\u0430\u043F\u0440\u043E\u0441\u044B \u0430\u0433\u0435\u043D\u0442\u043E\u0432 \u2212${((1 - scoutingDemandMult(lv)) * 100).toFixed(1)}%`
+    }
+  ];
   function rollInjury(isG, medicalLevel, currentDay) {
     const r = Math.random();
     const targetSev = r < 0.54 ? "minor" : r < 0.88 ? "moderate" : "severe";
@@ -1687,9 +1911,193 @@ var HockeyCareerKernel = (() => {
   }
 
   // src/game/contracts.ts
+  function hashStr(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+  function seeded(seed) {
+    let a = hashStr(seed) || 1;
+    return () => {
+      a |= 0;
+      a = a + 1831565813 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  var round = (v) => Math.max(1e6, Math.round(v / 5e5) * 5e5);
   var maxYears = (age) => age >= 35 ? 1 : age >= 32 ? 2 : age >= 30 ? 3 : 5;
+  function confPlace(state, teamId) {
+    const t = state.teams[teamId];
+    let place = 1;
+    for (const id of state.teamOrder) {
+      const o = state.teams[id];
+      if (o.id !== teamId && o.conference === t.conference && o.record.points > t.record.points) place++;
+    }
+    return { place, gp: t.record.gp };
+  }
+  function askingSalary(state, p, years, teamId, withNmc = false, twoWay = false) {
+    let v = salaryDemand(p.overall, p.age, p.potential);
+    v *= p.age < 30 ? 1 + 0.04 * (years - 1) : 1 - 0.03 * (years - 1);
+    if (teamId === state.userTeamId) {
+      v *= interestDemandMult(playerInterest(state, p, teamId).score);
+    } else {
+      if (p.teamId === teamId) v *= p.morale >= 75 ? 0.95 : p.morale < 50 ? 1.1 : 1;
+      const { place, gp } = confPlace(state, teamId);
+      if (gp >= 10) v *= place <= 4 ? 0.97 : place >= 10 ? 1.05 : 1;
+    }
+    if (withNmc && canHaveNmc(p) && years >= 2) v *= 0.92;
+    if (twoWay && canSignTwoWay(p) && p.age > 22) v *= 1.06;
+    v *= scoutingDemandMult(state.teams[teamId]?.facilities?.scouting ?? 1);
+    return round(v);
+  }
+  var talksKey = (state) => `${state.seasonNumber}-${state.phase === "offseason" ? "off" : "reg"}`;
+  var TALKS = 3;
+  function talksLeft(state, p) {
+    return p.talks && p.talks.key === talksKey(state) ? p.talks.left : TALKS;
+  }
+  function floorSalary(state, p, years, teamId, withNmc = false, twoWay = false) {
+    const flex = 0.87 + 0.1 * seeded(`${p.id}|${talksKey(state)}`)();
+    return Math.round(askingSalary(state, p, years, teamId, withNmc, twoWay) * flex);
+  }
+  function offerWorth(state, p, salary, years, teamId, extras) {
+    const x = extrasValue(state, p, teamId, years, extras, priorityOf(p));
+    return { total: salary + x.signing + x.bonuses, signing: x.signing, bonuses: x.bonuses };
+  }
+  function negotiate(state, p, salary, years, teamId, withNmc = false, twoWay = false, extras) {
+    const key = talksKey(state);
+    let left = talksLeft(state, p);
+    if (left <= 0) return { accept: false, left: 0, tone: "closed", text: `${p.name} \u043F\u0440\u0435\u0440\u0432\u0430\u043B \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u044B. \u0412\u0435\u0440\u043D\u0443\u0442\u044C\u0441\u044F \u043A \u043D\u0438\u043C \u043C\u043E\u0436\u043D\u043E ${state.phase === "offseason" ? "\u0432 \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u043C \u0441\u0435\u0437\u043E\u043D\u0435" : "\u0432 \u043C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u044C\u0435"}.` };
+    if (teamId === state.userTeamId) {
+      const interest = playerInterest(state, p, teamId);
+      if (interest.refuses) {
+        const why = interest.factors.filter((f) => f.value < 0).sort((a, b) => a.value - b.value).slice(0, 2).map((f) => f.label.toLowerCase());
+        return { accept: false, left, tone: "refuse", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u043E\u0442 \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u043E\u0432 \u0441 \xAB${state.teams[teamId].name}\xBB${why.length ? `: ${why.join(", ")}` : ""}. \u041F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0435\u0433\u043E \u0437\u0430\u0438\u043D\u0442\u0435\u0440\u0435\u0441\u043E\u0432\u0430\u0442\u044C.` };
+      }
+    }
+    const my = maxYears(p.age);
+    if (years > my) return { accept: false, left, tone: "low", text: `${p.name} (\u0432\u043E\u0437\u0440\u0430\u0441\u0442 ${p.age}) \u043D\u0435 \u043F\u043E\u0434\u043F\u0438\u0448\u0435\u0442 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0434\u043E\u043B\u044C\u0448\u0435 ${my} ${my === 1 ? "\u0433\u043E\u0434\u0430" : "\u043B\u0435\u0442"}.` };
+    if (twoWay && !canSignTwoWay(p)) {
+      return { accept: false, left, tone: "low", text: `${p.name} (\u041E\u0412\u0420 ${p.overall}) \u0441\u043E\u0433\u043B\u0430\u0441\u0435\u043D \u0442\u043E\u043B\u044C\u043A\u043E \u043D\u0430 \u043E\u0434\u043D\u043E\u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 ${LG()}.` };
+    }
+    const err = extrasError(salary, extras);
+    if (err) return { accept: false, left, tone: "low", text: err };
+    const floor = floorSalary(state, p, years, teamId, withNmc, twoWay);
+    const worth = offerWorth(state, p, salary, years, teamId, extras);
+    const ratio = worth.total / floor;
+    if (ratio >= 1) return { accept: true, left, tone: "ok", text: `${p.name} \u0441\u043E\u0433\u043B\u0430\u0441\u0435\u043D.`, generous: ratio >= 1.15 };
+    const insult = ratio < 0.8;
+    left = Math.max(0, left - (insult ? 2 : 1));
+    const prev = p.talks && p.talks.key === key ? p.talks : void 0;
+    p.talks = { ...prev, key, left, ...insult ? { boost: (prev?.boost ?? 0) - 4 } : {} };
+    const counter = left > 0 ? roundUp(floor - worth.signing - worth.bonuses) : void 0;
+    const offerTail = counter ? ` \u0413\u043E\u0442\u043E\u0432 \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u0442\u044C \u0437\u0430 ${formatMoney(counter)} \u0437\u0430 \u0441\u0435\u0437\u043E\u043D.` : "";
+    const tail = left > 0 ? ` \u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043F\u044B\u0442\u043E\u043A: ${left}.` : " \u0418\u0433\u0440\u043E\u043A \u043F\u0440\u0435\u0440\u0432\u0430\u043B \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u044B.";
+    if (insult) return { accept: false, left, tone: "insult", text: `${p.name} \u0441\u0447\u0438\u0442\u0430\u0435\u0442 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043D\u0435\u0443\u0432\u0430\u0436\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u043C.${tail}`, counter };
+    if (ratio >= 0.95) return { accept: false, left, tone: "close", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B, \u043D\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u043E\u0447\u0435\u043D\u044C \u0431\u043B\u0438\u0437\u043A\u0438.${offerTail}${tail}`, counter };
+    return { accept: false, left, tone: "low", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B: \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0437\u0430\u043C\u0435\u0442\u043D\u043E \u043D\u0438\u0436\u0435 \u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0439.${offerTail}${tail}`, counter };
+  }
+  function remainingValue(state, p) {
+    const c = p.contract;
+    let seasons = c.years;
+    if (state.phase !== "offseason") {
+      const reg = state.schedule.findIndex((d) => d.length > 0 && d[0].kind === "playoff");
+      const total = reg < 0 ? state.schedule.length : reg;
+      const frac = state.phase === "season" ? Math.max(0, 1 - state.day / Math.max(1, total)) : 0;
+      seasons = Math.max(0, c.years - 1) + frac;
+    }
+    return c.salary * seasons + (c.next ? c.next.salary * c.next.years : 0);
+  }
+  function buyoutCost(state, p) {
+    return Math.round(remainingValue(state, p) / 3 / 1e5) * 1e5;
+  }
+  function commitments(ids, P, seasons = 4) {
+    const out = new Array(seasons).fill(0);
+    for (const id of ids) {
+      const c = P[id]?.contract;
+      if (!c) continue;
+      for (let y = 0; y < seasons; y++) {
+        if (y < c.years) out[y] += c.salary;
+        else if (c.next && y < c.years + c.next.years) out[y] += c.next.salary;
+      }
+    }
+    return out;
+  }
 
   // src/game/negotiation.ts
+  var REFUSE_BELOW = 25;
+  var MAX_BONUS_SHARE = 0.5;
+  var MAX_SIGNING_SHARE = 0.5;
+  var level = (score) => score < REFUSE_BELOW ? "none" : score < 45 ? "low" : score < 70 ? "mid" : "high";
+  function priorityOf(p) {
+    const x = seeded(`${p.id}|priority`)();
+    if (p.age >= 31) return x < 0.5 ? "winning" : x < 0.8 ? "money" : "role";
+    if (p.age <= 24) return x < 0.5 ? "role" : x < 0.8 ? "money" : "winning";
+    return x < 0.45 ? "money" : x < 0.75 ? "winning" : "role";
+  }
+  var weight = (pr, k) => pr === k ? 1.5 : 0.8;
+  var groupOf = (p) => p.position === "G" ? "G" : p.position === "D" ? "D" : "F";
+  var TOP = { F: 6, D: 4, G: 1 };
+  var DRESSED = { F: 12, D: 6, G: 2 };
+  function confPlace2(state, teamId) {
+    const t = state.teams[teamId];
+    let place = 1;
+    for (const id of state.teamOrder) {
+      const o = state.teams[id];
+      if (o.id !== teamId && o.conference === t.conference && o.record.points > t.record.points) place++;
+    }
+    return { place, gp: t.record.gp };
+  }
+  function playerTalks(state, p) {
+    return p.talks && p.talks.key === talksKey(state) ? p.talks : { key: talksKey(state), left: TALKS };
+  }
+  function playerInterest(state, p, teamId) {
+    const t = state.teams[teamId];
+    const priority = priorityOf(p);
+    const factors = [];
+    const add = (label, v) => {
+      const value = Math.round(v);
+      if (value) factors.push({ label, value });
+    };
+    if (!t) return { score: 50, level: "mid", refuses: false, priority, factors };
+    const own = p.teamId === teamId;
+    const r = strengthFraction(state, teamId);
+    add(r <= 0.25 ? "\u041E\u0434\u0438\u043D \u0438\u0437 \u0441\u0438\u043B\u044C\u043D\u0435\u0439\u0448\u0438\u0445 \u0441\u043E\u0441\u0442\u0430\u0432\u043E\u0432 \u043B\u0438\u0433\u0438" : r >= 0.75 ? "\u0421\u043B\u0430\u0431\u044B\u0439 \u0441\u043E\u0441\u0442\u0430\u0432" : "\u0421\u043E\u0441\u0442\u0430\u0432 \u0441\u0435\u0440\u0435\u0434\u0438\u043D\u044B \u0442\u0430\u0431\u043B\u0438\u0446\u044B", (0.5 - r) * 24 * weight(priority, "winning"));
+    const { place, gp } = confPlace2(state, teamId);
+    if (gp >= 10) add(place <= 4 ? `${place}-\u0435 \u043C\u0435\u0441\u0442\u043E \u0432 \u043A\u043E\u043D\u0444\u0435\u0440\u0435\u043D\u0446\u0438\u0438` : place >= 10 ? `${place}-\u0435 \u043C\u0435\u0441\u0442\u043E \u0432 \u043A\u043E\u043D\u0444\u0435\u0440\u0435\u043D\u0446\u0438\u0438` : "", (place <= 4 ? 5 : place >= 10 ? -5 : 0) * weight(priority, "winning"));
+    const g = groupOf(p), rank2 = depthRank(state, p, teamId);
+    const role = rank2 < TOP[g] ? 10 : rank2 < DRESSED[g] - (g === "F" ? 3 : g === "D" ? 1 : 0) ? 3 : rank2 < DRESSED[g] ? -3 : -12;
+    add(role >= 10 ? g === "G" ? "\u0411\u0443\u0434\u0435\u0442 \u043E\u0441\u043D\u043E\u0432\u043D\u044B\u043C \u0432\u0440\u0430\u0442\u0430\u0440\u0451\u043C" : "\u041C\u0435\u0441\u0442\u043E \u0432 \u0432\u0435\u0434\u0443\u0449\u0438\u0445 \u0437\u0432\u0435\u043D\u044C\u044F\u0445" : role > 0 ? "\u0421\u0442\u0430\u0431\u0438\u043B\u044C\u043D\u043E\u0435 \u043C\u0435\u0441\u0442\u043E \u0432 \u0441\u043E\u0441\u0442\u0430\u0432\u0435" : role > -10 ? "\u0420\u043E\u043B\u044C \u0432 \u043D\u0438\u0436\u043D\u0438\u0445 \u0437\u0432\u0435\u043D\u044C\u044F\u0445" : "\u0420\u0438\u0441\u043A\u0443\u0435\u0442 \u043D\u0435 \u043F\u043E\u043F\u0430\u0434\u0430\u0442\u044C \u0432 \u0441\u043E\u0441\u0442\u0430\u0432", role * weight(priority, "role"));
+    const head = t.coaches?.find((c) => c.role === "head");
+    if (head) add(p.age <= 24 ? `\u0413\u043B\u0430\u0432\u043D\u044B\u0439 \u0442\u0440\u0435\u043D\u0435\u0440 \u0443\u043C\u0435\u0435\u0442 \u0440\u0430\u0437\u0432\u0438\u0432\u0430\u0442\u044C \u043C\u043E\u043B\u043E\u0434\u044B\u0445 (${head.development})` : `\u0410\u0432\u0442\u043E\u0440\u0438\u0442\u0435\u0442 \u0433\u043B\u0430\u0432\u043D\u043E\u0433\u043E \u0442\u0440\u0435\u043D\u0435\u0440\u0430 (${head.motivation})`, ((p.age <= 24 ? head.development : head.motivation) - 65) / 3);
+    if (own) {
+      add("\u041F\u0440\u0438\u0432\u044F\u0437\u0430\u043D\u043D\u043E\u0441\u0442\u044C \u043A \u043A\u043B\u0443\u0431\u0443", 8);
+      add(`\u041C\u043E\u0440\u0430\u043B\u044C ${p.morale}`, (p.morale - 65) / 3);
+    }
+    add("\u041B\u0438\u0447\u043D\u044B\u0435 \u043E\u0431\u0441\u0442\u043E\u044F\u0442\u0435\u043B\u044C\u0441\u0442\u0432\u0430", (seeded(`${p.id}|${teamId}|fit`)() - 0.5) * 12);
+    const talks = playerTalks(state, p);
+    if (talks.boost) add("\u0418\u0442\u043E\u0433\u0438 \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u043E\u0432", talks.boost);
+    const score = clamp(Math.round(50 + factors.reduce((s, f) => s + f.value, 0)), 0, 100);
+    return { score, level: level(score), refuses: score < REFUSE_BELOW, priority, factors: factors.filter((f) => f.label) };
+  }
+  var interestDemandMult = (score) => 1 + (50 - score) * 4e-3;
+  function extrasError(salary, extras) {
+    const bonus = (extras?.bonuses ?? []).reduce((s, b) => s + Math.max(0, b.amount), 0);
+    if (bonus > salary * MAX_BONUS_SHARE + 1) return `\u0421\u0443\u043C\u043C\u0430 \u0431\u043E\u043D\u0443\u0441\u043E\u0432 \u0437\u0430 \u0434\u043E\u0441\u0442\u0438\u0436\u0435\u043D\u0438\u044F \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0442\u044C 50% \u043E\u043A\u043B\u0430\u0434\u0430 (${formatMoney(salary * MAX_BONUS_SHARE)})`;
+    if ((extras?.signingBonus ?? 0) > salary * MAX_SIGNING_SHARE + 1) return `\u041F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0435 \u043D\u0435 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0442\u044C 50% \u0433\u043E\u0434\u043E\u0432\u043E\u0433\u043E \u043E\u043A\u043B\u0430\u0434\u0430 (${formatMoney(salary * MAX_SIGNING_SHARE)})`;
+    if ((extras?.signingBonus ?? 0) < 0 || (extras?.bonuses ?? []).some((b) => b.amount < 0)) return "\u0421\u0443\u043C\u043C\u044B \u0431\u043E\u043D\u0443\u0441\u043E\u0432 \u043D\u0435 \u043C\u043E\u0433\u0443\u0442 \u0431\u044B\u0442\u044C \u043E\u0442\u0440\u0438\u0446\u0430\u0442\u0435\u043B\u044C\u043D\u044B\u043C\u0438";
+    return null;
+  }
+  function extrasValue(state, p, teamId, years, extras, priority) {
+    const signing = (extras?.signingBonus ?? 0) / Math.max(1, years) * (priority === "money" ? 1.1 : 1);
+    const bonuses = (extras?.bonuses ?? []).reduce((s, b) => s + b.amount * Math.min(0.98, bonusChance(state, b, teamId, p) * 1.15) * (priority === "money" ? 0.95 : 0.85), 0);
+    return { signing: Math.round(signing), bonuses: Math.round(bonuses) };
+  }
+  var roundUp = (v) => Math.max(5e5, Math.ceil(v / 1e5) * 1e5);
   function checkPromises(state) {
     const t = state.teams[state.userTeamId];
     const out = [];
@@ -1842,6 +2250,16 @@ var HockeyCareerKernel = (() => {
     }
     return { played: games.length, wins, losses: games.length - wins, gf, ga, crisis: games.length >= 5 && wins <= 1 };
   }
+  function changeTeamFocus(s, focus) {
+    if (!Object.prototype.hasOwnProperty.call(TEAM_FOCUS, focus)) return "\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u043F\u043B\u0430\u043D \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0438.";
+    const m = ensureTeamManagement(s.teams[s.userTeamId]);
+    delete s.teams[s.userTeamId].weeklyTraining;
+    if (m.focus === focus) return null;
+    m.focus = focus;
+    m.focusDays = 0;
+    m.lastAction = `\u041D\u043E\u0432\u044B\u0439 \u043F\u043B\u0430\u043D: ${TEAM_FOCUS[focus].label}. \u041F\u043E\u043B\u043D\u044B\u0439 \u044D\u0444\u0444\u0435\u043A\u0442 \u0447\u0435\u0440\u0435\u0437 3 \u043A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u043D\u044B\u0445 \u0434\u043D\u044F.`;
+    return null;
+  }
   function stepTeamManagement(s, calendarDays) {
     const days = Number.isFinite(calendarDays) ? Math.max(0, Math.floor(calendarDays)) : 0;
     if (!days) return;
@@ -1937,8 +2355,8 @@ var HockeyCareerKernel = (() => {
     if (taken[0] === taken[1]) return g0 !== g1 ? null : { side: first, round: taken[0] + 1 };
     return { side: taken[first] > taken[second] ? second : first, round: Math.max(taken[0], taken[1]) };
   }
-  function soShooter(order, round) {
-    return order.length ? order[(round - 1) % order.length] : null;
+  function soShooter(order, round2) {
+    return order.length ? order[(round2 - 1) % order.length] : null;
   }
 
   // src/game/penalties.ts
@@ -5403,6 +5821,7 @@ var HockeyCareerKernel = (() => {
 
   // src/game/cap.ts
   var CAP_GRACE_DAYS = 7;
+  var BUYOUT_DEAD_CAP_SHARE = 0.2;
   var CAP_GAMES_PER_POINT_DEDUCTION = 5;
   function teamLtirCapRelief(ids, P) {
     let relief = 0;
@@ -5425,6 +5844,9 @@ var HockeyCareerKernel = (() => {
     const vhlRelief = phase === "offseason" ? 0 : teamVhlCapRelief(team.players, P);
     const ltirRelief = phase === "offseason" ? 0 : teamLtirCapRelief(team.players, P);
     return Math.max(0, base - vhlRelief - ltirRelief + (phase === "offseason" ? 0 : team.deadCap ?? 0));
+  }
+  function buyoutDeadCap(salary) {
+    return Math.round(salary * BUYOUT_DEAD_CAP_SHARE / 1e5) * 1e5;
   }
   function capExcess(state, teamId) {
     const t = state.teams[teamId];
@@ -6346,7 +6768,7 @@ var HockeyCareerKernel = (() => {
       return null;
     }
     const p = state.players[meta.id];
-    const round = Math.floor(draft.pickIndex / draft.order.length) + 1;
+    const round2 = Math.floor(draft.pickIndex / draft.order.length) + 1;
     const overallPick = draft.pickIndex + 1;
     draft.prospects = draft.prospects.filter((x) => x.id !== meta.id);
     draft.pickIndex += 1;
@@ -6369,7 +6791,7 @@ var HockeyCareerKernel = (() => {
         if (!state.freeAgents.includes(p.id)) state.freeAgents.push(p.id);
       }
     }
-    const rec = { overallPick, round, teamId, playerId: meta.id };
+    const rec = { overallPick, round: round2, teamId, playerId: meta.id };
     draft.picks.push(rec);
     if (draft.pickIndex >= draft.rounds * draft.order.length || draft.prospects.length === 0) {
       finalizeRemainingDraftProspects(state, draft);
@@ -6409,7 +6831,7 @@ var HockeyCareerKernel = (() => {
 
   // src/game/ai.ts
   var byOvr = (a, b) => b.overall - a.overall || a.age - b.age;
-  var groupOf = (p) => isGoalie(p) ? "G" : isDefense(p) ? "D" : "F";
+  var groupOf2 = (p) => isGoalie(p) ? "G" : isDefense(p) ? "D" : "F";
   function buildSpecialUnits(L, P) {
     const dressed = [...L.F.flat(), ...L.D.flat()].filter((x) => !!x && !!P[x] && !isGoalie(P[x]));
     const dressedF = dressed.filter((id) => !isDefense(P[id]));
@@ -6621,7 +7043,7 @@ var HockeyCareerKernel = (() => {
   var GROUP_MANY = { F: "\u043D\u0430\u043F\u0430\u0434\u0430\u044E\u0449\u0438\u0445", D: "\u0437\u0430\u0449\u0438\u0442\u043D\u0438\u043A\u043E\u0432", G: "\u0432\u0440\u0430\u0442\u0430\u0440\u0435\u0439" };
   var MIN_ROSTER = { F: 12, D: 6, G: 2 };
   var USER_MIN = { F: 8, D: 4, G: 2 };
-  var DRESSED = { F: 12, D: 6, G: 1 };
+  var DRESSED2 = { F: 12, D: 6, G: 1 };
   var MAX_ROSTER = 30;
   function tradeValue(p) {
     const v = Math.pow(Math.max(1, p.overall - 50), 2) * 0.02;
@@ -6695,8 +7117,8 @@ var HockeyCareerKernel = (() => {
     leagueCache = null;
   }
   function dressedOvr(state, teamId, g) {
-    const list = state.teams[teamId].players.map((id) => state.players[id]).filter((p) => p && groupOf(p) === g).map((p) => p.overall).sort((a, b) => b - a).slice(0, DRESSED[g]);
-    while (list.length < DRESSED[g]) list.push(55);
+    const list = state.teams[teamId].players.map((id) => state.players[id]).filter((p) => p && groupOf2(p) === g).map((p) => p.overall).sort((a, b) => b - a).slice(0, DRESSED2[g]);
+    while (list.length < DRESSED2[g]) list.push(55);
     return list;
   }
   var avgOf = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
@@ -6728,7 +7150,7 @@ var HockeyCareerKernel = (() => {
       const d = dressedOvr(state, teamId, g);
       need[g] = L.avg[g] - avgOf(d);
       worst[g] = d[d.length - 1];
-      counts[g] = t.players.filter((id) => groupOf(P[id]) === g).length;
+      counts[g] = t.players.filter((id) => groupOf2(P[id]) === g).length;
     }
     const sk = t.players.map((id) => P[id]).filter(isSkater).sort(byOvr);
     const go = t.players.map((id) => P[id]).filter(isGoalie).sort(byOvr);
@@ -6755,7 +7177,7 @@ var HockeyCareerKernel = (() => {
       if (p.age >= 30) v *= 0.65;
       else if (p.age <= 24) v *= 1.15;
     }
-    v *= 1 + 0.12 * clamp(ctx.need[groupOf(p)] / 4, -1, 1);
+    v *= 1 + 0.12 * clamp(ctx.need[groupOf2(p)] / 4, -1, 1);
     if (p.injury && p.injury.days > 12) v *= 0.8;
     return v;
   }
@@ -6770,7 +7192,7 @@ var HockeyCareerKernel = (() => {
     }
     const after = t.players.filter((id) => !gives.includes(id)).concat(gets);
     for (const g of GROUPS) {
-      const n = after.filter((id) => groupOf(P[id]) === g).length;
+      const n = after.filter((id) => groupOf2(P[id]) === g).length;
       if (n < min[g]) return `\u0443 \u043A\u043B\u0443\u0431\u0430 \xAB${t.name}\xBB \u043E\u0441\u0442\u0430\u043D\u0435\u0442\u0441\u044F \u0441\u043B\u0438\u0448\u043A\u043E\u043C \u043C\u0430\u043B\u043E ${GROUP_MANY[g]} (${n}, \u043D\u0443\u0436\u043D\u043E \u043C\u0438\u043D\u0438\u043C\u0443\u043C ${min[g]})`;
     }
     if (activeKhlCount(after, P) > MAX_ROSTER) return `\u0432 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C \u0441\u043E\u0441\u0442\u0430\u0432\u0435 ${LG()} \xAB${t.name}\xBB \u043E\u043A\u0430\u0436\u0435\u0442\u0441\u044F \u0431\u043E\u043B\u044C\u0448\u0435 ${MAX_ROSTER} \u0438\u0433\u0440\u043E\u043A\u043E\u0432`;
@@ -6796,6 +7218,7 @@ var HockeyCareerKernel = (() => {
   }
   var userSideProblem = (state, gives, gets) => sideProblem(state, state.userTeamId, gives, gets, USER_MIN);
   var CASH_PER_VALUE = 6e6;
+  var MAX_TRADE_CASH = 2e8;
   var CASH_RESERVE = 1e8;
   function cashFactor(state, teamId) {
     const ctx = teamContext(state, teamId);
@@ -6821,6 +7244,46 @@ var HockeyCareerKernel = (() => {
     const ratio = vInc / Math.max(0.01, vOut);
     const broke = cashIn < 0 && state.teams[teamId].budget - -cashIn < CASH_RESERVE ? `\u0443 \u043A\u043B\u0443\u0431\u0430 \xAB${state.teams[teamId].name}\xBB \u043D\u0435\u0442 \u0442\u0430\u043A\u0438\u0445 \u0434\u0435\u043D\u0435\u0433 \u043D\u0430 \u0434\u043E\u043F\u043B\u0430\u0442\u0443` : null;
     return { ok: !problem && !broke && ratio >= margin, ratio, franchise, problem: problem ?? broke };
+  }
+  function formatTradeCash(cash) {
+    const m = Math.round(Math.abs(cash) / 1e6);
+    return `${m} \u043C\u043B\u043D \u20BD`;
+  }
+  function evaluateTrade(state, partnerId, give, get, cash = 0) {
+    const partner = state.teams[partnerId];
+    const bad = tradeShapeProblem(give, get, cash);
+    if (bad) return { ok: false, reason: bad, ratio: 0 };
+    const margin = give.length === 0 || get.length === 0 ? 1.1 : 1.03;
+    const r = clubAccepts(state, partnerId, get, give, margin, cash);
+    if (r.ok) return { ok: true, reason: `${partner.name} \u043F\u0440\u0438\u043D\u0438\u043C\u0430\u0435\u0442 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435`, ratio: r.ratio };
+    if (r.problem) return { ok: false, reason: `${partner.name} \u043E\u0442\u043A\u043B\u043E\u043D\u044F\u0435\u0442: ${r.problem}`, ratio: r.ratio };
+    const ctx = teamContext(state, partnerId);
+    const P = state.players;
+    const gap = Math.round((margin / Math.max(0.01, r.ratio) - 1) * 100);
+    const notes = [];
+    {
+      const ctx0 = teamContext(state, partnerId);
+      let vOut = 0;
+      for (const id of get) vOut += valueFor(ctx0, P[id]) * (ctx0.franchise.has(id) ? 1.3 : 1);
+      vOut += cashValueFor(state, partnerId, -cash);
+      const vInc = give.reduce((a, id) => a + valueFor(ctx0, P[id]), 0) + cashValueFor(state, partnerId, cash);
+      const extra = Math.ceil((margin * vOut - vInc) / cashFactor(state, partnerId) * CASH_PER_VALUE / 5e6) * 5e6;
+      if (extra > 0 && extra + Math.max(0, cash) <= MAX_TRADE_CASH && cash >= 0) notes.push(`\u0441\u0434\u0435\u043B\u043A\u0443 \u0437\u0430\u043A\u0440\u044B\u043B\u0430 \u0431\u044B \u0434\u043E\u043F\u043B\u0430\u0442\u0430 \u2248 ${formatTradeCash(extra + cash)}`);
+      else if (extra > 0 && cash < 0 && extra <= -cash) notes.push(`\u0437\u0430\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u043D\u0435 \u0431\u043E\u043B\u044C\u0448\u0435 ${formatTradeCash(-cash - extra)}`);
+    }
+    if (r.franchise) notes.push("\u043B\u0438\u0434\u0435\u0440\u043E\u0432 \u043A\u043E\u043C\u0430\u043D\u0434\u044B \u043E\u0442\u0434\u0430\u044E\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u0441 \u0441\u0435\u0440\u044C\u0451\u0437\u043D\u043E\u0439 \u0434\u043E\u043F\u043B\u0430\u0442\u043E\u0439");
+    if (ctx.mode === "rebuild" && give.some((id) => P[id].age >= 30)) notes.push("\u043A\u043B\u0443\u0431 \u043F\u0435\u0440\u0435\u0441\u0442\u0440\u0430\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u0438 \u043D\u0435 \u0446\u0435\u043D\u0438\u0442 \u0432\u043E\u0437\u0440\u0430\u0441\u0442\u043D\u044B\u0445 \u0438\u0433\u0440\u043E\u043A\u043E\u0432");
+    if (ctx.mode === "contend" && give.some((id) => P[id].age <= 22 && P[id].overall < 72)) notes.push("\u043A\u043B\u0443\u0431 \u0431\u043E\u0440\u0435\u0442\u0441\u044F \u0437\u0430 \u043A\u0443\u0431\u043E\u043A, \u043F\u0440\u043E\u0441\u043F\u0435\u043A\u0442\u044B \u0435\u043C\u0443 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435 \u043D\u0443\u0436\u043D\u044B");
+    const unwanted = give.map((id) => groupOf2(P[id])).find((g) => ctx.need[g] < -1.5);
+    if (unwanted) notes.push(`\u0443 \u043D\u0438\u0445 \u0438 \u0442\u0430\u043A \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ${GROUP_MANY[unwanted]}`);
+    return { ok: false, reason: `${partner.name} \u043E\u0442\u043A\u043B\u043E\u043D\u044F\u0435\u0442: \u043F\u043E \u0438\u0445 \u043E\u0446\u0435\u043D\u043A\u0435 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ~${gap}% \u0446\u0435\u043D\u043D\u043E\u0441\u0442\u0438${notes.length ? " (" + notes.join("; ") + ")" : ""}`, ratio: r.ratio };
+  }
+  function tradeShapeProblem(give, get, cash) {
+    if (Math.abs(cash) > MAX_TRADE_CASH) return `\u0414\u043E\u043F\u043B\u0430\u0442\u0430 \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u043F\u0440\u0435\u0432\u044B\u0448\u0430\u0442\u044C ${formatTradeCash(MAX_TRADE_CASH)}`;
+    if (!give.length && !get.length) return "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0432 \u043E\u0431\u043C\u0435\u043D";
+    if (!get.length && cash >= 0) return "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0433\u0440\u043E\u043A\u0430 \u043F\u0430\u0440\u0442\u043D\u0451\u0440\u0430 \u0438\u043B\u0438 \u043F\u043E\u043F\u0440\u043E\u0441\u0438\u0442\u0435 \u0437\u0430 \u0441\u0432\u043E\u0438\u0445 \u0434\u0435\u043D\u044C\u0433\u0438";
+    if (!give.length && cash <= 0) return "\u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u0441\u0432\u043E\u0438\u0445 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0438\u043B\u0438 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0438\u0442\u0435 \u0434\u0435\u043D\u044C\u0433\u0438";
+    return null;
   }
   function executeTrade(state, aId, bId, aGives, bGives, aPays = 0) {
     const P = state.players;
@@ -6881,7 +7344,7 @@ var HockeyCareerKernel = (() => {
     }
     const g = wanted[0];
     const targets = T.players.map((id) => P[id]).filter((p) => {
-      if (groupOf(p) !== g || p.injury || p.contract.years <= 0 || p.tradeFlag === "keep" || p.nmc && p.morale >= 52) return false;
+      if (groupOf2(p) !== g || p.injury || p.contract.years <= 0 || p.tradeFlag === "keep" || p.nmc && p.morale >= 52) return false;
       if (ct.franchise.has(p.id) && p.tradeFlag !== "block") return false;
       if (p.overall < cf.worst[g] + 2) return false;
       if (cf.mode === "rebuild" && p.age > 27) return false;
@@ -6891,10 +7354,10 @@ var HockeyCareerKernel = (() => {
     const X = weightedPick(targets, (p) => (p.tradeFlag === "block" ? 5 : 1) * (1 + (p.overall - cf.worst[g]) / 8));
     if (!X) return null;
     const vx = tradeValue(X);
-    const spare = F.players.map((id) => P[id]).filter((p) => !p.injury && !(p.nmc && p.morale >= 52) && p.contract.years > 0 && !cf.franchise.has(p.id) && groupOf(p) !== g && cf.counts[groupOf(p)] > MIN_ROSTER[groupOf(p)]);
+    const spare = F.players.map((id) => P[id]).filter((p) => !p.injury && !(p.nmc && p.morale >= 52) && p.contract.years > 0 && !cf.franchise.has(p.id) && groupOf2(p) !== g && cf.counts[groupOf2(p)] > MIN_ROSTER[groupOf2(p)]);
     const fit = (p) => {
-      let s = clamp(ct.need[groupOf(p)] / 4, -1, 1) * 0.06;
-      s += Math.min(3, cf.counts[groupOf(p)] - MIN_ROSTER[groupOf(p)]) * 0.01;
+      let s = clamp(ct.need[groupOf2(p)] / 4, -1, 1) * 0.06;
+      s += Math.min(3, cf.counts[groupOf2(p)] - MIN_ROSTER[groupOf2(p)]) * 0.01;
       if (cf.mode === "contend") s += p.age <= 24 ? 0.04 : 0;
       if (cf.mode === "rebuild") s += p.age >= 29 ? 0.05 : -0.03;
       return s;
@@ -6968,16 +7431,16 @@ var HockeyCareerKernel = (() => {
     const available = (p) => !p.injury && !(p.nmc && p.morale >= 52) && p.contract.years > 0;
     const block = userBlockPlayers(state).filter(available);
     let targets;
-    if (block.length) targets = block.filter((p) => cf.need[groupOf(p)] > -2.5 || p.overall >= cf.worst[groupOf(p)] + 2);
+    if (block.length) targets = block.filter((p) => cf.need[groupOf2(p)] > -2.5 || p.overall >= cf.worst[groupOf2(p)] + 2);
     else {
       if (!hasWants(wants)) return null;
-      targets = U.players.map((id) => P[id]).filter((p) => p && available(p) && p.tradeFlag !== "keep" && !cu.franchise.has(p.id) && cf.need[groupOf(p)] > 0.3 && p.overall >= cf.worst[groupOf(p)] + 2);
+      targets = U.players.map((id) => P[id]).filter((p) => p && available(p) && p.tradeFlag !== "keep" && !cu.franchise.has(p.id) && cf.need[groupOf2(p)] > 0.3 && p.overall >= cf.worst[groupOf2(p)] + 2);
     }
-    const X = weightedPick(targets, (p) => valueFor(cf, p) * (1 + Math.max(0, cf.need[groupOf(p)]) / 3));
+    const X = weightedPick(targets, (p) => valueFor(cf, p) * (1 + Math.max(0, cf.need[groupOf2(p)]) / 3));
     if (!X) return null;
     const vx = valueFor(cf, X);
-    const spare = F.players.map((id) => P[id]).filter((p) => p && available(p) && !cf.franchise.has(p.id) && cf.counts[groupOf(p)] - (groupOf(p) === groupOf(X) ? 0 : 1) >= MIN_ROSTER[groupOf(p)]);
-    const fit = hasWants(wants) ? spare.filter((p) => matchesWants(wants, p)) : spare.filter((p) => groupOf(p) !== groupOf(X) || cu.need[groupOf(p)] > 0);
+    const spare = F.players.map((id) => P[id]).filter((p) => p && available(p) && !cf.franchise.has(p.id) && cf.counts[groupOf2(p)] - (groupOf2(p) === groupOf2(X) ? 0 : 1) >= MIN_ROSTER[groupOf2(p)]);
+    const fit = hasWants(wants) ? spare.filter((p) => matchesWants(wants, p)) : spare.filter((p) => groupOf2(p) !== groupOf2(X) || cu.need[groupOf2(p)] > 0);
     if (!fit.length) return null;
     const opts = [];
     const sorted = [...fit].sort((a, b) => b.overall - a.overall).slice(0, 12);
@@ -6998,7 +7461,7 @@ var HockeyCareerKernel = (() => {
       if (!clubAccepts(state, fromId, give, [X.id], 0.95).ok) continue;
       if (userSideProblem(state, [X.id], give)) continue;
       const main = o.ids[0];
-      const why = block.length ? `${F.name} \u043E\u0442\u043A\u043B\u0438\u043A\u0430\u0435\u0442\u0441\u044F \u043D\u0430 \u0432\u0430\u0448 \u0431\u043B\u043E\u043A \u043E\u0431\u043C\u0435\u043D\u043E\u0432: \u0438\u043D\u0442\u0435\u0440\u0435\u0441\u0435\u043D ${X.name}` : `${F.name} \u0432\u0438\u0434\u0438\u0442 \u0432\u0430\u0448 \u0437\u0430\u043F\u0440\u043E\u0441 \u0438 \u0438\u0449\u0435\u0442 ${GROUP_ONE[groupOf(X)]}`;
+      const why = block.length ? `${F.name} \u043E\u0442\u043A\u043B\u0438\u043A\u0430\u0435\u0442\u0441\u044F \u043D\u0430 \u0432\u0430\u0448 \u0431\u043B\u043E\u043A \u043E\u0431\u043C\u0435\u043D\u043E\u0432: \u0438\u043D\u0442\u0435\u0440\u0435\u0441\u0435\u043D ${X.name}` : `${F.name} \u0432\u0438\u0434\u0438\u0442 \u0432\u0430\u0448 \u0437\u0430\u043F\u0440\u043E\u0441 \u0438 \u0438\u0449\u0435\u0442 ${GROUP_ONE[groupOf2(X)]}`;
       return { give, get: [X.id], reason: `${why}; \u0432\u0437\u0430\u043C\u0435\u043D \u2014 ${POS_LONG[main.position]} ${main.name} (${main.age} \u043B.)${hasWants(wants) ? ", \u043A\u0430\u043A \u0432\u044B \u0438 \u043F\u0440\u043E\u0441\u0438\u043B\u0438" : ""}` };
     }
     return null;
@@ -7091,7 +7554,7 @@ var HockeyCareerKernel = (() => {
       [[a, d], [b, c]]
     ];
     const games = [];
-    pairs.forEach((round, r) => round.forEach(([h, aw]) => games.push({ home: h, away: aw, date: dates[r] })));
+    pairs.forEach((round2, r) => round2.forEach(([h, aw]) => games.push({ home: h, away: aw, date: dates[r] })));
     return { season: state.league.season, name, host, city, teams, games, done: false, tested: [] };
   }
   function preseasonTable(ps) {
@@ -7149,13 +7612,13 @@ var HockeyCareerKernel = (() => {
   function playPreseasonRound(state, mode) {
     const ps = state.preseason;
     if (!ps || ps.done) return null;
-    const round = nextPreseasonRound(ps);
-    if (round < 0) return null;
+    const round2 = nextPreseasonRound(ps);
+    if (round2 < 0) return null;
     const U = state.teams[state.userTeamId];
     const P = state.players;
     const lineup = preseasonLineup(state, mode);
     let text = "";
-    for (const g of ps.games.slice(round * 2, round * 2 + 2)) {
+    for (const g of ps.games.slice(round2 * 2, round2 * 2 + 2)) {
       if (g.result) continue;
       const mine = g.home === U.id || g.away === U.id;
       const dressed = play(state, g, mine ? lineup : null);
@@ -7301,16 +7764,46 @@ var HockeyCareerKernel = (() => {
     clearTradeCache();
     return { expiring, progressions, revenue: 0, retired, draft };
   }
+  function qualifyUserRfa(state, id) {
+    const p = state.players[id];
+    const U = state.userTeamId;
+    if (!p || p.teamId !== U) return "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D";
+    if (!isRfaEligibleAge(p.age)) return `${p.name} \u0434\u043E\u0441\u0442\u0438\u0433 28 \u043B\u0435\u0442 \u0438 \u0438\u043C\u0435\u0435\u0442 \u0441\u0442\u0430\u0442\u0443\u0441 \u041D\u0421\u0410`;
+    toFreeAgency(state, id, U);
+    if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+    addNews(
+      state,
+      "trade",
+      `\xAB${state.teams[U].name}\xBB \u0441\u0434\u0435\u043B\u0430\u043B\u0430 \u043A\u0432\u0430\u043B\u0438\u0444\u0438\u043A\u0430\u0446\u0438\u043E\u043D\u043D\u043E\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 ${p.name} (\u041E\u0421\u0410) \u0438 \u0437\u0430\u043A\u0440\u0435\u043F\u0438\u043B\u0430 \u0441\u043F\u043E\u0440\u0442\u0438\u0432\u043D\u044B\u0435 \u043F\u0440\u0430\u0432\u0430 \u0432 ${LG()}.`,
+      U
+    );
+    if (Math.random() < 0.45) {
+      const nextId = (state.rfaOffers?.length ?? 0) + Date.now();
+      const sheet = maybeGenerateAiRfaOffer(state, nextId);
+      if (sheet) {
+        state.rfaOffers ?? (state.rfaOffers = []);
+        state.rfaOffers.push(sheet);
+        const from = state.teams[sheet.fromTeamId];
+        addNews(
+          state,
+          "offer",
+          `\u041E\u0424\u0424\u0415\u0420\u0428\u0418\u0422 ${LG()}: \xAB${from.name}\xBB \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0438\u043B \u0432\u0430\u0448\u0435\u043C\u0443 \u041E\u0421\u0410 ${state.players[sheet.playerId].name} \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 ${formatMoney(sheet.salary)} \xD7 ${sheet.years} \u0433. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0438\u043B\u0438 \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u0435 \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044E ${formatMoney(sheet.compensation)}!`,
+          U
+        );
+      }
+    }
+    return null;
+  }
   function fillRoster(state, t) {
     const P = state.players;
     const cap = state.league.salaryCap;
     const fl = teamForeignLimit(t, state.league.foreignLimit);
     const need = (g, min) => {
-      let n = t.players.filter((id) => groupOf(P[id]) === g).length;
+      let n = t.players.filter((id) => groupOf2(P[id]) === g).length;
       while (n < min) {
         const curLeg = countRosterLegionnaires(t.players, P);
         const best = state.freeAgents.map((id) => P[id]).filter(
-          (p) => p && groupOf(p) === g && (!p.rightsTeamId || p.rightsTeamId === t.id || p.rightsTeamId !== state.userTeamId) && (fl === null || !isLegionnaire(p) || curLeg < fl)
+          (p) => p && groupOf2(p) === g && (!p.rightsTeamId || p.rightsTeamId === t.id || p.rightsTeamId !== state.userTeamId) && (fl === null || !isLegionnaire(p) || curLeg < fl)
         ).sort(byOvr)[0];
         if (!best) break;
         const salary = salaryDemand(best.overall, best.age, best.potential);
@@ -7403,7 +7896,7 @@ var HockeyCareerKernel = (() => {
     ageScoutingReports(state);
     state.press = null;
     state.preseason = createPreseason(state);
-    const fs = user.players.filter((id) => groupOf(P[id]) === "F").length;
+    const fs = user.players.filter((id) => groupOf2(P[id]) === "F").length;
     const ds = user.players.filter((id) => isDefense(P[id])).length;
     const gs = user.players.filter((id) => isGoalie(P[id])).length;
     addNews(
@@ -7584,6 +8077,66 @@ var HockeyCareerKernel = (() => {
     return state.teamOrder.map((id) => state.teams[id]).sort(compareTeams);
   }
   var roundName = (r) => ["1/8 \u0444\u0438\u043D\u0430\u043B\u0430", "1/4 \u0444\u0438\u043D\u0430\u043B\u0430", "\u0424\u0438\u043D\u0430\u043B \u043A\u043E\u043D\u0444\u0435\u0440\u0435\u043D\u0446\u0438\u0438", "\u0424\u0438\u043D\u0430\u043B \u041A\u0443\u0431\u043A\u0430 \u0413\u0430\u0433\u0430\u0440\u0438\u043D\u0430"][r] ?? "\u041F\u043B\u0435\u0439-\u043E\u0444\u0444";
+  function autoFillLineup() {
+    store.update((s) => {
+      const t = s.teams[s.userTeamId];
+      t.lineup = autoLineup(t.players, s.players, lineupConstraintsFor(s, t.id));
+    });
+  }
+  function swapStarterBackup() {
+    store.update((s) => {
+      const L = s.teams[s.userTeamId].lineup;
+      if (!L.backupG) return;
+      const prev = L.starterG;
+      L.starterG = L.backupG;
+      L.backupG = prev;
+    });
+  }
+  function setTeamRole(playerId, role) {
+    store.update((s) => {
+      const t = s.teams[s.userTeamId];
+      const p = s.players[playerId];
+      if (!p || p.teamId !== t.id || isGoalie(p)) return;
+      assignTeamRole(t, s.players, playerId, role);
+    });
+  }
+  function setUserTactics(patch) {
+    store.update((s) => {
+      const t = s.teams[s.userTeamId];
+      t.tactics = { ...getTeamTactics(t), ...patch };
+    });
+  }
+  function coachingAction(action) {
+    if (!store.get()) return "\u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u043A\u0430\u0440\u044C\u0435\u0440\u0443.";
+    let error = null;
+    store.update((s) => {
+      error = action(s);
+      if (!error) addNews(s, "info", s.teams[s.userTeamId].management?.lastAction ?? "\u0420\u0435\u0448\u0435\u043D\u0438\u0435 \u0448\u0442\u0430\u0431\u0430 \u043F\u0440\u0438\u043D\u044F\u0442\u043E.", s.userTeamId);
+    });
+    return error;
+  }
+  var setUserTeamFocus = (focus) => coachingAction((s) => {
+    const previous = s.teams[s.userTeamId].management?.focus;
+    const error = changeTeamFocus(s, focus);
+    if (!error && previous !== focus) checkpointDecision(s, `\u0420\u0443\u0447\u043D\u043E\u0439 \u043F\u043B\u0430\u043D \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0438: ${TEAM_FOCUS[focus].label}`);
+    return error;
+  });
+  function setTrainingPlan(playerId, plan) {
+    store.update((s) => {
+      const p = s.players[playerId];
+      if (!p || p.teamId !== s.userTeamId || !isYouthPlayer(p)) return;
+      p.trainingPlan = plan;
+    });
+  }
+  function autoAssignYouthPlans() {
+    store.update((s) => {
+      const t = s.teams[s.userTeamId];
+      for (const id of t.players) {
+        const p = s.players[id];
+        if (p && isYouthPlayer(p)) p.trainingPlan = recommendYouthPlan(p);
+      }
+    });
+  }
   function runGame(state, g) {
     const home = prepareLineup(state, g.home);
     const away = prepareLineup(state, g.away);
@@ -7800,12 +8353,12 @@ var HockeyCareerKernel = (() => {
     while (capExcess(state, t.id) > 0 && t.players.length > 18 && guard++ < 6) {
       const activeIds = t.players.filter((id) => P[id] && !P[id].inVhl && !isOnWaivers(state, id));
       const cnt = {
-        F: activeIds.filter((id) => groupOf(P[id]) === "F").length,
-        D: activeIds.filter((id) => groupOf(P[id]) === "D").length,
-        G: activeIds.filter((id) => groupOf(P[id]) === "G").length
+        F: activeIds.filter((id) => groupOf2(P[id]) === "F").length,
+        D: activeIds.filter((id) => groupOf2(P[id]) === "D").length,
+        G: activeIds.filter((id) => groupOf2(P[id]) === "G").length
       };
       const mins = { F: 12, D: 6, G: 2 };
-      const candidates = activeIds.map((id) => P[id]).filter((p) => p && !p.nmc && p.contract.salary >= 1e7 && cnt[groupOf(p)] > mins[groupOf(p)]).sort((a, b) => a.overall - a.contract.salary / 8e6 - (b.overall - b.contract.salary / 8e6));
+      const candidates = activeIds.map((id) => P[id]).filter((p) => p && !p.nmc && p.contract.salary >= 1e7 && cnt[groupOf2(p)] > mins[groupOf2(p)]).sort((a, b) => a.overall - a.contract.salary / 8e6 - (b.overall - b.contract.salary / 8e6));
       if (!candidates.length) break;
       const drop = candidates[0];
       const vhlCount2 = t.players.filter((id) => P[id]?.inVhl).length;
@@ -7942,13 +8495,13 @@ var HockeyCareerKernel = (() => {
         const P = state.players;
         const dressedSet = new Set([...T.lineup.F.flat(), ...T.lineup.D.flat(), T.lineup.starterG, T.lineup.backupG].filter(Boolean));
         const grpCounts = {
-          F: T.players.filter((id) => groupOf(P[id]) === "F").length,
-          D: T.players.filter((id) => groupOf(P[id]) === "D").length,
-          G: T.players.filter((id) => groupOf(P[id]) === "G").length
+          F: T.players.filter((id) => groupOf2(P[id]) === "F").length,
+          D: T.players.filter((id) => groupOf2(P[id]) === "D").length,
+          G: T.players.filter((id) => groupOf2(P[id]) === "G").length
         };
         const surplus = T.players.map((id) => P[id]).filter((p) => {
           if (!p || p.injury || dressedSet.has(p.id) || p.inVhl || p.nmc || isWaiverExempt(p)) return false;
-          const g = groupOf(p);
+          const g = groupOf2(p);
           const minKeep = g === "F" ? 13 : g === "D" ? 7 : 3;
           if (grpCounts[g] < minKeep) return false;
           return p.overall >= 71 && p.overall <= 77 && !isOnWaivers(state, p.id);
@@ -8213,8 +8766,8 @@ var HockeyCareerKernel = (() => {
     const po = state.playoffs;
     if (!po || po.champion) return;
     for (let guard = 0; guard < 10; guard++) {
-      const round = po.series.filter((s) => s.round === po.round);
-      const active = round.filter((s) => !s.done);
+      const round2 = po.series.filter((s) => s.round === po.round);
+      const active = round2.filter((s) => !s.done);
       if (!active.length) {
         if (po.round === 3) {
           finishSeason(state);
@@ -8237,6 +8790,42 @@ var HockeyCareerKernel = (() => {
       return;
     }
   }
+  var names = (state, ids) => ids.map((id) => state.players[id]?.name).join(", ");
+  function tradeVerdict(state, partnerId, give, get, cash = 0) {
+    if (!give.length && !get.length && !cash) return { status: "empty", reason: "\u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u0438\u0433\u0440\u043E\u043A\u043E\u0432: \u0441\u0432\u043E\u0438\u0445 \u0441\u043B\u0435\u0432\u0430, \u043F\u0430\u0440\u0442\u043D\u0451\u0440\u0430 \u0441\u043F\u0440\u0430\u0432\u0430", ratio: 0 };
+    const user = state.teams[state.userTeamId];
+    const w = tradeWindow(state);
+    if (!w.open) return { status: "blocked", reason: w.text, ratio: 0 };
+    const shape = tradeShapeProblem(give, get, cash);
+    if (shape) return { status: "empty", reason: shape, ratio: 0 };
+    if (cash > 0 && user.budget < cash) return { status: "blocked", reason: `\u0412 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 \u043A\u043B\u0443\u0431\u0430 \u043D\u0435\u0442 ${formatTradeCash(cash)} \u043D\u0430 \u0434\u043E\u043F\u043B\u0430\u0442\u0443`, ratio: 0 };
+    if (give.some((id) => get.includes(id))) return { status: "blocked", reason: "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u0441 \u043E\u0431\u0435\u0438\u0445 \u0441\u0442\u043E\u0440\u043E\u043D", ratio: 0 };
+    const problem = userSideProblem(state, give, get);
+    if (problem) return { status: "blocked", reason: `\u041E\u0431\u043C\u0435\u043D \u043D\u0435\u0432\u043E\u0437\u043C\u043E\u0436\u0435\u043D: ${problem}`, ratio: 0 };
+    const ev = evaluateTrade(state, partnerId, give, get, cash);
+    if (ev.ok) return { status: "yes", reason: ev.reason, ratio: ev.ratio };
+    const margin = give.length === 0 || get.length === 0 ? 1.1 : 1.03;
+    return { status: ev.ratio >= margin * 0.9 && !/отклоняет: (?!по их оценке)/.test(ev.reason) ? "close" : "no", reason: ev.reason, ratio: ev.ratio };
+  }
+  function proposeTrade(partnerId, give, get, cash = 0) {
+    let out = { ok: false, reason: "" };
+    store.update((state) => {
+      const U = state.userTeamId;
+      const user = state.teams[U];
+      const v = tradeVerdict(state, partnerId, give, get, cash);
+      if (v.status !== "yes") {
+        out = { ok: false, reason: v.reason };
+        return;
+      }
+      executeTrade(state, U, partnerId, give, get, cash);
+      const money = formatTradeCash(cash);
+      const toUser = [get.length ? names(state, get) : "", cash < 0 ? money : ""].filter(Boolean).join(" \u0438 ");
+      const toPartner = [give.length ? names(state, give) : "", cash > 0 ? money : ""].filter(Boolean).join(" \u0438 ");
+      addNews(state, "trade", `${give.length && get.length ? "\u041E\u0431\u043C\u0435\u043D" : "\u0421\u0434\u0435\u043B\u043A\u0430"} \u0441 ${state.teams[partnerId].name}: \u0432 ${user.name} \u2014 ${toUser}, \u0432 ${state.teams[partnerId].short} \u2014 ${toPartner}`, U);
+      out = { ok: true, reason: v.reason };
+    });
+    return out;
+  }
   function announcePreseason(state) {
     const ps = state.preseason;
     if (!ps || !ps.done || ps.champion === void 0) return;
@@ -8254,6 +8843,425 @@ var HockeyCareerKernel = (() => {
       state.userTeamId
     );
   }
+  function committedPayroll(state, t) {
+    return effectivePayroll(t, state.players, state.phase);
+  }
+  function offerContract(id, salary, years, withNmc = false, twoWay = false, extras) {
+    let out = { ok: false, text: "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D", left: 0 };
+    store.update((state) => {
+      const P = state.players;
+      const p = P[id];
+      const t = state.teams[state.userTeamId];
+      if (!p) return;
+      const fail = (text) => {
+        out = { ok: false, text, left: talksLeft(state, p) };
+      };
+      const free2 = !p.teamId;
+      const own = p.teamId === t.id;
+      salary = Math.round(salary / 1e5) * 1e5;
+      years = Math.round(years);
+      const applyNmc = withNmc && canHaveNmc(p) && years >= 2 && !twoWay;
+      if (twoWay && !canSignTwoWay(p)) return fail("\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u0441\u043E\u0433\u043B\u0430\u0441\u0435\u043D \u043D\u0430 \u0434\u0432\u0443\u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442. \u0412\u044B\u0431\u0435\u0440\u0438\u0442\u0435 \u043E\u0434\u043D\u043E\u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0439.");
+      const applyTwoWay = twoWay && !applyNmc;
+      if (!free2 && !own) return fail("\u0418\u0433\u0440\u043E\u043A \u043F\u0440\u0438\u043D\u0430\u0434\u043B\u0435\u0436\u0438\u0442 \u0434\u0440\u0443\u0433\u043E\u043C\u0443 \u043A\u043B\u0443\u0431\u0443 \u2014 \u0435\u0433\u043E \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u043B\u0443\u0447\u0438\u0442\u044C \u0442\u043E\u043B\u044C\u043A\u043E \u043E\u0431\u043C\u0435\u043D\u043E\u043C");
+      if (!(salary > 0) || years < 1) return fail("\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u043E\u043A\u043B\u0430\u0434 \u0438 \u0441\u0440\u043E\u043A \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u0430");
+      const capState = getCapSummary(state, t.id);
+      if (capState.sanctionsActive) return fail(`${LG()} \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043B\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044E \u043D\u043E\u0432\u044B\u0445 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u0432 \u0438\u0437-\u0437\u0430 \u043F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u044F \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442!`);
+      const expired = own && p.contract.years === 0;
+      const extension = own && p.contract.years === 1;
+      if (own && !expired && !extension) return fail(`\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u0435\u0449\u0451 ${p.contract.years} \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 \u043F\u0440\u043E\u0434\u043B\u0435\u0432\u0430\u0442\u044C \u0435\u0433\u043E \u043C\u043E\u0436\u043D\u043E \u0432 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u0433\u043E\u0434`);
+      if (own && p.contract.next) return fail("\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u044D\u0442\u043E\u0433\u043E \u0438\u0433\u0440\u043E\u043A\u0430 \u0443\u0436\u0435 \u043F\u0440\u043E\u0434\u043B\u0451\u043D");
+      const cap = state.league.salaryCap;
+      if (free2 && activeKhlCount(t.players, P) >= MAX_ROSTER) {
+        return fail(
+          `\u0412 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C \u0441\u043E\u0441\u0442\u0430\u0432\u0435 ${LG()} \u0443\u0436\u0435 ${MAX_ROSTER} \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u2014 \u043E\u0442\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0438\u0433\u0440\u043E\u043A\u0430 \u0432 \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431 ${FL()}, \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0438\u0442\u0435 \u0442\u0440\u0430\u0432\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u043E\u0433\u043E \u0432 \u0414\u0421\u0411\u0422 \u0438\u043B\u0438 \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u043C\u0435\u0441\u0442\u043E`
+        );
+      }
+      if (free2 && isLegionnaire(p)) {
+        const fl = teamForeignLimit(t, state.league.foreignLimit);
+        if (fl !== null) {
+          const curLeg = countRosterLegionnaires(t.players, P);
+          if (curLeg >= fl) return fail(`\u0414\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442 \u043B\u0438\u043C\u0438\u0442 \u043B\u0435\u0433\u0438\u043E\u043D\u0435\u0440\u043E\u0432 ${LG()} (${curLeg} \u0438\u0437 ${fl}) \u2014 \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u043B\u0435\u0433\u0438\u043E\u043D\u0435\u0440\u0441\u043A\u0443\u044E \u0432\u0430\u043A\u0430\u043D\u0441\u0438\u044E`);
+        }
+      }
+      const rfaOwnerId = free2 && p.rightsTeamId && p.rightsTeamId !== t.id && state.teams[p.rightsTeamId] ? p.rightsTeamId : null;
+      const rfaComp = rfaOwnerId ? offerSheetCompensation(salary, p.overall) : 0;
+      if (extension) {
+        const next = commitments(t.players, P, 2)[1] + salary;
+        if (next > cap) return fail(`\u0421\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(next)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442 (${formatMoney(cap)})`);
+      } else {
+        const now = committedPayroll(state, t) + salary;
+        if (now > cap) return fail(`\u0421 \u044D\u0442\u0438\u043C \u043E\u043A\u043B\u0430\u0434\u043E\u043C \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(now)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442 (${formatMoney(cap)})`);
+      }
+      const signing = Math.max(0, Math.round((extras?.signingBonus ?? 0) / 1e5) * 1e5);
+      const bonuses = sanitizeBonuses(extras?.bonuses).filter((b) => bonusKindsFor(p).includes(b.kind));
+      if (t.budget < salary + rfaComp + signing) {
+        return fail(
+          rfaComp > 0 ? `\u0414\u043B\u044F \u043E\u0444\u0444\u0435\u0440\u0448\u0438\u0442\u0430 \u041E\u0421\u0410 \u043D\u0443\u0436\u0435\u043D \u0431\u044E\u0434\u0436\u0435\u0442 \u043D\u0430 \u043E\u043A\u043B\u0430\u0434 + \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044E${signing ? " + \u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0435" : ""} (${formatMoney(salary + rfaComp + signing)}), \u0441\u0435\u0439\u0447\u0430\u0441 \u2014 ${formatMoney(t.budget)}` : `\u0412 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 \u043A\u043B\u0443\u0431\u0430 \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u043D\u0435 \u043C\u0435\u043D\u044C\u0448\u0435 \u0433\u043E\u0434\u043E\u0432\u043E\u0433\u043E \u043E\u043A\u043B\u0430\u0434\u0430 \u0438\u0433\u0440\u043E\u043A\u0430${signing ? " \u0438 \u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0445" : ""} (${formatMoney(salary + signing)}), \u0441\u0435\u0439\u0447\u0430\u0441 \u2014 ${formatMoney(t.budget)}`
+        );
+      }
+      const promised = !!(p.talks && p.talks.key === talksKey(state) && p.talks.promise);
+      const v = negotiate(state, p, salary, years, t.id, applyNmc, applyTwoWay, { signingBonus: signing, bonuses });
+      if (!v.accept) {
+        out = { ok: false, text: v.text, left: v.left, counter: v.counter, tone: v.tone };
+        return;
+      }
+      delete p.talks;
+      const nmcTag = applyNmc ? " (\u0441 \u043F\u0443\u043D\u043A\u0442\u043E\u043C \u0417\u041D\u041E)" : applyTwoWay ? ` (\u0434\u0432\u0443\u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0439 ${LG()}/${FL()})` : "";
+      const extraTag = [signing ? `\u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0435 ${formatMoney(signing)}` : "", bonuses.length ? `\u0431\u043E\u043D\u0443\u0441\u044B: ${bonuses.map((b) => `${bonusText(b)} \u2014 ${formatMoney(b.amount)}`).join(", ")}` : ""].filter(Boolean).join("; ");
+      const term = `${years} ${years === 1 ? "\u0433\u043E\u0434" : years < 5 ? "\u0433\u043E\u0434\u0430" : "\u043B\u0435\u0442"}, ${formatMoney(salary)} \u0437\u0430 \u0441\u0435\u0437\u043E\u043D${nmcTag}${extraTag ? ` (${extraTag})` : ""}`;
+      const cFlags = { twoWay: applyTwoWay, ...bonuses.length ? { bonuses } : {} };
+      const signedHappy = () => {
+        if (signing) t.budget -= signing;
+        if (v.generous) p.morale = clamp(p.morale + 6, 30, 99);
+        if (promised) p.promise = { season: state.seasonNumber + (extension || state.phase === "offseason" ? 1 : 0) };
+      };
+      if (free2) {
+        if (rfaOwnerId) {
+          const rightsClub = state.teams[rfaOwnerId];
+          const clubPay = committedPayroll(state, rightsClub);
+          if (aiShouldMatchOfferSheet(state, rightsClub, p, salary, clubPay)) {
+            p.contract = { salary, years, ...cFlags };
+            p.teamId = rightsClub.id;
+            p.rightsTeamId = rightsClub.id;
+            rightsClub.players.push(id);
+            state.freeAgents = state.freeAgents.filter((x) => x !== id);
+            rightsClub.lineup = autoLineup(rightsClub.players, P, lineupConstraintsFor(state, rightsClub.id));
+            addNews(
+              state,
+              "trade",
+              `\u041E\u0444\u0444\u0435\u0440\u0448\u0438\u0442 \u043F\u043E\u0432\u0442\u043E\u0440\u0451\u043D! \xAB${rightsClub.name}\xBB \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u043B\u0430 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \xAB${t.name}\xBB \u043F\u043E \u041E\u0421\u0410 ${p.name} (${term}) \u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u043B\u0430 \u0438\u0433\u0440\u043E\u043A\u0430.`,
+              t.id
+            );
+            out = {
+              ok: false,
+              matchedByClub: true,
+              left: 0,
+              text: `\xAB${rightsClub.name}\xBB \u0432\u043E\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043B\u0430\u0441\u044C \u043F\u0440\u0430\u0432\u043E\u043C \u041E\u0421\u0410 \u0438 \u043F\u043E\u0432\u0442\u043E\u0440\u0438\u043B\u0430 \u0432\u0430\u0448 \u043E\u0444\u0444\u0435\u0440\u0448\u0438\u0442 (${term}) \u2014 \u0438\u0433\u0440\u043E\u043A \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0432 \u0441\u0432\u043E\u0451\u043C \u043A\u043B\u0443\u0431\u0435!`
+            };
+            return;
+          }
+          t.budget -= rfaComp;
+          rightsClub.budget += rfaComp;
+        }
+        p.contract = { salary, years, ...cFlags };
+        signedHappy();
+        p.teamId = t.id;
+        p.inVhl = false;
+        p.nmc = applyNmc;
+        p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
+        if (isYouthPlayer(p) && !p.trainingPlan) p.trainingPlan = recommendYouthPlan(p);
+        t.players.push(id);
+        state.freeAgents = state.freeAgents.filter((x) => x !== id);
+        ensureCaptains(t, P);
+        t.lineup = sanitizeLineup(t.lineup, t.players, P, lineupConstraintsFor(state, t.id));
+        const compNote = rfaOwnerId ? ` (\u043E\u0444\u0444\u0435\u0440\u0448\u0438\u0442 \u041E\u0421\u0410 \xB7 \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \xAB${state.teams[rfaOwnerId].short}\xBB ${formatMoney(rfaComp)})` : "";
+        addNews(state, "trade", `${t.name} \u043F\u043E\u0434\u043F\u0438\u0441\u044B\u0432\u0430\u0435\u0442 ${rfaOwnerId ? "\u041E\u0421\u0410" : "\u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0433\u043E \u0430\u0433\u0435\u043D\u0442\u0430"} ${p.name}: ${term}${compNote}`, t.id);
+        out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}${compNote}.`, left: v.left };
+      } else if (expired) {
+        p.contract = { salary, years, ...cFlags };
+        signedHappy();
+        p.nmc = applyNmc;
+        p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
+        if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+        addNews(state, "trade", `${p.name} \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0432 ${t.name}: \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u043D\u0430 ${term}`, t.id);
+        out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}.`, left: v.left };
+      } else {
+        p.contract.next = { salary, years, ...cFlags };
+        signedHappy();
+        if (applyNmc) p.nmc = true;
+        p.morale = clamp(p.morale + 5, 30, 99);
+        addNews(state, "trade", `${p.name} \u043F\u0440\u043E\u0434\u043B\u0438\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${t.name}: \u0441\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 ${term}`, t.id);
+        out = { ok: true, text: `${p.name} \u043F\u0440\u043E\u0434\u043B\u0438\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: \u0441\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 ${term}.`, left: v.left };
+      }
+    });
+    return out;
+  }
+  function sendToVhlOrWaivers(playerId) {
+    let err = null;
+    store.update((state) => {
+      const P = state.players;
+      const p = P[playerId];
+      const U = state.userTeamId;
+      const t = state.teams[U];
+      if (!p || p.teamId !== U) {
+        err = "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u0432 \u0432\u0430\u0448\u0435\u043C \u043A\u043B\u0443\u0431\u0435";
+        return;
+      }
+      if (p.inVhl) {
+        err = `\u0418\u0433\u0440\u043E\u043A \u0443\u0436\u0435 \u043D\u0430\u0445\u043E\u0434\u0438\u0442\u0441\u044F \u0432 \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431\u0435 ${FL()}`;
+        return;
+      }
+      if (isOnWaivers(state, playerId)) {
+        err = `\u0418\u0433\u0440\u043E\u043A \u0443\u0436\u0435 \u0432\u044B\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u043D\u0430 \u0434\u0440\u0430\u0444\u0442 \u043E\u0442\u043A\u0430\u0437\u043E\u0432 ${LG()} (48 \u0447)`;
+        return;
+      }
+      if (p.nmc) {
+        err = `\u0423 ${p.name} \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u043F\u0443\u043D\u043A\u0442 \u0417\u041D\u041E (\u0437\u0430\u043F\u0440\u0435\u0442 \u043D\u0430 \u043E\u0431\u043C\u0435\u043D \u0438 \u043E\u0442\u043F\u0440\u0430\u0432\u043A\u0443 \u0432 ${FL()} / \u0441\u043F\u0438\u0441\u043E\u043A \u043E\u0442\u043A\u0430\u0437\u043E\u0432)`;
+        return;
+      }
+      const curVhl = t.players.filter((id) => P[id]?.inVhl).length;
+      if (curVhl >= MAX_VHL_PLAYERS) {
+        err = `\u0412 \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431\u0435 ${FL()} \u0443\u0436\u0435 \u043C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u043A\u043E\u043C\u0430\u043D\u0434\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (${MAX_VHL_PLAYERS})`;
+        return;
+      }
+      const activeAfter = t.players.filter((id) => id !== playerId && P[id] && !P[id].inVhl);
+      const gGroup = groupOf2(p);
+      const minReq = gGroup === "G" ? 2 : gGroup === "D" ? 4 : 8;
+      const remGroup = activeAfter.filter((id) => groupOf2(P[id]) === gGroup).length;
+      if (remGroup < minReq) {
+        err = `\u0412 \u043E\u0441\u043D\u043E\u0432\u0435 ${LG()} \u0434\u043E\u043B\u0436\u043D\u043E \u043E\u0441\u0442\u0430\u0442\u044C\u0441\u044F \u043C\u0438\u043D\u0438\u043C\u0443\u043C ${minReq} \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u044D\u0442\u043E\u0439 \u043B\u0438\u043D\u0438\u0438`;
+        return;
+      }
+      if (isWaiverExempt(p) || state.phase === "offseason") {
+        p.inVhl = true;
+        ensureCaptains(t, P);
+        t.lineup = sanitizeLineup(t.lineup, t.players, P, lineupConstraintsFor(state, U));
+        addNews(
+          state,
+          "info",
+          `${p.name} \u043A\u043E\u043C\u0430\u043D\u0434\u0438\u0440\u043E\u0432\u0430\u043D \u0432 \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431 ${FL()} \u043F\u043E \u0434\u0432\u0443\u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0435\u043C\u0443 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u0443 (\u0440\u0430\u0437\u0433\u0440\u0443\u0437\u043A\u0430 \u043F\u043E\u0442\u043E\u043B\u043A\u0430: ${formatMoney(vhlPlayerCapRelief(p))}).`,
+          U
+        );
+      } else {
+        state.waivers ?? (state.waivers = []);
+        state.waivers.push({
+          playerId,
+          fromTeamId: U,
+          postedDay: state.day,
+          expiresDay: state.day + WAIVER_DAYS
+        });
+        const opts = lineupConstraintsFor(state, U);
+        opts.excluded?.add(playerId);
+        t.lineup = sanitizeLineup(t.lineup, t.players, P, opts);
+        addNews(
+          state,
+          "trade",
+          `\xAB${t.name}\xBB \u043F\u043E\u043C\u0435\u0441\u0442\u0438\u043B\u0430 ${p.name} \u0432 \u0441\u043F\u0438\u0441\u043E\u043A \u043E\u0442\u043A\u0430\u0437\u043E\u0432 ${LG()} \u043D\u0430 48 \u0447\u0430\u0441\u043E\u0432 (2 \u0434\u043D\u044F). \u0415\u0441\u043B\u0438 \u043D\u0438\u043A\u0442\u043E \u043D\u0435 \u0437\u0430\u0431\u0435\u0440\u0451\u0442 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u2014 \u0438\u0433\u0440\u043E\u043A \u043E\u0442\u043F\u0440\u0430\u0432\u0438\u0442\u0441\u044F \u0432 ${FL()}.`,
+          U
+        );
+      }
+    });
+    return err;
+  }
+  function recallFromVhl(playerId) {
+    let err = null;
+    store.update((state) => {
+      const P = state.players;
+      const p = P[playerId];
+      const U = state.userTeamId;
+      const t = state.teams[U];
+      if (!p || p.teamId !== U || !p.inVhl) return;
+      if (activeKhlCount(t.players, P) >= MAX_ROSTER) {
+        err = `\u0412 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C \u0441\u043E\u0441\u0442\u0430\u0432\u0435 ${LG()} \u0443\u0436\u0435 \u043C\u0430\u043A\u0441\u0438\u043C\u0443\u043C \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (${MAX_ROSTER}/30) \u2014 \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0442\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u0434\u0440\u0443\u0433\u043E\u0433\u043E \u0438\u0433\u0440\u043E\u043A\u0430 \u0432 ${FL()} \u0438\u043B\u0438 \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u043C\u0435\u0441\u0442\u043E`;
+        return;
+      }
+      const fl = teamForeignLimit(t, state.league.foreignLimit);
+      if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(t.players, P) >= fl) {
+        err = `\u041D\u0435\u043B\u044C\u0437\u044F \u0432\u044B\u0437\u0432\u0430\u0442\u044C \u043B\u0435\u0433\u0438\u043E\u043D\u0435\u0440\u0430 \u0438\u0437 ${FL()}: \u0432 \u043E\u0441\u043D\u043E\u0432\u0435 ${LG()} \u0443\u0436\u0435 ${fl} \u0438\u0437 ${fl} \u0438\u043D\u043E\u0441\u0442\u0440\u0430\u043D\u0446\u0435\u0432`;
+        return;
+      }
+      const reliefLost = state.phase === "offseason" ? 0 : vhlPlayerCapRelief(p);
+      const afterPay = effectivePayroll(t, P, state.phase) + reliefLost;
+      if (state.phase !== "offseason" && afterPay > state.league.salaryCap) {
+        err = `\u0412\u044B\u0437\u043E\u0432 \u0438\u0437 ${FL()} \u043F\u043E\u0434\u043D\u0438\u043C\u0435\u0442 \u0424\u041E\u0422 ${LG()} \u0434\u043E ${formatMoney(afterPay)} (\u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 ${formatMoney(state.league.salaryCap)})`;
+        return;
+      }
+      p.inVhl = false;
+      ensureCaptains(t, P);
+      t.lineup = sanitizeLineup(t.lineup, t.players, P, lineupConstraintsFor(state, U));
+      addNews(state, "info", `${p.name} \u0432\u044B\u0437\u0432\u0430\u043D \u0438\u0437 \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431\u0430 ${FL()} \u0432 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u0439 \u0441\u043E\u0441\u0442\u0430\u0432 \xAB${t.name}\xBB.`, U);
+    });
+    return err;
+  }
+  function tenderQualifyingOffer(playerId) {
+    let err = null;
+    store.update((state) => {
+      err = qualifyUserRfa(state, playerId);
+    });
+    return err;
+  }
+  function pickJuniorProspect(prospectId) {
+    let pickedName = null;
+    store.update((state) => {
+      const draft = state.offseason?.draft;
+      if (!draft || draft.completed) return;
+      if (currentDraftTeamId(draft) !== state.userTeamId) {
+        advanceAiDraftToUser(state, draft);
+      }
+      if (currentDraftTeamId(draft) !== state.userTeamId) return;
+      const rec = executeSingleDraftPick(state, draft, prospectId);
+      if (rec) {
+        const p = state.players[rec.playerId];
+        pickedName = p?.name ?? null;
+        if (p) {
+          addNews(
+            state,
+            "milestone",
+            `\u042F\u0440\u043C\u0430\u0440\u043A\u0430 \u044E\u043D\u0438\u043E\u0440\u043E\u0432 ${LG()} (\u0440\u0430\u0443\u043D\u0434 ${rec.round}, \u043F\u0438\u043A #${rec.overallPick}): \xAB${state.teams[state.userTeamId].name}\xBB \u0432\u044B\u0431\u0438\u0440\u0430\u0435\u0442 ${p.name} (${p.age} \u043B., \u041E\u0412\u0420 ${p.overall}, \u043F\u043E\u0442. ${p.potential})!`,
+            state.userTeamId
+          );
+        }
+      }
+      advanceAiDraftToUser(state, draft);
+    });
+    return pickedName;
+  }
+  function finishJuniorDraftAuto() {
+    store.update((state) => {
+      const draft = state.offseason?.draft;
+      if (!draft || draft.completed) return;
+      const beforeLen = draft.picks.length;
+      autoCompleteDraft(state, draft);
+      const userNew = draft.picks.slice(beforeLen).filter((pk) => pk.teamId === state.userTeamId);
+      if (userNew.length) {
+        const namesList = userNew.map((pk) => state.players[pk.playerId]?.name).filter(Boolean).join(", ");
+        addNews(state, "milestone", `\u0410\u0432\u0442\u043E\u0432\u044B\u0431\u043E\u0440 \u042F\u0440\u043C\u0430\u0440\u043A\u0438 \u044E\u043D\u0438\u043E\u0440\u043E\u0432 ${LG()}: \u0432 \u0441\u0438\u0441\u0442\u0435\u043C\u0443 \u043A\u043B\u0443\u0431\u0430 \u0437\u0430\u0447\u0438\u0441\u043B\u0435\u043D\u044B ${namesList}.`, state.userTeamId);
+      }
+    });
+  }
+  function releasePlayer(id) {
+    let err = null;
+    store.update((state) => {
+      const p = state.players[id];
+      const U = state.userTeamId;
+      if (!p || p.teamId !== U) return;
+      const t = state.teams[U];
+      const cost = buyoutCost(state, p);
+      if (t.budget < cost) {
+        err = `\u041D\u0430 \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044E \u043D\u0443\u0436\u043D\u043E ${formatMoney(cost)}, \u0430 \u0432 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 ${formatMoney(t.budget)}`;
+        return;
+      }
+      const dead = state.phase !== "offseason" && p.contract.years > 0 ? buyoutDeadCap(p.contract.salary) : 0;
+      t.budget -= cost;
+      if (dead > 0) t.deadCap = (t.deadCap ?? 0) + dead;
+      toFreeAgency(state, id);
+      if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+      const deadNote = dead > 0 ? ` (\xAB\u043C\u0451\u0440\u0442\u0432\u044B\u0435 \u0434\u0435\u043D\u044C\u0433\u0438\xBB \u043F\u043E\u0434 \u043F\u043E\u0442\u043E\u043B\u043A\u043E\u043C: ${formatMoney(dead)})` : "";
+      addNews(state, "trade", `${t.name} \u0440\u0430\u0441\u0442\u043E\u0440\u0433\u0430\u0435\u0442 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${p.name}${cost > 0 ? `; \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \u0438\u0433\u0440\u043E\u043A\u0443 \u2014 ${formatMoney(cost)}${deadNote}` : ""}`, U);
+    });
+    return err;
+  }
+  function placePlayerInLtir(playerId) {
+    let err = null;
+    store.update((state) => {
+      const U = state.userTeamId;
+      const p = state.players[playerId];
+      const t = state.teams[U];
+      if (!p || p.teamId !== U) {
+        err = "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u043D\u0430\u0434\u043B\u0435\u0436\u0438\u0442 \u0432\u0430\u0448\u0435\u043C\u0443 \u043A\u043B\u0443\u0431\u0443";
+        return;
+      }
+      if (state.phase === "offseason") {
+        err = "\u0412 \u043C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u044C\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u0442\u0440\u0430\u0432\u043C\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0445 \u043D\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442";
+        return;
+      }
+      if (!canPlaceInLtir(p)) {
+        err = `\u0412 \u0414\u0421\u0411\u0422 ${LG()} \u043C\u043E\u0436\u043D\u043E \u043F\u0435\u0440\u0435\u0432\u0435\u0441\u0442\u0438 \u0442\u043E\u043B\u044C\u043A\u043E \u0438\u0433\u0440\u043E\u043A\u0430 \u0441 \u0442\u0440\u0430\u0432\u043C\u043E\u0439 \u043E\u0442 ${LTIR_MIN_DAYS} \u0434\u043D\u0435\u0439`;
+        return;
+      }
+      p.inLtir = true;
+      p.playingThroughInjury = false;
+      t.lineup = sanitizeLineup(t.lineup, t.players, state.players, lineupConstraintsFor(state, U));
+      addNews(
+        state,
+        "injury",
+        `${p.name} \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0451\u043D \u0432 \u0414\u0421\u0411\u0422 ${LG()}: \u0435\u0433\u043E \u0437\u0430\u0440\u043F\u043B\u0430\u0442\u0430 (${formatMoney(p.contract.salary)}) \u0432\u0440\u0435\u043C\u0435\u043D\u043D\u043E \u0432\u044B\u0432\u0435\u0434\u0435\u043D\u0430 \u0438\u0437-\u043F\u043E\u0434 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442.`,
+        U
+      );
+    });
+    return err;
+  }
+  function activatePlayerFromLtir(playerId) {
+    let err = null;
+    store.update((state) => {
+      const U = state.userTeamId;
+      const p = state.players[playerId];
+      const t = state.teams[U];
+      if (!p || p.teamId !== U || !p.inLtir) return;
+      if (p.injury && p.injury.days > 0) {
+        err = `${p.name} \u0435\u0449\u0451 \u0432\u043E\u0441\u0441\u0442\u0430\u043D\u0430\u0432\u043B\u0438\u0432\u0430\u0435\u0442\u0441\u044F (${formatInjuryDays(p.injury.days)}) \u2014 \u0432\u044B\u0432\u0435\u0441\u0442\u0438 \u0438\u0437 \u0414\u0421\u0411\u0422 \u043C\u043E\u0436\u043D\u043E \u043F\u043E\u0441\u043B\u0435 \u0432\u044B\u0437\u0434\u043E\u0440\u043E\u0432\u043B\u0435\u043D\u0438\u044F`;
+        return;
+      }
+      if (activeKhlCount(t.players, state.players) >= MAX_ROSTER) {
+        err = `\u0412 \u043E\u0441\u043D\u043E\u0432\u043D\u043E\u043C \u0441\u043E\u0441\u0442\u0430\u0432\u0435 ${LG()} \u0443\u0436\u0435 ${MAX_ROSTER} \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u2014 \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0442\u043F\u0440\u0430\u0432\u044C\u0442\u0435 \u043A\u043E\u0433\u043E-\u043D\u0438\u0431\u0443\u0434\u044C \u0432 ${FL()} \u0438\u043B\u0438 \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u043C\u0435\u0441\u0442\u043E`;
+        return;
+      }
+      const fl = teamForeignLimit(t, state.league.foreignLimit);
+      if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(t.players, state.players) >= fl) {
+        err = `\u041D\u0435\u043B\u044C\u0437\u044F \u0432\u044B\u0432\u0435\u0441\u0442\u0438 \u043B\u0435\u0433\u0438\u043E\u043D\u0435\u0440\u0430 \u0438\u0437 \u0414\u0421\u0411\u0422: \u0432 \u043E\u0441\u043D\u043E\u0432\u0435 ${LG()} \u0443\u0436\u0435 ${fl} \u0438\u0437 ${fl} \u0438\u043D\u043E\u0441\u0442\u0440\u0430\u043D\u0446\u0435\u0432`;
+        return;
+      }
+      p.inLtir = false;
+      const excess = capExcess(state, U);
+      if (excess > 0) {
+        p.inLtir = true;
+        err = `\u041D\u0435\u043B\u044C\u0437\u044F \u0432\u044B\u0432\u0435\u0441\u0442\u0438 ${p.name} \u0438\u0437 \u0414\u0421\u0411\u0422: \u0424\u041E\u0422 \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u0442 \u043F\u043E\u0442\u043E\u043B\u043E\u043A ${LG()} \u043D\u0430 ${formatMoney(excess)}. \u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u043C\u0435\u0441\u0442\u043E (\u043F\u0435\u0440\u0435\u0432\u043E\u0434 \u0432 ${FL()}, \u043E\u0431\u043C\u0435\u043D \u0438\u043B\u0438 \u0432\u044B\u043A\u0443\u043F).`;
+        return;
+      }
+      t.lineup = sanitizeLineup(t.lineup, t.players, state.players, lineupConstraintsFor(state, U));
+      addNews(state, "injury", `${p.name} \u0432\u044B\u0432\u0435\u0434\u0435\u043D \u0438\u0437 \u0414\u0421\u0411\u0422 ${LG()} \u0438 \u0441\u043D\u043E\u0432\u0430 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u0437\u0430\u044F\u0432\u043A\u0438 \u043D\u0430 \u043C\u0430\u0442\u0447\u0438.`, U);
+    });
+    return err;
+  }
+  function togglePlayThroughInjury(playerId) {
+    let err = null;
+    store.update((state) => {
+      const U = state.userTeamId;
+      const p = state.players[playerId];
+      const t = state.teams[U];
+      if (!p || p.teamId !== U) return;
+      if (p.playingThroughInjury) {
+        p.playingThroughInjury = false;
+        t.lineup = sanitizeLineup(t.lineup, t.players, state.players, lineupConstraintsFor(state, U));
+        return;
+      }
+      if (!canPlayThroughInjury(p, state.phase)) {
+        err = `\u0412\u044B\u0445\u043E\u0434 \xAB\u043D\u0430 \u0443\u043A\u043E\u043B\u0430\u0445\xBB \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043F\u043B\u0435\u0439-\u043E\u0444\u0444 \u041A\u0443\u0431\u043A\u0430 \u0413\u0430\u0433\u0430\u0440\u0438\u043D\u0430 \u043F\u0440\u0438 \u043B\u0451\u0433\u043A\u043E\u0439 \u0442\u0440\u0430\u0432\u043C\u0435 (\u0434\u043E ${PLAY_THROUGH_MAX_DAYS} \u0434\u043D.)`;
+        return;
+      }
+      p.playingThroughInjury = true;
+      t.lineup = sanitizeLineup(t.lineup, t.players, state.players, lineupConstraintsFor(state, U));
+      addNews(
+        state,
+        "injury",
+        `\u041A\u0443\u0431\u043E\u043A \u0413\u0430\u0433\u0430\u0440\u0438\u043D\u0430: \u0432\u0440\u0430\u0447\u0438 \u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043B\u0438 ${p.name} \u043A \u0438\u0433\u0440\u0435 \xAB\u043D\u0430 \u0443\u043A\u043E\u043B\u0430\u0445\xBB (\u0448\u0442\u0440\u0430\u0444 \u22123 \u043A \u043D\u0430\u0432\u044B\u043A\u0430\u043C, \u043F\u043E\u0432\u044B\u0448\u0435\u043D\u043D\u044B\u0439 \u0440\u0438\u0441\u043A \u0440\u0435\u0446\u0438\u0434\u0438\u0432\u0430).`,
+        U
+      );
+    });
+    return err;
+  }
+  function upgradeClubFacility(key) {
+    let err = null;
+    store.update((state) => {
+      const U = state.userTeamId;
+      const t = state.teams[U];
+      const fac = ensureFacilities(t);
+      const cur = fac[key];
+      const cost = facilityUpgradeCost(cur);
+      if (cost === null) {
+        err = "\u042D\u0442\u043E\u0442 \u043E\u0442\u0434\u0435\u043B \u0443\u0436\u0435 \u043C\u043E\u0434\u0435\u0440\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u043D \u0434\u043E \u043C\u0430\u043A\u0441\u0438\u043C\u0430\u043B\u044C\u043D\u043E\u0433\u043E 5-\u0433\u043E \u0443\u0440\u043E\u0432\u043D\u044F";
+        return;
+      }
+      if (t.budget < cost) {
+        err = `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0441\u0440\u0435\u0434\u0441\u0442\u0432 \u0432 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 \u043A\u043B\u0443\u0431\u0430: \u043D\u0443\u0436\u043D\u043E ${formatMoney(cost)}, \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E ${formatMoney(t.budget)}`;
+        return;
+      }
+      t.budget -= cost;
+      fac[key] = cur + 1;
+      if (state.board) {
+        state.board.confidence = clamp(state.board.confidence + 2, 5, 100);
+      }
+      const meta = FACILITY_META.find((m) => m.key === key);
+      addNews(
+        state,
+        "milestone",
+        `\u041C\u043E\u0434\u0435\u0440\u043D\u0438\u0437\u0430\u0446\u0438\u044F \u043A\u043B\u0443\u0431\u0430: \xAB${meta?.title ?? key}\xBB \u043F\u043E\u0432\u044B\u0448\u0435\u043D \u0434\u043E \u0423\u0440. ${fac[key]} (\u2212${formatMoney(cost)}). ${meta ? meta.effectLabel(fac[key]) : ""}`,
+        U
+      );
+    });
+    return err;
+  }
   var setTimeout = (_fn, _ms) => 0;
   var clearTimeout = (_id) => {
   };
@@ -8262,8 +9270,8 @@ var HockeyCareerKernel = (() => {
   }
 
   // godot/runtime/career-kernel.ts
-  function apply(input, action, seed, now) {
-    const state = JSON.parse(input);
+  function apply(input, action, seed, now, rawArgs = "{}") {
+    const state = JSON.parse(input), args = JSON.parse(rawArgs);
     if (!state || typeof state !== "object" || !state.teams || !state.players || !Array.isArray(state.schedule)) throw new Error("Invalid career state");
     if (action === "day" && state.phase === "offseason") throw new Error("Season is over; complete the offseason first");
     if (action === "nextSeason" && state.phase !== "offseason") throw new Error("Not in offseason");
@@ -8279,11 +9287,111 @@ var HockeyCareerKernel = (() => {
       clearTradeCache();
       __godotSetNewsId(maxId + 1);
       store.set(state);
-      let userPlayed = false;
-      if (action === "day") userPlayed = simulateDay(true);
-      else store.update((s) => beginNewSeason(s));
+      let userPlayed = false, message;
+      const own = (id) => typeof id === "string" && state.players[id]?.teamId === state.userTeamId;
+      const playerId = () => {
+        if (!own(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043F\u0440\u0438\u043D\u0430\u0434\u043B\u0435\u0436\u0438\u0442 \u0432\u0430\u0448\u0435\u043C\u0443 \u043A\u043B\u0443\u0431\u0443");
+        return args.id;
+      };
+      switch (action) {
+        case "day":
+          userPlayed = simulateDay(true);
+          break;
+        case "nextSeason":
+          store.update((s) => beginNewSeason(s));
+          break;
+        case "autoLineup":
+          autoFillLineup();
+          message = "\u0417\u0432\u0435\u043D\u044C\u044F \u043F\u043E\u0434\u043E\u0431\u0440\u0430\u043D\u044B \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438.";
+          break;
+        case "swapGoalies":
+          swapStarterBackup();
+          message = "\u0412\u0440\u0430\u0442\u0430\u0440\u0438 \u043F\u043E\u043C\u0435\u043D\u044F\u043B\u0438\u0441\u044C \u043C\u0435\u0441\u0442\u0430\u043C\u0438.";
+          break;
+        case "role": {
+          const id = playerId();
+          if (![null, "C", "A"].includes(args.role) || state.players[id].position === "G") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u0430\u044F \u0440\u043E\u043B\u044C \u0438\u0433\u0440\u043E\u043A\u0430");
+          setTeamRole(id, args.role);
+          message = "\u0420\u043E\u043B\u044C \u0438\u0433\u0440\u043E\u043A\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0430.";
+          break;
+        }
+        case "tactics": {
+          if (!["balanced", "aggressive", "trap"].includes(args.forecheck) || !["balanced", "shoot", "cycle"].includes(args.style) || !["normal", "early", "never"].includes(args.pullGoalie)) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u0430\u044F \u0442\u0430\u043A\u0442\u0438\u043A\u0430");
+          setUserTactics({ forecheck: args.forecheck, style: args.style, pullGoalie: args.pullGoalie });
+          message = "\u0422\u0430\u043A\u0442\u0438\u043A\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0430.";
+          break;
+        }
+        case "focus": {
+          if (!["balanced", "attack", "defense", "special", "recovery", "chemistry", "skills"].includes(args.focus)) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u043F\u043B\u0430\u043D \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0438");
+          message = setUserTeamFocus(args.focus) ?? "\u041F\u043B\u0430\u043D \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0438 \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D.";
+          break;
+        }
+        case "training": {
+          const id = playerId(), p = state.players[id];
+          if (p.age > 23 || !["balanced", "sniper", "playmaker", "twoway", "intensive", "goalie_reflex", "goalie_pos"].includes(args.plan) || (p.position === "G" ? ["sniper", "playmaker", "twoway"].includes(args.plan) : ["goalie_reflex", "goalie_pos"].includes(args.plan))) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u043F\u043B\u0430\u043D \u0440\u0430\u0437\u0432\u0438\u0442\u0438\u044F");
+          setTrainingPlan(id, args.plan);
+          message = "\u041F\u043B\u0430\u043D \u0440\u0430\u0437\u0432\u0438\u0442\u0438\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0451\u043D.";
+          break;
+        }
+        case "trainingAuto":
+          autoAssignYouthPlans();
+          message = "\u041F\u043B\u0430\u043D\u044B \u043C\u043E\u043B\u043E\u0434\u044B\u0445 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u043F\u043E\u0434\u043E\u0431\u0440\u0430\u043D\u044B \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438.";
+          break;
+        case "farm":
+          message = sendToVhlOrWaivers(playerId()) ?? "\u0420\u0435\u0448\u0435\u043D\u0438\u0435 \u043F\u043E \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431\u0443 \u043F\u0440\u0438\u043D\u044F\u0442\u043E.";
+          break;
+        case "recall":
+          message = recallFromVhl(playerId()) ?? "\u0418\u0433\u0440\u043E\u043A \u0432\u044B\u0437\u0432\u0430\u043D \u0438\u0437 \u0444\u0430\u0440\u043C-\u043A\u043B\u0443\u0431\u0430.";
+          break;
+        case "ltir":
+          message = placePlayerInLtir(playerId()) ?? "\u0418\u0433\u0440\u043E\u043A \u043F\u0435\u0440\u0435\u0432\u0435\u0434\u0451\u043D \u0432 \u0414\u0421\u0411\u0422.";
+          break;
+        case "activate":
+          message = activatePlayerFromLtir(playerId()) ?? "\u0418\u0433\u0440\u043E\u043A \u0432\u044B\u0432\u0435\u0434\u0435\u043D \u0438\u0437 \u0414\u0421\u0411\u0422.";
+          break;
+        case "playHurt":
+          message = togglePlayThroughInjury(playerId()) ?? "\u0420\u0435\u0448\u0435\u043D\u0438\u0435 \u043E\u0431 \u0438\u0433\u0440\u0435 \u0441 \u0442\u0440\u0430\u0432\u043C\u043E\u0439 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u043E.";
+          break;
+        case "release":
+          message = releasePlayer(playerId()) ?? "\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0440\u0430\u0441\u0442\u043E\u0440\u0433\u043D\u0443\u0442.";
+          break;
+        case "qualify":
+          if (state.phase !== "offseason") throw new Error("\u041A\u0432\u0430\u043B\u0438\u0444\u0438\u0446\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0438\u0433\u0440\u043E\u043A\u0430 \u043C\u043E\u0436\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u0432 \u043C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u044C\u0435");
+          message = tenderQualifyingOffer(playerId()) ?? "\u041A\u0432\u0430\u043B\u0438\u0444\u0438\u043A\u0430\u0446\u0438\u043E\u043D\u043D\u043E\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043E.";
+          break;
+        case "contract": {
+          if (typeof args.id !== "string" || !state.players[args.id] || state.players[args.id].teamId && !own(args.id)) throw new Error("\u0418\u0433\u0440\u043E\u043A \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u043E\u0432");
+          if (!Number.isFinite(args.salary) || args.salary <= 0 || args.salary > 1e9 || !Number.isInteger(args.years) || args.years < 1 || args.years > 5) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043E\u043A\u043B\u0430\u0434 \u0438\u043B\u0438 \u0441\u0440\u043E\u043A");
+          const r = offerContract(args.id, args.salary, args.years, !!args.nmc, !!args.twoWay);
+          message = r.text + (r.counter ? ` \u041F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0438\u0433\u0440\u043E\u043A\u0430: ${Math.round(r.counter / 1e5) / 10} \u043C\u043B\u043D.` : "") + ` \u041F\u043E\u043F\u044B\u0442\u043E\u043A: ${r.left}.`;
+          break;
+        }
+        case "trade": {
+          if (typeof args.partner !== "string" || args.partner === state.userTeamId || !state.teams[args.partner] || !own(args.give) || state.players[args.get]?.teamId !== args.partner) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 \u043E\u0431\u043C\u0435\u043D\u0430");
+          const r = proposeTrade(args.partner, [args.give], [args.get], 0);
+          message = r.reason;
+          break;
+        }
+        case "draft": {
+          if (state.phase !== "offseason" || !state.offseason?.draft || state.offseason.draft.completed || !state.offseason.draft.prospects.some((p) => p.id === args.id)) throw new Error("\u042E\u043D\u0438\u043E\u0440 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0434\u043B\u044F \u0432\u044B\u0431\u043E\u0440\u0430");
+          const name = pickJuniorProspect(args.id);
+          message = name ? `\u0412\u044B\u0431\u0440\u0430\u043D \u0438\u0433\u0440\u043E\u043A: ${name}.` : "\u0412\u044B\u0431\u043E\u0440 \u043D\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043B\u0441\u044F.";
+          break;
+        }
+        case "draftAuto":
+          if (state.phase !== "offseason") throw new Error("\u0414\u0440\u0430\u0444\u0442 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u043C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u044C\u0435");
+          finishJuniorDraftAuto();
+          message = "\u041E\u0441\u0442\u0430\u0432\u0448\u0438\u0435\u0441\u044F \u0432\u044B\u0431\u043E\u0440\u044B \u0432\u044B\u043F\u043E\u043B\u043D\u0435\u043D\u044B \u0430\u0432\u0442\u043E\u043C\u0430\u0442\u0438\u0447\u0435\u0441\u043A\u0438.";
+          break;
+        case "upgrade":
+          if (!["medical", "academy", "arena", "scouting"].includes(args.key)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u044B\u0439 \u043E\u0442\u0434\u0435\u043B");
+          message = upgradeClubFacility(args.key) ?? "\u041E\u0442\u0434\u0435\u043B \u043C\u043E\u0434\u0435\u0440\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u043D.";
+          break;
+        default:
+          throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u043E\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u0435 \u043A\u0430\u0440\u044C\u0435\u0440\u044B");
+      }
       const result = store.get();
-      return JSON.stringify({ state: result, randomState: rng, userPlayed });
+      return JSON.stringify({ state: result, randomState: rng, userPlayed, ...message === void 0 ? {} : { message } });
     } finally {
       store.set(null);
       clearTradeCache();

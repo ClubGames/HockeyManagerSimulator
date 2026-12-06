@@ -178,12 +178,12 @@ public partial class LeagueScreen : Control
         try { var slot = _careers.Load(id); if (InspectText(slot.State.ToJsonString(), slot)) _saveStatus.Text = "Открыт отдельный слот Godot."; }
         catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось открыть слот: " + e.Message; RefreshCareers(); }
     }
-    private void RunCareerStep(CareerSaveRepository.Loaded slot, LegacyStandingsPreview view, string action)
+    private void RunCareerStep(CareerSaveRepository.Loaded slot, LegacyStandingsPreview view, string action, JsonObject args)
     {
         if (_careerBusy) return;
         string source = Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
         if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок симуляции не найден."); return; }
-        _careerBusy = true; view.SetCareerBusy(true, "Симуляция и сохранение… Это может занять время.");
+        _careerBusy = true; view.SetCareerBusy(true, "Выполнение и сохранение… Это может занять время.");
         var repository = _careers;
         _ = Task.Run(() =>
         {
@@ -192,7 +192,7 @@ public partial class LeagueScreen : Control
             {
                 _careerKernel ??= new CareerSimulationKernel(source);
                 var service = new CareerSimulationService(repository, _careerKernel);
-                step = service.Advance(slot.Id, slot.Revision, action, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                step = service.Advance(slot.Id, slot.Revision, action, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), args);
             }
             catch (Exception e) { _careerKernel = null; error = e.Message; }
             Callable.From(() =>
@@ -201,7 +201,9 @@ public partial class LeagueScreen : Control
                 _careerBusy = false;
                 if (!GodotObject.IsInstanceValid(view) || _saveView != view) return;
                 if (error != null) { view.SetCareerBusy(false, "Не удалось подтвердить результат. Откройте слот заново: " + error); return; }
+                string page = view.CurrentPage, player = view.SelectedPlayer;
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
+                _saveView?.RestoreCareerView(page, player, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."));
             }).CallDeferred();
         });
     }
@@ -296,7 +298,7 @@ public partial class LeagueScreen : Control
         _saveStatus.Text = "Сохранение открыто только для просмотра; импорт и продолжение пока недоступны.";
         _saveView = view; _scroll.Hide(); AddChild(view);
         view.Closed += CloseSaveView;
-        if (slot != null) view.CareerAction += action => RunCareerStep(slot, view, action);
+        if (slot != null) view.CareerAction += (action, args) => RunCareerStep(slot, view, action, args);
         return true;
     }
     private void OpenGeneratedSchedule()
@@ -511,7 +513,16 @@ public partial class LeagueScreen : Control
             if (saved.Revision != active.Revision + 1 || saved.State["day"]!.GetValue<int>() != day + 1 || games.Any(g => g!["played"]!.GetValue<bool>() != true || g["result"] == null))
                 throw new Exception("Simulated match day was not saved through the UI");
             if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Godot.Button) throw new Exception("Career did not reopen after simulation");
-            CloseSaveView(); OpenCareer(active.Id); if (_saveView == null) throw new Exception("Saved career did not reopen"); CloseSaveView();
+            _saveView!.SetPage("manage");
+            if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
+            auto.EmitSignal(Godot.Button.SignalName.Pressed);
+            var confirmation = management.GetChildren().OfType<ConfirmationDialog>().FirstOrDefault(d => d.DialogText.Contains("текущие звенья"));
+            if (confirmation == null) throw new Exception("Lineup confirmation missing"); confirmation.EmitSignal(ConfirmationDialog.SignalName.Confirmed);
+            if (!_careerBusy) throw new Exception("Management did not start work");
+            while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
+            var managed = _careers.Load(active.Id);
+            if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
+            CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
             GD.Print("Career UI match-day smoke passed");
         }
         finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); RefreshCareers(); }
