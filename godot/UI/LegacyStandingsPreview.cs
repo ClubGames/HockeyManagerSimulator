@@ -122,6 +122,14 @@ public partial class LegacyStandingsPreview : Control
     }
     public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
     internal bool LayoutIsVisible() => _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1;
+    internal void VerifyReference(JsonElement expected)
+    {
+        foreach (var (key, conference) in new (string, string?)[] { ("all", null), ("west", "Запад"), ("east", "Восток") })
+        {
+            var order = expected.GetProperty(key).EnumerateArray().Select(x => x.GetString()).ToArray();
+            if (!Ranked(conference).Select(t => t.Id).SequenceEqual(order)) throw new Exception("Standings UI ranking differs from original: " + key);
+        }
+    }
     internal void Smoke()
     {
         if (FindChild("Standings_all", true, false) is not Button button) throw new Exception("Standings controls missing");

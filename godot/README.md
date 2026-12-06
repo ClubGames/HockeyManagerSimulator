@@ -72,6 +72,7 @@ node godot/tests/standings/parity.mjs
 node godot/tests/legacy-save/parity.mjs
 node godot/tests/reference-assets.mjs
 node godot/tests/club-ratings-reference.mjs
+node godot/tests/standings-ui-reference.mjs
 ```
 
 При необходимости путь к `dotnet` задаётся переменной `DOTNET`. Тестовый проект

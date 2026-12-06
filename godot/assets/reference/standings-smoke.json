@@ -1,0 +1,599 @@
+{
+  "format": "khl-gm-save",
+  "state": {
+    "userTeamId": "vyuga",
+    "league": {
+      "season": "2026/27"
+    },
+    "players": {},
+    "schedule": [],
+    "teamOrder": [
+      "vyuga",
+      "ledokoly",
+      "sapsany",
+      "polyarniki",
+      "varyagi",
+      "mayak",
+      "groza",
+      "shturm",
+      "tury",
+      "komety",
+      "sekira",
+      "shchuki",
+      "berkuty",
+      "samotsvety",
+      "liteyshchiki",
+      "rosomakhi",
+      "vulkan",
+      "gorizont",
+      "shatuny",
+      "kedry",
+      "purga",
+      "nerpy",
+      "tsunami",
+      "soboli"
+    ],
+    "teams": {
+      "vyuga": {
+        "id": "vyuga",
+        "name": "Вьюга",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 8,
+          "otw": 0,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 50,
+          "ga": 45,
+          "points": 20,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "ledokoly": {
+        "id": "ledokoly",
+        "name": "Ледоколы",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 9,
+          "otw": 1,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 51,
+          "ga": 46,
+          "points": 22,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "sapsany": {
+        "id": "sapsany",
+        "name": "Сапсаны",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 10,
+          "otw": 2,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 52,
+          "ga": 47,
+          "points": 24,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "polyarniki": {
+        "id": "polyarniki",
+        "name": "Полярники",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 11,
+          "otw": 0,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 53,
+          "ga": 48,
+          "points": 26,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "varyagi": {
+        "id": "varyagi",
+        "name": "Варяги",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 12,
+          "otw": 1,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 54,
+          "ga": 45,
+          "points": 28,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "mayak": {
+        "id": "mayak",
+        "name": "Маяк",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 8,
+          "otw": 2,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 55,
+          "ga": 46,
+          "points": 20,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "groza": {
+        "id": "groza",
+        "name": "Гроза",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 9,
+          "otw": 0,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 56,
+          "ga": 47,
+          "points": 22,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "shturm": {
+        "id": "shturm",
+        "name": "Штурм",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 10,
+          "otw": 1,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 50,
+          "ga": 48,
+          "points": 24,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "tury": {
+        "id": "tury",
+        "name": "Туры",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 11,
+          "otw": 2,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 51,
+          "ga": 45,
+          "points": 26,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "komety": {
+        "id": "komety",
+        "name": "Кометы",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 12,
+          "otw": 0,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 52,
+          "ga": 46,
+          "points": 28,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "sekira": {
+        "id": "sekira",
+        "name": "Секира",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 8,
+          "otw": 1,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 53,
+          "ga": 47,
+          "points": 20,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "shchuki": {
+        "id": "shchuki",
+        "name": "Щуки",
+        "conference": "Запад",
+        "record": {
+          "gp": 20,
+          "w": 9,
+          "otw": 2,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 54,
+          "ga": 48,
+          "points": 22,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "berkuty": {
+        "id": "berkuty",
+        "name": "Беркуты",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 10,
+          "otw": 0,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 55,
+          "ga": 45,
+          "points": 24,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "samotsvety": {
+        "id": "samotsvety",
+        "name": "Самоцветы",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 11,
+          "otw": 1,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 56,
+          "ga": 46,
+          "points": 26,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "liteyshchiki": {
+        "id": "liteyshchiki",
+        "name": "Литейщики",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 12,
+          "otw": 2,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 50,
+          "ga": 47,
+          "points": 28,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "rosomakhi": {
+        "id": "rosomakhi",
+        "name": "Росомахи",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 8,
+          "otw": 0,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 51,
+          "ga": 48,
+          "points": 20,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "vulkan": {
+        "id": "vulkan",
+        "name": "Вулкан",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 9,
+          "otw": 1,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 52,
+          "ga": 45,
+          "points": 22,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "gorizont": {
+        "id": "gorizont",
+        "name": "Горизонт",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 10,
+          "otw": 2,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 53,
+          "ga": 46,
+          "points": 24,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "shatuny": {
+        "id": "shatuny",
+        "name": "Шатуны",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 11,
+          "otw": 0,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 54,
+          "ga": 47,
+          "points": 26,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "kedry": {
+        "id": "kedry",
+        "name": "Кедры",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 12,
+          "otw": 1,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 55,
+          "ga": 48,
+          "points": 28,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "purga": {
+        "id": "purga",
+        "name": "Пурга",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 8,
+          "otw": 2,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 56,
+          "ga": 45,
+          "points": 20,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "nerpy": {
+        "id": "nerpy",
+        "name": "Нерпы",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 9,
+          "otw": 0,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 50,
+          "ga": 46,
+          "points": 22,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "tsunami": {
+        "id": "tsunami",
+        "name": "Цунами",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 10,
+          "otw": 1,
+          "sow": 0,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 51,
+          "ga": 47,
+          "points": 24,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      },
+      "soboli": {
+        "id": "soboli",
+        "name": "Соболи",
+        "conference": "Восток",
+        "record": {
+          "gp": 20,
+          "w": 11,
+          "otw": 2,
+          "sow": 1,
+          "l": 4,
+          "otl": 2,
+          "sol": 1,
+          "gf": 52,
+          "ga": 48,
+          "points": 26,
+          "last": [
+            "В",
+            "П"
+          ]
+        }
+      }
+    }
+  },
+  "expected": {
+    "all": [
+      "liteyshchiki",
+      "varyagi",
+      "kedry",
+      "komety",
+      "tury",
+      "soboli",
+      "samotsvety",
+      "shatuny",
+      "polyarniki",
+      "gorizont",
+      "sapsany",
+      "tsunami",
+      "shturm",
+      "berkuty",
+      "shchuki",
+      "vulkan",
+      "ledokoly",
+      "groza",
+      "nerpy",
+      "purga",
+      "mayak",
+      "sekira",
+      "vyuga",
+      "rosomakhi"
+    ],
+    "west": [
+      "varyagi",
+      "komety",
+      "tury",
+      "polyarniki",
+      "sapsany",
+      "shturm",
+      "shchuki",
+      "ledokoly",
+      "groza",
+      "mayak",
+      "sekira",
+      "vyuga"
+    ],
+    "east": [
+      "liteyshchiki",
+      "kedry",
+      "soboli",
+      "samotsvety",
+      "shatuny",
+      "gorizont",
+      "tsunami",
+      "berkuty",
+      "vulkan",
+      "nerpy",
+      "purga",
+      "rosomakhi"
+    ]
+  }
+}

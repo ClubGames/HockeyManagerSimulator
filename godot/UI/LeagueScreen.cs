@@ -317,6 +317,10 @@ public partial class LeagueScreen : Control
             if (!InspectText(SmokeSave) || _saveView == null || _scroll.Visible) throw new Exception("Read-only save view failed");
             _saveView.Smoke(); CloseSaveView();
             if (_saveView != null || !_scroll.Visible) throw new Exception("Save view back navigation failed");
+            string fixture = Godot.FileAccess.GetFileAsString("res://assets/reference/standings-smoke.json");
+            using var expectedStandings = JsonDocument.Parse(fixture);
+            if (!InspectText(fixture) || _saveView == null) throw new Exception("Standings reference fixture failed to open");
+            _saveView.VerifyReference(expectedStandings.RootElement.GetProperty("expected")); CloseSaveView();
         }
         else
         {
