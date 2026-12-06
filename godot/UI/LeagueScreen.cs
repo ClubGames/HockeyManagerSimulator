@@ -118,13 +118,13 @@ public partial class LeagueScreen : Control
         conf.ItemSelected += i => { _conference = i == 1 ? "Запад" : i == 2 ? "Восток" : ""; RefreshGrid(); }; tools.AddChild(conf);
         var sort = new OptionButton { Name = "Sort" }; foreach (var text in new[] { "По конференциям", "По силе", "А–Я", "По бюджету" }) sort.AddItem(text);
         sort.ItemSelected += i => { _sort = new[] { "conf", "strength", "name", "budget" }[(int)i]; RefreshGrid(); }; tools.AddChild(sort);
-        var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
-        _details = PanelBox(content, "Клуб");
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
         _createCareer = Button("Создать заготовку"); _createCareer.Name = "StartCareer"; _createCareer.Disabled = true; content.AddChild(_createCareer);
         _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
+        var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
+        _details = PanelBox(content, "Клуб");
         RefreshGrid(); RefreshSelection();
     }
     private const string SmokeSave = """
@@ -346,7 +346,7 @@ public partial class LeagueScreen : Control
             var city = Label(team.City, 10, Muted); city.ClipText = true; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
             var strength = Label(team.Strength.ToString(), 11, Muted); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; row.AddChild(strength);
             tile.CustomMinimumSize = new Vector2(0, 50);
-            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
+            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); if (_kind == ScreenKind.Career && _createCareer != null) _scroll.EnsureControlVisible(_createCareer); };
             _grid.AddChild(tile);
         }
     }
