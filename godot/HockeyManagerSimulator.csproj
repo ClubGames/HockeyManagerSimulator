@@ -4,6 +4,7 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup><PackageReference Include="Jint" Version="4.18.2" /></ItemGroup>
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>
