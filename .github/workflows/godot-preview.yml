@@ -82,15 +82,11 @@ jobs:
       - name: Export and inspect Android preview
         if: matrix.platform == 'android'
         run: |
-          set -o pipefail
-          trap 'echo "::error::Android export/inspection failed. $(tail -c 6000 "$RUNNER_TEMP/android.log" | tr "\n" "|")"' ERR
-          "$GODOT" --verbose --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk" 2>&1 | tee "$RUNNER_TEMP/android.log"
+          "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk"
           test -s HockeyManagerGodotPreview-Android-arm64.apk
           unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
-          echo "::notice::APK dotnet files: $(grep -Ei 'HockeyManagerSimulator|hostfxr|coreclr|dotnet|\.pck' "$RUNNER_TEMP/apk-files.txt" | head -30 | tr '\n' '|')"
-          echo "::notice::APK native libraries: $(grep 'lib/arm64-v8a/' "$RUNNER_TEMP/apk-files.txt" | head -100 | tr '\n' '|')"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
-          grep -q 'libhostfxr.so' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose HockeyManagerGodotPreview-Android-arm64.apk
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk | grep "package: name='com.clubgames.hockeymanager.godotpreview'"
       - uses: actions/upload-artifact@v4
@@ -154,9 +150,7 @@ jobs:
           test -s HockeyManagerGodotPreview-Windows.zip
           test -s HockeyManagerGodotPreview-Android-arm64.apk
           unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
-          echo "::notice::APK dotnet files: $(grep -Ei 'HockeyManagerSimulator|hostfxr|coreclr|dotnet|\.pck' "$RUNNER_TEMP/apk-files.txt" | head -30 | tr '\n' '|')"
-          echo "::notice::APK native libraries: $(grep 'lib/arm64-v8a/' "$RUNNER_TEMP/apk-files.txt" | head -100 | tr '\n' '|')"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
-          grep -q 'libhostfxr.so' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
           sha256sum HockeyManagerGodotPreview-* > SHA256SUMS.txt
           gh release create "$TAG" --target "$TARGET" --prerelease --title "Godot preview $TAG" --notes 'Experimental, incomplete Godot migration: menu and read-only settings preview only, not a playable game. Windows ZIP must be extracted. Android arm64 APK uses a distinct package ID and a temporary debug signing key; a future build signed with another key cannot update it in place. No device testing or visual parity is claimed. The original app release is unchanged.' HockeyManagerGodotPreview-Windows.zip HockeyManagerGodotPreview-Android-arm64.apk SHA256SUMS.txt
