@@ -82,7 +82,9 @@ jobs:
       - name: Export and inspect Android preview
         if: matrix.platform == 'android'
         run: |
-          "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk"
+          set -o pipefail
+          trap 'echo "::error::Android export/inspection failed. $(tail -c 6000 "$RUNNER_TEMP/android.log" | tr "\n" "|")"' ERR
+          "$GODOT" --verbose --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk" 2>&1 | tee "$RUNNER_TEMP/android.log"
           test -s HockeyManagerGodotPreview-Android-arm64.apk
           unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
@@ -99,6 +101,7 @@ jobs:
   windows-smoke:
     name: Run exported Windows build
     needs: export
+    if: always()
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@v4
