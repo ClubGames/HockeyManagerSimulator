@@ -188,7 +188,7 @@ public partial class LeagueScreen : Control
         if (!_uniforms.TryGetValue(team.Id, out var kits) || kits.Count == 0) { body.AddChild(Label("Форма недоступна", 12, Accent)); return; }
         string selected = home ? _homeKit : _awayKit;
         int index = kits.FindIndex(k => k.Id == selected); if (index < 0) index = 0;
-        var choice = new OptionButton { Name = home ? "HomeUniform" : "AwayUniform", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var choice = new OptionButton { Name = home ? "HomeUniform" : "AwayUniform", SizeFlagsHorizontal = SizeFlags.ExpandFill, FitToLongestItem = false, ClipText = true };
         foreach (var kit in kits) choice.AddItem(kit.Name);
         choice.Select(index); body.AddChild(choice);
         var preview = new UniformPreview(kits[index]); body.AddChild(preview);
