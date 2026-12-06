@@ -1,0 +1,8 @@
+; Godot 4 .NET project. This is a migration workspace, not a playable build yet.
+config_version=5
+
+[application]
+config/name="Hockey Manager Simulator (migration)"
+
+[dotnet]
+project/assembly_name="HockeyManagerSimulator"

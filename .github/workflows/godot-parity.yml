@@ -1,0 +1,24 @@
+name: Godot migration parity
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  geometry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci --no-audit --no-fund
+      - run: node --experimental-strip-types godot/tests/geometry-parity.mjs
+      - run: node --experimental-strip-types godot/tests/penalties/parity.mjs
+      - run: node --experimental-strip-types godot/tests/ratings/parity.mjs
+      - run: node godot/tests/contracts/parity.mjs
+      - name: Build Godot C# project
+        run: dotnet build godot/HockeyManagerSimulator.csproj
