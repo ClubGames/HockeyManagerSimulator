@@ -591,6 +591,7 @@ public partial class LeagueScreen : Control
             contractPlayer.Select(1);string targetId=contractPlayer.GetItemMetadata(1).AsString();contractSalary.Value=42.5;
             if(_saveView.FindChild("ContractBonusKind",true,false) is not OptionButton bonusKind||_saveView.FindChild("ContractBonusAmount",true,false) is not SpinBox bonusAmount||_saveView.FindChild("ContractBonusAdd",true,false) is not Godot.Button bonusAdd)throw new Exception("Multi-bonus form missing");
             bonusKind.Select(1);bonusAmount.Value=1;bonusAdd.EmitSignal(Godot.Button.SignalName.Pressed);bonusKind.Select(2);bonusAmount.Value=2;bonusAdd.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(_saveView.FindChild("CoachBonus_playoffs",true,false) is not SpinBox coachBonus)throw new Exception("Coach bonus form missing");coachBonus.Value=3;
 
             auto.EmitSignal(Godot.Button.SignalName.Pressed);
             var confirmation = management.GetChildren().OfType<ConfirmationDialog>().FirstOrDefault(d => d.DialogText.Contains("текущие звенья"));
@@ -600,7 +601,7 @@ public partial class LeagueScreen : Control
             var managed = _careers.Load(active.Id);
             if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
             var restoredForm=_saveView.ManagementForm;
-            if(restoredForm==null || restoredForm.Bonuses.Length!=2 || restoredForm.Target!=targetId || Math.Abs(restoredForm.Salary-42.5)>0.0001)throw new Exception($"Contract form was lost after a decision: target {restoredForm?.Target} expected {targetId}, salary {restoredForm?.Salary}");
+            if(restoredForm==null || restoredForm.Bonuses.Length!=2 || restoredForm.CoachBonuses.Length!=5 || Math.Abs(restoredForm.CoachBonuses[0]-3)>0.0001 || restoredForm.Target!=targetId || Math.Abs(restoredForm.Salary-42.5)>0.0001)throw new Exception($"Contract form was lost after a decision: target {restoredForm?.Target} expected {targetId}, salary {restoredForm?.Salary}");
             CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
             // Test a decision and manual lineup through the real controls and disk service.
             managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();

@@ -10443,7 +10443,9 @@ var HockeyCareerKernel = (() => {
           break;
         case "coachOffer": {
           if (!(state.coachMarket ?? []).some((c) => c.id === args.id) || !["head", "assistant"].includes(args.role) || !Number.isFinite(args.salary) || args.salary < 0 || args.salary > 1e9 || !Number.isInteger(args.years) || args.years < 1 || args.years > 3) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0443\u0441\u043B\u043E\u0432\u0438\u044F \u0442\u0440\u0435\u043D\u0435\u0440\u0430");
-          const r = offerCoachContract(args.id, args.role, { salary: args.salary, years: args.years, signingBonus: 0, bonuses: [] });
+          const signing = args.signing ?? 0, bonuses = args.bonuses ?? [];
+          if (!Number.isFinite(signing) || signing < 0 || signing > 1e9 || !Array.isArray(bonuses) || bonuses.length > 5 || new Set(bonuses.map((b) => b?.kind)).size !== bonuses.length || bonuses.some((b) => !b || !["playoffs", "round2", "confFinal", "final", "cup"].includes(b.kind) || b.target !== 0 || !Number.isFinite(b.amount) || b.amount <= 0 || b.amount > 1e9)) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0431\u043E\u043D\u0443\u0441\u044B \u0442\u0440\u0435\u043D\u0435\u0440\u0430");
+          const r = offerCoachContract(args.id, args.role, { salary: args.salary, years: args.years, signingBonus: signing, bonuses });
           message = r.text + ` \u041F\u043E\u043F\u044B\u0442\u043E\u043A: ${r.left}.`;
           break;
         }

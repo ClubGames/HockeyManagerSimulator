@@ -43,6 +43,7 @@ try{
   ['scout',{kind:'player',target:rival.players[0]},a=>game.assignUserScout(a.kind,a.target)??'Задание скауту выдано.'],
   ['scoutCancel',{kind:'player',target:rival.players[0]},a=>{game.cancelUserScout(a.kind,a.target);return 'Задание скаута отменено.'}],
   ['coachOffer',{id:state.coachMarket[0].id,role:'head',salary:20000000,years:2},a=>{const r=game.offerCoachContract(a.id,a.role,{salary:a.salary,years:a.years,signingBonus:0,bonuses:[]});return r.text+` Попыток: ${r.left}.`}],
+  ['coachOffer',{id:state.coachMarket[0].id,role:'head',salary:40000000,years:2,signing:2000000,bonuses:[{kind:'playoffs',target:0,amount:1000000},{kind:'cup',target:0,amount:2000000}]},a=>{const r=game.offerCoachContract(a.id,a.role,{salary:a.salary,years:a.years,signingBonus:a.signing,bonuses:a.bonuses});return r.text+` Попыток: ${r.left}.`}],
   ['coachFire',{role:'assistant'},a=>game.fireUserCoach(a.role)??'Тренер уволен.'],
   ['specialAuto',{kind:'all'},()=>{const s=game.store.get(),L=edit.cloneLineup(s.teams[s.userTeamId].lineup);edit.autoSpecialTeams(L,s.players);game.setUserLineup(L);return 'Спецбригады подобраны автоматически.'}],
   ['lineupSlot',{slot:'F',row:0,col:0,id:state.teams[state.userTeamId].lineup.F[1][0]},a=>{const s=game.store.get(),before=s.teams[s.userTeamId].lineup,L=edit.cloneLineup(before),cur=L.F[0][0];for(const group of [L.F,L.D])for(const line of group)for(let i=0;i<line.length;i++)if(line[i]===a.id)line[i]=cur;for(const k of ['starterG','backupG','u20F','u20D'])if(L[k]===a.id)L[k]=cur;L.F[0][0]=a.id;edit.dedupeLineup(L,before);game.setUserLineup(L);return 'Звенья обновлены.'}],
@@ -128,6 +129,8 @@ try{
  for(const [input,action,args] of [
   [state,'qualify',{id:youth.id}], [expiringInput,'qualify',{id:expiringInput.teams[expiringInput.userTeamId].players.find(id=>id!==eid)}],
   [expiringInput,'letGo',{id:rival.players[0]}], [state,'buyRights',{id:fa.id}], [hallInput,'hallJersey',{id:'missing'}],
+  [state,'coachOffer',{id:state.coachMarket[0].id,role:'head',salary:30000000,years:2,signing:-1}],
+  [state,'coachOffer',{id:state.coachMarket[0].id,role:'head',salary:30000000,years:2,bonuses:[{kind:'goals',target:1,amount:1000000}]}],
   [state,'tradeWants',{positions:['C','C'],minOvr:0,maxAge:40,maxSalary:0}], [state,'tradeWants',{positions:[],minOvr:0,maxAge:40,maxSalary:-1}],
  ])cases.push({input,action,args,seed:1729,now:1700000000000,invalid:true});
  for(const args of [
@@ -213,7 +216,7 @@ try{
  }
  console.log(`Coached match: ${matchSteps.length} independently replayed blocks, tactics, timeout, goalie change and final day.`);
  const context=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/career-kernel.js','utf8'),context);
- for(const c of cases.filter(c=>c.action==='coachMatch'||c.persistAction)){
+ for(const c of cases.filter(c=>c.action==='coachMatch'||c.persistAction||((c.action==='coachOffer'||c.action==='contract')&&!c.invalid))){
   const got=JSON.parse(context.HockeyCareerKernel.apply(JSON.stringify(c.input),c.action,c.seed,c.now,JSON.stringify(c.args)));
   assert.deepStrictEqual(got,JSON.parse(JSON.stringify(c.expected)),'Career action differs from original');
  }

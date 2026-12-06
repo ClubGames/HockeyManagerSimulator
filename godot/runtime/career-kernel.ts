@@ -113,7 +113,9 @@ export function apply(input: string, action: string, seed: number, now: number, 
       case 'pitch': if(typeof args.id!=='string'||!state.players[args.id]||(state.players[args.id].teamId&&!own(args.id))||!['role','ambition','coach','development','relocation'].includes(args.pitch))throw new Error('Недопустимые переговоры');message=pitchToPlayer(args.id,args.pitch).text;break;
       case 'coachOffer': {
         if(!(state.coachMarket??[]).some((c: {id:string})=>c.id===args.id)||!['head','assistant'].includes(args.role)||!Number.isFinite(args.salary)||args.salary<0||args.salary>1e9||!Number.isInteger(args.years)||args.years<1||args.years>3)throw new Error('Недопустимые условия тренера');
-        const r=offerCoachContract(args.id,args.role,{salary:args.salary,years:args.years,signingBonus:0,bonuses:[]});message=r.text+` Попыток: ${r.left}.`;break;
+        const signing=args.signing??0,bonuses=args.bonuses??[];
+        if(!Number.isFinite(signing)||signing<0||signing>1e9||!Array.isArray(bonuses)||bonuses.length>5||new Set(bonuses.map((b: any)=>b?.kind)).size!==bonuses.length||bonuses.some((b: any)=>!b||!['playoffs','round2','confFinal','final','cup'].includes(b.kind)||b.target!==0||!Number.isFinite(b.amount)||b.amount<=0||b.amount>1e9))throw new Error('Недопустимые бонусы тренера');
+        const r=offerCoachContract(args.id,args.role,{salary:args.salary,years:args.years,signingBonus:signing,bonuses});message=r.text+` Попыток: ${r.left}.`;break;
       }
       case 'coachPitch': if(!(state.coachMarket??[]).some((c: {id:string})=>c.id===args.id)||!['ambition','authority','project','staff'].includes(args.pitch)||!Number.isInteger(args.years)||args.years<1||args.years>3)throw new Error('Недопустимые переговоры с тренером');message=pitchToCoach(args.id,args.pitch,args.years).text;break;
       case 'coachFire': if(!['head','assistant'].includes(args.role))throw new Error('Неизвестная должность');message=fireUserCoach(args.role) ?? 'Тренер уволен.';break;

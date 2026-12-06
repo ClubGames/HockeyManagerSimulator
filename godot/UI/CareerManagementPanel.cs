@@ -13,7 +13,10 @@ namespace HockeyManagerSimulator.UI;
 public partial class CareerManagementPanel : VBoxContainer
 {
     private readonly JsonElement _state;
-    private OptionButton _own = null!, _target = null!;
+    private OptionButton _own = null!, _target = null!, _coach = null!, _coachRole = null!;
+    private SpinBox _coachSalary=null!, _coachYears=null!, _coachSigning=null!;
+    private readonly List<SpinBox> _coachBonusAmounts=new();
+    private static readonly (string Name,string Key)[] CoachBonusKinds={ ("Выход в плей-офф","playoffs"),("Второй раунд","round2"),("Финал конференции","confFinal"),("Финал Кубка","final"),("Кубок","cup") };
     private Label _status = null!;
     private LineEdit _contractSearch = null!;
     internal Control? ContractControl => _target;
@@ -26,9 +29,9 @@ public partial class CareerManagementPanel : VBoxContainer
     private Label _bonusSummary=null!;
     private void ShowBonuses() { if(_bonusSummary!=null)_bonusSummary.Text=_bonuses.Count==0?"Бонусы не добавлены.":"Добавлено: "+string.Join(" · ",_bonuses.Select(b=>$"{BonusLabel(b.Kind)}: цель {b.Target}, {b.Amount:0.##} млн"))+ $"\nВсего {_bonuses.Sum(b=>b.Amount):0.##} млн; максимум 50% оклада."; }
     private static string BonusLabel(string kind)=>kind switch {"goals"=>"голы","points"=>"очки","games"=>"матчи","wins"=>"победы","svpct"=>"% отражённых","shutouts"=>"сухие матчи","playoffs"=>"плей-офф","round2"=>"второй раунд","confFinal"=>"финал конференции","final"=>"финал","cup"=>"кубок",_=>kind};
-    internal sealed record Form(string Target, double Salary, double Years, bool Nmc, bool TwoWay, double Signing, int Bonus, double BonusTarget, double BonusAmount,Bonus[] Bonuses);
-    internal Form Capture() => new(Selected(_target),_salary.Value,_years.Value,_nmc.ButtonPressed,_twoWay.ButtonPressed,_signing.Value,_bonus.Selected,_bonusTarget.Value,_bonusAmount.Value,_bonuses.ToArray());
-    internal void RestoreForm(Form? f) { if(f==null)return;Restore(_target,f.Target);if(_target.Selected>=0)_target.EmitSignal(OptionButton.SignalName.ItemSelected,(long)_target.Selected);_salary.Value=f.Salary;_years.Value=f.Years;_nmc.ButtonPressed=f.Nmc;_twoWay.ButtonPressed=f.TwoWay;_signing.Value=f.Signing;if(f.Bonus>=0&&f.Bonus<_bonus.ItemCount)_bonus.Select(f.Bonus);_bonusTarget.Value=f.BonusTarget;_bonusAmount.Value=f.BonusAmount;_bonuses.Clear();_bonuses.AddRange(f.Bonuses);ShowBonuses(); }
+    internal sealed record Form(string Target, double Salary, double Years, bool Nmc, bool TwoWay, double Signing, int Bonus, double BonusTarget, double BonusAmount,Bonus[] Bonuses,string CoachId,string CoachRole,double CoachSalary,double CoachYears,double CoachSigning,double[] CoachBonuses);
+    internal Form Capture() => new(Selected(_target),_salary.Value,_years.Value,_nmc.ButtonPressed,_twoWay.ButtonPressed,_signing.Value,_bonus.Selected,_bonusTarget.Value,_bonusAmount.Value,_bonuses.ToArray(),Selected(_coach),Selected(_coachRole),_coachSalary.Value,_coachYears.Value,_coachSigning.Value,_coachBonusAmounts.Select(x=>x.Value).ToArray());
+    internal void RestoreForm(Form? f) { if(f==null)return;Restore(_target,f.Target);if(_target.Selected>=0)_target.EmitSignal(OptionButton.SignalName.ItemSelected,(long)_target.Selected);_salary.Value=f.Salary;_years.Value=f.Years;_nmc.ButtonPressed=f.Nmc;_twoWay.ButtonPressed=f.TwoWay;_signing.Value=f.Signing;if(f.Bonus>=0&&f.Bonus<_bonus.ItemCount)_bonus.Select(f.Bonus);_bonusTarget.Value=f.BonusTarget;_bonusAmount.Value=f.BonusAmount;_bonuses.Clear();_bonuses.AddRange(f.Bonuses);ShowBonuses();Restore(_coach,f.CoachId);Restore(_coachRole,f.CoachRole);_coachSalary.Value=f.CoachSalary;_coachYears.Value=f.CoachYears;_coachSigning.Value=f.CoachSigning;for(int i=0;i<Math.Min(_coachBonusAmounts.Count,f.CoachBonuses.Length);i++)_coachBonusAmounts[i].Value=f.CoachBonuses[i]; }
     public event Action<string, JsonObject>? ActionRequested;
     public string SelectedPlayer => Selected(_own);
     private static JsonElement Get(JsonElement obj, string key) => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) ? v : default;
@@ -147,11 +150,14 @@ public partial class CareerManagementPanel : VBoxContainer
 
         var staff=PanelBox(this,"Тренеры и раздевалка");
         var coaches=Get(team,"coaches");if(coaches.ValueKind==JsonValueKind.Array)foreach(var c in coaches.EnumerateArray())staff.AddChild(Label($"{(Str(c,"role")=="head"?"Главный":"Ассистент")}: {Str(c,"name")}",12,Ice));
-        var coach=Picker(staff,"Свободный тренер");var market=Get(_state,"coachMarket");if(market.ValueKind==JsonValueKind.Array)foreach(var c in market.EnumerateArray())Add(coach,Str(c,"name"),Str(c,"id"));
-        var coachRole=Picker(staff,"Должность");Add(coachRole,"Главный тренер","head");Add(coachRole,"Ассистент","assistant");
-        staff.AddChild(Label("Оклад тренера, млн за сезон",12,Muted));var coachSalary=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,Value=10,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSalary);
-        staff.AddChild(Label("Срок, лет",12,Muted));var coachYears=new SpinBox{MinValue=1,MaxValue=3,Step=1,Value=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachYears);
-        AddAction(staff,"Предложить тренеру контракт",()=>Send("coachOffer",new JsonObject{["id"]=Selected(coach),["role"]=Selected(coachRole),["salary"]=coachSalary.Value*1000000,["years"]=(int)coachYears.Value}),"Отправить предложение? При согласии тренер будет назначен, а прежнему может потребоваться компенсация.");
+        var coach=_coach=Picker(staff,"Свободный тренер");var market=Get(_state,"coachMarket");if(market.ValueKind==JsonValueKind.Array)foreach(var c in market.EnumerateArray())Add(coach,Str(c,"name"),Str(c,"id"));
+        var coachRole=_coachRole=Picker(staff,"Должность");Add(coachRole,"Главный тренер","head");Add(coachRole,"Ассистент","assistant");
+        staff.AddChild(Label("Оклад тренера, млн за сезон",12,Muted));var coachSalary=_coachSalary=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,Value=10,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSalary);
+        staff.AddChild(Label("Срок, лет",12,Muted));var coachYears=_coachYears=new SpinBox{MinValue=1,MaxValue=3,Step=1,Value=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachYears);
+        staff.AddChild(Label("Подъёмные тренера, млн",12,Muted));var coachSigning=_coachSigning=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSigning);
+        staff.AddChild(Label("Бонусы за достижения команды, млн (0 — не включать). Сумма бонусов и подъёмные ограничены 50% оклада каждый.",12,Muted));
+        foreach(var (name,key) in CoachBonusKinds){staff.AddChild(Label(name,12,Muted));var amount=new SpinBox{Name="CoachBonus_"+key,MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(amount);_coachBonusAmounts.Add(amount);}
+        AddAction(staff,"Предложить тренеру контракт",()=>{var bonuses=new JsonArray();for(int i=0;i<CoachBonusKinds.Length;i++)if(_coachBonusAmounts[i].Value>0)bonuses.Add(new JsonObject{["kind"]=CoachBonusKinds[i].Key,["target"]=0,["amount"]=_coachBonusAmounts[i].Value*1000000});Send("coachOffer",new JsonObject{["id"]=Selected(coach),["role"]=Selected(coachRole),["salary"]=coachSalary.Value*1000000,["years"]=(int)coachYears.Value,["signing"]=coachSigning.Value*1000000,["bonuses"]=bonuses});},"Отправить предложение? При согласии тренер будет назначен, а прежнему может потребоваться компенсация.");
         var coachPitch=Picker(staff,"Аргумент в переговорах");foreach(var (name,key) in new[]{("Цели клуба","ambition"),("Гарантия полномочий","authority"),("Долгосрочный проект","project"),("Бюджет на штаб · 3 млн","staff")})Add(coachPitch,name,key);
         AddAction(staff,"Обсудить с тренером",()=>Send("coachPitch",new JsonObject{["id"]=Selected(coach),["pitch"]=Selected(coachPitch),["years"]=(int)coachYears.Value}),"Гарантия полномочий увеличит стоимость увольнения; бюджет на штаб стоит 3 млн. Применить выбранный аргумент?");
         AddAction(staff,"Уволить тренера на должности",()=>Send("coachFire",new JsonObject{["role"]=Selected(coachRole)}),"Уволить тренера? Компенсация рассчитывается по контракту.");
