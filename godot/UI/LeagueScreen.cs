@@ -144,21 +144,26 @@ public partial class LeagueScreen : Control
             var texts = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; heading.AddChild(texts);
             texts.AddChild(Label(_mine.Name.ToUpperInvariant(), 21, Text, true)); texts.AddChild(Label($"{_mine.City} · {_mine.Conference} · {_mine.Division}", 12, Muted));
             texts.AddChild(Label($"Сила {_mine.Strength} · бюджет {_mine.Budget / 1_000_000:N0} млн ₽ · игроков {_mine.Players.Count}", 12, Ice));
-            _details.AddChild(Label("СОСТАВ · ЛИДЕРЫ", 15, Text, true));
             int rank = 1 + _teams.Count(t => t.Id != _mine.Id && t.Strength > _mine.Strength);
             _details.AddChild(Label($"СИЛА СОСТАВА · №{rank} В ЛИГЕ", 15, Text, true));
             foreach (var group in new[] { ("Атака", new[] { "Ц", "ЛК", "ПК" }, 9), ("Оборона", new[] { "ЛЗ", "ПЗ", "З" }, 6), ("Вратарь", new[] { "В", "G" }, 1) })
             {
-                var ratings = _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderByDescending(p => p.Overall).Take(group.Item3).ToArray();
+                var ratings = _mine.Players.Where(p => !p.InFarm && group.Item2.Contains(p.Position)).OrderByDescending(p => p.Overall).Take(group.Item3).ToArray();
                 int score = ratings.Length == 0 ? 0 : (int)Math.Floor(ratings.Average(p => p.Overall) + .5);
                 _details.AddChild(Label($"{group.Item1}    {score}", 12, Ice));
             }
-            _details.AddChild(Label($"Средний возраст: {_mine.Players.Average(p => p.Age):F1} · Молодёжь U23: {_mine.Players.Count(p => p.Age <= 23)}", 12, Muted));
+            var main = _mine.Players.Where(p => !p.InFarm).ToArray();
+            double age = main.Length == 0 ? 0 : Math.Floor(main.Average(p => p.Age) * 10 + .5) / 10;
+            _details.AddChild(Label($"Игроков: {main.Length} + {_mine.Players.Count(p => p.InFarm)} ВЛ · Средний возраст: {age:F1} · Молодёжь U23: {main.Count(p => p.Age <= 23)}", 12, Muted));
+            _details.AddChild(Label("ТРЕНЕРСКИЙ ШТАБ", 15, Text, true));
+            foreach (var coach in _mine.Coaches.OrderByDescending(c => c.Role == "head"))
+                _details.AddChild(Label($"{coach.Name} · {(coach.Role == "head" ? "Главный тренер" : "Ассистент")} · {coach.Label}", 12));
+            _details.AddChild(Label("СОСТАВ", 15, Text, true));
             foreach (var group in new[] { ("НАПАДАЮЩИЕ", new[] { "Ц", "ЛК", "ПК" }), ("ЗАЩИТНИКИ", new[] { "ЛЗ", "ПЗ", "З" }), ("ВРАТАРИ", new[] { "В", "G" }) })
             {
                 _details.AddChild(Label(group.Item1, 15, Text, true));
-                foreach (var player in _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderByDescending(p => p.Overall))
-                    _details.AddChild(Label($"#{player.Number}   {player.Name} · {player.Age} лет · {player.Country}    {player.Position}    {player.Overall}", 12));
+                foreach (var player in _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderBy(p => p.InFarm).ThenByDescending(p => p.Overall))
+                    _details.AddChild(Label($"#{player.Number}   {player.Name} · {player.Age} лет · {player.Country}{(player.InFarm ? " · ВЛ" : "")}    {player.Position}    {player.Overall}", 12, player.InFarm ? Muted : Text));
             }
             _hint.Text = $"Выбран клуб «{_mine.Name}» · запуск карьеры пока недоступен"; return;
         }
@@ -209,7 +214,7 @@ public partial class LeagueScreen : Control
     }
     internal void Smoke()
     {
-        if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga") throw new Exception("Built-in league is missing or incorrect");
+        if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga" || _teams[0].Strength != 81 || _teams[0].Players.Count(p => p.InFarm) != 3) throw new Exception("Built-in league is missing or incorrect");
         foreach (var club in _teams)
         {
             if (GD.Load<Texture2D>(LeagueCatalog.Base + club.Logo) == null) throw new Exception("Club logo missing: " + club.Id);

@@ -10,17 +10,18 @@ namespace HockeyManagerSimulator.UI;
 internal static class LeagueCatalog
 {
     internal const string Base = "res://assets/reference/mods/HL_2627/";
-    internal sealed record Player(string Name, string Position, int Overall, int Number, int Age, string Country);
+    internal sealed record Player(string Name, string Position, int Overall, int Number, int Age, string Country, bool InFarm);
+    internal sealed record Coach(string Name, string Role, string Label);
     internal sealed record Uniform(string Id, string Name, string Jersey, string Trim, string Trim2, string NumberFill, string NumberStroke);
     internal sealed record Team(string Id, string Name, string Short, string City, string Conference,
-        string Division, string Logo, long Budget, string PrimaryColor, IReadOnlyList<Player> Players)
+        string Division, string Logo, long Budget, string PrimaryColor, IReadOnlyList<Player> Players, IReadOnlyList<Coach> Coaches)
     {
         internal int Strength
         {
             get
             {
-                var skaters = Players.Where(p => p.Position is not ("В" or "G")).OrderByDescending(p => p.Overall).Take(12);
-                var goalie = Players.Where(p => p.Position is "В" or "G").OrderByDescending(p => p.Overall).Take(1);
+                var skaters = Players.Where(p => !p.InFarm && p.Position is not ("В" or "G")).OrderByDescending(p => p.Overall).Take(12);
+                var goalie = Players.Where(p => !p.InFarm && p.Position is ("В" or "G")).OrderByDescending(p => p.Overall).Take(1);
                 var players = skaters.Concat(goalie).ToArray();
                 return players.Length == 0 ? 0 : (int)Math.Floor(players.Average(p => p.Overall) + .5);
             }
@@ -37,8 +38,18 @@ internal static class LeagueCatalog
             string S(string key) => t.GetProperty(key).GetString() ?? "";
             var players = new List<Player>();
             foreach (var p in t.GetProperty("players").EnumerateArray())
-                players.Add(new Player(p.GetProperty("name").GetString() ?? "", p.GetProperty("position").GetString() ?? "", p.GetProperty("overall").GetInt32(), p.GetProperty("number").GetInt32(), p.GetProperty("age").GetInt32(), p.GetProperty("country").GetString() ?? ""));
-            result.Add(new Team(S("id"), S("name"), S("short"), S("city"), S("conference"), S("division"), S("logo"), t.GetProperty("budget").GetInt64(), S("primaryColor"), players));
+            {
+                var position = p.GetProperty("position").GetString() ?? "";
+                string ratingPosition = position switch { "В" => "G", "З" => "D", "Ц" => "C", "ЛК" => "LW", "ПК" => "RW", _ => position };
+                var skills = new Dictionary<string, double?>();
+                foreach (var skill in p.GetProperty("skills").EnumerateObject()) if (skill.Value.ValueKind == JsonValueKind.Number) skills[skill.Name] = skill.Value.GetDouble();
+                int overall = (int)HockeyManagerSimulator.Game.Ratings.ComputeOverall(new HockeyManagerSimulator.Game.Ratings.Player(ratingPosition, skills));
+                players.Add(new Player(p.GetProperty("name").GetString() ?? "", position, overall, p.GetProperty("number").GetInt32(), p.GetProperty("age").GetInt32(), p.GetProperty("country").GetString() ?? "", p.TryGetProperty("inVhl", out var farm) && farm.ValueKind == JsonValueKind.True));
+            }
+            var coaches = new List<Coach>();
+            if (t.TryGetProperty("coaches", out var staff)) foreach (var c in staff.EnumerateArray())
+                coaches.Add(new Coach(c.GetProperty("name").GetString() ?? "", c.GetProperty("role").GetString() ?? "", c.TryGetProperty("label", out var label) ? label.GetString() ?? "" : ""));
+            result.Add(new Team(S("id"), S("name"), S("short"), S("city"), S("conference"), S("division"), S("logo"), t.GetProperty("budget").GetInt64(), S("primaryColor"), players, coaches));
         }
         return result;
     }
