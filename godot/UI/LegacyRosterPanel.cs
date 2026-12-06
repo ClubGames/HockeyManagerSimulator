@@ -91,8 +91,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
         if (selected.Count == 0) _list.AddChild(Label("Нет игроков для отображения", 12, Muted));
         foreach (var player in selected)
         {
-            var b = Button($"#{Val(player.Number)}  {player.Name} · {Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}");
-            b.Name = "RosterPlayer_" + player.Id; b.Alignment = HorizontalAlignment.Left; b.ClipText = true; _list.AddChild(b);
+            var b = Button($"#{Val(player.Number)}  {player.Name}\n{Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}");
+            b.Name = "RosterPlayer_" + player.Id; b.Alignment = HorizontalAlignment.Left; b.ClipText = true; b.TooltipText = b.Text; b.CustomMinimumSize = new Vector2(0, 50); _list.AddChild(b);
             b.Pressed += () => ShowPlayer(player);
         }
     }

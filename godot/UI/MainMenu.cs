@@ -136,7 +136,7 @@ void fragment() {
         float navWidth = columns ? Math.Min(landscape ? 400 : 430, Math.Max(landscape ? 320 : 340, content * .38f)) : content;
         float leftWidth = columns ? Math.Max(80, content - navWidth - gap) : content;
         float logoSize = landscape ? 64 : w >= 768 ? 160 : w >= 640 ? 112 : 80;
-        float brandHeight = columns ? (landscape ? 185 : 325) : 120;
+        float brandHeight = columns ? (landscape ? 185 : 370) : 145;
         float navHeight = (_play ? 35 : 0) + 3 * (landscape ? 66 : 82) + 2 * (landscape ? 8 : 10);
         float brandY = columns ? Math.Max(12, (h - brandHeight) / 2) : Math.Max(45, (h - brandHeight - navHeight - 28) / 2);
         float navY = columns ? Math.Max(12, (h - navHeight) / 2) : brandY + brandHeight + 28;
@@ -147,10 +147,10 @@ void fragment() {
         float textY = inline ? 0 : logoSize + (landscape ? 8 : 20);
         float textWidth = Math.Max(40, leftWidth - textX);
         _english.Position = new Vector2(textX, textY); _english.Size = new Vector2(textWidth, 20);
-        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline || landscape ? 78 : 132);
-        _heading.AddThemeFontSizeOverride("normal_font_size", landscape || w < 640 ? 30 : w < 768 ? 48 : 60);
+        _heading.Position = new Vector2(textX, textY + 23); _heading.Size = new Vector2(textWidth, inline ? 105 : landscape ? 78 : 132);
+        _heading.AddThemeFontSizeOverride("normal_font_size", inline ? (w < 420 ? 23 : 27) : landscape ? 30 : w < 768 ? 42 : 46);
         _description.Visible = columns && !landscape;
-        _description.Position = new Vector2(0, textY + 156); _description.Size = new Vector2(Math.Min(leftWidth, 450), 44);
+        _description.Position = new Vector2(0, textY + 170); _description.Size = new Vector2(Math.Min(leftWidth, 450), 44);
         _nav.Position = new Vector2(columns ? x + leftWidth + gap : x, navY); _nav.Size = new Vector2(navWidth, navHeight);
         _footer.Visible = !landscape; _footer.Position = new Vector2(0, h - 20); _footer.Size = new Vector2(w, 16);
         _notice.Position = new Vector2(12, 8); _notice.Size = new Vector2(Math.Max(0, w - 180), 18);
@@ -216,7 +216,7 @@ void fragment() {
         }
         else { var symbol = Label(icon, iconColor, 20, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.Position = new Vector2(0, 8); symbol.Size = new Vector2(44, 28); circle.AddChild(symbol); }
         var header = Label(title, Text, _compact ? 20 : 24, _cyrillicMedium); header.Position = new Vector2(76, _compact ? 8 : 13); header.Size = new Vector2(width - 104, 28); header.ClipText = true; button.AddChild(header);
-        var sub = Label(subtitle, Muted, 12); sub.Position = new Vector2(76, _compact ? 36 : 45); sub.Size = new Vector2(width - 104, 20); sub.ClipText = true; button.AddChild(sub);
+        var sub = Label(subtitle, Muted, 12); sub.AutowrapMode = TextServer.AutowrapMode.WordSmart; sub.Position = new Vector2(76, _compact ? 34 : 42); sub.Size = new Vector2(width - 104, _compact ? 28 : 34); sub.ClipText = true; button.AddChild(sub);
         var arrow = Label("›", Muted, 20); arrow.Position = new Vector2(width - 25, (height - 28) / 2); arrow.Size = new Vector2(18, 28); button.AddChild(arrow);
     }
     private void SetLevel(bool play)
@@ -357,9 +357,13 @@ void fragment() {
                 await Wait(); var image = GetViewport().GetTexture().GetImage();
                 if (image == null || image.IsEmpty() || image.SavePng(System.IO.Path.Combine(output, name + ".png")) != Error.Ok) throw new Exception("Screenshot failed: " + name);
             }
-            foreach (var viewport in new[] { new Vector2I(1366,768), new Vector2I(844,390), new Vector2I(390,844) })
+            string dimensions=OS.GetEnvironment("HMS_LAYOUT_SIZE");
+            var parts=dimensions.Split('x');if(parts.Length!=2||!int.TryParse(parts[0],out int width)||!int.TryParse(parts[1],out int height))throw new Exception("Invalid HMS_LAYOUT_SIZE");
+            foreach (var viewport in new[] { new Vector2I(width,height) })
             {
-                DisplayServer.WindowSetSize(viewport); await Wait(); string suffix = $"{viewport.X}x{viewport.Y}";
+                await Wait(); string suffix = $"{viewport.X}x{viewport.Y}";
+                var actual=GetViewport().GetVisibleRect().Size;
+                if (Math.Abs(actual.X-viewport.X)>1||Math.Abs(actual.Y-viewport.Y)>1) throw new Exception($"Unexpected viewport {actual}; expected {viewport}");
                 SetLevel(false); await Capture("menu_" + suffix);
                 SetLevel(true); await Capture("play_" + suffix);
                 OpenSettings(); await Capture("settings_" + suffix); CloseSettings();

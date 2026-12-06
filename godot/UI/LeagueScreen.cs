@@ -69,7 +69,7 @@ public partial class LeagueScreen : Control
         float margin = Size.X >= 640 ? 16 : 12;
         float width = Math.Max(1, Math.Min(1024, Size.X - margin * 2));
         _scroll.Position = new Vector2((Size.X - width) / 2, 16); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32));
-        if (_grid != null) _grid.Columns = width >= 640 ? 3 : 2;
+        if (_grid != null) _grid.Columns = width >= 850 ? 3 : width >= 480 ? 2 : 1;
     }
     private void BuildCareer(VBoxContainer content)
     {

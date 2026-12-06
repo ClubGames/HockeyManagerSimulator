@@ -51,7 +51,9 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb imagemagick
           mkdir -p "$RUNNER_TEMP/layout-captures"
-          HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x1200x24' "$GODOT" --rendering-method gl_compatibility --path godot -- --layout-capture
+          for size in 1366x768 844x390 390x844; do
+            HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x1200x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture
+          done
           test "$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)" -eq 30
       - name: Review menu portrait part 1
         if: matrix.platform == 'windows'
