@@ -78,5 +78,13 @@ public static class OffseasonTransition
         clearTradeCache();
         return new JsonObject{["expiring"]=expiring,["progressions"]=progressions,["revenue"]=0,["retired"]=retired,["draft"]=draft};
     }
+    /// <summary>Runs with the ported captain, free-agency and draft services; caller owns the trade cache.</summary>
+    public static JsonObject Start(JsonObject state,Func<double> random,DraftClassGenerator.NamePools names,
+        Action clearTradeCache,List<Notice> notices,string leagueName="КХЛ",Func<double,string>? idSuffix=null)
+    {
+        return Start(state,random,CareerRosterOperations.EnsureCaptains,
+            (s,id,rights)=>CareerRosterOperations.ToFreeAgency(s,id,rights,clearTradeCache),
+            (s,order)=>DraftClassGenerator.Create(s,order,names,random,idSuffix),clearTradeCache,notices,leagueName);
+    }
     private static Standings.Team TeamRank(JsonObject t){var r=O(t["record"]);return new(S(t,"id")!,S(t,"conference")!,new(N(r,"points"),N(r,"w"),N(r,"otw"),N(r,"gf"),N(r,"ga")));}
 }

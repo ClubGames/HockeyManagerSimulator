@@ -10,6 +10,23 @@ foreach(var c in cases)
     uint seed=c!["seed"]!.GetValue<uint>();int calls=0;double Random(){seed=unchecked(seed*1664525+1013904223);calls++;return seed/4294967296.0;}
     var data=c["input"]!.AsObject();JsonNode? value=null;
     switch(c["action"]!.GetValue<string>()){
+        case "preseason-create":value=PreseasonTournament.Create(data,Random);break;
+        case "preseason-table":value=new JsonObject{["table"]=PreseasonTournament.Table(data),["next"]=PreseasonTournament.NextRound(data)};break;
+        case "finish-real":
+            var finishNames=new DraftClassGenerator.NamePools(JsonNode.Parse(File.ReadAllText("godot/assets/reference/junior-names.json"))!.AsObject());
+            var finishNotes=new List<PlayoffBracket.Notice>();bool finished=CareerSeasonFlow.Finish(data,Random,finishNames,()=>{},finishNotes);
+            value=new JsonObject{["finished"]=finished,["notices"]=JsonSerializer.SerializeToNode(finishNotes,opts)};break;
+        case "offseason-real":
+            var namePools=new DraftClassGenerator.NamePools(JsonNode.Parse(File.ReadAllText("godot/assets/reference/junior-names.json"))!.AsObject());
+            var actualNews=new List<OffseasonTransition.Notice>();var actualPlan=OffseasonTransition.Start(data,Random,namePools,()=>{},actualNews);
+            value=new JsonObject{["plan"]=actualPlan,["notices"]=JsonSerializer.SerializeToNode(actualNews,opts)};break;
+        case "free-agency":
+            CareerRosterOperations.ToFreeAgency(data,c["playerId"]!.GetValue<string>(),c["rights"]?.GetValue<string>(),()=>calls++);break;
+        case "captains":CareerRosterOperations.EnsureCaptains(data,data["teams"]![c["teamId"]!.GetValue<string>()]!.AsObject());break;
+        case "draft-generate":
+            var pools=new DraftClassGenerator.NamePools(JsonNode.Parse(File.ReadAllText("godot/assets/reference/junior-names.json"))!.AsObject());
+            var order=new List<string>();foreach(var item in c["order"]!.AsArray())order.Add(item!.GetValue<string>());
+            value=DraftClassGenerator.Create(data,order,pools,Random);break;
         case "offseason":
             var osNotes=new List<OffseasonTransition.Notice>();
             var plan=OffseasonTransition.Start(data,Random,
@@ -36,6 +53,13 @@ foreach(var c in cases)
         default:throw new Exception("Unknown action");
     }
     var actual=new JsonObject{["data"]=data.DeepClone(),["value"]=value,["calls"]=calls};
-    if(!JsonNode.DeepEquals(actual,c["expected"]))throw new Exception($"Development case {count}, {c["action"]}: {actual} != {c["expected"]}");count++;
+    if(!JsonNode.DeepEquals(actual,c["expected"]))throw new Exception($"Development case {count}, {c["action"]}: {Diff(actual,c["expected"],"$")}");count++;
 }
 Console.WriteLine($"Development, retirement, draft or offseason parity: {count} original-source scenarios passed.");
+
+static string Diff(JsonNode? a,JsonNode? b,string path){
+    if(JsonNode.DeepEquals(a,b))return "";
+    if(a is JsonObject ao&&b is JsonObject bo){foreach(var kv in ao){if(!bo.ContainsKey(kv.Key))return path+"."+kv.Key+" unexpected";var d=Diff(kv.Value,bo[kv.Key],path+"."+kv.Key);if(d!="")return d;}foreach(var kv in bo)if(!ao.ContainsKey(kv.Key))return path+"."+kv.Key+" missing";}
+    if(a is JsonArray aa&&b is JsonArray ba){if(aa.Count!=ba.Count)return path+" count "+aa.Count+" != "+ba.Count;for(int i=0;i<aa.Count;i++){var d=Diff(aa[i],ba[i],path+"["+i+"]");if(d!="")return d;}}
+    return path+" "+a+" != "+b;
+}
