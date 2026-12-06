@@ -51,7 +51,7 @@ public partial class LeagueScreen : Control
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         head.AddChild(Label(_kind == ScreenKind.Career ? "HOCKEY SIMULATOR MANAGER · КАРЬЕРА" : "ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ", 11, Ice, true));
         head.AddChild(Label(_kind == ScreenKind.Career ? "КАРЬЕРА" : _kind == ScreenKind.Shootout ? "СЕРИЯ БУЛЛИТОВ" : "ТОВАРИЩЕСКИЙ МАТЧ", 27, Text, true));
-        var fullscreen = Button("⛶"); fullscreen.TooltipText = "Во весь экран"; fullscreen.Pressed += () => {
+        var fullscreen = Button("Экран"); fullscreen.TooltipText = "Во весь экран"; fullscreen.Pressed += () => {
             var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
             DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }; header.AddChild(fullscreen);

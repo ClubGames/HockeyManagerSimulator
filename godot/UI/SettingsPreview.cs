@@ -12,7 +12,7 @@ public partial class SettingsPreview : Control
     private static readonly string[] Ids = { "match", "play", "controls", "replays", "sound", "other" };
     private static readonly Color Bg = Color.FromHtml("#0b1420"), Panel = Color.FromHtml("#121d2e"), Panel2 = Color.FromHtml("#182639"), Line = Color.FromHtml("#24354f"), Muted = Color.FromHtml("#93a4bc"), Ice = Color.FromHtml("#8fd8f0"), Text = Color.FromHtml("#e8eef5");
     private LineEdit _search = null!;
-    private HBoxContainer _tabs = null!;
+    private HFlowContainer _tabs = null!;
     private VBoxContainer _rows = null!;
     private ScrollContainer _scroll = null!;
     private PanelContainer _panel = null!;
@@ -60,8 +60,7 @@ public partial class SettingsPreview : Control
         var warning = TextLabel("ПРОТОТИП: значения сохраняются отдельно, но ещё не влияют на игру", 12, Ice); content.AddChild(warning);
         _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
-        var tabScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(0, 40), SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        content.AddChild(tabScroll); _tabs = new HBoxContainer(); tabScroll.AddChild(_tabs);
+        _tabs = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddChild(_tabs);
         for (int i = 0; i < Tabs.Length; i++)
         {
             int index = i; var button = StyledButton(Tabs[i]); button.Name = "Tab" + Ids[i];

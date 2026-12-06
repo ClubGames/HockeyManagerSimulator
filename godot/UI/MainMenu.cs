@@ -32,10 +32,14 @@ public partial class MainMenu : Control
     private SettingsPreview? _settings;
     private Control? _screen;
     private bool _compact;
+    private bool _densityScaling;
+    private Vector2I _pixelSize;
+    private int _densityDpi;
     private readonly List<Button> _items = new();
 
     public override void _Ready()
     {
+        ConfigureMobileScale();
         _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
         _cyrillicMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
         _latinMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-latin-500-normal.woff2");
@@ -83,8 +87,8 @@ void fragment() {
         _nav = new Control { Name = "Navigation" }; AddChild(_nav);
         _footer = Label("Хоккейный Симулятор Менеджера", new Color(Muted.R, Muted.G, Muted.B, .7f), 10);
         _footer.HorizontalAlignment = HorizontalAlignment.Center; AddChild(_footer);
-        _notice = Label("ПРОТОТИП GODOT · РАЗДЕЛЫ ЕЩЁ НЕ ПЕРЕНЕСЕНЫ", Muted, 10); AddChild(_notice);
-        _fullscreen = new Button { Name = "Fullscreen", Text = "⛶  Во весь экран", FocusMode = FocusModeEnum.All };
+        _notice = Label("GODOT · ПРЕДПРОСМОТР", Muted, 10); _notice.ClipText = true; AddChild(_notice);
+        _fullscreen = new Button { Name = "Fullscreen", Text = "Во весь экран", FocusMode = FocusModeEnum.All };
         _fullscreen.AddThemeFontSizeOverride("font_size", 12); _fullscreen.AddThemeColorOverride("font_color", Muted);
         _fullscreen.AddThemeStyleboxOverride("normal", Box(new Color(Bg.R, Bg.G, Bg.B, .7f), Line));
         _fullscreen.AddThemeStyleboxOverride("hover", Box(Panel2, Muted));
@@ -100,6 +104,27 @@ void fragment() {
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--layout-capture")) RunLayoutCapture();
     }
+
+    // Android reports density in mdpi buckets; use logical pixels so controls stay usable on high-DPI screens.
+    // The override is only for CI visual tests. Desktop scaling is unchanged.
+    private void ConfigureMobileScale()
+    {
+        string forced=OS.GetEnvironment("HMS_TEST_DPI");
+        _densityScaling=OS.HasFeature("mobile")||int.TryParse(forced,out _);
+        if(!_densityScaling)return;
+        _densityDpi=int.TryParse(forced,out int dpi)?dpi:DisplayServer.ScreenGetDpi();
+        GetTree().Root.ContentScaleMode=Window.ContentScaleModeEnum.CanvasItems;
+        UpdateMobileScale();
+    }
+    private void UpdateMobileScale()
+    {
+        var root=GetTree().Root;var size=root.Size;if(size.X<=0||size.Y<=0)return;
+        float maxScale=Math.Max(1,Math.Min(size.X,size.Y)/360f);
+        float factor=Math.Clamp(_densityDpi/160f,1,Math.Min(4,maxScale));
+        if(size==_pixelSize && Math.Abs(root.ContentScaleFactor-factor)<.001f)return;
+        _pixelSize=size;root.ContentScaleSize=size;root.ContentScaleFactor=factor;
+    }
+    public override void _Process(double delta) { if(_densityScaling)UpdateMobileScale(); }
 
     private static Label Label(string text, Color color, int size, Font? font = null)
     {
@@ -169,14 +194,14 @@ void fragment() {
             back.AddThemeStyleboxOverride("normal", Box(Bg, Line, 2)); back.Pressed += () => SetLevel(false); _nav.AddChild(back);
             var title = Label("▌ ИГРАТЬ", Text, 18, _cyrillicMedium); title.Position = new Vector2(88, 1); title.Size = new Vector2(width - 88, 25); _nav.AddChild(title);
             y = 35;
-            Tile("career", "КАРЬЕРА", "Возьмите клуб: звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
-            Tile("shootout", "БУЛЛИТЫ", "Серия буллитов: вы бьёте, вратарь соперника — компьютер", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
-            Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Friendly));
+            Tile("career", "КАРЬЕРА", "Управляйте клубом в сезоне", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
+            Tile("shootout", "БУЛЛИТЫ", "Броски против вратаря соперника", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
+            Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Выберите два клуба для матча", "play", Line, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Friendly));
         }
         else
         {
             Tile("play", "ИГРАТЬ", "Карьера, буллиты, товарищеский матч", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
-            Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi — телефон или компьютер", "⇄", Ice, y, width, height, OpenOnline); y += height + gap;
+            Tile("online", "ОНЛАЙН", "Игра по Wi-Fi на телефоне и ПК", "⇄", Ice, y, width, height, OpenOnline); y += height + gap;
             Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
         }
         for (int i = 0; i < _items.Count; i++)
@@ -274,7 +299,7 @@ void fragment() {
     {
         bool full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
         DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-        _fullscreen.Text = full ? "⛶  Во весь экран" : "⛶  Обычный режим";
+        _fullscreen.Text = full ? "Во весь экран" : "Обычный режим";
     }
     public override void _UnhandledInput(InputEvent e)
     {
@@ -361,7 +386,7 @@ void fragment() {
             var parts=dimensions.Split('x');if(parts.Length!=2||!int.TryParse(parts[0],out int width)||!int.TryParse(parts[1],out int height))throw new Exception("Invalid HMS_LAYOUT_SIZE");
             foreach (var viewport in new[] { new Vector2I(width,height) })
             {
-                await Wait(); string suffix = $"{viewport.X}x{viewport.Y}";
+                await Wait(); string suffix = $"{viewport.X}x{viewport.Y}" + OS.GetEnvironment("HMS_LAYOUT_SUFFIX");
                 var actual=GetViewport().GetVisibleRect().Size;
                 if (Math.Abs(actual.X-viewport.X)>1||Math.Abs(actual.Y-viewport.Y)>1) throw new Exception($"Unexpected viewport {actual}; expected {viewport}");
                 SetLevel(false); await Capture("menu_" + suffix);
