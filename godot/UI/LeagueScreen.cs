@@ -492,6 +492,30 @@ public partial class LeagueScreen : Control
         if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible))) return;
         Closed?.Invoke(); GetViewport().SetInputAsHandled();
     }
+    /// <summary>Headless UI-to-engine-to-disk smoke on a real built-in match day.</summary>
+    internal async Task CareerFlowSmoke()
+    {
+        if (_kind != ScreenKind.Career) throw new Exception("Career flow requires career screen");
+        string temp = Path.Combine(OS.GetUserDataDir(), "smoke-flow-" + Guid.NewGuid().ToString("N")); var previous = _careers;
+        try
+        {
+            _careers = new CareerSaveRepository(temp); _mine = _teams[0]; CreateCareer();
+            if (_saveView == null || _careers.List().Count != 1) throw new Exception("Career flow create failed: " + _hint.Text);
+            CloseSaveView(); var active = _careers.Load(_careers.List()[0].Id); active.State["preseason"]!["done"] = true;
+            var schedule = active.State["schedule"]!.AsArray(); int day = Enumerable.Range(0, schedule.Count).First(i => schedule[i]!.AsArray().Count > 0);
+            active.State["day"] = day; active = _careers.Save(active.Id, active.Revision, active.State); OpenCareer(active.Id);
+            if (_saveView?.FindChild("SimulateCareerDay", true, false) is not Godot.Button button) throw new Exception("Simulate button missing");
+            button.EmitSignal(Godot.Button.SignalName.Pressed); if (!_careerBusy) throw new Exception("Simulate button did not start work");
+            while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
+            var saved = _careers.Load(active.Id); var games = saved.State["schedule"]![day]!.AsArray();
+            if (saved.Revision != active.Revision + 1 || saved.State["day"]!.GetValue<int>() != day + 1 || games.Any(g => g!["played"]!.GetValue<bool>() != true || g["result"] == null))
+                throw new Exception("Simulated match day was not saved through the UI");
+            if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Godot.Button) throw new Exception("Career did not reopen after simulation");
+            CloseSaveView(); OpenCareer(active.Id); if (_saveView == null) throw new Exception("Saved career did not reopen"); CloseSaveView();
+            GD.Print("Career UI match-day smoke passed");
+        }
+        finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); RefreshCareers(); }
+    }
     internal void Smoke()
     {
         if (_teams.Count != 24 || _teams.Sum(t => t.Players.Count) != 648 || _teams[0].Id != "vyuga" || _teams[0].Strength != 81 || _teams[0].Players.Count(p => p.InFarm) != 3) throw new Exception("Built-in league is missing or incorrect");

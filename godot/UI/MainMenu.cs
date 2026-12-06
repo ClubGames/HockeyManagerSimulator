@@ -408,7 +408,7 @@ void fragment() {
         catch (Exception e) { GD.PushError("Layout capture failed: " + e); GetTree().Quit(1); }
     }
 
-    private void RunSmoke()
+    private async void RunSmoke()
     {
         try
         {
@@ -426,6 +426,7 @@ void fragment() {
                 _items[i].EmitSignal(Button.SignalName.Pressed);
                 if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
                 screen.Smoke();
+                if (i == 0) await screen.CareerFlowSmoke();
                 var back = screen.FindChild("Back", true, false) as Button;
                 if (back == null) throw new Exception("League back button missing");
                 back.EmitSignal(Button.SignalName.Pressed);
