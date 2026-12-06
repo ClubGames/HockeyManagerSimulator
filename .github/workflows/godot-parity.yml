@@ -36,6 +36,8 @@ jobs:
       - run: node godot/tests/health-recovery/parity.mjs
       - run: node godot/tests/lineups/parity.mjs
       - run: node godot/tests/chemistry/parity.mjs
+      - run: node godot/tests/cap-management/parity.mjs
+      - run: node godot/tests/result-accounting/parity.mjs
       - run: dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
       - name: Build Godot C# project
         run: dotnet build godot/HockeyManagerSimulator.csproj

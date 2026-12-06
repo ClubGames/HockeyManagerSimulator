@@ -21,6 +21,8 @@ internal partial class LegacyClubPanel : VBoxContainer
     private readonly bool _missingHealth;
     private readonly MedicalRules.Facilities? _facilities;
     private readonly long? _budget;
+    private readonly CapManagement.Summary? _cap;
+    private readonly JsonElement _players;
     internal LegacyClubPanel(JsonElement state)
     {
         var teams=Member(state,"teams");_team=Member(teams,GetText(state,"userTeamId",""));_season=GetText(Member(state,"league"),"season","");_phase=GetText(state,"phase","");_day=Int(state,"day");_budget=Long(_team,"budget");
@@ -34,7 +36,7 @@ internal partial class LegacyClubPanel : VBoxContainer
             regular++;if(regular>=5000)break;
         }
         _regularDays=regular;
-        var players=Member(state,"players");var ids=Member(_team,"players");bool missing=false;
+        var players=Member(state,"players");_players=players;_cap=LegacyCapData.Read(state);var ids=Member(_team,"players");bool missing=false;
         if(ids.ValueKind==JsonValueKind.Array&&players.ValueKind==JsonValueKind.Object)
         {
             foreach(var idNode in ids.EnumerateArray().Take(2000))
@@ -70,6 +72,18 @@ internal partial class LegacyClubPanel : VBoxContainer
         var summary=PanelBox(this,"Состояние клуба");summary.Name="ClubSummary";
         summary.AddChild(Label($"Бюджет: {Money(_budget)} · касса за сезон: {Money(Long(_team,"seasonGateRevenue"))}",13));
         summary.AddChild(Label($"Лазарет и ДСБТ: {_patients.Count} игроков"+(_missingHealth?" · данные неполны":""),12,Muted));
+        var cap=PanelBox(this,"Потолок зарплат");cap.Name="CapPanel";
+        if(_cap==null)cap.AddChild(Label("Недостаточно данных для расчёта ФОТ",12,Muted));
+        else
+        {
+            string Amount(double n)=>n.ToString("N0",System.Globalization.CultureInfo.GetCultureInfo("ru-RU"))+" ₽";
+            cap.AddChild(Label($"ФОТ: {Amount(_cap.TotalPayroll)} · потолок: {Amount(_cap.Cap)} · запас: {Amount(_cap.Space)}",13));
+            cap.AddChild(Label($"База: {Amount(_cap.BasePayroll)} · льгота фарма: {Amount(_cap.VhlRelief)} · ДСБТ: {Amount(_cap.LtirRelief)} · мёртвые деньги: {Amount(_cap.DeadCap)}",12,Muted));
+            cap.AddChild(Label(_cap.Over?$"Превышение: {Amount(_cap.Excess)} · потенциальный штраф: {Amount(_cap.DailyFine)} / день":"Превышения нет",12,_cap.Over?Ice:Muted));
+            string blocked=string.Join(", ",_cap.SuspendedIds.Select(id=>GetText(Member(_players,id),"name",id)));
+            cap.AddChild(Label($"Блокировка: {(_cap.SanctionsActive?"действует":"нет")} · льготных дней: {_cap.GraceDaysLeft} · отстранены: {(blocked.Length>0?blocked:"—")}",12,Muted));
+            cap.AddChild(Label($"Дней нарушения: {_cap.ViolationDays} · матчей: {_cap.ViolationGames} · снято очков: {_cap.PointsDeducted} · уплачено штрафов: {Amount(_cap.FinesTotal)}",12,Muted));
+        }
         var facility=PanelBox(this,"Инфраструктура клуба");facility.Name="FacilityPanel";
         if(_facilities==null)facility.AddChild(Label("Нет данных об инфраструктуре или бюджете",12,Muted));
         else
@@ -104,6 +118,8 @@ internal partial class LegacyClubPanel : VBoxContainer
     }
     internal void VerifyReference(JsonElement expected)
     {
+        var cap=expected.GetProperty("cap");
+        if(_cap==null||_cap.TotalPayroll!=cap.GetProperty("totalPayroll").GetDouble()||_cap.Excess!=cap.GetProperty("excess").GetDouble()||_cap.SanctionsActive!=cap.GetProperty("sanctionsActive").GetBoolean()||!_cap.SuspendedIds.SequenceEqual(cap.GetProperty("suspendedIds").EnumerateArray().Select(x=>x.GetString()))||FindChild("CapPanel",true,false)==null)throw new Exception("Club cap differs");
         var fac=expected.GetProperty("facility");
         if(_facilities==null||_facilities.Medical!=fac.GetProperty("medical").GetInt32()||_facilities.Academy!=fac.GetProperty("academy").GetInt32()||_facilities.Arena!=fac.GetProperty("arena").GetInt32()||_facilities.Scouting!=fac.GetProperty("scouting").GetInt32())throw new Exception("Club facility levels differ");
         if(MedicalRules.ComputeHomeGateRevenue(_facilities.Arena,_phase=="playoffs",false,50)!=expected.GetProperty("gate").GetInt32())throw new Exception("Club revenue estimate differs");

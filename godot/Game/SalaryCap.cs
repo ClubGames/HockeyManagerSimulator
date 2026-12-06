@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace HockeyManagerSimulator.Game;
 
-/// <summary>Payroll and cap accounting from src/game/cap.ts; suspensions and summaries remain to be ported.</summary>
+/// <summary>Payroll and cap accounting from src/game/cap.ts.</summary>
 public static class SalaryCap
 {
     public const int GraceDays = 7;
