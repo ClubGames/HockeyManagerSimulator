@@ -29,6 +29,13 @@
 - `Game/Skating.cs`, `Game/PlayStyle.cs`, `Game/SkateGait.cs` — ускорение и
   торможение на льду, индивидуальный стиль и переменные анимации катания из
   `skating.ts`, `playStyle.ts`, `skateGait.ts`. Они пока не управляют сценой.
+- `Game/Standings.cs` — сортировка таблиц и названия раундов плей-офф из
+  `state.ts`, включая исходный порядок клубов при полном равенстве.
+- `Game/LegacySaveEnvelope.cs` — предварительное чтение структуры JSON-карьеры
+  из экспортированного файла оригинальной игры. Все поля остаются нетронутыми,
+  запись файла не производится. Это **не** миграция версии и не загрузка карьеры
+  в игру: нормализацию данных, хранение, интерфейс и игровые механики ещё нужно
+  перенести и проверить. Внутреннее хранилище старых приложений не считывается.
 - `assets/reference/` — точные копии фона меню, логотипа, базовой модели тела
   и используемых Oswald-шрифтов. Форма, экипировка, освещение и сцены остаются
   процедурными и ещё не перенесены; наличие файлов не означает визуальное совпадение.
@@ -53,6 +60,8 @@ node --experimental-strip-types godot/tests/penalties/parity.mjs
 node --experimental-strip-types godot/tests/ratings/parity.mjs
 node godot/tests/contracts/parity.mjs
 node godot/tests/skating/parity.mjs
+node godot/tests/standings/parity.mjs
+node godot/tests/legacy-save/parity.mjs
 node godot/tests/reference-assets.mjs
 ```
 
