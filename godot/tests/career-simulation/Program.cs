@@ -7,7 +7,16 @@ var fixtures=JsonNode.Parse(File.ReadAllText(args[0]))!.AsArray();var kernel=new
 foreach(var item in fixtures)
 {
     var c=item!.AsObject();var input=c["input"]!.AsObject();var before=input.DeepClone();
-    var actual=kernel.Apply(input,c["action"]!.GetValue<string>(),c["seed"]!.GetValue<uint>(),c["now"]!.GetValue<long>());
+    var action=c["action"]!.GetValue<string>();uint seed=c["seed"]!.GetValue<uint>();long now=c["now"]!.GetValue<long>();
+    CareerSimulationKernel.Result actual;
+    if(action=="cycle")
+    {
+        var state=(JsonObject)input.DeepClone();int days=0;
+        while(state["phase"]!.GetValue<string>()!="offseason"&&days<100){var step=kernel.Apply(state,"day",seed,now);state=step.State;seed=step.RandomState;days++;}
+        if(state["phase"]!.GetValue<string>()!="offseason")throw new Exception("Cycle did not reach offseason");
+        actual=kernel.Apply(state,"nextSeason",seed,now);Console.WriteLine($"Full short season: {days} days, playoffs, offseason and new season.");
+    }
+    else actual=kernel.Apply(input,action,seed,now);
     if(!JsonNode.DeepEquals(input,before))throw new Exception("Input mutated");
     var output=new JsonObject{["state"]=actual.State,["randomState"]=actual.RandomState,["userPlayed"]=actual.UserPlayed};
     if(!JsonNode.DeepEquals(output,c["expected"]))throw new Exception($"Career simulation case {count}: "+Diff(output,c["expected"],"$"));count++;

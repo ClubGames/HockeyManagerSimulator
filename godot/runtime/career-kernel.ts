@@ -2,6 +2,7 @@
 // The module is bundled by build-career-kernel.mjs; its public API passes JSON only.
 import { store, simulateDay, __godotSetNewsId } from '../../src/game/state';
 import { beginNewSeason } from '../../src/game/offseason';
+import { clearTradeCache } from '../../src/game/ai';
 
 type Action = 'day' | 'nextSeason';
 export function apply(input: string, action: Action, seed: number, now: number): string {
@@ -15,6 +16,7 @@ export function apply(input: string, action: Action, seed: number, now: number):
   Date.now = () => now;
   try {
     const maxId = (state.news ?? []).reduce((max: number, n: { id?: number }) => Math.max(max, typeof n?.id === 'number' ? n.id : 0), 0);
+    clearTradeCache();
     __godotSetNewsId(maxId + 1);
     store.set(state);
     let userPlayed = false;
@@ -24,6 +26,7 @@ export function apply(input: string, action: Action, seed: number, now: number):
     return JSON.stringify({ state: result, randomState: rng, userPlayed });
   } finally {
     store.set(null);
+    clearTradeCache();
     Math.random = random; Date.now = time;
   }
 }

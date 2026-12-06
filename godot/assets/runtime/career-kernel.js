@@ -8276,6 +8276,7 @@ var HockeyCareerKernel = (() => {
     Date.now = () => now;
     try {
       const maxId = (state.news ?? []).reduce((max, n) => Math.max(max, typeof n?.id === "number" ? n.id : 0), 0);
+      clearTradeCache();
       __godotSetNewsId(maxId + 1);
       store.set(state);
       let userPlayed = false;
@@ -8285,6 +8286,7 @@ var HockeyCareerKernel = (() => {
       return JSON.stringify({ state: result, randomState: rng, userPlayed });
     } finally {
       store.set(null);
+      clearTradeCache();
       Math.random = random;
       Date.now = time;
     }
