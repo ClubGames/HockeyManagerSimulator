@@ -46,7 +46,7 @@ jobs:
           "$GODOT" --headless --editor --path godot --import
           dotnet build godot/HockeyManagerSimulator.csproj
           if ! "$GODOT" --headless --path godot -- --menu-smoke > "$RUNNER_TEMP/menu-smoke.log" 2>&1; then
-            echo "::error title=Career UI smoke failed::$(grep -E 'ERROR|Exception|failed' "$RUNNER_TEMP/menu-smoke.log" | tail -6 | tr '\n' ' ')"
+            echo "::error title=Career UI smoke failed::$(grep -E 'System\.[A-Za-z.]*Exception|Exception:|smoke failed|error CS[0-9]+' "$RUNNER_TEMP/menu-smoke.log" | head -6 | tr '\n' ' ')"
             cat "$RUNNER_TEMP/menu-smoke.log"; exit 1
           fi
       - name: Capture real layouts for review
