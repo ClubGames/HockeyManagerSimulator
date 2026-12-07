@@ -23,6 +23,7 @@ var HockeyTradePreview = (() => {
   // godot/runtime/trade-preview.ts
   var trade_preview_exports = {};
   __export(trade_preview_exports, {
+    details: () => details,
     preview: () => preview
   });
 
@@ -245,6 +246,50 @@ var HockeyTradePreview = (() => {
     }));
     eventsCache.set(list, { key, out });
     return out;
+  }
+
+  // src/game/scouting.ts
+  var scoutLevel = (state) => clamp(Math.round(state.teams[state.userTeamId]?.facilities?.scouting ?? 1), 1, 5);
+  var maxOvrError = (level) => [8, 7, 6, 5, 4][clamp(Math.round(level), 1, 5) - 1];
+  function fame(p) {
+    if (p.overall >= 84) return 70;
+    if (p.overall >= 80) return 55;
+    if (p.overall >= 75) return 35;
+    if (p.overall >= 70) return 20;
+    return 8;
+  }
+  function knowledgeOf(state, p) {
+    if (p.teamId && p.teamId === state.userTeamId) return 100;
+    const k = state.scouting?.knowledge?.[p.id] ?? 0;
+    return clamp(Math.max(k, fame(p)) + (k > 0 ? Math.min(15, fame(p) * 0.25) : 0), 0, 100);
+  }
+  function noise(id, salt) {
+    let h = 2166136261;
+    const s = id + "|" + salt;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0) % 20001 / 1e4 - 1;
+  }
+  function scoutedOvr(state, p) {
+    const k = knowledgeOf(state, p);
+    if (k >= 96) return { value: p.overall, err: 0, exact: true, knowledge: k };
+    const err = Math.max(1, Math.round(maxOvrError(scoutLevel(state)) * (1 - k / 100)));
+    const bias = Math.round(noise(p.id, state.league.season) * err * 0.75);
+    return { value: clamp(p.overall + bias, 40, 99), err, exact: false, knowledge: k };
+  }
+  function scoutedPotential(state, p) {
+    const k = knowledgeOf(state, p);
+    if (k >= 96) return { value: p.potential, err: 0, exact: true, knowledge: k };
+    const youth = p.age <= 21 ? 1.6 : p.age <= 24 ? 1.3 : 1;
+    const err = Math.max(1, Math.round(maxOvrError(scoutLevel(state)) * youth * (1 - k / 100)));
+    const bias = Math.round(noise(p.id, state.league.season + "pot") * err * 0.8);
+    return { value: clamp(p.potential + bias, 40, 99), err, exact: false, knowledge: k };
+  }
+  function asScouted(state, p) {
+    const v = scoutedOvr(state, p);
+    return v.exact ? p : { ...p, overall: v.value, potential: scoutedPotential(state, p).value };
   }
 
   // src/game/derbies.ts
@@ -698,6 +743,78 @@ var HockeyTradePreview = (() => {
   function tradeFreezeTitle(state) {
     return seasonEvents(state)?.find((e) => e.type === "freeze")?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
   }
+  function getTradeWindowsSchedule(state) {
+    const reg = regularDays(state);
+    const deadline = tradeDeadline(state);
+    const freeze = novemberTradeFreeze(state);
+    const d = state.day;
+    const isOff = state.phase === "offseason";
+    const statusOf = (s, e) => {
+      if (isOff) return "past";
+      if (d > e) return "past";
+      if (d < s) return "upcoming";
+      return "active";
+    };
+    const out = [];
+    if (freeze && freeze[1] > freeze[0]) {
+      out.push({
+        id: "autumn",
+        title: "\u041E\u0441\u0435\u043D\u043D\u0435\u0435 \u043E\u043A\u043D\u043E \u043E\u0431\u043C\u0435\u043D\u043E\u0432",
+        open: true,
+        startDay: 0,
+        endDay: freeze[0] - 1,
+        status: statusOf(0, freeze[0] - 1),
+        note: "\u0421\u0442\u0430\u0440\u0442 \u0440\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u043E\u0433\u043E \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0430\u0442\u0430 \u2014 \u043E\u0442\u043A\u0440\u044B\u0442\u044B \u043E\u0431\u043C\u0435\u043D\u044B \u043C\u0435\u0436\u0434\u0443 \u0432\u0441\u0435\u043C\u0438 \u043A\u043B\u0443\u0431\u0430\u043C\u0438."
+      });
+      out.push({
+        id: "freeze",
+        title: tradeFreezeTitle(state),
+        open: false,
+        startDay: freeze[0],
+        endDay: freeze[1] - 1,
+        status: statusOf(freeze[0], freeze[1] - 1),
+        note: seasonEvents(state)?.find((e) => e.type === "freeze")?.note ?? "\u0412\u0440\u0435\u043C\u0435\u043D\u043D\u044B\u0439 \u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439 \u043D\u0430 \u043E\u0431\u043C\u0435\u043D\u044B \u043D\u0430 \u0432\u0440\u0435\u043C\u044F \u043C\u0435\u0436\u0434\u0443\u043D\u0430\u0440\u043E\u0434\u043D\u043E\u0433\u043E \u043E\u043A\u043D\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445."
+      });
+      out.push({
+        id: "winter",
+        title: "\u0417\u0438\u043C\u043D\u0435\u0435 \u043E\u043A\u043D\u043E (\xAB\u041F\u0440\u0435\u0434\u0434\u0435\u0434\u043B\u0430\u0439\u043D\u043E\u0432\u043E\u0435\xBB)",
+        open: true,
+        startDay: freeze[1],
+        endDay: Math.max(freeze[1], deadline - 1),
+        status: statusOf(freeze[1], Math.max(freeze[1], deadline - 1)),
+        note: "\u0413\u043E\u0440\u044F\u0447\u0438\u0439 \u0440\u044B\u043D\u043E\u043A \u043F\u0435\u0440\u0435\u0434 \u0434\u0435\u0434\u043B\u0430\u0439\u043D\u043E\u043C: \u043F\u0440\u0435\u0442\u0435\u043D\u0434\u0435\u043D\u0442\u044B \u0430\u043A\u0442\u0438\u0432\u043D\u043E \u0438\u0449\u0443\u0442 \u0443\u0441\u0438\u043B\u0435\u043D\u0438\u0435."
+      });
+    } else {
+      out.push({
+        id: "autumn",
+        title: "\u0420\u0435\u0433\u0443\u043B\u044F\u0440\u043D\u043E\u0435 \u043E\u043A\u043D\u043E \u043E\u0431\u043C\u0435\u043D\u043E\u0432",
+        open: true,
+        startDay: 0,
+        endDay: Math.max(0, deadline - 1),
+        status: statusOf(0, Math.max(0, deadline - 1)),
+        note: `\u041E\u0431\u043C\u0435\u043D\u044B \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u044B \u0434\u043E \u043D\u0430\u0441\u0442\u0443\u043F\u043B\u0435\u043D\u0438\u044F \u0434\u0435\u0434\u043B\u0430\u0439\u043D\u0430 ${LG()}.`
+      });
+    }
+    out.push({
+      id: "closed",
+      title: "\u0417\u0430\u043F\u0440\u0435\u0442 \u043F\u043E\u0441\u043B\u0435 \u0434\u0435\u0434\u043B\u0430\u0439\u043D\u0430 \u0438 \u043F\u043B\u0435\u0439-\u043E\u0444\u0444",
+      open: false,
+      startDay: deadline,
+      endDay: Math.max(deadline, Math.max(reg, state.schedule.length) - 1),
+      status: isOff ? "past" : d >= deadline || state.phase === "playoffs" ? "active" : "upcoming",
+      note: "\u041E\u0431\u043C\u0435\u043D\u044B \u0437\u0430\u043A\u0440\u044B\u0442\u044B \u0434\u043E \u043A\u043E\u043D\u0446\u0430 \u041A\u0443\u0431\u043A\u0430 \u0413\u0430\u0433\u0430\u0440\u0438\u043D\u0430; \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043D\u0438\u0435 \u0441\u0432\u043E\u0431\u043E\u0434\u043D\u044B\u0445 \u0430\u0433\u0435\u043D\u0442\u043E\u0432."
+    });
+    out.push({
+      id: "offseason",
+      title: "\u041C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u043D\u043E\u0435 \u043E\u043A\u043D\u043E \u043E\u0431\u043C\u0435\u043D\u043E\u0432",
+      open: true,
+      startDay: Math.max(reg, state.schedule.length),
+      endDay: Math.max(reg, state.schedule.length),
+      status: isOff ? "active" : "upcoming",
+      note: "\u041F\u043E\u0441\u043B\u0435 \u0444\u0438\u043D\u0430\u043B\u0430 \u041A\u0443\u0431\u043A\u0430 \u0413\u0430\u0433\u0430\u0440\u0438\u043D\u0430 \u0432\u0441\u0435 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u044F \u043D\u0430 \u043F\u0435\u0440\u0435\u0445\u043E\u0434\u044B \u0441\u043D\u0438\u043C\u0430\u044E\u0442\u0441\u044F."
+    });
+    return out;
+  }
   function tradeWindow(state) {
     if (state.phase === "offseason") {
       return { open: true, daysLeft: Infinity, windowId: "offseason", windowTitle: "\u041C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u043D\u043E\u0435 \u043E\u043A\u043D\u043E", text: "\u041C\u0435\u0436\u0441\u0435\u0437\u043E\u043D\u044C\u0435: \u043E\u043A\u043D\u043E \u043E\u0431\u043C\u0435\u043D\u043E\u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E \u0431\u0435\u0437 \u043E\u0433\u0440\u0430\u043D\u0438\u0447\u0435\u043D\u0438\u0439." };
@@ -1086,21 +1203,41 @@ var HockeyTradePreview = (() => {
   };
 
   // godot/runtime/trade-preview.ts
-  function preview(input, raw) {
-    const state = JSON.parse(input), a = JSON.parse(raw), give = a.give, get = a.get;
+  function input(stateText, raw) {
+    const state = JSON.parse(stateText), a = JSON.parse(raw), give = a.give, get = a.get;
     if (!state?.teams?.[state.userTeamId] || !state.players || typeof a.partner !== "string" || a.partner === state.userTeamId || !state.teams[a.partner] || !Array.isArray(give) || !Array.isArray(get) || give.length > 3 || get.length > 3 || new Set(give).size !== give.length || new Set(get).size !== get.length || give.some((id) => typeof id !== "string" || state.players[id]?.teamId !== state.userTeamId) || get.some((id) => typeof id !== "string" || state.players[id]?.teamId !== a.partner) || !Number.isFinite(a.cash) || Math.abs(a.cash) > 2e8) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0443\u0447\u0430\u0441\u0442\u043D\u0438\u043A\u0438 \u0438\u043B\u0438 \u0441\u0443\u043C\u043C\u0430 \u043E\u0431\u043C\u0435\u043D\u0430");
     setCurrentLeague(state.league?.name, state.league?.farm);
+    return { state, a, give, get };
+  }
+  function read(f) {
     clearTradeCache();
     const old = Math.random;
     Math.random = () => {
       throw new Error("\u041E\u0446\u0435\u043D\u043A\u0430 \u043E\u0431\u043C\u0435\u043D\u0430 \u043D\u0435 \u0434\u043E\u043B\u0436\u043D\u0430 \u0440\u0430\u0441\u0445\u043E\u0434\u043E\u0432\u0430\u0442\u044C \u0441\u043B\u0443\u0447\u0430\u0439\u043D\u043E\u0441\u0442\u044C");
     };
     try {
-      return JSON.stringify(tradeVerdict(state, a.partner, give, get, a.cash));
+      return f();
     } finally {
       Math.random = old;
       clearTradeCache();
     }
+  }
+  function preview(inputText, raw) {
+    const { state, a, give, get } = input(inputText, raw);
+    return JSON.stringify(read(() => tradeVerdict(state, a.partner, give, get, a.cash)));
+  }
+  function details(inputText, raw) {
+    const { state, a, give, get } = input(inputText, raw);
+    return JSON.stringify(read(() => {
+      const user = state.teams[state.userTeamId], partner = state.teams[a.partner], P = state.players, after = user.players.filter((id) => !give.includes(id)).concat(get);
+      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = state.league.salaryCap;
+      const salaryDump = beforePayroll > cap && afterPayroll <= beforePayroll - 5e6, capBlocked = afterPayroll > cap && !salaryDump;
+      const foreignLimit = teamForeignLimit(user, state.league.foreignLimit), beforeForeign = countRosterLegionnaires(user.players, P), afterForeign = countRosterLegionnaires(after, P);
+      const foreignBlocked = foreignLimit !== null && afterForeign > foreignLimit && (afterForeign > beforeForeign || get.some((id) => isLegionnaire(P[id])));
+      const giveValue = give.reduce((n, id) => n + tradeValue(P[id]), 0) + Math.max(0, a.cash) / CASH_PER_VALUE;
+      const getValue = get.reduce((n, id) => n + tradeValue(asScouted(state, P[id])), 0) + Math.max(0, -a.cash) / CASH_PER_VALUE;
+      return { window: tradeWindow(state), windows: getTradeWindowsSchedule(state), beforePayroll, afterPayroll, cap, salaryDump, capBlocked, foreignLimit, beforeForeign, afterForeign, foreignBlocked, giveValue, getValue, userBudget: user.budget, partnerBudget: partner.budget };
+    }));
   }
   return __toCommonJS(trade_preview_exports);
 })();

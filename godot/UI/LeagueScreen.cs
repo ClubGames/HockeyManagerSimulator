@@ -337,19 +337,12 @@ public partial class LeagueScreen : Control
                 string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm; var leaders = view.LeadersView;
                 // A completed trade transfers every selected player. Keep the editable draft after a
                 // rejection or unrelated action, but clear it only after an actual exchange.
-                if(action=="trade" && form!=null && step!=null && TradeCompleted(step.Slot.State,args))
+                if(action=="trade" && form!=null && step!=null && CareerTradeDraft.WasExecuted(step.Slot.State,args))
                     form=form with { Trade=form.Trade with { Give=Array.Empty<string>(), Get=Array.Empty<string>(), Cash=0 } };
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
                 _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
             }).CallDeferred();
         });
-    }
-    private static bool TradeCompleted(JsonObject state,JsonObject args)
-    {
-        string? user=state["userTeamId"]?.GetValue<string>(),partner=args["partner"]?.GetValue<string>();
-        if(user==null||partner==null||args["give"] is not JsonArray give||args["get"] is not JsonArray get||give.Count+get.Count==0||state["players"] is not JsonObject players)return false;
-        return give.All(id=>id!=null&&players[id.GetValue<string>()]?["teamId"]?.GetValue<string>()==partner)
-            && get.All(id=>id!=null&&players[id.GetValue<string>()]?["teamId"]?.GetValue<string>()==user);
     }
     private void DeleteCareer()
     {

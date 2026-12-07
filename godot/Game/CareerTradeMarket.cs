@@ -14,7 +14,7 @@ public static class CareerTradeMarket
     private static double Num(JsonElement o,string k,double fallback=0)=>Get(o,k).ValueKind==JsonValueKind.Number?Get(o,k).GetDouble():fallback;
     public static IReadOnlyList<Suggestion> Suggestions(JsonElement state)
     {
-        var wants=Get(Get(state,"tradeBlock"),"wants"),positions=Get(wants,"positions");var pos=new HashSet<string>();
+        var wants=Get(Get(state,"tradeBlock"),"wants");var positions=Get(wants,"positions");var pos=new HashSet<string>();
         if(positions.ValueKind==JsonValueKind.Array)foreach(var item in positions.EnumerateArray())if(item.ValueKind==JsonValueKind.String)pos.Add(item.GetString()??"");
         double min=Num(wants,"minOvr"),ageMax=Num(wants,"maxAge",40),salMax=Num(wants,"maxSalary");
         if(pos.Count==0&&min<=0&&ageMax>=40&&salMax<=0)return Array.Empty<Suggestion>();

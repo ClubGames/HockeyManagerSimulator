@@ -13,9 +13,11 @@ public sealed class CareerTradePreview
         if(string.IsNullOrWhiteSpace(script))throw new ArgumentException("Не найден движок оценки обменов.");
         engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromSeconds(30)));engine.Execute(script);
     }
-    public JsonObject Evaluate(string state,string offer)
+    private JsonObject Query(string state,string offer,string method)
     {
         engine.SetValue("__state",state);engine.SetValue("__offer",offer);
-        return JsonNode.Parse(engine.Evaluate("HockeyTradePreview.preview(__state,__offer)").AsString()) as JsonObject??throw new FormatException("Нет оценки обмена.");
+        return JsonNode.Parse(engine.Evaluate("HockeyTradePreview."+method+"(__state,__offer)").AsString()) as JsonObject??throw new FormatException("Нет оценки обмена.");
     }
+    public JsonObject Evaluate(string state,string offer)=>Query(state,offer,"preview");
+    public JsonObject Details(string state,string offer)=>Query(state,offer,"details");
 }

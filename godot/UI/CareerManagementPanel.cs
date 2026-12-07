@@ -167,6 +167,8 @@ public partial class CareerManagementPanel : VBoxContainer
         AddAction(pickTrade,"Добавить / убрать партнёра",()=>Toggle(getting,Selected(desired)),null,"TradeToggleOther");
         AddAction(pickTrade,"Очистить выбор",()=>{giving.Clear();getting.Clear();ShowSelection();},null,"TradeClear");
         trade.AddChild(Label("Доплата вашего клуба, млн (отрицательная — в вашу пользу)",12,Muted));var cash=_tradeCash=new SpinBox{Name="TradeCash",MinValue=-200,MaxValue=200,Step=0.1,Value=0,SizeFlagsHorizontal=SizeFlags.ExpandFill};trade.AddChild(cash);
+        var tradeDetails=Label("",12,Ice);tradeDetails.Name="TradeDetails";trade.AddChild(tradeDetails);
+        var tradeWindows=Label("",12,Muted);tradeWindows.Name="TradeWindows";trade.AddChild(tradeWindows);
         var verdict=Label("Выберите игроков, чтобы оценить предложение.",12,Muted);verdict.Name="TradeVerdict";trade.AddChild(verdict);
         var propose=Button("Предложить сделку");propose.Name="TradePropose";propose.Disabled=true;trade.AddChild(propose);
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/trade-preview.js"),stateText=_state.GetRawText();
@@ -175,14 +177,18 @@ public partial class CareerManagementPanel : VBoxContainer
         {
             if(!IsVisibleInTree())return;int request=Interlocked.Increment(ref _tradeRequest);string offer=Offer().ToJsonString();verdict.Text="Оценка предложения…";verdict.RemoveMeta("verdict");propose.Disabled=true;
             _=Task.Run(async ()=>{
-                await Task.Delay(250);await _tradeGate.WaitAsync();JsonObject? result=null;string? error=null;
-                try{if(request!=Volatile.Read(ref _tradeRequest))return;_tradeEngine??=new CareerTradePreview(script);result=_tradeEngine.Evaluate(stateText,offer);}catch(Exception e){_tradeEngine=null;error=e.Message;}finally{_tradeGate.Release();}
+                await Task.Delay(250);await _tradeGate.WaitAsync();JsonObject? result=null,details=null;string? error=null;
+                try{if(request!=Volatile.Read(ref _tradeRequest))return;_tradeEngine??=new CareerTradePreview(script);result=_tradeEngine.Evaluate(stateText,offer);details=_tradeEngine.Details(stateText,offer);}catch(Exception e){_tradeEngine=null;error=e.Message;}finally{_tradeGate.Release();}
                 Callable.From(()=>{
                     if(!GodotObject.IsInstanceValid(this)||request!=Volatile.Read(ref _tradeRequest))return;
-                    if(error!=null||result==null){verdict.Text="Не удалось оценить предложение: "+error;propose.Disabled=true;return;}
+                    if(error!=null||result==null||details==null){verdict.Text="Не удалось оценить предложение: "+error;tradeDetails.Text="";tradeWindows.Text="";propose.Disabled=true;return;}
+                    double Number(string key)=>details[key]?.GetValue<double>()??0;bool Flag(string key)=>details[key]?.GetValue<bool>()??false;
+                    string limit=details["foreignLimit"]==null?"без лимита":details["foreignLimit"]!.GetValue<int>().ToString();
+                    tradeDetails.Text=$"{details["window"]?["text"]?.GetValue<string>()}\nФОТ: {Number("beforePayroll")/1e6:0.##} → {Number("afterPayroll")/1e6:0.##} млн / потолок {Number("cap")/1e6:0.##} млн"+(Flag("capBlocked")?" · ПРЕВЫШЕНИЕ":Flag("salaryDump")?" · разгрузка ФОТ":"")+$"\nЛегионеры: {Number("beforeForeign"):0} → {Number("afterForeign"):0} / {limit}"+(Flag("foreignBlocked")?" · ПРЕВЫШЕНИЕ":"")+$"\nОценка ценности: отдаём {Number("giveValue"):0.0}, получаем {Number("getValue"):0.0} (чужие игроки — по данным скаутов)\nБюджет: наш {Number("userBudget")/1e6:0.##} млн · партнёра {Number("partnerBudget")/1e6:0.##} млн";
+                    var windows=details["windows"] as JsonArray;tradeWindows.Text=windows==null?"":"Окна обменов:\n"+string.Join("\n",windows.Select(w=>{string status=w?["status"]?.GetValue<string>() switch {"active"=>"сейчас","past"=>"прошло",_=>"впереди"};int first=w?["startDay"]?.GetValue<int>()??0,last=w?["endDay"]?.GetValue<int>()??0;return $"• {w?["title"]?.GetValue<string>()} · {status} · дни {first+1}–{last+1}";}));
                     string state=result["status"]?.GetValue<string>()??"",reason=result["reason"]?.GetValue<string>()??"";
                     string title=state switch {"yes"=>"СОГЛАСЯТСЯ","close"=>"ПОЧТИ","no"=>"ОТКАЖУТ","blocked"=>"ОБМЕН НЕДОСТУПЕН",_=>"СОБЕРИТЕ СДЕЛКУ"};
-                    verdict.Text=title+" · "+reason;propose.Disabled=state is not ("yes" or "close" or "no");verdict.SetMeta("verdict",state);
+                    verdict.Text=title+" · "+reason;propose.Disabled=state is not ("yes" or "close" or "no") || Flag("capBlocked") || Flag("foreignBlocked");verdict.SetMeta("verdict",state);
                 }).CallDeferred();
             });
         }
