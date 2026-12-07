@@ -94,8 +94,8 @@ public partial class CareerManagementPanel : VBoxContainer
         var navigation=new HFlowContainer();navigation.Name="ManagementSections";AddChild(navigation);
         foreach(var (title,section) in new[]{("Состав","ManageRoster"),("Подготовка","ManageLines"),("Контракты","ManageContracts"),("Обмены","TradeDesk"),("Штаб","ManageStaff"),("Скауты","ScoutingPanel"),("Инфраструктура","ManageFacilities")})
         {
-            string target=section;AddAction(navigation,title,()=>{
-                if(FindChild(target,true,false) is not Control control)return;
+            string sectionName=section;AddAction(navigation,title,()=>{
+                if(FindChild(sectionName,true,false) is not Control control)return;
                 for(Node? node=GetParent();node!=null;node=node.GetParent())if(node is ScrollContainer scroll){Callable.From(()=>{if(GodotObject.IsInstanceValid(scroll)&&GodotObject.IsInstanceValid(control))scroll.EnsureControlVisible(control);}).CallDeferred();break;}
             },null,"ManageGo_"+section);
         }
