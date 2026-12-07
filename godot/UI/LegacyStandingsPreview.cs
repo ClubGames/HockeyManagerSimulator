@@ -235,6 +235,12 @@ public partial class LegacyStandingsPreview : Control
     }
     internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
     internal void ScrollReportForSmoke(){if(_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);}
+    internal void OpenShotMapForSmoke()
+    {
+        OpenCalendarReportForSmoke();if(_calendar.FindChild("ShotMapToggle",true,false) is not Button toggle)throw new Exception("Shot map toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(_calendar.FindChild("CareerShotMap",true,false) is not CareerShotMap map||!map.Visible)throw new Exception("Shot map did not open");map.Smoke();
+    }
+    internal void ScrollShotMapForSmoke(){if(_calendar.FindChild("ShotRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollOffseasonForSmoke(bool draft)
     {
         Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();

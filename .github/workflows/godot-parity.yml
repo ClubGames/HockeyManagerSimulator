@@ -33,6 +33,7 @@ jobs:
       - run: node godot/tests/calendar-files/parity.mjs
       - run: node godot/tests/career-stats/parity.mjs
       - run: node godot/tests/league-leaders/parity.mjs
+      - run: node godot/tests/shot-map/parity.mjs
       - run: node godot/tests/medical/parity.mjs
       - run: node godot/tests/scouting/parity.mjs
       - run: node godot/tests/health-recovery/parity.mjs

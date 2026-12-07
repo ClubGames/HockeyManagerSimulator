@@ -64,7 +64,7 @@ public partial class LeagueScreen : Control
             var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
             DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }; header.AddChild(fullscreen);
-        content.AddChild(Label("ПРОТОТИП GODOT: выбор клубов доступен, сама игра пока не перенесена", 12, Ice));
+        content.AddChild(Label("ПРОТОТИП GODOT: карьера и управление реализованы частично; игровые режимы ещё не завершены", 12, Ice));
         try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
         catch (Exception e) { content.AddChild(Label("Не удалось загрузить встроенную лигу: " + e.Message, 14, Accent)); back.GrabFocus(); LayoutPage(); return; }
         if (_kind == ScreenKind.Career) BuildCareer(content); else BuildQuick(content);
@@ -83,15 +83,15 @@ public partial class LeagueScreen : Control
     private void BuildCareer(VBoxContainer content)
     {
         var slots = PanelBox(content, "Карьеры Godot · ранний прототип");
-        slots.AddChild(Label("Можно симулировать игровые дни. Управление составом, контрактами и матчем ещё не подключено.", 13, Muted));
+        slots.AddChild(Label("Доступны симуляция дней, часть управления клубом и тренерский матч по периодам. Полная карьера ещё не завершена.", 13, Muted));
         _careers = new CareerSaveRepository(ProjectSettings.GlobalizePath("user://careers"));
         _careerSlots = new VBoxContainer { Name = "CareerSlots", SizeFlagsHorizontal = SizeFlags.ExpandFill }; slots.AddChild(_careerSlots);
         _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Слот Godot и его резервная копия будут удалены. Сохранения оригинальной игры не изменятся." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
         _restoreCareerConfirm = new ConfirmationDialog { Title = "Восстановить резервную копию?", DialogText = "Будет восстановлена предыдущая версия слота. Изменения после неё могут быть потеряны." }; AddChild(_restoreCareerConfirm); _restoreCareerConfirm.Confirmed += RestoreCareer;
-        _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Будет создан отдельный слот Godot. Доступна симуляция дней, но управленческие действия ещё не перенесены." }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
+        _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Будет создан отдельный слот Godot. Доступны симуляция и часть управленческих действий; перенос ещё не завершён." }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
         RefreshCareers();
         var saves = PanelBox(content, "Сохранения оригинальной игры");
-        saves.AddChild(Label("Продолжение карьеры ещё не перенесено. Экспортированный JSON можно просмотреть или скопировать в отдельное хранилище Godot; оригинал не изменяется.", 13, Muted));
+        saves.AddChild(Label("Карьеры оригинала пока нельзя продолжить в Godot. Экспортированный JSON можно просмотреть или скопировать отдельно; оригинал не изменяется.", 13, Muted));
         _inspectSave = Button("Просмотреть карьеру из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
         _saveStatus = Label("Выберите сохранение, экспортированное из оригинальной игры.", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
         _saveDialog = new FileDialog { Title = "Экспортированная карьера · только просмотр", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem };
@@ -137,6 +137,14 @@ public partial class LeagueScreen : Control
     internal bool ShowSaveForSmoke() => InspectText(SmokeSave);
     internal bool SaveLayoutIsVisible() => _saveView != null && _saveView.LayoutIsVisible();
     internal bool ShowCareerFixtureForSmoke() => InspectText(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"));
+    internal bool ShowShotMapFixtureForSmoke()
+    {
+        var fixture=JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"))!.AsObject();
+        var state=fixture["state"]!.AsObject();var first=state["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g?["played"]?.GetValue<bool>()==true&&g["result"] is JsonObject)!;
+        first["result"]!["shotMap"]=JsonNode.Parse("""[{"t":0,"x":80,"y":45,"xg":0.25,"zone":"slot","outcome":"save","period":1,"time":"12:30"},{"t":1,"x":20,"y":55,"xg":0.05,"zone":"circles","outcome":"goal","period":2,"time":"08:15"},{"t":0,"x":70,"y":40,"xg":0.12,"zone":"point","outcome":"miss","period":2,"time":"02:10"},{"t":3}]""");
+        if(!InspectText(fixture.ToJsonString())||_saveView==null)return false;_saveView.OpenShotMapForSmoke();return true;
+    }
+    internal void ScrollShotMapForSmoke()=>_saveView?.ScrollShotMapForSmoke();
     internal bool ShowDecisionFixtureForSmoke()
     {
         string temp=Path.Combine(OS.GetUserDataDir(),"smoke-inbox-"+Guid.NewGuid().ToString("N"));var previous=_careers;
@@ -491,7 +499,7 @@ public partial class LeagueScreen : Control
                 foreach (var player in _mine.Players.Where(p => group.Item2.Contains(p.Position)).OrderBy(p => p.InFarm).ThenByDescending(p => p.Overall))
                     _details.AddChild(Label($"#{player.Number}   {player.Name} · {player.Age} лет · {player.Country}{(player.InFarm ? " · ВЛ" : "")}    {player.Position}    {player.Overall}", 12, player.InFarm ? Muted : Text));
             }
-            _hint.Text = $"Выбран клуб «{_mine.Name}» · доступна симуляция дней, управленческие действия ещё не перенесены"; return;
+            _hint.Text = $"Выбран клуб «{_mine.Name}» · доступны симуляция дней и часть управления клубом"; return;
         }
         foreach (Node child in _selection.GetChildren()) { _selection.RemoveChild(child); child.QueueFree(); }
         var cards = new HBoxContainer(); _selection.AddChild(cards);
@@ -747,6 +755,7 @@ public partial class LeagueScreen : Control
             using var expectedCareer = JsonDocument.Parse(careerFixture);
             if (!InspectText(careerFixture) || _saveView == null) throw new Exception("Career views fixture failed to open");
             _saveView.VerifyCareerFixture(expectedCareer.RootElement.GetProperty("expected")); CloseSaveView();
+            if(!ShowShotMapFixtureForSmoke())throw new Exception("Shot map fixture failed");CloseSaveView();
             string tempCopies = Path.Combine(OS.GetUserDataDir(), "smoke-copies-" + Guid.NewGuid().ToString("N"));
             var previousCopies = _copies;
             try

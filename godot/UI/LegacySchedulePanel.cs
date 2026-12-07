@@ -169,7 +169,9 @@ internal partial class LegacySchedulePanel : VBoxContainer
         }
         else box.AddChild(Label("Информация об авторах голов недоступна или голов в основное время не было.",12,Muted));
         var stars=Member(g.Result,"stars");if(stars.ValueKind==JsonValueKind.Array&&stars.GetArrayLength()>0)box.AddChild(Label("Звёзды: "+string.Join(", ",stars.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))),12,Muted));
-        var shots=Member(g.Result,"shotMap");box.AddChild(Label(shots.ValueKind==JsonValueKind.Array?$"Карта бросков сохранена: {shots.GetArrayLength()} эпизодов. Отображение карты ещё не перенесено.":"Карта бросков не сохранена; подробные события могли быть сокращены при сохранении.",11,Muted));
+        var shots=Member(g.Result,"shotMap");
+        if(shots.ValueKind==JsonValueKind.Array && shots.GetArrayLength()>0){var toggle=Button("Карта бросков · xG");toggle.Name="ShotMapToggle";box.AddChild(toggle);var map=new VBoxContainer{Name="ShotMapContainer",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false};box.AddChild(map);toggle.Pressed+=()=>{if(map.Visible){map.Visible=false;return;}if(map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots,_players,ShortOf(g.Home),ShortOf(g.Away)));map.Visible=true;};}
+        else box.AddChild(Label("Карта бросков не сохранена; подробные события могли быть сокращены при сохранении.",11,Muted));
     }
     internal void ShowFirstPlayedForSmoke()
     {

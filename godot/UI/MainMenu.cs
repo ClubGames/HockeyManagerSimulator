@@ -404,6 +404,10 @@ void fragment() {
                 career.ShowReportForSmoke(); await Wait(); career.ScrollReportForSmoke(); await Capture("report_" + suffix);
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
+                if(_screen is not LeagueScreen map || !map.ShowShotMapFixtureForSmoke())throw new Exception("Shot map fixture missing");
+                await Wait();if(!map.SaveLayoutIsVisible())throw new Exception("Shot map layout exceeds viewport");map.ScrollShotMapForSmoke();await Capture("shot_map_" + suffix);
+                CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");
                 await Wait(); if (!management.SaveLayoutIsVisible()) throw new Exception("Management layout exceeds viewport");
                 await Capture("management_" + suffix); management.SetSavePageForSmoke("overview"); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Overview layout exceeds viewport"); await Capture("overview_" + suffix);
