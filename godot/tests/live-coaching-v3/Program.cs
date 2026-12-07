@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using HockeyManagerSimulator.Game;
 if(args.Length!=1)throw new ArgumentException("Fixture required");
 var root=JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
-string career=File.ReadAllText("godot/assets/runtime/career-kernel.js"),live=File.ReadAllText("godot/assets/runtime/live-career-kernel.js"),live3=File.ReadAllText("godot/assets/runtime/live-career-v3.js"),timeline=File.ReadAllText("godot/assets/runtime/match-timeline.js");
+string career=File.ReadAllText("godot/assets/runtime/career-kernel.js"),live=File.ReadAllText("godot/assets/runtime/live-career-kernel.js"),live3=File.ReadAllText("godot/assets/runtime/live-career-v3.js"),live4=File.ReadAllText("godot/assets/runtime/live-career-v4.js"),timeline=File.ReadAllText("godot/assets/runtime/match-timeline.js");
 int tested=0;
 foreach(var c in root["cases"]!.AsArray())
 {
@@ -28,6 +28,10 @@ foreach(var c in root["cases"]!.AsArray())
    for(int i=0;i<count;i++)if(!JsonNode.DeepEquals(originalEvents[i],updated[i]))throw new Exception("Replan changed revealed event "+i);
    try{Session().Intervene(slot.Id,revision,elapsed,name);throw new Exception("Stale intervention accepted");}catch(InvalidOperationException){}
   }
+  var compatible=new CareerMatchSession(repo,new CareerSimulationKernel(career),career,"",live,live3,live4);
+  slot=compatible.Checkpoint(slot.Id,slot.Revision,actions[^1]!["elapsed"]!.GetValue<double>());
+  if(slot.State["godotMatch"]!["version"]!.GetValue<int>()!=3)throw new Exception("Version 3 journal was upgraded unexpectedly");
+  try{compatible.Intervene(slot.Id,slot.Revision,actions[^1]!["elapsed"]!.GetValue<double>(),"swap_12");throw new Exception("Line exchange accepted in old journal");}catch(InvalidOperationException){}
   try{Session().Intervene(slot.Id,slot.Revision,1,"press");throw new Exception("Rewind intervention accepted");}catch(InvalidOperationException){}
   try{Session().Checkpoint(slot.Id,slot.Revision,1);throw new Exception("Rewind checkpoint accepted");}catch(InvalidOperationException){}
   var wrong=new CareerMatchSession(repo,new CareerSimulationKernel(career),career,"",live,live3+" // changed");

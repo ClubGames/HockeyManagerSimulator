@@ -3299,6 +3299,103 @@ var HockeyMatchTimeline = (() => {
     return events;
   }
 
+  // godot/runtime/live-coaching-v4.ts
+  var pullNote2 = (team) => `\u26A1 \u041F\u0423\u0421\u0422\u042B\u0415 \u0412\u041E\u0420\u041E\u0422\u0410! \xAB${team.short}\xBB \u043C\u0435\u043D\u044F\u0435\u0442 \u0432\u0440\u0430\u0442\u0430\u0440\u044F \u043D\u0430 \u0448\u0435\u0441\u0442\u043E\u0433\u043E \u043F\u043E\u043B\u0435\u0432\u043E\u0433\u043E \u0438\u0433\u0440\u043E\u043A\u0430!`;
+  var returnNote2 = (team) => `\u0412\u0440\u0430\u0442\u0430\u0440\u044C \xAB${team.short}\xBB \u0432\u043E\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u0442\u0441\u044F \u0432 \u0432\u043E\u0440\u043E\u0442\u0430.`;
+  function manualEmptyStates2(step, events, state, game) {
+    let empty = !!step.emptyNet;
+    const team = state.teams[state.userTeamId], side = game.home === state.userTeamId ? 0 : 1;
+    return events.map((e) => {
+      if (empty && e.type === "goal" && e.team === state.userTeamId && e.score && e.score[side] >= e.score[1 - side]) empty = false;
+      if (e.type === "info" && e.team === state.userTeamId && e.text === pullNote2(team)) empty = true;
+      else if (e.type === "info" && e.team === state.userTeamId && e.text === returnNote2(team)) empty = false;
+      return empty;
+    });
+  }
+  function applyLiveInterventions3(sim, step, state, game, initial, start, kind) {
+    const actions = step.interventions ?? [];
+    if (!Array.isArray(actions) || actions.length > 32) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0436\u0443\u0440\u043D\u0430\u043B \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0445 \u0432\u043C\u0435\u0448\u0430\u0442\u0435\u043B\u044C\u0441\u0442\u0432");
+    if (actions.length && kind === "so") throw new Error("\u0412\u043C\u0435\u0448\u0430\u0442\u0435\u043B\u044C\u0441\u0442\u0432\u043E \u0432\u043E \u0432\u0440\u0435\u043C\u044F \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E");
+    let events = initial, previous = -1;
+    const side = game.home === state.userTeamId ? 0 : 1, team = state.teams[state.userTeamId];
+    for (const action of actions) {
+      if (!action || typeof action !== "object" || !Number.isFinite(action.elapsed) || action.elapsed < 0 || action.elapsed < previous || !["press", "protect", "timeout", "fore_balanced", "fore_aggressive", "fore_trap", "style_balanced", "style_shoot", "style_cycle", "bench_short", "bench_full", "pull", "return", "goalie", "swap_12", "swap_13", "swap_14", "swap_23", "swap_24", "swap_34"].includes(action.kind)) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u043E\u0435 \u0432\u043C\u0435\u0448\u0430\u0442\u0435\u043B\u044C\u0441\u0442\u0432\u043E");
+      const at = start + action.elapsed;
+      if (at >= sim.sec) throw new Error("\u041E\u0442\u0440\u0435\u0437\u043E\u043A \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
+      let count = 0;
+      while (count < events.length && events[count].sec <= at) count++;
+      if (count === 0) throw new Error("\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0442\u0440\u0435\u0437\u043A\u0430");
+      if (kind === "ot" && events.slice(0, count).some((e) => e.type === "goal")) throw new Error("\u041E\u0432\u0435\u0440\u0442\u0430\u0439\u043C \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D \u0433\u043E\u043B\u043E\u043C");
+      const revealed = events.slice(0, count), states = manualEmptyStates2(step, revealed, state, game), empty = states.length ? states[states.length - 1] : !!step.emptyNet;
+      const updated = sim.replanLivePeriod(revealed, at, state.userTeamId, () => {
+        sim.setForceEmptyNet(side, empty);
+        if (action.kind === "timeout") {
+          if (!sim.useTeamTimeout(side, at)) throw new Error("\u0422\u0430\u0439\u043C-\u0430\u0443\u0442 \u0443\u0436\u0435 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D");
+          return `\u23F1 \u0422\u0410\u0419\u041C-\u0410\u0423\u0422 (30 \u0441\u0435\u043A) \xAB${team.name}\xBB \u2014 \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u0448\u0442\u0430\u0431 \u0441\u0431\u0438\u0432\u0430\u0435\u0442 \u043A\u0443\u0440\u0430\u0436 \u0441\u043E\u043F\u0435\u0440\u043D\u0438\u043A\u0430 \u0438 \u0432\u044B\u043F\u0443\u0441\u043A\u0430\u0435\u0442 \u043B\u0438\u0434\u0435\u0440\u043E\u0432!`;
+        }
+        if (action.kind === "press") {
+          if (sim.tactics[side].forecheck === "aggressive" && sim.tactics[side].style === "shoot") throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0443\u0436\u0435 \u0438\u0433\u0440\u0430\u0435\u0442 \u0432 \u0430\u0442\u0430\u043A\u0443");
+          sim.setForecheck(side, "aggressive");
+          sim.setAttackStyle(side, "shoot");
+          return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0412\u0421\u0415 \u0412\u041F\u0415\u0420\u0401\u0414! \u0410\u0433\u0440\u0435\u0441\u0441\u0438\u0432\u043D\u044B\u0439 \u043F\u0440\u0435\u0441\u0441\u0438\u043D\u0433 \u0438 \u0431\u0440\u043E\u0441\u043A\u0438 \u0441 \u043B\u044E\u0431\u044B\u0445 \u043F\u043E\u0437\u0438\u0446\u0438\u0439.`;
+        }
+        if (action.kind.startsWith("fore_")) {
+          const value = action.kind.slice(5);
+          if (sim.tactics[side].forecheck === value) throw new Error("\u0424\u043E\u0440\u0447\u0435\u043A \u0443\u0436\u0435 \u0432\u044B\u0431\u0440\u0430\u043D");
+          sim.setForecheck(side, value);
+          return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0441\u0438\u0441\u0442\u0435\u043C\u0430 \u0444\u043E\u0440\u0447\u0435\u043A\u0438\u043D\u0433\u0430 \u2192 ${FORECHECK_INFO[value].label}`;
+        }
+        if (action.kind.startsWith("style_")) {
+          const value = action.kind.slice(6);
+          if (sim.tactics[side].style === value) throw new Error("\u0421\u0442\u0438\u043B\u044C \u0430\u0442\u0430\u043A\u0438 \u0443\u0436\u0435 \u0432\u044B\u0431\u0440\u0430\u043D");
+          sim.setAttackStyle(side, value);
+          return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0430\u043A\u0446\u0435\u043D\u0442 \u0432 \u0430\u0442\u0430\u043A\u0435 \u2192 ${ATTACK_STYLE_INFO[value].label}`;
+        }
+        if (action.kind === "bench_short" || action.kind === "bench_full") {
+          const on = action.kind === "bench_short";
+          if (sim.shortBench[side] === on) throw new Error("\u0420\u0435\u0436\u0438\u043C \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0443\u0436\u0435 \u0432\u044B\u0431\u0440\u0430\u043D");
+          sim.setShortBench(side, on);
+          return on ? `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0438\u0433\u0440\u0430 \u0432 \u0442\u0440\u0438 \u0437\u0432\u0435\u043D\u0430 \u2014 \u0447\u0435\u0442\u0432\u0451\u0440\u0442\u043E\u0435 \u0441\u0430\u0434\u0438\u0442\u0441\u044F \u043D\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0443.` : `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0441\u043D\u043E\u0432\u0430 \u0432 \u0447\u0435\u0442\u044B\u0440\u0435 \u0437\u0432\u0435\u043D\u0430.`;
+        }
+        if (action.kind === "pull" || action.kind === "return") {
+          const on = action.kind === "pull";
+          if (empty === on) throw new Error(on ? "\u0412\u0440\u0430\u0442\u0430\u0440\u044C \u0443\u0436\u0435 \u0441\u043D\u044F\u0442" : "\u0412\u0440\u0430\u0442\u0430\u0440\u044C \u0443\u0436\u0435 \u0432 \u0432\u043E\u0440\u043E\u0442\u0430\u0445");
+          sim.setForceEmptyNet(side, on);
+          return on ? pullNote2(team) : returnNote2(team);
+        }
+        if (action.kind.startsWith("swap_")) {
+          const i = Number(action.kind[5]) - 1, j = Number(action.kind[6]) - 1, L = cloneLineup(sim.team(side).lineup);
+          if (!L.F[i] || !L.F[j] || !L.D[i % 3] || !L.D[j % 3]) throw new Error("\u0417\u0432\u0435\u043D\u044C\u044F \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B");
+          [L.F[i], L.F[j]] = [L.F[j], L.F[i]];
+          [L.D[i % 3], L.D[j % 3]] = [L.D[j % 3], L.D[i % 3]];
+          sim.setLineup(side, L);
+          return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0437\u0432\u0435\u043D\u044C\u044F ${i + 1} \u0438 ${j + 1} \u043F\u043E\u043C\u0435\u043D\u044F\u043B\u0438\u0441\u044C \u043C\u0435\u0441\u0442\u0430\u043C\u0438.`;
+        }
+        if (action.kind === "goalie") {
+          const L = cloneLineup(sim.team(side).lineup);
+          if (!L.backupG || !state.players[L.backupG] || isUnavailable(state.players[L.backupG], state.phase)) throw new Error("\u0417\u0430\u043F\u0430\u0441\u043D\u043E\u0439 \u0432\u0440\u0430\u0442\u0430\u0440\u044C \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+          const old = L.starterG;
+          L.starterG = L.backupG;
+          L.backupG = old;
+          sim.setLineup(side, L);
+          sim.setGoalie(side, L.starterG);
+          const name = state.players[L.starterG]?.name ?? "\u0431\u044D\u043A\u0430\u043F";
+          return `\u{1F504} \u0417\u0430\u043C\u0435\u043D\u0430 \u0432\u0440\u0430\u0442\u0430\u0440\u044F \xAB${team.short}\xBB: \u0432 \u0438\u0433\u0440\u0443 \u0432\u0441\u0442\u0443\u043F\u0430\u0435\u0442 ${name}!`;
+        }
+        if (sim.tactics[side].forecheck === "trap" && sim.tactics[side].style === "cycle" && sim.shortBench[side]) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0443\u0436\u0435 \u0443\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u0441\u0447\u0451\u0442");
+        sim.setForecheck(side, "trap");
+        sim.setAttackStyle(side, "cycle");
+        sim.setShortBench(side, true);
+        return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u043C\u0441\u044F \u2014 \u043B\u043E\u0432\u0443\u0448\u043A\u0430 \u0432 \u0441\u0440\u0435\u0434\u043D\u0435\u0439 \u0437\u043E\u043D\u0435, \u0434\u0435\u0440\u0436\u0438\u043C \u0448\u0430\u0439\u0431\u0443, \u0442\u0440\u0438 \u0437\u0432\u0435\u043D\u0430.`;
+      });
+      if (!updated) throw new Error("\u041D\u0435\u0432\u043E\u0437\u043C\u043E\u0436\u043D\u043E \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u0442\u044C \u043E\u0442\u0440\u0435\u0437\u043E\u043A");
+      if (revealed.some((e, i) => updated[i] !== e)) throw new Error("\u0423\u0436\u0435 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0438\u0441\u044C");
+      events = updated;
+      previous = action.elapsed;
+    }
+    return events;
+  }
+
   // godot/runtime/match-timeline.ts
   function prepare(input) {
     const state = JSON.parse(input), j = state.godotMatch;
@@ -3345,7 +3442,7 @@ var HockeyMatchTimeline = (() => {
           events = sim.simShootout();
         } else if (sim.status === "ot") events = sim.simOT();
         else events = sim.simPeriod();
-        events = (j.version === 3 ? applyLiveInterventions2 : applyLiveInterventions)(sim, step, state, game, events, start, kind);
+        events = (j.version === 4 ? applyLiveInterventions3 : j.version === 3 ? applyLiveInterventions2 : applyLiveInterventions)(sim, step, state, game, events, start, kind);
         end = sim.sec;
         liveAfter = events.map((e) => {
           applyEvent(live, e, game.home);
@@ -3356,8 +3453,8 @@ var HockeyMatchTimeline = (() => {
       const randomAfter = rng;
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
       const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");
-      const manualEmpty = j.version === 3 ? { before: !!j.steps[j.steps.length - 1].emptyNet, after: manualEmptyStates(j.steps[j.steps.length - 1], events, state, game) } : void 0;
-      return JSON.stringify({ view, randomAfter, start, end, before, kind, events, timeline, liveBefore, liveAfter, blockDuration, ...manualEmpty ? { manualEmpty } : {} });
+      const manualEmpty = j.version >= 3 ? { before: !!j.steps[j.steps.length - 1].emptyNet, after: manualEmptyStates(j.steps[j.steps.length - 1], events, state, game) } : void 0;
+      return JSON.stringify({ view, randomAfter, start, end, before, kind, events, timeline, liveBefore, liveAfter, blockDuration, ...manualEmpty ? { manualEmpty } : {}, ...j.version === 4 ? { benchLineup: sim.team(side).lineup } : {} });
     } finally {
       Math.random = random;
       Date.now = now;
