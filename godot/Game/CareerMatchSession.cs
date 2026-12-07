@@ -12,10 +12,10 @@ public sealed class CareerMatchSession
     private readonly CareerSimulationKernel kernel;
     private readonly string engineHash;
     private readonly string replaySource;
-    private readonly string liveSource,liveHash;
-    private CareerSimulationKernel? liveKernel;
-    public CareerMatchSession(CareerSaveRepository saves,CareerSimulationKernel kernel,string source,string replaySource="",string liveSource="")
-    { this.saves=saves;this.kernel=kernel;this.replaySource=replaySource;this.liveSource=liveSource;engineHash=Hash(source);liveHash=Hash(liveSource); }
+    private readonly string liveSource,liveHash,live3Source,live3Hash;
+    private CareerSimulationKernel? liveKernel,live3Kernel;
+    public CareerMatchSession(CareerSaveRepository saves,CareerSimulationKernel kernel,string source,string replaySource="",string liveSource="",string live3Source="")
+    { this.saves=saves;this.kernel=kernel;this.replaySource=replaySource;this.liveSource=liveSource;this.live3Source=live3Source;engineHash=Hash(source);liveHash=Hash(liveSource);live3Hash=Hash(live3Source); }
     private static string Hash(string source)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
     private CareerSaveRepository.Loaded Load(string id,long revision)
     { var slot=saves.Load(id);if(slot.Revision!=revision)throw new InvalidOperationException("Карьера уже изменена; откройте её заново.");return slot; }
@@ -23,14 +23,15 @@ public sealed class CareerMatchSession
     private static JsonObject Arguments(JsonObject journal,bool commit)=>new(){["gameId"]=journal["gameId"]!.DeepClone(),["steps"]=journal["steps"]!.DeepClone(),["commit"]=commit};
     private CareerSimulationKernel.Result Replay(JsonObject state,JsonObject journal,bool commit)
     {
-        var engine=journal["version"]?.GetValue<int>()==2?(liveKernel??=new CareerSimulationKernel(liveSource)):kernel;
+        int version=journal["version"]?.GetValue<int>()??0;
+        var engine=version==3?(live3Kernel??=new CareerSimulationKernel(live3Source)):version==2?(liveKernel??=new CareerSimulationKernel(liveSource)):kernel;
         return engine.Apply(state,"coachMatch",journal["seed"]!.GetValue<uint>(),journal["now"]!.GetValue<long>(),Arguments(journal,commit));
     }
     private JsonObject Journal(JsonObject state)
     {
         var j=state["godotMatch"] as JsonObject??throw new InvalidOperationException("Матч не начат.");
         int version=j["version"]?.GetValue<int>()??0;
-        if((version!=1&&version!=2)||j["engine"]?.GetValue<string>()!=engineHash||(version==2&&(string.IsNullOrWhiteSpace(liveSource)||j["liveEngine"]?.GetValue<string>()!=liveHash)))throw new InvalidOperationException("Версия движка матча изменилась. Отмените матч, чтобы продолжить карьеру.");
+        if((version!=1&&version!=2&&version!=3)||j["engine"]?.GetValue<string>()!=engineHash||(version==2&&(string.IsNullOrWhiteSpace(liveSource)||j["liveEngine"]?.GetValue<string>()!=liveHash))||(version==3&&(string.IsNullOrWhiteSpace(live3Source)||j["liveEngine"]?.GetValue<string>()!=live3Hash)))throw new InvalidOperationException("Версия движка матча изменилась. Отмените матч, чтобы продолжить карьеру.");
         return j;
     }
     private CareerSimulationKernel.Result Verify(JsonObject state,JsonObject j)
@@ -42,8 +43,8 @@ public sealed class CareerMatchSession
     public CareerSaveRepository.Loaded Start(string id,long revision,long gameId,long now)
     {
         var slot=Load(id,revision);if(slot.State["godotMatch"]!=null)throw new InvalidOperationException("Матч уже начат.");
-        uint seed=Seed(slot.State);int version=string.IsNullOrWhiteSpace(liveSource)?1:2;var j=new JsonObject{["version"]=version,["engine"]=engineHash,["gameId"]=gameId,["seed"]=seed,["now"]=now,["steps"]=new JsonArray()};
-        if(version==2)j["liveEngine"]=liveHash;
+        uint seed=Seed(slot.State);int version=!string.IsNullOrWhiteSpace(live3Source)?3:string.IsNullOrWhiteSpace(liveSource)?1:2;var j=new JsonObject{["version"]=version,["engine"]=engineHash,["gameId"]=gameId,["seed"]=seed,["now"]=now,["steps"]=new JsonArray()};
+        if(version==2)j["liveEngine"]=liveHash;else if(version==3)j["liveEngine"]=live3Hash;
         var r=Replay(slot.State,j,false);j["view"]=r.Match!.DeepClone();j["randomAfter"]=r.RandomState;
         slot.State["godotMatch"]=j;slot.State["godotSimulationRandom"]=seed;return saves.Save(id,revision,slot.State);
     }
@@ -59,15 +60,16 @@ public sealed class CareerMatchSession
     {
         if(!double.IsFinite(position)||position<0||position>50000)throw new ArgumentOutOfRangeException(nameof(position));
         var slot=Load(id,revision);var j=Journal(slot.State);if(!Pending(j))throw new InvalidOperationException("Нет ожидающего просмотра периода.");
-        if(j["version"]?.GetValue<int>()==2&&j["steps"] is JsonArray steps&&steps.Count>0&&steps[^1]?["interventions"] is JsonArray actions&&actions.Count>0&&position+1e-6<actions[^1]!["elapsed"]!.GetValue<double>())throw new InvalidOperationException("Нельзя вернуться до сохранённого решения тренера.");
+        if(j["version"]?.GetValue<int>()>=2&&j["steps"] is JsonArray steps&&steps.Count>0&&steps[^1]?["interventions"] is JsonArray actions&&actions.Count>0&&position+1e-6<actions[^1]!["elapsed"]!.GetValue<double>())throw new InvalidOperationException("Нельзя вернуться до сохранённого решения тренера.");
         Verify(slot.State,j);j["revealCursor"]=position;return saves.Save(id,revision,slot.State);
     }
     /// <summary>Replan only unseen events and persist the action, result, random state and playback cursor atomically.</summary>
     public CareerSaveRepository.Loaded Intervene(string id,long revision,double elapsed,string kind)
     {
-        if(!double.IsFinite(elapsed)||elapsed<0||elapsed>1200||kind is not ("press" or "protect" or "timeout"))throw new ArgumentException("Недопустимое тренерское вмешательство.");
+        if(!double.IsFinite(elapsed)||elapsed<0||elapsed>1200||kind is not ("press" or "protect" or "timeout" or "fore_balanced" or "fore_aggressive" or "fore_trap" or "style_balanced" or "style_shoot" or "style_cycle" or "bench_short" or "bench_full" or "pull" or "return" or "goalie"))throw new ArgumentException("Недопустимое тренерское вмешательство.");
         var slot=Load(id,revision);var j=Journal(slot.State);
-        if(j["version"]?.GetValue<int>()!=2||!Pending(j)||j["steps"] is not JsonArray steps||steps.Count==0)throw new InvalidOperationException("Вмешательство в этом матче недоступно.");
+        int version=j["version"]?.GetValue<int>()??0;
+        if((version!=2&&version!=3)||!Pending(j)||j["steps"] is not JsonArray steps||steps.Count==0||(version==2&&kind is not ("press" or "protect" or "timeout")))throw new InvalidOperationException("Вмешательство в этом матче недоступно.");
         if(j["revealCursor"] is JsonValue cursor&&cursor.TryGetValue<double>(out double saved)&&elapsed+1e-6<saved)throw new InvalidOperationException("Нельзя изменить уже просмотренный отрезок.");
         Verify(slot.State,j);
         var step=steps[^1]!.AsObject();if(step["interventions"]==null)step["interventions"]=new JsonArray();

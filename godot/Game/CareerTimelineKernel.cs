@@ -9,14 +9,14 @@ namespace HockeyManagerSimulator.Game;
 /// <summary>Builds a read-only period presentation from a verified persisted journal.</summary>
 public static class CareerTimelineKernel
 {
-    public static JsonObject Prepare(string script,string careerSource,string input,string liveSource="")
+    public static JsonObject Prepare(string script,string careerSource,string input,string liveSource="",string live3Source="")
     {
         var state=JsonNode.Parse(input) as JsonObject??throw new FormatException("Нет состояния карьеры.");
         var journal=state["godotMatch"] as JsonObject??throw new InvalidOperationException("Нет активного матча.");
         string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(careerSource)));
         int version=journal["version"]?.GetValue<int>()??0;
-        string liveHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(liveSource)));
-        if((version!=1&&version!=2)||journal["engine"]?.GetValue<string>()!=hash||(version==2&&(string.IsNullOrWhiteSpace(liveSource)||journal["liveEngine"]?.GetValue<string>()!=liveHash)))throw new InvalidOperationException("Журнал создан другой версией движка; просмотр недоступен.");
+        string liveHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(liveSource))),live3Hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(live3Source)));
+        if((version!=1&&version!=2&&version!=3)||journal["engine"]?.GetValue<string>()!=hash||(version==2&&(string.IsNullOrWhiteSpace(liveSource)||journal["liveEngine"]?.GetValue<string>()!=liveHash))||(version==3&&(string.IsNullOrWhiteSpace(live3Source)||journal["liveEngine"]?.GetValue<string>()!=live3Hash)))throw new InvalidOperationException("Журнал создан другой версией движка; просмотр недоступен.");
         if(string.IsNullOrWhiteSpace(script))throw new InvalidOperationException("Движок просмотра периода не найден.");
         var engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromMinutes(2)));engine.Execute(script);engine.SetValue("__state",input);
         string result=engine.Evaluate("HockeyMatchTimeline.prepare(__state)").AsString();var data=JsonNode.Parse(result) as JsonObject??throw new FormatException("Нет данных периода.");

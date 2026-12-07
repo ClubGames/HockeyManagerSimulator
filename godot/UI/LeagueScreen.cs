@@ -170,7 +170,7 @@ public partial class LeagueScreen : Control
             int day=Enumerable.Range(0,schedule.Count).First(i=>schedule[i]!.AsArray().Any(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user));
             slot.State["day"]=day;slot.State["preseason"]!["done"]=true;slot.State["godotSimulationRandom"]=12345;slot=_careers.Save(slot.Id,slot.Revision,slot.State);
             var game=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!;
-            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");string liveSource=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"";var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,"",liveSource);
+            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");string liveSource=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"";var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,"",liveSource,live3Source);
             slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);
             JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
             slot=session.Advance(slot.Id,slot.Revision,Decision());if(!pending)slot=session.Reveal(slot.Id,slot.Revision);
@@ -206,6 +206,7 @@ public partial class LeagueScreen : Control
         finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
     internal void ScrollMatchForSmoke() => _saveView?.ScrollMatchForSmoke();
+    internal void ScrollPeriodControlsForSmoke()=>_saveView?.ScrollPeriodControlsForSmoke();
     internal async Task<bool> ShowPeriodForCapture()
     {
         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel panel||!await panel.PeriodReady())return false;
@@ -290,7 +291,7 @@ public partial class LeagueScreen : Control
         _careerBusy = true; view.SetCareerBusy(true, "Выполнение и сохранение… Это может занять время.");
         var repository = _careers;
         string replaySource=action=="matchCommit"?Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"):"";
-        string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"";
+        string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"";
         _ = Task.Run(() =>
         {
             CareerSimulationService.Step? step = null; string? error = null;
@@ -299,7 +300,7 @@ public partial class LeagueScreen : Control
                 _careerKernel ??= new CareerSimulationKernel(source);
                 if (action.StartsWith("match", StringComparison.Ordinal))
                 {
-                    var match = new CareerMatchSession(repository, _careerKernel, source, replaySource,liveSource);
+                    var match = new CareerMatchSession(repository, _careerKernel, source, replaySource,liveSource,live3Source);
                     var saved = action switch {
                         "matchStart" => match.Start(slot.Id,slot.Revision,args["gameId"]!.GetValue<long>(),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
                         "matchAdvance" => match.Advance(slot.Id,slot.Revision,args),
@@ -702,6 +703,12 @@ public partial class LeagueScreen : Control
                         while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
                         matchSlot=_careers.Load(matchSlot.Id);var interventions=matchSlot.State["godotMatch"]!["steps"]![0]!["interventions"] as JsonArray;
                         if(interventions?.Count!=1||interventions[0]!["kind"]!.GetValue<string>()!="timeout"||matchSlot.State["godotMatch"]!["view"]!["timeoutUsed"]!.GetValue<bool>()!=true)throw new Exception("Live timeout was not saved");
+                        savedCursor=matchSlot.State["godotMatch"]!["revealCursor"]!.GetValue<double>();CloseSaveView();OpenCareer(matchSlot.Id);
+                        if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel advanced||!await advanced.PeriodReady())throw new Exception("Advanced bench unavailable");
+                        if(_saveView.FindChild("PeriodCoachBench",true,false) is not Godot.Button bench||bench.Disabled)throw new Exception("Bench control missing");bench.EmitSignal(Godot.Button.SignalName.Pressed);
+                        while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                        matchSlot=_careers.Load(matchSlot.Id);interventions=matchSlot.State["godotMatch"]!["steps"]![0]!["interventions"] as JsonArray;
+                        if(interventions?.Count!=2||interventions[1]!["kind"]!.GetValue<string>() is not ("bench_short" or "bench_full"))throw new Exception("Bench intervention not saved");
                         savedCursor=matchSlot.State["godotMatch"]!["revealCursor"]!.GetValue<double>();CloseSaveView();OpenCareer(matchSlot.Id);
                         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel panel||!await panel.PeriodSmoke(savedCursor))throw new Exception("Period reconstruction UI failed");
                     }

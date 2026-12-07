@@ -37,6 +37,7 @@ jobs:
       - run: node godot/runtime/build-replay-kernel.mjs
       - run: node godot/tests/replays/parity.mjs
       - run: node godot/runtime/build-live-career-kernel.mjs
+      - run: node godot/runtime/build-live-career-v3.mjs
       - run: node godot/runtime/build-match-timeline.mjs
       - run: node godot/tests/match-timeline/parity.mjs
       - run: node godot/tests/medical/parity.mjs
@@ -104,3 +105,4 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
       - run: node godot/tests/career-simulation/parity.mjs
       - run: node godot/tests/live-coaching/parity.mjs
+      - run: node godot/tests/live-coaching-v3/parity.mjs

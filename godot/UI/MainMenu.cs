@@ -424,7 +424,7 @@ void fragment() {
                 if(!await match.ReplaySmoke())throw new Exception("Replay goal fixture missing");await Wait();if(!match.SaveLayoutIsVisible())throw new Exception("Replay layout exceeds viewport");match.ScrollReplayForSmoke();await Capture("goal_replay_" + suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if(_screen is not LeagueScreen period||!period.ShowMatchFixtureForSmoke(true)||!await period.ShowPeriodForCapture())throw new Exception("Period playback fixture missing");
-                await Wait();if(!period.SaveLayoutIsVisible())throw new Exception("Period layout exceeds viewport");await Capture("period_playback_" + suffix);CloseScreen();
+                await Wait();if(!period.SaveLayoutIsVisible())throw new Exception("Period layout exceeds viewport");await Capture("period_playback_" + suffix);period.ScrollPeriodControlsForSmoke();await Capture("period_coach_controls_" + suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if(_screen is not LeagueScreen archived||!archived.ShowArchivedReplayFixtureForSmoke())throw new Exception("Archived replay fixture missing");await Wait();if(!archived.SaveLayoutIsVisible())throw new Exception("Archived replay layout exceeds viewport");archived.ScrollReplayForSmoke();await Capture("archived_replay_" + suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
