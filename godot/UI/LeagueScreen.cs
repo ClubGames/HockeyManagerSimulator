@@ -172,12 +172,19 @@ public partial class LeagueScreen : Control
             var game=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!;
             string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source);
             slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);
-            slot=session.Advance(slot.Id,slot.Revision,new JsonObject{["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()});
+            JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
+            slot=session.Advance(slot.Id,slot.Revision,Decision());
+            // Layout and UI test must use an actual goal, not a fabricated event. Retry with the consumed RNG if the first period is scoreless.
+            for(int attempts=0;attempts<8&&!slot.State["godotMatch"]!["view"]!["events"]!.AsArray().Any(e=>e?["type"]?.GetValue<string>()=="goal");attempts++)
+            {slot=session.Cancel(slot.Id,slot.Revision);slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());}
+            if(!slot.State["godotMatch"]!["view"]!["events"]!.AsArray().Any(e=>e?["type"]?.GetValue<string>()=="goal"))return false;
             OpenCareer(slot.Id);return _saveView!=null;
         }
         finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
     internal void ScrollMatchForSmoke() => _saveView?.ScrollMatchForSmoke();
+    internal async Task<bool> ReplaySmoke()=>_saveView?.FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel && await panel.ReplaySmoke();
+    internal void ScrollReplayForSmoke()=>_saveView?.ScrollReplayForSmoke();
     internal void ScrollOffseasonForSmoke(bool draft) => _saveView?.ScrollOffseasonForSmoke(draft);
     internal string MatchLayoutReport() => _saveView?.MatchLayoutReport() ?? "missing view";
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);

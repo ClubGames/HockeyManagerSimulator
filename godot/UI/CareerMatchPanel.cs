@@ -3,6 +3,8 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Godot;
+using HockeyManagerSimulator.Game;
+using System.Threading.Tasks;
 using static HockeyManagerSimulator.UI.PreviewUi;
 
 namespace HockeyManagerSimulator.UI;
@@ -11,13 +13,15 @@ namespace HockeyManagerSimulator.UI;
 public partial class CareerMatchPanel : VBoxContainer
 {
     private readonly JsonElement state;
+    private VBoxContainer? replayHost;private Label? replayStatus;private string homeId="",awayId="";private int replayRequest;
+    private JsonElement goalEvents;private Task<bool>? replayPending;
     public event Action<string,JsonObject>? ActionRequested;
     private static string S(JsonElement e,string key,string fallback="") => e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??fallback:fallback;
     private static bool B(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True;
     public CareerMatchPanel(JsonElement state){this.state=state;SizeFlagsHorizontal=SizeFlags.ExpandFill;}
     public override void _Ready()
     {
-        var box=PanelBox(this,"Матч · тренерская скамейка");
+        Name="CareerMatchPanel";var box=PanelBox(this,"Матч · тренерская скамейка");
         if(!state.TryGetProperty("godotMatch",out var journal)||journal.ValueKind!=JsonValueKind.Object)
         {
             int day=state.GetProperty("day").GetInt32();var schedule=state.GetProperty("schedule");
@@ -32,7 +36,7 @@ public partial class CareerMatchPanel : VBoxContainer
             }
             box.AddChild(Label("Сегодня матч вашей команды не запланирован.",12,Muted));return;
         }
-        var view=journal.GetProperty("view");string status=S(view,"status");var teams=state.GetProperty("teams");string home=S(view,"home"),away=S(view,"away");
+        var view=journal.GetProperty("view");string status=S(view,"status");var teams=state.GetProperty("teams");string home=S(view,"home"),away=S(view,"away");homeId=home;awayId=away;
         string Team(string id)=>teams.TryGetProperty(id,out var t)?S(t,"name",id):id;
         string Player(string id)=>state.GetProperty("players").TryGetProperty(id,out var p)?S(p,"name",id):id;
         var score=view.GetProperty("score");var shots=view.GetProperty("shots");
@@ -50,7 +54,16 @@ public partial class CareerMatchPanel : VBoxContainer
         var goalie=S(view,"goalie");var backup=S(view,"backup");box.AddChild(Label($"Вратарь: {Player(goalie)} · запасной: {(backup.Length>0?Player(backup):"нет")}",12,Muted));
         var log=PanelBox(box,"Последние события");
         if(view.TryGetProperty("events",out var events)&&events.ValueKind==JsonValueKind.Array)
-            foreach(var e in events.EnumerateArray().TakeLast(10))log.AddChild(Label($"{S(e,"time")}  {S(e,"text")}",12,Muted));
+        {
+            goalEvents=events;foreach(var e in events.EnumerateArray().TakeLast(10))log.AddChild(Label($"{S(e,"time")}  {S(e,"text")}",12,Muted));
+        }
+        var goals=goalEvents.ValueKind==JsonValueKind.Array?goalEvents.EnumerateArray().Where(e=>S(e,"type")=="goal"&&S(e,"player").Length>0).ToArray():Array.Empty<JsonElement>();
+        if(goals.Length>0)
+        {
+            var replayBox=PanelBox(box,"Повторы голов");replayBox.AddChild(Label("Доступны голы из текущего журнала матча; после подтверждения результата подробные события сокращаются.",11,Muted));
+            foreach(var e in goals){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name="CareerGoalReplayButton";b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
+            replayStatus=Label("",11,Muted);replayStatus.Name="ReplayStatus";replayBox.AddChild(replayStatus);replayHost=new VBoxContainer{Name="ReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayBox.AddChild(replayHost);
+        }
         if(status!="done")
         {
             var tactics=view.GetProperty("tactics");
@@ -81,4 +94,31 @@ public partial class CareerMatchPanel : VBoxContainer
         var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
         box.AddChild(Label("После каждого периода ход сохраняется. Другие решения карьеры доступны после завершения или отмены матча.",11,Muted));
     }
+    private async Task<bool> OpenReplay(JsonElement goal)
+    {
+        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),stateText=state.GetRawText(),eventText=goal.GetRawText();
+        replayStatus.Text="Подготовка повтора…";string? error=null;JsonObject? result=null;
+        try{result=await Task.Run(()=>CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        var completion=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||request!=replayRequest){completion.TrySetResult(false);return;}
+            try
+            {
+                foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
+                if(error!=null||result==null){replayStatus.Text=error!=null?"Не удалось построить повтор: "+error:"Недостаточно данных для повтора этого гола.";completion.TrySetResult(false);return;}
+                using var parsed=JsonDocument.Parse(result.ToJsonString());var replay=new CareerGoalReplay(parsed.RootElement.Clone(),$"{S(goal,"time")} · {S(goal,"text")}");replayHost.AddChild(replay);replayStatus.Text="";
+                var close=Button("Закрыть повтор");close.Name="ReplayClose";replayHost.AddChild(close);close.Pressed+=()=>{replayRequest++;foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}};
+                completion.TrySetResult(true);
+            }
+            catch(Exception e){replayStatus.Text="Не удалось показать повтор: "+e.Message;completion.TrySetResult(false);}
+        }).CallDeferred();return await completion.Task;
+    }
+    internal async Task<bool> ReplaySmoke()
+    {
+        if(goalEvents.ValueKind!=JsonValueKind.Array)return false;var goal=goalEvents.EnumerateArray().FirstOrDefault(e=>S(e,"type")=="goal"&&S(e,"player").Length>0);
+        if(goal.ValueKind!=JsonValueKind.Object)return false;
+        if(FindChild("CareerGoalReplayButton",true,false) is not Button button)throw new Exception("Replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(replayPending==null||!await replayPending)throw new Exception("Replay reconstruction failed: "+replayStatus?.Text);
+        if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Replay control missing");replay.Smoke();return true;
+    }
+
 }

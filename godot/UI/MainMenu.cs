@@ -420,7 +420,8 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen match || !match.ShowMatchFixtureForSmoke()) throw new Exception("Coach match fixture missing");
                 await Wait(); if(!match.SaveLayoutIsVisible())throw new Exception("Coach match layout exceeds viewport: " + match.MatchLayoutReport());
-                await Capture("coach_match_" + suffix);match.ScrollMatchForSmoke();await Capture("coach_controls_" + suffix);CloseScreen();
+                await Capture("coach_match_" + suffix);match.ScrollMatchForSmoke();await Capture("coach_controls_" + suffix);
+                if(!await match.ReplaySmoke())throw new Exception("Replay goal fixture missing");await Wait();if(!match.SaveLayoutIsVisible())throw new Exception("Replay layout exceeds viewport");match.ScrollReplayForSmoke();await Capture("goal_replay_" + suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen offseason || !offseason.ShowOffseasonFixtureForSmoke()) throw new Exception("Offseason fixture missing");
                 await Wait();if(!offseason.SaveLayoutIsVisible())throw new Exception("Offseason layout exceeds viewport");
@@ -450,7 +451,7 @@ void fragment() {
                 _items[i].EmitSignal(Button.SignalName.Pressed);
                 if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
                 screen.Smoke();
-                if (i == 0) await screen.CareerFlowSmoke();
+                if (i == 0) { await screen.CareerFlowSmoke(); if(!screen.ShowMatchFixtureForSmoke()||!await screen.ReplaySmoke())throw new Exception("Replay UI smoke failed"); var close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Replay back missing");close.EmitSignal(Button.SignalName.Pressed); }
                 var back = screen.FindChild("Back", true, false) as Button;
                 if (back == null) throw new Exception("League back button missing");
                 back.EmitSignal(Button.SignalName.Pressed);
