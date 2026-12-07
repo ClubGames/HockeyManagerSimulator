@@ -3063,6 +3063,112 @@ var HockeyMatchTimeline = (() => {
     return result;
   }
 
+  // src/game/live.ts
+  var emptyLive = () => ({
+    score: [0, 0],
+    shots: [0, 0],
+    xg: [0, 0],
+    dangerShots: [0, 0],
+    shotMap: [],
+    hits: [0, 0],
+    pim: [0, 0],
+    ppGoals: [0, 0],
+    ppChances: [0, 0],
+    periods: [],
+    goalies: {},
+    penUntil: [0, 0],
+    box: null
+  });
+  function goalie(L, id) {
+    var _a;
+    return (_a = L.goalies)[id] ?? (_a[id] = { saves: 0, shotsAgainst: 0, goalsAgainst: 0 });
+  }
+  function row(L, period) {
+    while (L.periods.length < period) L.periods.push([0, 0]);
+    return L.periods[period - 1];
+  }
+  function recordShot(L, ti, e, outcome) {
+    const xg = e.xg ?? 0;
+    L.xg[ti] = Math.round((L.xg[ti] + xg) * 1e3) / 1e3;
+    if (xg >= 0.12) L.dangerShots[ti]++;
+    if (e.x !== void 0 && e.y !== void 0) {
+      L.shotMap.push({
+        t: ti,
+        player: e.player,
+        period: e.period,
+        time: e.time,
+        x: e.x,
+        y: e.y,
+        xg,
+        outcome,
+        zone: e.zone ?? "slot",
+        strength: e.strength ?? "EV",
+        shotType: e.shotType ?? "wrist"
+      });
+    }
+  }
+  function applyEvent(L, e, homeId) {
+    const ti = e.team == null ? null : e.team === homeId ? 0 : 1;
+    if (e.penUntil) L.penUntil = [e.penUntil[0], e.penUntil[1]];
+    if (e.box) L.box = [e.box[0].map((x) => [x[0], x[1]]), e.box[1].map((x) => [x[0], x[1]])];
+    switch (e.type) {
+      case "period_start":
+        row(L, e.period);
+        break;
+      case "period_end":
+        if (e.so) L.periods[e.period - 1] = [e.so[0], e.so[1]];
+        break;
+      case "goal":
+        if (ti === null) break;
+        L.shots[ti]++;
+        recordShot(L, ti, e, "goal");
+        row(L, e.period)[ti]++;
+        if (e.pp || e.strength === "PP") L.ppGoals[ti]++;
+        if (e.goalie) {
+          const g = goalie(L, e.goalie);
+          g.shotsAgainst++;
+          g.goalsAgainst++;
+        }
+        break;
+      case "shot":
+        if (ti === null) break;
+        L.shots[ti]++;
+        recordShot(L, ti, e, "save");
+        if (e.goalie) {
+          const g = goalie(L, e.goalie);
+          g.shotsAgainst++;
+          g.saves++;
+        }
+        break;
+      case "miss":
+        if (ti !== null) {
+          L.shots[ti]++;
+          recordShot(L, ti, e, "miss");
+        }
+        break;
+      case "hit":
+        if (ti !== null) L.hits[ti]++;
+        break;
+      case "penalty":
+        if (ti === null) break;
+        L.pim[ti] += e.pim ?? 0;
+        if (e.pp) L.ppChances[ti === 0 ? 1 : 0]++;
+        break;
+      case "so_goal":
+        if (ti !== null) row(L, e.period)[ti]++;
+        break;
+      default:
+        break;
+    }
+    if (e.score) L.score = [e.score[0], e.score[1]];
+    return L;
+  }
+  function foldEvents(events, homeId) {
+    const L = emptyLive();
+    for (const e of events) applyEvent(L, e, homeId);
+    return L;
+  }
+
   // godot/runtime/match-timeline.ts
   function prepare(input) {
     const state = JSON.parse(input), j = state.godotMatch;
@@ -3078,7 +3184,7 @@ var HockeyMatchTimeline = (() => {
     Date.now = () => j.now;
     try {
       const sim = makeUserSim(state, game).sim, side = game.home === state.userTeamId ? 0 : 1;
-      let start = 0, end = 0, before = [0, 0], events = [], kind = "";
+      let start = 0, end = 0, before = [0, 0], events = [], kind = "", liveBefore, liveAfter = [];
       for (const step of j.steps) {
         if (!step || typeof step !== "object" || sim.status === "done" || !["balanced", "aggressive", "trap"].includes(step.forecheck) || !["balanced", "shoot", "cycle"].includes(step.style) || !["normal", "early", "never"].includes(step.pullGoalie) || typeof step.shortBench !== "boolean" || typeof step.emptyNet !== "boolean" || typeof step.timeout !== "boolean" || typeof step.swapGoalie !== "boolean") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u043D\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0435");
         start = sim.sec;
@@ -3097,6 +3203,9 @@ var HockeyMatchTimeline = (() => {
           sim.setLineup(side, L);
           sim.setGoalie(side, L.starterG);
         }
+        const live = foldEvents(sim.events, game.home);
+        const visible = () => JSON.parse(JSON.stringify({ score: live.score, shots: live.shots, xg: live.xg, dangerShots: live.dangerShots, hits: live.hits, pim: live.pim, ppGoals: live.ppGoals, ppChances: live.ppChances, periods: live.periods, penUntil: live.penUntil, box: live.box }));
+        liveBefore = visible();
         if (sim.status === "so") {
           const candidates = sim.shootoutCandidates(side), selected = step.shooters ?? [];
           if (!Array.isArray(selected) || selected.length > 3 || new Set(selected).size !== selected.length || selected.some((id) => !candidates.includes(id))) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0438\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u0438 \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432");
@@ -3107,11 +3216,16 @@ var HockeyMatchTimeline = (() => {
         } else if (sim.status === "ot") events = sim.simOT();
         else events = sim.simPeriod();
         end = sim.sec;
+        liveAfter = events.map((e) => {
+          applyEvent(live, e, game.home);
+          return visible();
+        });
       }
       const view = { gameId: game.id, home: game.home, away: game.away, period: sim.period, status: sim.status, score: sim.score, shots: sim.shots, stats: sim.stats, periodScores: sim.periodScores, goalie: sim.goalies[side], backup: sim.team(side).lineup.backupG, timeoutUsed: sim.timeoutUsed[side], tactics: sim.tactics[side], shortBench: sim.shortBench[side], emptyNet: sim.forceEmptyNet[side], shootoutCandidates: sim.status === "so" ? sim.shootoutCandidates(side) : [], events: sim.events.filter((e) => ["goal", "penalty", "so_goal", "so_miss", "period_start", "period_end", "info"].includes(e.type)).slice(-60) };
       const randomAfter = rng;
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
-      return JSON.stringify({ view, randomAfter, start, end, before, kind, events, timeline });
+      const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");
+      return JSON.stringify({ view, randomAfter, start, end, before, kind, events, timeline, liveBefore, liveAfter, blockDuration });
     } finally {
       Math.random = random;
       Date.now = now;

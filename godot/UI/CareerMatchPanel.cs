@@ -40,7 +40,7 @@ public partial class CareerMatchPanel : VBoxContainer
         {
             var viewPending=journal.GetProperty("view");var teamsPending=state.GetProperty("teams");
             string TeamName(string id)=>teamsPending.TryGetProperty(id,out var t)?S(t,"name",id):id;
-            string h=TeamName(S(viewPending,"home")),a=TeamName(S(viewPending,"away"));
+            string homeKey=S(viewPending,"home"),awayKey=S(viewPending,"away");string h=TeamName(homeKey),a=TeamName(awayKey);
             box.AddChild(Label("ПРОСМОТР ОТРЕЗКА",16,Ice,true));
             box.AddChild(Label("Результат откроется по событиям. Сохраните позицию вручную, чтобы вернуться к ней после выхода. Счёт и случайность уже сохранены.",11,Muted));
             var statusLabel=Label("Подготовка просмотра…",12,Muted);statusLabel.Name="PeriodStatus";box.AddChild(statusLabel);
@@ -48,7 +48,7 @@ public partial class CareerMatchPanel : VBoxContainer
             var skip=Button("Пропустить просмотр");skip.Name="PeriodSkip";box.AddChild(skip);
             var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>skipConfirm.PopupCentered();skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
             double? cursor=journal.TryGetProperty("revealCursor",out var savedCursor)&&savedCursor.TryGetDouble(out double saved)&&double.IsFinite(saved)?saved:null;
-            AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,cursor);return;
+            AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,homeKey,awayKey,cursor);return;
         }
         var view=journal.GetProperty("view");string status=S(view,"status");var teams=state.GetProperty("teams");string home=S(view,"home"),away=S(view,"away");homeId=home;awayId=away;
         string Team(string id)=>teams.TryGetProperty(id,out var t)?S(t,"name",id):id;
@@ -112,7 +112,7 @@ public partial class CareerMatchPanel : VBoxContainer
         var cancel=Button("Отменить матч");cancel.Name="CareerMatchCancel";box.AddChild(cancel);
         var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
     }
-    private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,double? cursor)
+    private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input));}catch(Exception e){error=e.Message;}
@@ -121,7 +121,7 @@ public partial class CareerMatchPanel : VBoxContainer
             try
             {
                 if(error!=null||result==null){status.Text="Не удалось подготовить просмотр: "+error+". Можно пропустить его или отменить матч.";done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,cursor);host.AddChild(playback);playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
+                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor);host.AddChild(playback);playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
             }
             catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message+". Можно пропустить его или отменить матч.";done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;

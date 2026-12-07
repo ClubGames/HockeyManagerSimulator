@@ -3,6 +3,8 @@ import { makeUserSim } from '../../src/game/state';
 import { isUnavailable } from '../../src/game/medical';
 import { cloneLineup } from '../../src/game/lineupEdit';
 import { buildRinkTimeline } from '../../src/game/rinkPlayback';
+import { applyEvent, foldEvents } from '../../src/game/live';
+import { blockLen } from '../../src/game/engine';
 
 export function prepare(input: string): string {
   const state=JSON.parse(input),j=state.godotMatch;
@@ -13,19 +15,24 @@ export function prepare(input: string): string {
   Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;};Date.now=()=>j.now;
   try {
     const sim=makeUserSim(state,game).sim,side=game.home===state.userTeamId?0:1;
-    let start=0,end=0,before=[0,0],events:any[]=[],kind='';
+    let start=0,end=0,before=[0,0],events:any[]=[],kind='',liveBefore:any,liveAfter:any[]=[];
     for(const step of j.steps){
       if(!step||typeof step!=='object'||sim.status==='done'||!['balanced','aggressive','trap'].includes(step.forecheck)||!['balanced','shoot','cycle'].includes(step.style)||!['normal','early','never'].includes(step.pullGoalie)||typeof step.shortBench!=='boolean'||typeof step.emptyNet!=='boolean'||typeof step.timeout!=='boolean'||typeof step.swapGoalie!=='boolean')throw new Error('Недопустимое решение на скамейке');
       start=sim.sec;before=[...sim.score];kind=sim.status;
       sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
       if(step.timeout&&!sim.useTeamTimeout(side,sim.sec))throw new Error('Тайм-аут уже использован');
       if(step.swapGoalie){const L=cloneLineup(sim.team(side).lineup);if(!L.backupG||!state.players[L.backupG]||isUnavailable(state.players[L.backupG],state.phase))throw new Error('Запасной вратарь недоступен');const old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
+      const live=foldEvents(sim.events,game.home);
+      const visible=()=>JSON.parse(JSON.stringify({score:live.score,shots:live.shots,xg:live.xg,dangerShots:live.dangerShots,hits:live.hits,pim:live.pim,ppGoals:live.ppGoals,ppChances:live.ppChances,periods:live.periods,penUntil:live.penUntil,box:live.box}));
+      liveBefore=visible();
       if(sim.status==='so'){const candidates=sim.shootoutCandidates(side),selected=step.shooters??[];if(!Array.isArray(selected)||selected.length>3||new Set(selected).size!==selected.length||selected.some((id:string)=>!candidates.includes(id)))throw new Error('Недопустимые исполнители буллитов');const order=[...selected];for(const id of candidates)if(order.length<3&&!order.includes(id))order.push(id);sim.soOrder[side]=order;events=sim.simShootout();}
       else if(sim.status==='ot')events=sim.simOT();else events=sim.simPeriod();end=sim.sec;
+      liveAfter=events.map(e=>{applyEvent(live,e,game.home);return visible();});
     }
     const view={gameId:game.id,home:game.home,away:game.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};
     const randomAfter=rng;
     const timeline=kind==='so'?[]:buildRinkTimeline(events,state.teams[game.home],state.teams[game.away],state.players,start,end);
-    return JSON.stringify({view,randomAfter,start,end,before,kind,events,timeline});
+    const blockDuration=kind==='so'?0:blockLen(kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg');
+    return JSON.stringify({view,randomAfter,start,end,before,kind,events,timeline,liveBefore,liveAfter,blockDuration});
   } finally {Math.random=random;Date.now=now;}
 }
