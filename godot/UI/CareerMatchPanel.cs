@@ -40,7 +40,7 @@ public partial class CareerMatchPanel : VBoxContainer
         {
             var viewPending=journal.GetProperty("view");var teamsPending=state.GetProperty("teams");
             string TeamName(string id)=>teamsPending.TryGetProperty(id,out var t)?S(t,"name",id):id;
-            string homeKey=S(viewPending,"home"),awayKey=S(viewPending,"away");string h=TeamName(homeKey),a=TeamName(awayKey);
+            string homeKey=S(viewPending,"home"),awayKey=S(viewPending,"away");homeId=homeKey;awayId=awayKey;string h=TeamName(homeKey),a=TeamName(awayKey);
             box.AddChild(Label("ПРОСМОТР ОТРЕЗКА",16,Ice,true));
             box.AddChild(Label("Результат откроется по событиям. Сохраните позицию вручную, чтобы вернуться к ней после выхода. Счёт и случайность уже сохранены.",11,Muted));
             var statusLabel=Label("Подготовка просмотра…",12,Muted);statusLabel.Name="PeriodStatus";box.AddChild(statusLabel);
@@ -138,7 +138,7 @@ public partial class CareerMatchPanel : VBoxContainer
             try
             {
                 if(error!=null||result==null){status.Text="Не удалось подготовить просмотр: "+error+". Можно пропустить его или отменить матч.";done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive,advanced,activeFore,activeStyle,shortBench,backupName,userHome,canSwapLines,state.GetProperty("players"));host.AddChild(playback);playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
+                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive,advanced,activeFore,activeStyle,shortBench,backupName,userHome,canSwapLines,state.GetProperty("players"));host.AddChild(playback);if(playback.ReplayHost!=null){replayHost=playback.ReplayHost;replayStatus=playback.ReplayStatus;playback.ReplayRequested+=goal=>{replayPending=OpenReplay(goal);};}playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
             }
             catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message+". Можно пропустить его или отменить матч.";done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
@@ -148,6 +148,22 @@ public partial class CareerMatchPanel : VBoxContainer
     {
         if(periodPending==null||!await periodPending)return false;
         if(FindChild("CareerPeriodPlayback",true,false) is not CareerPeriodPlayback playback)throw new Exception("Period playback missing");if(checkpoint.HasValue)playback.VerifyCheckpoint(checkpoint.Value);playback.Smoke();return true;
+    }
+    internal async Task<bool> PeriodReplaySmoke(bool leaveOpen=false)
+    {
+        if(periodPending==null||!await periodPending||FindChild("CareerPeriodPlayback",true,false) is not CareerPeriodPlayback playback||!playback.RevealGoalForSmoke())return false;
+        if(FindChild("PeriodGoalReplayButton",true,false) is not Button button)throw new Exception("Revealed goal replay button missing");
+        int actions=0;void Count(string _,JsonObject __)=>actions++;ActionRequested+=Count;
+        try
+        {
+            button.EmitSignal(Button.SignalName.Pressed);playback.VerifyReplayPaused();
+            if(replayPending==null||!await replayPending)throw new Exception("Live goal replay failed: "+replayStatus?.Text);
+            playback.VerifyReplayPaused();if(actions!=0)throw new Exception("Replay modified the match journal");
+            if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Live replay control missing");replay.Smoke();
+            if(!leaveOpen){if(FindChild("ReplayClose",true,false) is not Button close)throw new Exception("Live replay close missing");close.EmitSignal(Button.SignalName.Pressed);playback.VerifyReplayPaused();if(FindChild("CareerGoalReplay",true,false)!=null)throw new Exception("Live replay failed to close");}
+            return true;
+        }
+        finally{ActionRequested-=Count;}
     }
     private async Task<bool> OpenReplay(JsonElement goal)
     {
