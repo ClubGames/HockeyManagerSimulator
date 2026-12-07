@@ -3169,6 +3169,47 @@ var HockeyMatchTimeline = (() => {
     return L;
   }
 
+  // godot/runtime/live-coaching.ts
+  function applyLiveInterventions(sim, step, state, game, initial, start, kind) {
+    const actions = step.interventions ?? [];
+    if (!Array.isArray(actions) || actions.length > 32) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u0436\u0443\u0440\u043D\u0430\u043B \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0445 \u0432\u043C\u0435\u0448\u0430\u0442\u0435\u043B\u044C\u0441\u0442\u0432");
+    if (actions.length && kind === "so") throw new Error("\u0412\u043C\u0435\u0448\u0430\u0442\u0435\u043B\u044C\u0441\u0442\u0432\u043E \u0432\u043E \u0432\u0440\u0435\u043C\u044F \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E");
+    let events = initial, previous = -1;
+    const side = game.home === state.userTeamId ? 0 : 1, team = state.teams[state.userTeamId];
+    for (const action of actions) {
+      if (!action || typeof action !== "object" || !Number.isFinite(action.elapsed) || action.elapsed < 0 || action.elapsed < previous || !["press", "protect", "timeout"].includes(action.kind)) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u043E\u0435 \u0432\u043C\u0435\u0448\u0430\u0442\u0435\u043B\u044C\u0441\u0442\u0432\u043E");
+      const at = start + action.elapsed;
+      if (at >= sim.sec) throw new Error("\u041E\u0442\u0440\u0435\u0437\u043E\u043A \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
+      let count = 0;
+      while (count < events.length && events[count].sec <= at) count++;
+      if (count === 0) throw new Error("\u0414\u043E\u0436\u0434\u0438\u0442\u0435\u0441\u044C \u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0442\u0440\u0435\u0437\u043A\u0430");
+      if (kind === "ot" && events.slice(0, count).some((e) => e.type === "goal")) throw new Error("\u041E\u0432\u0435\u0440\u0442\u0430\u0439\u043C \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D \u0433\u043E\u043B\u043E\u043C");
+      const revealed = events.slice(0, count);
+      const updated = sim.replanLivePeriod(revealed, at, state.userTeamId, () => {
+        if (action.kind === "timeout") {
+          if (!sim.useTeamTimeout(side, at)) throw new Error("\u0422\u0430\u0439\u043C-\u0430\u0443\u0442 \u0443\u0436\u0435 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u043D");
+          return `\u23F1 \u0422\u0410\u0419\u041C-\u0410\u0423\u0422 (30 \u0441\u0435\u043A) \xAB${team.name}\xBB \u2014 \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u0448\u0442\u0430\u0431 \u0441\u0431\u0438\u0432\u0430\u0435\u0442 \u043A\u0443\u0440\u0430\u0436 \u0441\u043E\u043F\u0435\u0440\u043D\u0438\u043A\u0430 \u0438 \u0432\u044B\u043F\u0443\u0441\u043A\u0430\u0435\u0442 \u043B\u0438\u0434\u0435\u0440\u043E\u0432!`;
+        }
+        if (action.kind === "press") {
+          if (sim.tactics[side].forecheck === "aggressive" && sim.tactics[side].style === "shoot") throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0443\u0436\u0435 \u0438\u0433\u0440\u0430\u0435\u0442 \u0432 \u0430\u0442\u0430\u043A\u0443");
+          sim.setForecheck(side, "aggressive");
+          sim.setAttackStyle(side, "shoot");
+          return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0412\u0421\u0415 \u0412\u041F\u0415\u0420\u0401\u0414! \u0410\u0433\u0440\u0435\u0441\u0441\u0438\u0432\u043D\u044B\u0439 \u043F\u0440\u0435\u0441\u0441\u0438\u043D\u0433 \u0438 \u0431\u0440\u043E\u0441\u043A\u0438 \u0441 \u043B\u044E\u0431\u044B\u0445 \u043F\u043E\u0437\u0438\u0446\u0438\u0439.`;
+        }
+        if (sim.tactics[side].forecheck === "trap" && sim.tactics[side].style === "cycle" && sim.shortBench[side]) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0443\u0436\u0435 \u0443\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442 \u0441\u0447\u0451\u0442");
+        sim.setForecheck(side, "trap");
+        sim.setAttackStyle(side, "cycle");
+        sim.setShortBench(side, true);
+        return `\u0422\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u0438\u0439 \u043C\u043E\u0441\u0442\u0438\u043A \xAB${team.short}\xBB: \u0437\u0430\u043A\u0440\u044B\u0432\u0430\u0435\u043C\u0441\u044F \u2014 \u043B\u043E\u0432\u0443\u0448\u043A\u0430 \u0432 \u0441\u0440\u0435\u0434\u043D\u0435\u0439 \u0437\u043E\u043D\u0435, \u0434\u0435\u0440\u0436\u0438\u043C \u0448\u0430\u0439\u0431\u0443, \u0442\u0440\u0438 \u0437\u0432\u0435\u043D\u0430.`;
+      });
+      if (!updated) throw new Error("\u041D\u0435\u0432\u043E\u0437\u043C\u043E\u0436\u043D\u043E \u043F\u0435\u0440\u0435\u0441\u0447\u0438\u0442\u0430\u0442\u044C \u043E\u0442\u0440\u0435\u0437\u043E\u043A");
+      if (revealed.some((e, i) => updated[i] !== e)) throw new Error("\u0423\u0436\u0435 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0435 \u0441\u043E\u0431\u044B\u0442\u0438\u044F \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0438\u0441\u044C");
+      events = updated;
+      previous = action.elapsed;
+    }
+    return events;
+  }
+
   // godot/runtime/match-timeline.ts
   function prepare(input) {
     const state = JSON.parse(input), j = state.godotMatch;
@@ -3215,6 +3256,7 @@ var HockeyMatchTimeline = (() => {
           events = sim.simShootout();
         } else if (sim.status === "ot") events = sim.simOT();
         else events = sim.simPeriod();
+        events = applyLiveInterventions(sim, step, state, game, events, start, kind);
         end = sim.sec;
         liveAfter = events.map((e) => {
           applyEvent(live, e, game.home);

@@ -5,6 +5,7 @@ import { cloneLineup } from '../../src/game/lineupEdit';
 import { buildRinkTimeline } from '../../src/game/rinkPlayback';
 import { applyEvent, foldEvents } from '../../src/game/live';
 import { blockLen } from '../../src/game/engine';
+import { applyLiveInterventions } from './live-coaching';
 
 export function prepare(input: string): string {
   const state=JSON.parse(input),j=state.godotMatch;
@@ -26,7 +27,8 @@ export function prepare(input: string): string {
       const visible=()=>JSON.parse(JSON.stringify({score:live.score,shots:live.shots,xg:live.xg,dangerShots:live.dangerShots,hits:live.hits,pim:live.pim,ppGoals:live.ppGoals,ppChances:live.ppChances,periods:live.periods,penUntil:live.penUntil,box:live.box}));
       liveBefore=visible();
       if(sim.status==='so'){const candidates=sim.shootoutCandidates(side),selected=step.shooters??[];if(!Array.isArray(selected)||selected.length>3||new Set(selected).size!==selected.length||selected.some((id:string)=>!candidates.includes(id)))throw new Error('Недопустимые исполнители буллитов');const order=[...selected];for(const id of candidates)if(order.length<3&&!order.includes(id))order.push(id);sim.soOrder[side]=order;events=sim.simShootout();}
-      else if(sim.status==='ot')events=sim.simOT();else events=sim.simPeriod();end=sim.sec;
+      else if(sim.status==='ot')events=sim.simOT();else events=sim.simPeriod();
+      events=applyLiveInterventions(sim,step,state,game,events,start,kind);end=sim.sec;
       liveAfter=events.map(e=>{applyEvent(live,e,game.home);return visible();});
     }
     const view={gameId:game.id,home:game.home,away:game.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};

@@ -48,7 +48,20 @@ public partial class CareerMatchPanel : VBoxContainer
             var skip=Button("Пропустить просмотр");skip.Name="PeriodSkip";box.AddChild(skip);
             var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>skipConfirm.PopupCentered();skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
             double? cursor=journal.TryGetProperty("revealCursor",out var savedCursor)&&savedCursor.TryGetDouble(out double saved)&&double.IsFinite(saved)?saved:null;
-            AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,homeKey,awayKey,cursor);return;
+            bool canCoach=journal.TryGetProperty("version",out var ver)&&ver.TryGetInt32(out int v)&&v==2;bool timeoutUsed=false,pressActive=false,protectActive=false;
+            if(journal.TryGetProperty("steps",out var steps)&&steps.ValueKind==JsonValueKind.Array)
+            {
+                foreach(var step in steps.EnumerateArray())
+                {if(B(step,"timeout"))timeoutUsed=true;if(step.TryGetProperty("interventions",out var actions)&&actions.ValueKind==JsonValueKind.Array&&actions.EnumerateArray().Any(x=>S(x,"kind")=="timeout"))timeoutUsed=true;}
+                if(steps.GetArrayLength()>0)
+                {
+                    var current=steps[steps.GetArrayLength()-1];string fore=S(current,"forecheck"),style=S(current,"style");bool shortBench=B(current,"shortBench");
+                    if(current.TryGetProperty("interventions",out var actions)&&actions.ValueKind==JsonValueKind.Array)foreach(var action in actions.EnumerateArray())
+                    {if(S(action,"kind")=="press"){fore="aggressive";style="shoot";}else if(S(action,"kind")=="protect"){fore="trap";style="cycle";shortBench=true;}}
+                    pressActive=fore=="aggressive"&&style=="shoot";protectActive=fore=="trap"&&style=="cycle"&&shortBench;
+                }
+            }
+            AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive);return;
         }
         var view=journal.GetProperty("view");string status=S(view,"status");var teams=state.GetProperty("teams");string home=S(view,"home"),away=S(view,"away");homeId=home;awayId=away;
         string Team(string id)=>teams.TryGetProperty(id,out var t)?S(t,"name",id):id;
@@ -112,16 +125,16 @@ public partial class CareerMatchPanel : VBoxContainer
         var cancel=Button("Отменить матч");cancel.Name="CareerMatchCancel";box.AddChild(cancel);
         var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
     }
-    private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor)
+    private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor,bool canCoach,bool timeoutUsed,bool pressActive,bool protectActive)
     {
-        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
-        try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input));}catch(Exception e){error=e.Message;}
+        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
+        try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)){done.TrySetResult(false);return;}
             try
             {
                 if(error!=null||result==null){status.Text="Не удалось подготовить просмотр: "+error+". Можно пропустить его или отменить матч.";done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor);host.AddChild(playback);playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
+                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive);host.AddChild(playback);playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
             }
             catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message+". Можно пропустить его или отменить матч.";done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
