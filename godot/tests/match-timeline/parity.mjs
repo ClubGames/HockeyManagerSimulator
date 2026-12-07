@@ -1,0 +1,43 @@
+import {build} from 'esbuild';
+import vm from 'node:vm';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {spawnSync} from 'node:child_process';
+const dir=mkdtempSync(join(tmpdir(),'hms-timeline-'));
+try {
+ const file=join(dir,'original.mjs');
+ await build({stdin:{contents:`export {createGameState} from './src/game/state';export {timelineFrame,advanceRinkClock} from './src/game/rinkPlayback';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {createGameState,timelineFrame,advanceRinkClock}=await import(pathToFileURL(file));
+ const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
+ roster.teams=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.gamesPerTeam=8;delete roster.calendarEvents;
+ const keep=new Set([...roster.teams.flatMap(t=>t.players),...roster.freeAgents]);roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>keep.has(id)));
+ const initial=createGameState(roster,roster.teams[0].id);initial.preseason.done=true;initial.day=initial.schedule.findIndex(day=>day.some(g=>g.home===initial.userTeamId||g.away===initial.userTeamId));
+ const game=initial.schedule[initial.day].find(g=>g.home===initial.userTeamId||g.away===initial.userTeamId);
+ const careerSource=readFileSync('godot/assets/runtime/career-kernel.js','utf8'),timelineSource=readFileSync('godot/assets/runtime/match-timeline.js','utf8');
+ const context=vm.createContext({});vm.runInContext(careerSource,context);vm.runInContext(timelineSource,context);
+ const hash=createHash('sha256').update(careerSource).digest('hex').toUpperCase(),cases=[],kinds=new Set(),selected={playing:0,ot:0,so:0};let tested=0;
+ for(let seed=31;seed<120&&(!kinds.has('so')||tested<10);seed++) {
+  const state=structuredClone(initial),journal={version:1,engine:hash,gameId:game.id,seed,now:1700000000000,steps:[]};
+  let view,previousScore=[0,0];
+  while(journal.steps.length<6){
+   const step={forecheck:seed%2?'balanced':'aggressive',style:'balanced',pullGoalie:'normal',shortBench:false,emptyNet:false,timeout:journal.steps.length===1&&seed%3===0,swapGoalie:journal.steps.length===1&&seed%5===0,shooters:[]};journal.steps.push(step);
+   const result=JSON.parse(context.HockeyCareerKernel.apply(JSON.stringify(state),'coachMatch',seed,journal.now,JSON.stringify({gameId:game.id,steps:journal.steps,commit:false})));
+   view=result.match;journal.view=view;journal.randomAfter=result.randomState;state.godotMatch=journal;
+   const output=JSON.parse(context.HockeyMatchTimeline.prepare(JSON.stringify(state)));assert.deepEqual(output.view,view);assert.equal(output.randomAfter,result.randomState);
+   const {view:ignored,randomAfter,...expected}=output;kinds.add(expected.kind);tested++;assert.deepEqual(expected.before,previousScore);previousScore=[...view.score];
+   if(expected.kind!=='so'){const score=[...expected.before];for(const e of expected.events)if(e.type==='goal')score[e.team===game.home?0:1]++;assert.deepEqual(score,view.score);}
+   const frames=[];for(const seg of expected.timeline.slice(0,4))for(const t of [seg.start,(seg.start+seg.end)/2,seg.end])frames.push({sec:t,frame:timelineFrame(expected.timeline,t)});
+   const advances=expected.timeline.length?[{sec:expected.start,dt:4.25,speed:2,expected:advanceRinkClock(expected.timeline,expected.start,4.25,2)}]:[];
+   if(selected[expected.kind]<(expected.kind==='playing'?4:expected.kind==='ot'?2:1)){cases.push({state:structuredClone(state),expected,frames,advances});selected[expected.kind]++;}
+   if(view.status==='done')break;
+  }
+ }
+ assert(kinds.has('playing')&&kinds.has('ot')&&kinds.has('so'),`Missing match phases: ${[...kinds]}`);
+ const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({cases}));
+ const command=process.env.DOTNET||'dotnet',run=spawnSync(command,['run','--project','godot/tests/match-timeline/MatchTimeline.csproj','--',fixture],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
+ console.log(`JS journal verification: ${tested} blocks (${cases.length} C# fixtures); phases ${[...kinds].join(', ')}.`);
+} finally {rmSync(dir,{recursive:true,force:true});}

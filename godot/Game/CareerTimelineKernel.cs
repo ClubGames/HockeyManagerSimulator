@@ -1,0 +1,24 @@
+using System;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Jint;
+
+namespace HockeyManagerSimulator.Game;
+
+/// <summary>Builds a read-only period presentation from a verified persisted journal.</summary>
+public static class CareerTimelineKernel
+{
+    public static JsonObject Prepare(string script,string careerSource,string input)
+    {
+        var state=JsonNode.Parse(input) as JsonObject??throw new FormatException("Нет состояния карьеры.");
+        var journal=state["godotMatch"] as JsonObject??throw new InvalidOperationException("Нет активного матча.");
+        string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(careerSource)));
+        if(journal["version"]?.GetValue<int>()!=1||journal["engine"]?.GetValue<string>()!=hash)throw new InvalidOperationException("Журнал создан другой версией движка; просмотр недоступен.");
+        if(string.IsNullOrWhiteSpace(script))throw new InvalidOperationException("Движок просмотра периода не найден.");
+        var engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromMinutes(2)));engine.Execute(script);engine.SetValue("__state",input);
+        string result=engine.Evaluate("HockeyMatchTimeline.prepare(__state)").AsString();var data=JsonNode.Parse(result) as JsonObject??throw new FormatException("Нет данных периода.");
+        if(!JsonNode.DeepEquals(data["view"],journal["view"])||data["randomAfter"]?.GetValue<uint>()!=journal["randomAfter"]?.GetValue<uint>())throw new InvalidOperationException("Журнал не совпадает с исходной симуляцией. Просмотр заблокирован.");
+        data.Remove("view");data.Remove("randomAfter");return data;
+    }
+}
