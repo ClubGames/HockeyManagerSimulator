@@ -15,11 +15,13 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     private readonly int[] score=new int[2];private double clock,start,end,soClock,speed=4;private int index;private bool playing=true,finished;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
     internal event Action? Completed;
-    internal CareerPeriodPlayback(JsonElement data,string home,string away)
+    internal event Action<double>? CheckpointRequested;
+    internal CareerPeriodPlayback(JsonElement data,string home,string away,double? position=null)
     {
         this.data=data;this.home=home;this.away=away;shootout=data.GetProperty("kind").GetString()=="so";
         start=data.GetProperty("start").GetDouble();end=data.GetProperty("end").GetDouble();clock=start;
-        var before=data.GetProperty("before");score[0]=before[0].GetInt32();score[1]=before[1].GetInt32();events=data.GetProperty("events").EnumerateArray().Select(e=>e.Clone()).ToArray();timeline=new RinkTimeline(data.GetProperty("timeline"));
+        var before=data.GetProperty("before");score[0]=before[0].GetInt32();score[1]=before[1].GetInt32();events=data.GetProperty("events").EnumerateArray().Select(e=>e.Clone()).ToArray();
+        if(position.HasValue){if(shootout)soClock=Math.Clamp(position.Value,0,Math.Max(0,events.Length-1));else clock=Math.Clamp(start+position.Value,start,end);playing=false;}timeline=new RinkTimeline(data.GetProperty("timeline"));
         Name="CareerPeriodPlayback";SizeFlagsHorizontal=SizeFlags.ExpandFill;
     }
     private static string S(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
@@ -31,8 +33,9 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";AddChild(rink);AddChild(Label("Голубой — хозяева · красный — гости · белая точка — шайба",11,Muted));}
         soLabel=Label("",12,Ice);soLabel.Name="ShootoutTally";AddChild(soLabel);
         feed=Label("",12,Text);feed.Name="PeriodFeed";AddChild(feed);
-        var controls=new HFlowContainer();AddChild(controls);play=Button("Пауза");play.Name="PeriodPlay";controls.AddChild(play);play.Pressed+=()=>{playing=!playing;play.Text=playing?"Пауза":"Продолжить просмотр";};
-        foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title,value==4);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
+        var controls=new HFlowContainer();AddChild(controls);play=Button(playing?"Пауза":"Продолжить просмотр");play.Name="PeriodPlay";controls.AddChild(play);play.Pressed+=()=>{playing=!playing;play.Text=playing?"Пауза":"Продолжить просмотр";};
+        foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
+        var save=Button("Сохранить позицию");save.Name="PeriodSave";controls.AddChild(save);save.Pressed+=()=>CheckpointRequested?.Invoke(shootout?soClock:Math.Max(0,clock-start));
         continueButton=Button("К перерыву / результату");continueButton.Name="PeriodContinue";continueButton.Disabled=true;AddChild(continueButton);continueButton.Pressed+=()=>Completed?.Invoke();
         Refresh();
     }
@@ -57,9 +60,23 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(shootout)soClock+=delta*speed/3;else clock=Math.Min(end,timeline.Advance(clock,delta,speed));
         Refresh();
     }
+    internal static void ShootoutSmoke(Node parent)
+    {
+        using var json=JsonDocument.Parse("""{"kind":"so","start":3900,"end":3900,"before":[1,1],"timeline":[],"events":[{"type":"period_start","text":"Серия началась"},{"type":"so_goal","text":"Первый буллит забит","so":[1,0]},{"type":"so_miss","text":"Второй буллит мимо","so":[1,0]},{"type":"period_end","text":"Победа хозяев","score":[2,1],"so":[1,0]}]}""");
+        var playback=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости");parent.AddChild(playback);
+        if(playback.index!=1||playback.score[0]!=1||playback.score[1]!=1||playback.feed.Text.Contains("Победа")||playback.soLabel.Text.Length!=0)throw new Exception("Shootout result disclosed early");
+        playback.Smoke();if(playback.score[0]!=2||playback.score[1]!=1||!playback.soLabel.Text.Contains("1 : 0"))throw new Exception("Shootout presentation result differs");
+        parent.RemoveChild(playback);playback.QueueFree();
+    }
+    internal void VerifyCheckpoint(double expected)
+    {
+        double current=shootout?soClock:clock-start;
+        if(playing||Math.Abs(current-expected)>0.00001)throw new Exception("Period checkpoint was not restored paused");
+    }
     internal void Smoke()
     {
         if(index<1||finished||continueButton.Disabled==false)throw new Exception("Playback initial state invalid");
+        if(!playing)play.EmitSignal(Godot.Button.SignalName.Pressed);
         double beforeClock=clock;play.EmitSignal(Godot.Button.SignalName.Pressed);if(playing)throw new Exception("Period pause failed");_Process(.2);if(clock!=beforeClock)throw new Exception("Paused clock moved");
         play.EmitSignal(Godot.Button.SignalName.Pressed);if(!playing)throw new Exception("Period resume failed");
         if(FindChild("PeriodSpeed_8",true,false) is not Button fast)throw new Exception("Period speed missing");fast.EmitSignal(Godot.Button.SignalName.Pressed);if(speed!=8)throw new Exception("Period speed failed");

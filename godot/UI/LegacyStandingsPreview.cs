@@ -248,6 +248,7 @@ public partial class LegacyStandingsPreview : Control
         if(target==null)throw new InvalidOperationException("Offseason capture target missing");_scroll.EnsureControlVisible(target);
     }
     internal void ShowArchivedReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedReplayForSmoke();}
+    internal void ScrollPeriodForSmoke(){if(FindChild("PeriodRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollReplayForSmoke(){if(FindChild("ReplayRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollMatchForSmoke()
     {

@@ -74,7 +74,9 @@ foreach(var item in fixtures)
                 var pending=(JsonObject)slot.State.DeepClone();
                 try{session.Advance(slot.Id,slot.Revision,command.AsObject());throw new Exception("Pending period advanced");}catch(InvalidOperationException){}
                 try{session.Commit(slot.Id,slot.Revision);throw new Exception("Pending period committed");}catch(InvalidOperationException){}
-                slot=session.Reveal(slot.Id,slot.Revision);if(!JsonNode.DeepEquals(pending["godotMatch"]!["view"],slot.State["godotMatch"]!["view"])||pending["godotMatch"]!["randomAfter"]!.GetValue<uint>()!=slot.State["godotMatch"]!["randomAfter"]!.GetValue<uint>())throw new Exception("Reveal changed simulation");
+                try{session.Checkpoint(slot.Id,slot.Revision,-1);throw new Exception("Invalid cursor accepted");}catch(ArgumentOutOfRangeException){}
+                slot=session.Checkpoint(slot.Id,slot.Revision,17.5);slot=repo.Load(slot.Id);if(slot.State["godotMatch"]!["revealCursor"]!.GetValue<double>()!=17.5)throw new Exception("Cursor did not survive reload");
+                slot=session.Reveal(slot.Id,slot.Revision);if(slot.State["godotMatch"]!["revealCursor"]!=null)throw new Exception("Completed cursor retained");if(!JsonNode.DeepEquals(pending["godotMatch"]!["view"],slot.State["godotMatch"]!["view"])||pending["godotMatch"]!["randomAfter"]!.GetValue<uint>()!=slot.State["godotMatch"]!["randomAfter"]!.GetValue<uint>())throw new Exception("Reveal changed simulation");
                 try{session.Reveal(slot.Id,slot.Revision);throw new Exception("Duplicate reveal accepted");}catch(InvalidOperationException){}
             }
             try {session.Commit(slot.Id,initialRevision);throw new Exception("Stale commit accepted");}catch(InvalidOperationException){}

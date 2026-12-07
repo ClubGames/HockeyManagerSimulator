@@ -44,7 +44,14 @@ public sealed class CareerMatchSession
     {
         var slot=Load(id,revision);var j=Journal(slot.State);
         if(!Pending(j))throw new InvalidOperationException("Нет ожидающего просмотра периода.");
-        Verify(slot.State,j);j["revealPending"]=false;return saves.Save(id,revision,slot.State);
+        Verify(slot.State,j);j["revealPending"]=false;j.Remove("revealCursor");return saves.Save(id,revision,slot.State);
+    }
+    /// <summary>Save a presentation position, never touching the match result or random stream.</summary>
+    public CareerSaveRepository.Loaded Checkpoint(string id,long revision,double position)
+    {
+        if(!double.IsFinite(position)||position<0||position>50000)throw new ArgumentOutOfRangeException(nameof(position));
+        var slot=Load(id,revision);var j=Journal(slot.State);if(!Pending(j))throw new InvalidOperationException("Нет ожидающего просмотра периода.");
+        Verify(slot.State,j);j["revealCursor"]=position;return saves.Save(id,revision,slot.State);
     }
     public CareerSaveRepository.Loaded Advance(string id,long revision,JsonObject step)
     {
@@ -52,7 +59,7 @@ public sealed class CareerMatchSession
         if(Pending(j))throw new InvalidOperationException("Сначала завершите или пропустите просмотр периода.");
         if(previous.Match!["status"]!.GetValue<string>()=="done")throw new InvalidOperationException("Матч завершён.");
         j["steps"]!.AsArray().Add(step.DeepClone());var r=Replay(slot.State,j,false);
-        j["view"]=r.Match!.DeepClone();j["randomAfter"]=r.RandomState;j["revealPending"]=true;return saves.Save(id,revision,slot.State);
+        j["view"]=r.Match!.DeepClone();j["randomAfter"]=r.RandomState;j.Remove("revealCursor");j["revealPending"]=true;return saves.Save(id,revision,slot.State);
     }
     public CareerSaveRepository.Loaded Commit(string id,long revision)
     {
