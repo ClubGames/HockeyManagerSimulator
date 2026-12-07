@@ -30,7 +30,7 @@ public partial class CareerMatchPanel : VBoxContainer
             foreach(var game in schedule[day].EnumerateArray())
             {
                 if(B(game,"played")||(S(game,"home")!=user&&S(game,"away")!=user))continue;
-                box.AddChild(Label("Управление доступно до игры и в перерывах. Периоды симулируются целиком, без покадрового управления.",12,Muted));
+                box.AddChild(Label("Решения доступны до игры, в перерывах и по ходу просмотра. Периоды рассчитываются целиком, без покадрового управления.",12,Muted));
                 if(state.TryGetProperty("press",out var press)&&press.ValueKind==JsonValueKind.Object)box.AddChild(Label("До матча проверьте пресс-конференцию во входящих.",12,Accent));
                 long id=game.GetProperty("id").GetInt64();var start=Button("Начать матч");start.Name="CareerMatchStart";box.AddChild(start);start.Pressed+=()=>ActionRequested?.Invoke("matchStart",new JsonObject{["gameId"]=id});return;
             }
@@ -64,7 +64,7 @@ public partial class CareerMatchPanel : VBoxContainer
                     activeFore=fore;activeStyle=style;shortBenchActive=shortBench;pressActive=fore=="aggressive"&&style=="shoot";protectActive=fore=="trap"&&style=="cycle"&&shortBench;
                 }
             }
-            string backup=S(viewPending,"backup"),backupName=backup.Length>0&&state.GetProperty("players").TryGetProperty(backup,out var backupPlayer)?S(backupPlayer,"name",backup):"";
+            string pendingBackup=S(viewPending,"backup"),backupName=pendingBackup.Length>0&&state.GetProperty("players").TryGetProperty(pendingBackup,out var backupPlayer)?S(backupPlayer,"name",pendingBackup):"";
             AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive,matchVersion==3,activeFore,activeStyle,shortBenchActive,backupName,homeKey==S(state,"userTeamId"));return;
         }
         var view=journal.GetProperty("view");string status=S(view,"status");var teams=state.GetProperty("teams");string home=S(view,"home"),away=S(view,"away");homeId=home;awayId=away;
