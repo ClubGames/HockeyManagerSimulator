@@ -161,7 +161,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         var playback=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a");parent.AddChild(playback);playback.VerifyReplayButtons();
         if(playback.replayArea.Visible)throw new Exception("Replay area visible before a goal");
         playback.clock=10;playback.Refresh();playback.VerifyReplayButtons();if(playback.replayButtons.GetChildCount()!=2)throw new Exception("Simultaneous goals not revealed together");
-        string selected="";playback.ReplayRequested+=goal=>selected=S(goal,"player");playback.replayButtons.GetChild<Button>(1).EmitSignal(Button.SignalName.Pressed);
+        string selected="";playback.ReplayRequested+=goal=>selected=S(goal,"player");playback.replayButtons.GetChild<Button>(1).EmitSignal(Godot.Button.SignalName.Pressed);
         if(selected!="b")throw new Exception("Wrong goal selected for replay");playback.VerifyReplayPaused();
         var restored=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",9);parent.AddChild(restored);restored.VerifyReplayButtons();
         if(restored.replayArea.Visible)throw new Exception("Checkpoint exposed a future goal");parent.RemoveChild(restored);restored.QueueFree();

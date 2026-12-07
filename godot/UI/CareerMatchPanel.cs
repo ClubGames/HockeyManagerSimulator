@@ -156,11 +156,11 @@ public partial class CareerMatchPanel : VBoxContainer
         int actions=0;void Count(string _,JsonObject __)=>actions++;ActionRequested+=Count;
         try
         {
-            button.EmitSignal(Button.SignalName.Pressed);playback.VerifyReplayPaused();
+            button.EmitSignal(Godot.Button.SignalName.Pressed);playback.VerifyReplayPaused();
             if(replayPending==null||!await replayPending)throw new Exception("Live goal replay failed: "+replayStatus?.Text);
             playback.VerifyReplayPaused();if(actions!=0)throw new Exception("Replay modified the match journal");
             if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Live replay control missing");replay.Smoke();
-            if(!leaveOpen){if(FindChild("ReplayClose",true,false) is not Button close)throw new Exception("Live replay close missing");close.EmitSignal(Button.SignalName.Pressed);playback.VerifyReplayPaused();if(FindChild("CareerGoalReplay",true,false)!=null)throw new Exception("Live replay failed to close");}
+            if(!leaveOpen){if(FindChild("ReplayClose",true,false) is not Button close)throw new Exception("Live replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);playback.VerifyReplayPaused();if(FindChild("CareerGoalReplay",true,false)!=null)throw new Exception("Live replay failed to close");}
             return true;
         }
         finally{ActionRequested-=Count;}
