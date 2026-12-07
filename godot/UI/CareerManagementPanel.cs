@@ -91,8 +91,16 @@ public partial class CareerManagementPanel : VBoxContainer
         AddChild(Label("УПРАВЛЕНИЕ КЛУБОМ",20,Text,true));
         AddChild(Label("Действия выполняются по правилам оригинала и сохраняются в этом слоте. Ручная расстановка доступна на вкладке «Звенья». Некоторые расширенные переговоры и разделы ещё не перенесены.",12,Ice));
         _status=Label("",13,Ice); _status.Name="ManagementStatus"; AddChild(_status);
+        var navigation=new HFlowContainer();navigation.Name="ManagementSections";AddChild(navigation);
+        foreach(var (title,section) in new[]{("Состав","ManageRoster"),("Подготовка","ManageLines"),("Контракты","ManageContracts"),("Обмены","TradeDesk"),("Штаб","ManageStaff"),("Скауты","ScoutingPanel"),("Инфраструктура","ManageFacilities")})
+        {
+            string target=section;AddAction(navigation,title,()=>{
+                if(FindChild(target,true,false) is not Control control)return;
+                for(Node? node=GetParent();node!=null;node=node.GetParent())if(node is ScrollContainer scroll){Callable.From(()=>{if(GodotObject.IsInstanceValid(scroll)&&GodotObject.IsInstanceValid(control))scroll.EnsureControlVisible(control);}).CallDeferred();break;}
+            },null,"ManageGo_"+section);
+        }
         var players=Get(_state,"players"); var teams=Get(_state,"teams"); string user=Str(_state,"userTeamId"); var team=Get(teams,user);
-        var roster=PanelBox(this,"Состав и роли");
+        var roster=PanelBox(this,"Состав и роли");roster.Name="ManageRoster";
         _own=Picker(roster,"Игрок вашего клуба"); _own.Name="ManageOwnPlayer";
         var ids=Get(team,"players");
         if(ids.ValueKind==JsonValueKind.Array) foreach(var id in ids.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string key=id.GetString()??""; var p=Get(players,key); Add(_own,$"{Str(p,"name")} · {Str(p,"position")}",key); }
@@ -101,7 +109,7 @@ public partial class CareerManagementPanel : VBoxContainer
         var moves=new HFlowContainer(); roster.AddChild(moves);
         foreach(var (title,cmd) in new[]{("В фарм / на драфт отказов","farm"),("Вызвать из фарма","recall"),("В ДСБТ","ltir"),("Вывести из ДСБТ","activate"),("Игра с травмой","playHurt")}) { string c=cmd; AddAction(moves,title,()=>Send(c,new JsonObject { ["id"]=Selected(_own) })); }
         AddAction(roster,"Расторгнуть контракт",()=>Send("release",new JsonObject { ["id"]=Selected(_own) }),"Расторгнуть контракт выбранного игрока? Оригинальные правила могут предусматривать расходы.");
-        var lines=PanelBox(this,"Звенья и подготовка");
+        var lines=PanelBox(this,"Звенья и подготовка");lines.Name="ManageLines";
         var lineupActions=new HFlowContainer(); lines.AddChild(lineupActions);
         AddAction(lineupActions,"Автосостав",()=>Send("autoLineup"),"Заменить текущие звенья автоматически?", "ManageAutoLineup");
         AddAction(lineupActions,"Поменять вратарей",()=>Send("swapGoalies"));
@@ -125,14 +133,14 @@ public partial class CareerManagementPanel : VBoxContainer
         var pull=Picker(lines,"Снятие вратаря"); foreach(var (n,id) in new[]{("Обычно","normal"),("Рано","early"),("Никогда","never")})Add(pull,n,id);
         var tactics=Get(team,"tactics"); Restore(fore,Str(tactics,"forecheck")); Restore(style,Str(tactics,"style")); Restore(pull,Str(tactics,"pullGoalie"));
         AddAction(lines,"Применить тактику",()=>Send("tactics",new JsonObject { ["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull) }));
-        var contract=PanelBox(this,"Переговоры о контракте");
+        var contract=PanelBox(this,"Переговоры о контракте");contract.Name="ManageContracts";
         contract.AddChild(Label("Выберите своего игрока или свободного агента. Отказ может изменить интерес и число попыток; результат сохраняется.",12,Muted));
         var search=_contractSearch=new LineEdit{PlaceholderText="Поиск по имени игрока",ClearButtonEnabled=true,CustomMinimumSize=new Vector2(0,36),SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(search);
         _target=Picker(contract,"Игрок для предложения"); _target.Name="ContractPlayer";var contractInfo=Label("",12,Ice);contract.AddChild(contractInfo);
         var choices=new List<(string Name,string Id)>();
         if(ids.ValueKind==JsonValueKind.Array) foreach(var id in ids.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string k=id.GetString()??""; choices.Add((Str(Get(players,k),"name")+" · клуб",k)); }
         var free=Get(_state,"freeAgents"); if(free.ValueKind==JsonValueKind.Array) foreach(var id in free.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string k=id.GetString()??""; var p=Get(players,k); if(p.ValueKind==JsonValueKind.Object)choices.Add((Str(p,"name")+" · свободный агент",k)); }
-        void ShowContractInfo(){var p=Get(players,Selected(_target));var c=Get(p,"contract");string Value(JsonElement x,string key)=>Get(x,key).ValueKind==JsonValueKind.Number?Get(x,key).ToString():"—";string rating="рейтинг —";if(Get(p,"overall").ValueKind==JsonValueKind.Number&&Get(p,"overall").TryGetInt32(out int overall)){var raw=Get(Get(Get(_state,"scouting"),"knowledge"),Selected(_target));double k=raw.ValueKind==JsonValueKind.Number?raw.GetDouble():0;var level=Get(Get(team,"facilities"),"scouting");int n=level.ValueKind==JsonValueKind.Number?level.GetInt32():1;var estimate=CareerScouting.Overall(Selected(_target),Str(Get(_state,"league"),"season"),overall,k,n,Str(p,"teamId")==user);rating=$"рейтинг {estimate.Value}"+(estimate.Exact?"":$" ± {estimate.Error}")+$" · изучен {estimate.Knowledge:0}%";}contractInfo.Text=$"{Str(p,"name")} · {Str(p,"position")} · возраст {Value(p,"age")} · {rating}\nТекущий оклад: {Value(c,"salary")} ₽ · лет: {Value(c,"years")}";}
+        void ShowContractInfo(){var p=Get(players,Selected(_target));var c=Get(p,"contract");string Value(JsonElement x,string key)=>Get(x,key).ValueKind==JsonValueKind.Number?Get(x,key).ToString():"—";string rating="рейтинг —";if(Get(p,"overall").ValueKind==JsonValueKind.Number&&Get(p,"overall").TryGetInt32(out int overall)){var raw=Get(Get(Get(_state,"scouting"),"knowledge"),Selected(_target));double k=raw.ValueKind==JsonValueKind.Number?raw.GetDouble():0;var level=Get(Get(team,"facilities"),"scouting");double n=level.ValueKind==JsonValueKind.Number?level.GetDouble():1;var estimate=CareerScouting.Overall(Selected(_target),Str(Get(_state,"league"),"season"),overall,k,n,Str(p,"teamId")==user);rating=$"рейтинг {estimate.Value}"+(estimate.Exact?"":$" ± {estimate.Error}")+$" · изучен {(int)Math.Floor(estimate.Knowledge+0.5)}%";}contractInfo.Text=$"{Str(p,"name")} · {Str(p,"position")} · возраст {Value(p,"age")} · {rating}\nТекущий оклад: {Value(c,"salary")} ₽ · лет: {Value(c,"years")}";}
         void FilterContracts(string query){string selected=Selected(_target);_target.Clear();foreach(var (name,id) in choices)if(query.Length==0||name.Contains(query,StringComparison.OrdinalIgnoreCase))Add(_target,name,id);Restore(_target,selected);ShowContractInfo();_scoutRefresh?.Invoke();}
         _target.ItemSelected+=_=>{ShowContractInfo();_scoutRefresh?.Invoke();};search.TextChanged+=v=>FilterContracts(v.Trim());FilterContracts("");
         contract.AddChild(Label("Оклад за сезон, млн",12,Muted)); var salary=_salary=new SpinBox { Name="ContractSalary", MinValue=0.1, MaxValue=1000, Step=0.1, Value=30, SizeFlagsHorizontal=SizeFlags.ExpandFill }; contract.AddChild(salary);
@@ -158,6 +166,7 @@ public partial class CareerManagementPanel : VBoxContainer
         var desired=_tradeDesired=Picker(trade,"Игрок партнёра");desired.Name="TradeDesired";
         void UpdatePartner() { desired.Clear(); var other=Get(Get(teams,Selected(partner)),"players"); if(other.ValueKind==JsonValueKind.Array) foreach(var entry in other.EnumerateArray()) { if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; Add(desired,Str(Get(players,id),"name")+" · "+Str(Get(players,id),"position"),id); } }
         partner.ItemSelected += _ => UpdatePartner(); UpdatePartner();
+        var tradePlayerInfo=Label("",12,Ice);tradePlayerInfo.Name="TradePlayerScouting";trade.AddChild(tradePlayerInfo);
         var giving=_tradeGive;var getting=_tradeGet;var selection=Label("Пока никто не выбран.",12,Ice);selection.Name="TradeSelection";trade.AddChild(selection);
         void ShowSelection(){selection.Text="Отдаём: "+(giving.Count==0?"—":string.Join(", ",giving.Select(id=>Str(Get(players,id),"name"))))+"\nПолучаем: "+(getting.Count==0?"—":string.Join(", ",getting.Select(id=>Str(Get(players,id),"name"))));_tradeRefresh?.Invoke();}
         _tradeShowSelection=ShowSelection;
@@ -219,7 +228,7 @@ public partial class CareerManagementPanel : VBoxContainer
         string rightsCandidate="";var rightsDialog=new ConfirmationDialog{Title="Выкупить права?"};AddChild(rightsDialog);rightsDialog.Confirmed+=()=>Send("buyRights",new JsonObject{["id"]=rightsCandidate});
         var rights=Button("Выкупить права ОСА");rights.Name="BuyRfaRights";trade.AddChild(rights);rights.Pressed+=()=>{var p=Get(players,Selected(_target));string owner=Str(p,"rightsTeamId");if(owner.Length==0||owner==user||Str(p,"teamId").Length>0||Get(p,"age").ValueKind!=JsonValueKind.Number||Get(p,"age").GetInt32()>=28){_status.Text="У выбранного свободного агента нет доступных чужих прав.";return;}double sal=Get(Get(p,"contract"),"salary").ValueKind==JsonValueKind.Number?Get(Get(p,"contract"),"salary").GetDouble():0;double ovr=Get(p,"overall").ValueKind==JsonValueKind.Number?Get(p,"overall").GetDouble():0;double price=Math.Floor(ContractRules.OfferSheetCompensation(sal>0?sal:25000000,ovr)*.75+.5);rightsCandidate=Selected(_target);rightsDialog.DialogText=$"{Str(p,"name")} · права: {Str(Get(teams,owner),"name")} · стоимость {price/1e6:0.##} млн. Продолжить?";rightsDialog.PopupCentered();};
 
-        var staff=PanelBox(this,"Тренеры и раздевалка");
+        var staff=PanelBox(this,"Тренеры и раздевалка");staff.Name="ManageStaff";
         var coaches=Get(team,"coaches");if(coaches.ValueKind==JsonValueKind.Array)foreach(var c in coaches.EnumerateArray())staff.AddChild(Label($"{(Str(c,"role")=="head"?"Главный":"Ассистент")}: {Str(c,"name")}",12,Ice));
         var coach=_coach=Picker(staff,"Свободный тренер");var market=Get(_state,"coachMarket");if(market.ValueKind==JsonValueKind.Array)foreach(var c in market.EnumerateArray())Add(coach,Str(c,"name"),Str(c,"id"));
         var coachRole=_coachRole=Picker(staff,"Должность");Add(coachRole,"Главный тренер","head");Add(coachRole,"Ассистент","assistant");
@@ -252,7 +261,7 @@ public partial class CareerManagementPanel : VBoxContainer
         }
         var scoutPartner=Label("",12,Ice);scoutPartner.Name="ScoutPartnerInfo";scouting.AddChild(scoutPartner);
         var scoutAgent=Label("",12,Ice);scoutAgent.Name="ScoutAgentInfo";scouting.AddChild(scoutAgent);
-        void RefreshScout(){scoutPartner.Text="Игрок партнёра: "+ScoutInfo(Selected(desired));scoutAgent.Text="Игрок для переговоров: "+ScoutInfo(Selected(_target));}
+        void RefreshScout(){tradePlayerInfo.Text=ScoutInfo(Selected(desired));scoutPartner.Text="Игрок партнёра: "+ScoutInfo(Selected(desired));scoutAgent.Text="Игрок для переговоров: "+ScoutInfo(Selected(_target));}
         _scoutRefresh=RefreshScout;desired.ItemSelected+=_=>RefreshScout();partner.ItemSelected+=_=>RefreshScout();RefreshScout();
         var scoutActions=new HFlowContainer();scouting.AddChild(scoutActions);
         AddAction(scoutActions,"Изучить игрока партнёра",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(desired)}),null,"ScoutPartner");
@@ -273,7 +282,7 @@ public partial class CareerManagementPanel : VBoxContainer
             scouting.AddChild(Label(description+$" · с дня {startDay}",12,Ice));
             AddAction(scouting,"Отозвать скаута",()=>Send("scoutCancel",new JsonObject{["kind"]=k,["target"]=scoutTarget}),null,"ScoutCancel_"+k+"_"+scoutTarget);
         }
-        var facilities=PanelBox(this,"Инфраструктура"); var departments=new HFlowContainer(); facilities.AddChild(departments);
+        var facilities=PanelBox(this,"Инфраструктура");facilities.Name="ManageFacilities"; var departments=new HFlowContainer(); facilities.AddChild(departments);
         foreach(var (name,key) in new[]{("Медицина","medical"),("Академия","academy"),("Арена","arena"),("Скаутинг","scouting")}) { string k=key; AddAction(departments,name,()=>Send("upgrade",new JsonObject { ["key"]=k }),"Улучшить отдел? Стоимость будет списана по правилам игры."); }
         if(Str(_state,"phase")=="offseason")
         {

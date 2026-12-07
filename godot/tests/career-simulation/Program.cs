@@ -57,7 +57,8 @@ foreach(var item in fixtures)
         try {
             var repo=new CareerSaveRepository(dir);var initial=(JsonObject)input.DeepClone();initial["godotSimulationRandom"]=seed;var slot=repo.Create(initial);
             var saved=new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,action,now,c["args"] as JsonObject);var expected=CareerSnapshot.Create(actual.State);expected["godotSimulationRandom"]=actual.RandomState;
-            if(saved.Message!=actual.Message||!JsonNode.DeepEquals(repo.Load(slot.Id).State,expected))throw new Exception("Offseason decision did not survive reload: "+action);
+            if(saved.Message!=actual.Message||!JsonNode.DeepEquals(repo.Load(slot.Id).State,expected))throw new Exception("Decision did not survive reload: "+action);
+            if(c["tradeExecuted"] is JsonValue executed && CareerTradeDraft.WasExecuted(repo.Load(slot.Id).State,c["args"]!.AsObject())!=executed.GetValue<bool>())throw new Exception("Trade draft outcome differs after reload");
             try {new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,action,now,c["args"] as JsonObject);throw new Exception("Stale offseason decision accepted");}catch(InvalidOperationException){}
         } finally {if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }

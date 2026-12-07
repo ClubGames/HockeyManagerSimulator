@@ -54,6 +54,19 @@ try{
   let expected;try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const message=fn(args);expected={state:game.store.get(),randomState:seed,userPlayed:false,message};game.store.set(null);}finally{Math.random=old;Date.now=now;clearTradeCache();}
   cases.push({input,action,args,seed:3281+j,now:1700000000000,expected});
  }
+ // Exercise both an accepted and a refused trade end-to-end, with an independently chosen
+ // verdict and disk/revision checks in the C# harness. No localized result text is used as a flag.
+ {
+  const input=structuredClone(state),user=input.teams[input.userTeamId],partner=input.teams[rival.id];input.league.salaryCap=10000000000;user.budget=partner.budget=1000000000;
+  for(const id of [...user.players,...partner.players]){const p=input.players[id];p.nmc=false;p.country='Россия';delete p.injury;}
+  const us=user.players.map(id=>input.players[id]).filter(p=>p.position!=='G').sort((a,b)=>a.overall-b.overall),them=partner.players.map(id=>input.players[id]).filter(p=>p.position!=='G').sort((a,b)=>a.overall-b.overall),found={};clearTradeCache();
+  for(const p of us)for(const q of them){for(const cash of [0,100000000,200000000]){const v=game.tradeVerdict(input,partner.id,[p.id],[q.id],cash);const type=v.status==='yes'?'yes':['no','close'].includes(v.status)?'no':null;if(type&&!found[type])found[type]={partner:partner.id,give:[p.id],get:[q.id],cash};}if(found.yes&&found.no)break;}
+  if(!found.yes||!found.no)throw Error('Could not construct accepted and rejected trade fixtures');
+  for(const [type,args] of Object.entries(found)){
+   let x=776;const random=Math.random,time=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>1700000000000;
+   try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const r=game.proposeTrade(args.partner,args.give,args.get,args.cash);assert.equal(r.ok,type==='yes');const expected={state:game.store.get(),randomState:x,userPlayed:false,message:r.reason};game.store.set(null);cases.push({input,action:'trade',args,seed:776,now:1700000000000,expected,persistAction:true,tradeExecuted:r.ok});}finally{Math.random=random;Date.now=time;clearTradeCache();}
+  }
+ }
  // Real press and room decisions, and playing preseason before the regular schedule.
  for(const [action,args,make,fn] of [
   ['preseason',{mode:'youth'},s=>{s.day=0;s.preseason.done=false;},a=>game.playPreseason(a.mode)??'Предсезонный тур сейчас недоступен.'],
@@ -155,6 +168,8 @@ try{
   step('prepare',{id:next.id,plan:'pressure'},()=>game.prepareUserOpponent(next.id,'pressure'));
   step('checkpoint',{},()=>game.markUserDecision());
   step('tradeWants',{positions:['D'],minOvr:65,maxAge:30,maxSalary:25000000},()=>game.setTradeBlockWants({positions:['D'],minOvr:65,maxAge:30,maxSalary:25000000}));
+  const scoutId=rival.players[0];step('scout',{kind:'player',target:scoutId},()=>{if(game.assignUserScout('player',scoutId))throw Error('Scout player assignment failed');});
+  step('scout',{kind:'team',target:rival.id},()=>{if(game.assignUserScout('team',rival.id))throw Error('Scout team assignment failed');});
   step('specialAuto',{kind:'all'},()=>{const s=game.store.get(),L=edit.cloneLineup(s.teams[s.userTeamId].lineup);edit.autoSpecialTeams(L,s.players);game.setUserLineup(L);});
   let days=0;
   while(game.store.get().phase!=='offseason'&&days++<100){
@@ -163,6 +178,7 @@ try{
    step('day',{},()=>game.simulateDay(true));
   }
   if(game.store.get().phase!=='offseason'||!pressCount)throw Error('Managed season did not finish or generate a press conference');
+  if(!(game.store.get().scouting.knowledge[scoutId]>0)||game.store.get().scouting.assignments.some(a=>a.kind==='player'&&a.target===scoutId))throw Error('Scouting did not progress and complete during the managed season');
   const exp=game.store.get().offseason.expiring;const q=exp.find(id=>game.store.get().players[id].age<28);if(q)step('qualify',{id:q},()=>game.tenderQualifyingOffer(q));const release=game.store.get().offseason.expiring[0];if(release)step('letGo',{id:release},()=>game.letGo(release));
   const pr=game.store.get().offseason.draft.prospects[0];step('draft',{id:pr.id},()=>game.pickJuniorProspect(pr.id));
   step('draftAuto',{},()=>game.finishJuniorDraftAuto());
