@@ -34,6 +34,8 @@ jobs:
       - run: node godot/tests/career-stats/parity.mjs
       - run: node godot/tests/league-leaders/parity.mjs
       - run: node godot/tests/shot-map/parity.mjs
+      - run: node godot/runtime/build-inbox-kernel.mjs
+      - run: node godot/tests/inbox/parity.mjs
       - run: node godot/runtime/build-replay-kernel.mjs
       - run: node godot/tests/replays/parity.mjs
       - run: node godot/runtime/build-live-career-kernel.mjs

@@ -414,7 +414,7 @@ void fragment() {
                 foreach (string page in new[] { "lineup", "inbox" }) { management.SetSavePageForSmoke(page); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Career " + page + " layout exceeds viewport"); await Capture("career_" + page + "_" + suffix); }
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
-                if (_screen is not LeagueScreen decisions || !decisions.ShowDecisionFixtureForSmoke()) throw new Exception("Decision fixture missing");
+                if (_screen is not LeagueScreen decisions || !decisions.ShowDecisionFixtureForSmoke()||!await decisions.InboxReadyForSmoke()) throw new Exception("Decision fixture missing");
                 await Wait(); if(!decisions.SaveLayoutIsVisible())throw new Exception("Decision layout exceeds viewport");
                 await Capture("decisions_" + suffix); CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);

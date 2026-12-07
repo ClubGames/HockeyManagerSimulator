@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using HockeyManagerSimulator.Game;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
 
@@ -13,6 +15,9 @@ internal partial class CareerInboxPanel : VBoxContainer
     private readonly JsonElement _state;
     private Label _status = null!;
     internal event Action<string,JsonObject>? ActionRequested;
+    internal event Action<string,string>? NavigateRequested;
+    private readonly TaskCompletionSource<bool> _tasksReady=new();private bool _tasksStarted;private VBoxContainer _taskBox=null!;private Label _taskStatus=null!;
+    internal Task<bool> TasksReady(){if(!_tasksStarted){_tasksStarted=true;_=LoadTasks(_taskBox,_taskStatus);}return _tasksReady.Task;}
     internal CareerInboxPanel(JsonElement state){_state=state;}
     private static JsonElement Get(JsonElement o,string k)=>o.ValueKind==JsonValueKind.Object&&o.TryGetProperty(k,out var v)?v:default;
     private static string Str(JsonElement o,string k)=>Get(o,k).ValueKind==JsonValueKind.String?Get(o,k).GetString()??"":"";
@@ -27,8 +32,9 @@ internal partial class CareerInboxPanel : VBoxContainer
     {
         Name="CareerInbox"; SizeFlagsHorizontal=SizeFlags.ExpandFill;AddThemeConstantOverride("separation",10);
         AddChild(Label("ВХОДЯЩИЕ И РЕШЕНИЯ",20,Text,true));
-        AddChild(Label("Новые предложения, вопросы и события требуют решения до следующего дня: часть может истечь. Результат сразу сохраняется.",12,Ice));
+        AddChild(Label("Новые предложения и события могут истечь. Быстрая симуляция останавливается при появлении новой важной задачи.",12,Ice));
         _status=Label("",12,Ice);_status.Name="InboxStatus";AddChild(_status);
+        _taskBox=PanelBox(this,"Задачи карьеры");_taskBox.Name="CareerInboxTasks";_taskStatus=Label("Загрузка задач…",12,Muted);_taskStatus.Name="CareerInboxTasksStatus";_taskBox.AddChild(_taskStatus);
         var players=Get(_state,"players");var teams=Get(_state,"teams");string user=Str(_state,"userTeamId");
         string Player(string id){string name=Str(Get(players,id),"name");return name.Length==0?id:name;}
         string Team(string id){string name=Str(Get(teams,id),"name");return name.Length==0?id:name;}
@@ -52,23 +58,23 @@ internal partial class CareerInboxPanel : VBoxContainer
         int count=0;var press=Get(_state,"press");
         if(press.ValueKind==JsonValueKind.Object)
         {
-            count++;var box=PanelBox(this,"Пресс-конференция · "+Str(press,"title"));box.AddChild(Label(Str(press,"topic")+" · "+Str(press,"reporter"),12,Ice));box.AddChild(Label(Str(press,"question"),14));
+            count++;var box=PanelBox(this,"Пресс-конференция · "+Str(press,"title"));box.Name="InboxDecision_press";box.AddChild(Label(Str(press,"topic")+" · "+Str(press,"reporter"),12,Ice));box.AddChild(Label(Str(press,"question"),14));
             var options=Get(press,"options");if(options.ValueKind==JsonValueKind.Array)foreach(var o in options.EnumerateArray()){string id=Str(o,"id"),text=Str(o,"text"),hint=Str(o,"hint");Action(box,text+Effects(o)+(hint.Length>0?"\n"+hint:""),"press",new JsonObject{["option"]=id},null,"PressOption_"+id);}
             Action(box,"Без комментариев","press",new JsonObject{["option"]=null});
         }
         var events=Get(_state,"roomEvents");if(events.ValueKind==JsonValueKind.Array)foreach(var e in events.EnumerateArray())
         {
-            count++;var id=Num(e,"id");var box=PanelBox(this,"Раздевалка · "+Str(e,"title"));box.AddChild(Label(Str(e,"text"),13));box.AddChild(Label($"Ответить до дня {Num(e,"expires")}",12,Muted));
+            count++;var id=Num(e,"id");var box=PanelBox(this,"Раздевалка · "+Str(e,"title"));box.Name="InboxDecision_event_"+id;box.AddChild(Label(Str(e,"text"),13));box.AddChild(Label($"Ответить до дня {Num(e,"expires")}",12,Muted));
             var options=Get(e,"options");if(options.ValueKind==JsonValueKind.Array)foreach(var o in options.EnumerateArray()){string oid=Str(o,"id"),hint=Str(o,"hint");Action(box,Str(o,"text")+Effects(o)+(hint.Length>0?"\n"+hint:""),"room",new JsonObject{["id"]=id,["option"]=oid});}
         }
         var offers=Get(_state,"offers");if(offers.ValueKind==JsonValueKind.Array)foreach(var o in offers.EnumerateArray())
         {
-            count++;long id=Num(o,"id");var box=PanelBox(this,"Обмен · "+Team(Str(o,"from")));box.AddChild(Label($"Получаем: {Names(Get(o,"give"))}\nОтдаём: {Names(Get(o,"get"))}\nСрок: день {Num(o,"expires")}\n{Str(o,"reason")}",13));
+            count++;long id=Num(o,"id");var box=PanelBox(this,"Обмен · "+Team(Str(o,"from")));box.Name="InboxDecision_offer_"+id;box.AddChild(Label($"Получаем: {Names(Get(o,"give"))}\nОтдаём: {Names(Get(o,"get"))}\nСрок: день {Num(o,"expires")}\n{Str(o,"reason")}",13));
             var row=new HFlowContainer();box.AddChild(row);Action(row,"Принять","offer",new JsonObject{["id"]=id,["accept"]=true},"Принять предложение обмена?");Action(row,"Отклонить","offer",new JsonObject{["id"]=id,["accept"]=false});
         }
         var rfa=Get(_state,"rfaOffers");if(rfa.ValueKind==JsonValueKind.Array)foreach(var o in rfa.EnumerateArray())
         {
-            count++;long id=Num(o,"id");var box=PanelBox(this,"Оффершит · "+Player(Str(o,"playerId")));box.AddChild(Label($"{Team(Str(o,"fromTeamId"))} · {Num(o,"salary")/1000000.0:0.##} млн × {Num(o,"years")} лет · компенсация {Num(o,"compensation")/1000000.0:0.##} млн",13));
+            count++;long id=Num(o,"id");var box=PanelBox(this,"Оффершит · "+Player(Str(o,"playerId")));box.Name="InboxDecision_rfa_"+id;box.AddChild(Label($"{Team(Str(o,"fromTeamId"))} · {Num(o,"salary")/1000000.0:0.##} млн × {Num(o,"years")} лет · компенсация {Num(o,"compensation")/1000000.0:0.##} млн",13));
             var row=new HFlowContainer();box.AddChild(row);Action(row,"Повторить контракт","rfa",new JsonObject{["id"]=id,["match"]=true},"Повторить условия оффершита?");Action(row,"Отпустить за компенсацию","rfa",new JsonObject{["id"]=id,["match"]=false},"Отпустить игрока за компенсацию?");
         }
         var waivers=Get(_state,"waivers");if(waivers.ValueKind==JsonValueKind.Array)foreach(var w in waivers.EnumerateArray())
@@ -77,11 +83,38 @@ internal partial class CareerInboxPanel : VBoxContainer
         }
         var preseason=Get(_state,"preseason");if(Str(_state,"phase")=="season"&&Num(_state,"day")==0&&preseason.ValueKind==JsonValueKind.Object&&Get(preseason,"done").ValueKind!=JsonValueKind.True)
         {
-            count++;var box=PanelBox(this,"Предсезонный турнир · "+Str(preseason,"name"));box.AddChild(Label("Матчи не идут в зачёт; при начале сезона оставшиеся туры сыграются автоматически.",12,Muted));
+            count++;var box=PanelBox(this,"Предсезонный турнир · "+Str(preseason,"name"));box.Name="InboxDecision_preseason";box.AddChild(Label("Матчи не идут в зачёт; при начале сезона оставшиеся туры сыграются автоматически.",12,Muted));
             var games=Get(preseason,"games");if(games.ValueKind==JsonValueKind.Array)foreach(var g in games.EnumerateArray()){var r=Get(g,"result");box.AddChild(Label($"{Str(g,"date")} · {Team(Str(g,"home"))} — {Team(Str(g,"away"))}: "+(r.ValueKind==JsonValueKind.Object?$"{Num(r,"home")}:{Num(r,"away")}":"—"),12));}
             var row=new HFlowContainer();box.AddChild(row);Action(row,"Тур: основной состав","preseason",new JsonObject{["mode"]="main"});Action(row,"Тур: молодёжь","preseason",new JsonObject{["mode"]="youth"});
         }
         if(count==0)AddChild(Label("Ожидающих решений нет.",13,Muted));
+    }
+    private async Task LoadTasks(VBoxContainer host,Label status)
+    {
+        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/inbox-kernel.js"),input=_state.GetRawText();JsonArray? tasks=null;string? error=null;
+        try{tasks=await Task.Run(()=>new CareerInboxKernel(script).List(input));}catch(Exception e){error=e.Message;}
+        Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)){_tasksReady.TrySetResult(false);return;}
+            try
+            {
+                if(error!=null||tasks==null){status.Text="Не удалось загрузить задачи: "+error;_tasksReady.TrySetResult(false);return;}
+                bool matchActive=Get(_state,"godotMatch").ValueKind==JsonValueKind.Object;
+                status.Text=(tasks.Count==0?"Задач нет.":$"Задач: {tasks.Count}. Скрытая задача вернётся, если изменится её идентификатор.")+(matchActive?" Скрытие доступно после завершения или отмены матча.":"");
+                foreach(var node in tasks)
+                {
+                    if(node is not JsonObject task)continue;
+                    string id=task["id"]?.GetValue<string>()??"",kind=task["kind"]?.GetValue<string>()??"",severity=task["severity"]?.GetValue<string>()??"",title=task["title"]?.GetValue<string>()??"",text=task["text"]?.GetValue<string>()??"",view=task["view"]?.GetValue<string>()??"",player=task["playerId"]?.GetValue<string>()??"";
+                    var card=PanelBox(host,(severity=="urgent"?"СРОЧНО · ":severity=="warn"?"ВАЖНО · ":"")+title);card.Name="CareerInboxTask";card.SetMeta("task_id",id);card.AddChild(Label(text,12,Text));
+                    var row=new HFlowContainer();card.AddChild(row);bool decision=kind is "press" or "event" or "preseason" or "offer" or "rfa";var open=Button(decision?"К решению":"Открыть раздел");open.Name="InboxTaskOpen";row.AddChild(open);open.Pressed+=()=>NavigateRequested?.Invoke(decision?"decision":view,decision?(kind is "press" or "preseason"?kind:id.Replace('-', '_')):player);
+                    if(kind is not ("press" or "event" or "preseason"))
+                    {
+                        var dismiss=Button("Скрыть задачу");dismiss.Disabled=matchActive;dismiss.Name="InboxDismissButton";dismiss.SetMeta("task_id",id);row.AddChild(dismiss);dismiss.Pressed+=()=>ActionRequested?.Invoke("dismissInbox",new JsonObject{["id"]=id});
+                    }
+                }
+                _tasksReady.TrySetResult(true);
+            }
+            catch(Exception e){status.Text="Не удалось показать задачи: "+e.Message;_tasksReady.TrySetResult(false);}
+        }).CallDeferred();
     }
     internal void SetStatus(string text){if(_status!=null)_status.Text=text;}
 }

@@ -151,7 +151,7 @@ public partial class LegacyStandingsPreview : Control
         _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
         _club = new LegacyClubPanel(_state); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
-        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); }
+        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); _inbox.NavigateRequested+=(view,player)=>{string target=view switch {"lines"=>"lineup","trades" or "contracts" or "management" or "market"=>"manage","dashboard"=>"overview", "roster"=>"roster","club"=>"club",_=>"inbox"};SetPage(target);if(view=="decision"&&_inbox.FindChild("InboxDecision_"+player,true,false) is Control decision)Callable.From(()=>_scroll.EnsureControlVisible(decision)).CallDeferred();if(target=="manage"&&player.Length>0){_management?.RestorePlayer(player);if(view is "contracts" or "market")_management?.SelectContract(player);}}; }
         if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
         _leaders=new CareerLeadersPanel(_state);page.AddChild(_leaders);
         if(_careerSlot){_overview=new CareerOverviewPanel(_state);page.AddChild(_overview);_overview.Navigate+=SetPage;}
@@ -172,6 +172,7 @@ public partial class LegacyStandingsPreview : Control
     }
     internal void SetPage(string page)
     {
+        if(page=="inbox"&&_inbox!=null)_=_inbox.TasksReady();
         _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";
         foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);

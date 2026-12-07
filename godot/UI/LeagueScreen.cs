@@ -212,6 +212,7 @@ public partial class LeagueScreen : Control
         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel panel||!await panel.PeriodReady())return false;
         if(_saveView.FindChild("PeriodPlay",true,false) is not Godot.Button play)throw new Exception("Period pause missing");play.EmitSignal(Godot.Button.SignalName.Pressed);_saveView.ScrollPeriodForSmoke();return true;
     }
+    internal async Task<bool> InboxReadyForSmoke()=>_saveView?.FindChild("CareerInbox",true,false) is CareerInboxPanel inbox&&await inbox.TasksReady();
     internal async Task<bool> PeriodReplaySmoke(bool leaveOpen=false)=>_saveView?.FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel && await panel.PeriodReplaySmoke(leaveOpen);
     internal async Task<bool> ReplaySmoke()=>_saveView?.FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel && await panel.ReplaySmoke();
     internal void ScrollReplayForSmoke()=>_saveView?.ScrollReplayForSmoke();
@@ -291,6 +292,7 @@ public partial class LeagueScreen : Control
         if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок симуляции не найден."); return; }
         _careerBusy = true; view.SetCareerBusy(true, "Выполнение и сохранение… Это может занять время.");
         var repository = _careers;
+        string inboxSource=action=="dismissInbox"?Godot.FileAccess.GetFileAsString("res://assets/runtime/inbox-kernel.js"):"";
         string replaySource=action=="matchCommit"?Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"):"";
         string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"";
         _ = Task.Run(() =>
@@ -299,7 +301,12 @@ public partial class LeagueScreen : Control
             try
             {
                 _careerKernel ??= new CareerSimulationKernel(source);
-                if (action.StartsWith("match", StringComparison.Ordinal))
+                if(action=="dismissInbox")
+                {
+                    var saved=new CareerInboxKernel(inboxSource).Dismiss(repository,slot.Id,slot.Revision,args["id"]!.GetValue<string>());
+                    step=new CareerSimulationService.Step(saved,false,"Задача скрыта. Она появится снова, если изменятся её условия.");
+                }
+                else if (action.StartsWith("match", StringComparison.Ordinal))
                 {
                     var match = new CareerMatchSession(repository, _careerKernel, source, replaySource,liveSource,live3Source,live4Source);
                     var saved = action switch {
@@ -663,13 +670,24 @@ public partial class LeagueScreen : Control
             // Test a decision and manual lineup through the real controls and disk service.
             managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();
             foreach(var id in ownTeam["players"]!.AsArray()) { var p=managed.State["players"]![id!.GetValue<string>()]!.AsObject(); p.Remove("injury"); p["inLtir"]=false; }
-            managed.State["league"]!["salaryCap"]=10000000000L;
+            managed.State["league"]!["salaryCap"]=10000000000L;managed.State["board"]!["confidence"]=20;
             managed.State["press"]=new JsonObject { ["id"]=99,["day"]=day,["gameId"]=1,["topic"]="Тема",["question"]="Вопрос?",["options"]=new JsonArray(new JsonObject { ["id"]="yes",["text"]="Да",["effects"]=new JsonObject { ["morale"]=1,["board"]=0,["fans"]=0 } }) };
             managed=_careers.Save(active.Id,managed.Revision,managed.State); OpenCareer(active.Id); _saveView!.SetPage("inbox");
             if(_saveView.FindChild("PressOption_yes",true,false) is not Godot.Button answer)throw new Exception("Press decision missing");
             answer.EmitSignal(Godot.Button.SignalName.Pressed); if(!_careerBusy)throw new Exception("Press decision did not start");
             while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             var afterPress=_careers.Load(active.Id);if(afterPress.State["press"]!=null||_saveView?.CurrentPage!="inbox")throw new Exception("Press decision not saved");
+            if(_saveView.FindChild("CareerInbox",true,false) is not CareerInboxPanel inbox||!await inbox.TasksReady())throw new Exception("Derived inbox tasks unavailable");
+            string boardTask="board-"+(afterPress.State["day"]!.GetValue<int>()>>3);
+            var boardCard=inbox.FindChildren("*","VBoxContainer",true,false).OfType<VBoxContainer>().FirstOrDefault(c=>c.HasMeta("task_id")&&c.GetMeta("task_id").AsString()==boardTask);
+            if(boardCard?.FindChild("InboxTaskOpen",true,false) is not Godot.Button boardOpen)throw new Exception("Inbox navigation missing");boardOpen.EmitSignal(Godot.Button.SignalName.Pressed);if(_saveView.CurrentPage!="overview")throw new Exception("Inbox navigation opened wrong page");_saveView.SetPage("inbox");
+            var taskButton=inbox.FindChildren("*","Button",true,false).OfType<Godot.Button>().FirstOrDefault(b=>b.Name.ToString().StartsWith("InboxDismissButton",StringComparison.Ordinal)&&b.HasMeta("task_id")&&b.GetMeta("task_id").AsString()==boardTask);
+            if(taskButton==null)taskButton=inbox.FindChildren("*","Button",true,false).OfType<Godot.Button>().FirstOrDefault(b=>b.HasMeta("task_id")&&b.GetMeta("task_id").AsString()==boardTask);
+            if(taskButton==null)throw new Exception("Board inbox task missing");uint beforeRng=afterPress.State["godotSimulationRandom"]!.GetValue<uint>();long beforeRev=afterPress.Revision;taskButton.EmitSignal(Godot.Button.SignalName.Pressed);
+            while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            afterPress=_careers.Load(active.Id);if(afterPress.Revision!=beforeRev+1||afterPress.State["inboxDismissed"]?[boardTask]==null||afterPress.State["godotSimulationRandom"]!.GetValue<uint>()!=beforeRng)throw new Exception("Inbox dismissal did not save without changing RNG");
+            if(_saveView?.FindChild("CareerInbox",true,false) is not CareerInboxPanel reopened||!await reopened.TasksReady())throw new Exception("Dismissed inbox failed to reload");
+            if(reopened.FindChildren("*","Button",true,false).OfType<Godot.Button>().Any(b=>b.HasMeta("task_id")&&b.GetMeta("task_id").AsString()==boardTask))throw new Exception("Dismissed task remained visible");
             _saveView!.SetPage("lineup");
             var chosen=afterPress.State["teams"]![afterPress.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![1]![0]!.GetValue<string>();
             if(_saveView.FindChild("LineupPlayer",true,false) is not OptionButton candidates || _saveView.FindChild("LineupApply",true,false) is not Godot.Button apply)throw new Exception("Lineup editor missing");
