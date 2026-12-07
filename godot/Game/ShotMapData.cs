@@ -10,6 +10,8 @@ public static class ShotMapData
 {
     public sealed record Shot(int Index, int Team, double X, double Y, double Xg, string Zone, string Outcome, int Period, string Time, string Player, string ShotType);
     public sealed record Parsed(IReadOnlyList<Shot> Shots, int Invalid);
+    /// <summary>A visible 6.25×6.25 view-box cell from the original 32×16 Gaussian grid.</summary>
+    public sealed record HeatCell(int Column, int Row, string Fill, double Opacity);
     public sealed record Totals(double HomeXg, double AwayXg, int HomeDanger, int AwayDanger, int HomeShots, int AwayShots, int[] SlotCrease, int[] Circles, int[] Point);
     private static JsonElement Get(JsonElement o,string k)=>o.ValueKind==JsonValueKind.Object&&o.TryGetProperty(k,out var v)?v:default;
     private static string S(JsonElement o,string k)=>Get(o,k).ValueKind==JsonValueKind.String?Get(o,k).GetString()??"":"";
@@ -34,6 +36,33 @@ public static class ShotMapData
         double[] xg={0,0};int[] danger={0,0},count={0,0},slot={0,0},circles={0,0},point={0,0};
         foreach(var s in shots){if(period!=0&&s.Period!=period)continue;xg[s.Team]+=s.Xg;count[s.Team]++;if(s.Xg>=.12)danger[s.Team]++;(s.Zone is "crease" or "slot"?slot:s.Zone=="circles"?circles:point)[s.Team]++;}
         return new Totals(xg[0],xg[1],danger[0],danger[1],count[0],count[1],slot,circles,point);
+    }
+    /// <summary>Original heat weights, cutoff, normalization, color thresholds and opacity. The draw layer may interpolate pixels.</summary>
+    public static IReadOnlyList<HeatCell> Heat(IReadOnlyList<Shot> shots)
+    {
+        if(shots.Count==0)return Array.Empty<HeatCell>();
+        const int columns=32, rows=16;const double cell=6.25, sigma2=2*11.5*11.5, cutoff=620;
+        double[] grid=new double[columns*rows];double reach=Math.Sqrt(cutoff);
+        // The bounded region is an optimization only: every cell receives shots in original order.
+        foreach(var s in shots)
+        {
+            double sx=s.X*2,sy=s.Y,weight=.55+s.Xg*3.2;
+            int c0=Math.Max(0,(int)Math.Ceiling((sx-reach)/cell-.5)),c1=Math.Min(columns-1,(int)Math.Floor((sx+reach)/cell-.5));
+            int r0=Math.Max(0,(int)Math.Ceiling((sy-reach)/cell-.5)),r1=Math.Min(rows-1,(int)Math.Floor((sy+reach)/cell-.5));
+            for(int r=r0;r<=r1;r++)for(int c=c0;c<=c1;c++)
+            {
+                double dx=(c+.5)*cell-sx,dy=(r+.5)*cell-sy,d2=dx*dx+dy*dy;if(d2>cutoff)continue;
+                grid[r*columns+c]+=weight*Math.Exp(-d2/sigma2);
+            }
+        }
+        double peak=grid.Max();if(peak<=.001)return Array.Empty<HeatCell>();var output=new List<HeatCell>();
+        for(int r=0;r<rows;r++)for(int c=0;c<columns;c++)
+        {
+            double norm=grid[r*columns+c]/peak;if(norm<.08)continue;
+            string fill=norm>=.72?"#EF4444":norm>=.48?"#F97316":norm>=.26?"#FACC15":"#38BDF8";
+            output.Add(new HeatCell(c,r,fill,Math.Min(.78,.16+norm*.66)));
+        }
+        return output;
     }
     public static double Radius(double xg)=>Math.Max(1.9,Math.Min(6.4,1.6+Math.Sqrt(xg)*8.2));
 }

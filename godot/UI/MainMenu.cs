@@ -405,7 +405,7 @@ void fragment() {
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if(_screen is not LeagueScreen map || !map.ShowShotMapFixtureForSmoke())throw new Exception("Shot map fixture missing");
-                await Wait();if(!map.SaveLayoutIsVisible())throw new Exception("Shot map layout exceeds viewport");map.ScrollShotMapForSmoke();await Capture("shot_map_" + suffix);
+                await Wait();if(!map.SaveLayoutIsVisible())throw new Exception("Shot map layout exceeds viewport");map.ScrollShotMapForSmoke();await Capture("shot_map_" + suffix);map.ShowHeatForSmoke();await Wait();if(!map.SaveLayoutIsVisible())throw new Exception("Heat map layout exceeds viewport");map.ScrollShotMapForSmoke();await Capture("heat_map_" + suffix);
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");

@@ -145,6 +145,7 @@ public partial class LeagueScreen : Control
         if(!InspectText(fixture.ToJsonString())||_saveView==null)return false;_saveView.OpenShotMapForSmoke();return true;
     }
     internal void ScrollShotMapForSmoke()=>_saveView?.ScrollShotMapForSmoke();
+    internal void ShowHeatForSmoke()=>_saveView?.ShowHeatForSmoke();
     internal bool ShowDecisionFixtureForSmoke()
     {
         string temp=Path.Combine(OS.GetUserDataDir(),"smoke-inbox-"+Guid.NewGuid().ToString("N"));var previous=_careers;

@@ -240,6 +240,7 @@ public partial class LegacyStandingsPreview : Control
         OpenCalendarReportForSmoke();if(_calendar.FindChild("ShotMapToggle",true,false) is not Button toggle)throw new Exception("Shot map toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);
         if(_calendar.FindChild("CareerShotMap",true,false) is not CareerShotMap map||!map.Visible)throw new Exception("Shot map did not open");map.Smoke();
     }
+    internal void ShowHeatForSmoke(){if(_calendar.FindChild("ShotMode_heat",true,false) is not Button b)throw new Exception("Heat button missing");b.EmitSignal(Godot.Button.SignalName.Pressed);}
     internal void ScrollShotMapForSmoke(){if(_calendar.FindChild("ShotRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollOffseasonForSmoke(bool draft)
     {
