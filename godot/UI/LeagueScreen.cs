@@ -651,6 +651,12 @@ public partial class LeagueScreen : Control
             _saveView.OpenCalendarReportForSmoke();
             _saveView!.SetPage("manage");
             if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
+            if(_saveView.FindChild("TradeToggleOwn",true,false) is not Godot.Button tradeOwn || _saveView.FindChild("TradeToggleOther",true,false) is not Godot.Button tradeOther || _saveView.FindChild("TradeVerdict",true,false) is not Godot.Label tradeVerdict || _saveView.FindChild("TradeSelection",true,false) is not Godot.Label tradeSelection)throw new Exception("Trade preview controls missing");
+            tradeOwn.EmitSignal(Godot.Button.SignalName.Pressed);tradeOther.EmitSignal(Godot.Button.SignalName.Pressed);
+            for(int i=0;i<600&&!tradeVerdict.HasMeta("verdict");i++)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            if(!tradeVerdict.HasMeta("verdict") || tradeVerdict.Text.Contains("Не удалось") || tradeSelection.Text.Contains("Отдаём: —") || tradeSelection.Text.Contains("Получаем: —"))throw new Exception("Trade preview UI did not evaluate selected players: "+tradeVerdict.Text);
+            if(_careers.Load(active.Id).Revision!=saved.Revision||_careers.Load(active.Id).State["godotSimulationRandom"]!.GetValue<uint>()!=saved.State["godotSimulationRandom"]!.GetValue<uint>())throw new Exception("Trade preview changed slot or RNG");
+            tradeOwn.EmitSignal(Godot.Button.SignalName.Pressed);if(!tradeSelection.Text.Contains("Отдаём: —"))throw new Exception("Trade selection did not toggle off");
             if (_saveView.FindChild("ContractPlayer",true,false) is not OptionButton contractPlayer || _saveView.FindChild("ContractSalary",true,false) is not SpinBox contractSalary || contractPlayer.ItemCount<2) throw new Exception("Contract form missing");
             contractPlayer.Select(1);string targetId=contractPlayer.GetItemMetadata(1).AsString();contractSalary.Value=42.5;
             if(_saveView.FindChild("ContractBonusKind",true,false) is not OptionButton bonusKind||_saveView.FindChild("ContractBonusAmount",true,false) is not SpinBox bonusAmount||_saveView.FindChild("ContractBonusAdd",true,false) is not Godot.Button bonusAdd)throw new Exception("Multi-bonus form missing");
