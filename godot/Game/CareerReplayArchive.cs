@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+
+namespace HockeyManagerSimulator.Game;
+
+/// <summary>Optional Godot-only, bounded presentation data. Never changes the score, simulation or RNG.</summary>
+public static class CareerReplayArchive
+{
+    public const int MaxGames=12,MaxGoals=30;
+    private static string S(JsonNode? n)=>n is JsonValue v&&v.TryGetValue<string>(out var s)?s:"";
+    private static bool Id(JsonNode? node,long wanted)=>node is JsonValue v&&((v.TryGetValue<long>(out long l)&&l==wanted)||(v.TryGetValue<int>(out int i)&&i==wanted));
+    private static IEnumerable<JsonObject> Games(JsonObject state)
+    {
+        if(state["schedule"] is not JsonArray schedule)yield break;
+        foreach(var day in schedule)if(day is JsonArray games)foreach(var game in games)if(game is JsonObject o)yield return o;
+    }
+    /// <summary>Attach clips from the still-unsnapshotted user result, then prune oldest archives. On reconstruction failure the match remains valid.</summary>
+    public static void Attach(JsonObject before,JsonObject raw,JsonObject snapshot,long gameId,string script)
+    {
+        string user=S(before["userTeamId"]);JsonObject? target=null,source=null;
+        foreach(var g in Games(snapshot))if(Id(g["id"],gameId)){target=g;break;}
+        foreach(var g in Games(raw))if(Id(g["id"],gameId)){source=g;break;}
+        if(target!=null&&source!=null&&(S(source["home"])==user||S(source["away"])==user)&&source["result"]?["events"] is JsonArray events&&!string.IsNullOrWhiteSpace(script))
+        {
+            // Isolated presentation failures cannot roll back an otherwise valid played match.
+            try
+            {
+                var kernel=new CareerReplayKernel(script);var clips=new JsonArray();string input=before.ToJsonString(),home=S(source["home"]),away=S(source["away"]);
+                foreach(var node in events)
+                {
+                    if(clips.Count>=MaxGoals)break;if(node is not JsonObject goal||S(goal["type"])!="goal")continue;
+                    try {var clip=kernel.Build(input,goal.ToJsonString(),home,away);if(clip!=null)clips.Add(new JsonObject{["event"]=goal.DeepClone(),["clip"]=clip});}catch(Exception){/* skip malformed or unavailable event */}
+                }
+                if(clips.Count>0)target["godotGoalReplays"]=clips;
+            }
+            catch(Exception){/* presentation is optional and must not discard the match */}
+        }
+        var archived=Games(snapshot).Where(g=>(S(g["home"])==user||S(g["away"])==user)&&g["godotGoalReplays"] is JsonArray).ToList();
+        foreach(var old in archived.Take(Math.Max(0,archived.Count-MaxGames)))old.Remove("godotGoalReplays");
+    }
+}

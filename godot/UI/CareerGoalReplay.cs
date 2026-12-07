@@ -12,14 +12,20 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>2D playback of the original event-based reconstruction, not recorded tracking or 3D gameplay.</summary>
 internal partial class CareerGoalReplay : VBoxContainer
 {
-    private readonly JsonElement clip;private readonly string description;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!;
+    private readonly JsonElement clip;private readonly string description;private readonly bool archived;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!;
     private double time,duration,speed=1;private bool playing,updating;
-    internal CareerGoalReplay(JsonElement clip,string description){this.clip=clip;this.description=description;Name="CareerGoalReplay";SizeFlagsHorizontal=SizeFlags.ExpandFill;}
+    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false)
+    {
+        var duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
+        var raw=clip.GetProperty("tracks");if(raw.ValueKind!=JsonValueKind.Array||raw.GetArrayLength()>32)throw new FormatException("Некорректные игроки повтора.");
+        foreach(var track in raw.EnumerateArray()){int side=track.GetProperty("side").GetInt32();if(side is not (0 or 1))throw new FormatException("Некорректная команда.");ReplayPaths.Read(track.GetProperty("keys"));}ReplayPaths.Read(clip.GetProperty("puck"));
+        this.clip=clip;this.description=description;this.archived=archived;Name="CareerGoalReplay";SizeFlagsHorizontal=SizeFlags.ExpandFill;
+    }
     public override void _Ready()
     {
-        AddThemeConstantOverride("separation",8);AddChild(Label("ПОВТОР ГОЛА · 2D",16,Ice,true));
+        AddThemeConstantOverride("separation",8);AddChild(Label(archived?"СОХРАНЁННЫЙ ПОВТОР · 2D":"ПОВТОР ГОЛА · 2D",16,Ice,true));
         AddChild(Label(description+" · "+GetText(clip,"label"),12,Text));
-        AddChild(Label("Схематическая реконструкция по событию. Движение игроков не является записью реального матча; 3D и повторы после сохранения пока недоступны.",11,Muted));
+        AddChild(Label("Схематическая реконструкция по событию. Движение игроков не является записью реального матча; 3D пока недоступно.",11,Muted));
         duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         rink=new ReplayRink(clip);rink.Name="ReplayRink";AddChild(rink);
         AddChild(Label("Голубой — хозяева · красный — гости · белая точка — шайба",11,Muted));

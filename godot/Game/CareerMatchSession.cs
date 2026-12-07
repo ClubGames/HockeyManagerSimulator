@@ -11,8 +11,9 @@ public sealed class CareerMatchSession
     private readonly CareerSaveRepository saves;
     private readonly CareerSimulationKernel kernel;
     private readonly string engineHash;
-    public CareerMatchSession(CareerSaveRepository saves,CareerSimulationKernel kernel,string source)
-    { this.saves=saves;this.kernel=kernel;engineHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))); }
+    private readonly string replaySource;
+    public CareerMatchSession(CareerSaveRepository saves,CareerSimulationKernel kernel,string source,string replaySource="")
+    { this.saves=saves;this.kernel=kernel;this.replaySource=replaySource;engineHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))); }
     private CareerSaveRepository.Loaded Load(string id,long revision)
     { var slot=saves.Load(id);if(slot.Revision!=revision)throw new InvalidOperationException("Карьера уже изменена; откройте её заново.");return slot; }
     private static uint Seed(JsonObject state)=>state["godotSimulationRandom"] is JsonValue v&&v.TryGetValue<uint>(out uint n)?n:CareerSimulationKernel.NewSeed();
@@ -49,7 +50,9 @@ public sealed class CareerMatchSession
     {
         var slot=Load(id,revision);var j=Journal(slot.State);var previous=Verify(slot.State,j);
         if(previous.Match!["status"]!.GetValue<string>()!="done")throw new InvalidOperationException("Матч ещё не завершён.");
-        var r=Replay(slot.State,j,true);var state=CareerSnapshot.Create(r.State);state.Remove("godotMatch");state["godotSimulationRandom"]=r.RandomState;return saves.Save(id,revision,state);
+        var r=Replay(slot.State,j,true);var state=CareerSnapshot.Create(r.State);
+        CareerReplayArchive.Attach(slot.State,r.State,state,j["gameId"]!.GetValue<long>(),replaySource);
+        state.Remove("godotMatch");state["godotSimulationRandom"]=r.RandomState;return saves.Save(id,revision,state);
     }
     public CareerSaveRepository.Loaded Cancel(string id,long revision)
     {

@@ -60,7 +60,7 @@ public partial class CareerMatchPanel : VBoxContainer
         var goals=goalEvents.ValueKind==JsonValueKind.Array?goalEvents.EnumerateArray().Where(e=>S(e,"type")=="goal"&&S(e,"player").Length>0).ToArray():Array.Empty<JsonElement>();
         if(goals.Length>0)
         {
-            var replayBox=PanelBox(box,"Повторы голов");replayBox.AddChild(Label("Доступны голы из текущего журнала матча; после подтверждения результата подробные события сокращаются.",11,Muted));
+            var replayBox=PanelBox(box,"Повторы голов");replayBox.AddChild(Label("Доступны голы из текущего журнала матча; повторы голов тренерского матча сохраняются после подтверждения результата.",11,Muted));
             foreach(var e in goals){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name="CareerGoalReplayButton";b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
             replayStatus=Label("",11,Muted);replayStatus.Name="ReplayStatus";replayBox.AddChild(replayStatus);replayHost=new VBoxContainer{Name="ReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayBox.AddChild(replayHost);
         }

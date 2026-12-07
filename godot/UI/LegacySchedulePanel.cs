@@ -12,7 +12,7 @@ namespace HockeyManagerSimulator.UI;
 // Read-only subset of Schedule: monthly calendar and filtered game list.
 internal partial class LegacySchedulePanel : VBoxContainer
 {
-    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result);
+    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result, JsonElement Replays);
     private readonly JsonElement _players;
     private readonly List<List<Game>> _days = new();
     private readonly Dictionary<string, string> _names = new(), _short = new();
@@ -45,7 +45,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                     if (game.ValueKind != JsonValueKind.Object || games.Count >= 500) continue;
                     var result = Member(game, "result"); string kind = GetText(game, "kind", "regular");
                     if (kind == "playoff" && firstPlayoff < 0) firstPlayoff = _days.Count;
-                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result));
+                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result,Member(game,"godotGoalReplays")));
                 }
                 _days.Add(games);
             }
@@ -169,6 +169,22 @@ internal partial class LegacySchedulePanel : VBoxContainer
         }
         else box.AddChild(Label("Информация об авторах голов недоступна или голов в основное время не было.",12,Muted));
         var stars=Member(g.Result,"stars");if(stars.ValueKind==JsonValueKind.Array&&stars.GetArrayLength()>0)box.AddChild(Label("Звёзды: "+string.Join(", ",stars.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))),12,Muted));
+        if(g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)
+        {
+            var archive=PanelBox(box,"Сохранённые повторы голов");archive.AddChild(Label("Схематическая реконструкция, сохранённая при подтверждении тренерского матча. Старые и быстро симулированные матчи могут не содержать повторы.",11,Muted));
+            var host=new VBoxContainer{Name="ArchivedReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            foreach(var item in g.Replays.EnumerateArray().Take(30))
+            {
+                var ev=Member(item,"event");var clip=Member(item,"clip");if(ev.ValueKind!=JsonValueKind.Object||clip.ValueKind!=JsonValueKind.Object)continue;
+                var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Гол")}");button.Name="ArchivedReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
+                button.Pressed+=()=>{
+                    foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
+                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Гол")}",true);host.AddChild(replay);var close=Button("Закрыть повтор");host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
+                    catch(Exception){host.AddChild(Label("Данные повтора повреждены или недоступны.",12,Accent));}
+                };
+            }
+            archive.AddChild(host);
+        }
         var shots=Member(g.Result,"shotMap");
         if(shots.ValueKind==JsonValueKind.Array && shots.GetArrayLength()>0){var toggle=Button("Карта бросков · xG");toggle.Name="ShotMapToggle";box.AddChild(toggle);var map=new VBoxContainer{Name="ShotMapContainer",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false};box.AddChild(map);toggle.Pressed+=()=>{if(map.Visible){map.Visible=false;return;}if(map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots,_players,ShortOf(g.Home),ShortOf(g.Away)));map.Visible=true;};}
         else box.AddChild(Label("Карта бросков не сохранена; подробные события могли быть сокращены при сохранении.",11,Muted));
@@ -176,7 +192,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     internal void ShowFirstPlayedForSmoke()
     {
         var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Result.ValueKind==JsonValueKind.Object&&g.Id.HasValue);if(game==null)throw new Exception("No report fixture");
-        _view="grid";_selected=game.Day;var date=Date(game.Day);_month=Math.Max(0,_months.FindIndex(m=>m.Year==date.Year&&m.Month==date.Month));Refresh();
+        ShowGameForSmoke(game);
         if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)throw new Exception("Report button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("CalendarReportDetail",true,false) is not Control report||!report.Visible)throw new Exception("Report did not open");
         var texts=report.FindChildren("*","Label",true,false).OfType<Label>().Select(x=>x.Text).ToArray();
@@ -185,6 +201,17 @@ internal partial class LegacySchedulePanel : VBoxContainer
         if(home.ValueKind==JsonValueKind.Object&&away.ValueKind==JsonValueKind.Object&&!texts.Any(x=>x.Contains($"Броски {Val(Int(away,"shots"))}:{Val(Int(home,"shots"))}")))throw new Exception("Report shots differ");
         var scorers=Member(game.Result,"scorers");
         if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!texts.Any(x=>x.Contains(name)&&x.Contains(GetText(scorer,"time",""))))throw new Exception("Report scoring play differs");}
+    }
+    private void ShowGameForSmoke(Game game)
+    {
+        _view="grid";_selected=game.Day;var date=Date(game.Day);_month=Math.Max(0,_months.FindIndex(m=>m.Year==date.Year&&m.Month==date.Month));Refresh();
+    }
+    internal void ShowArchivedReplayForSmoke()
+    {
+        var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Id.HasValue&&g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)??throw new Exception("No saved goal replay");
+        ShowGameForSmoke(game);if(FindChild("CalendarReport_"+game.Id,true,false) is not Button report)throw new Exception("Archived report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("ArchivedReplayButton",true,false) is not Button button)throw new Exception("Archived replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Archived replay failed to open");replay.Smoke();
     }
     private void DrawList()
     {

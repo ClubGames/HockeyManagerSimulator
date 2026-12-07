@@ -65,14 +65,30 @@ foreach(var item in fixtures)
     {
         string dir=Path.Combine(Path.GetTempPath(),"hms-match-"+Guid.NewGuid().ToString("N"));
         try {
-            string source=File.ReadAllText("godot/assets/runtime/career-kernel.js");var repo=new CareerSaveRepository(dir);var start=(JsonObject)input.DeepClone();start["godotSimulationRandom"]=seed;
-            var slot=repo.Create(start);var session=new CareerMatchSession(repo,kernel,source);long id=c["args"]!["gameId"]!.GetValue<long>();
+            string source=File.ReadAllText("godot/assets/runtime/career-kernel.js");string replaySource=File.ReadAllText("godot/assets/runtime/replay-kernel.js");var repo=new CareerSaveRepository(dir);var start=(JsonObject)input.DeepClone();start["godotSimulationRandom"]=seed;
+            var slot=repo.Create(start);var session=new CareerMatchSession(repo,kernel,source,replaySource);long id=c["args"]!["gameId"]!.GetValue<long>();
             slot=session.Start(slot.Id,slot.Revision,id,now);var initialRevision=slot.Revision;
             try { new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,"day",now);throw new Exception("Concurrent day accepted"); } catch(InvalidOperationException) {}
-            foreach(var command in c["args"]!["steps"]!.AsArray()) { slot=session.Advance(slot.Id,slot.Revision,command!.AsObject());slot=repo.Load(slot.Id);session=new CareerMatchSession(repo,new CareerSimulationKernel(source,TimeSpan.FromMinutes(5)),source); }
+            foreach(var command in c["args"]!["steps"]!.AsArray()) { slot=session.Advance(slot.Id,slot.Revision,command!.AsObject());slot=repo.Load(slot.Id);session=new CareerMatchSession(repo,new CareerSimulationKernel(source,TimeSpan.FromMinutes(5)),source,replaySource); }
             try {session.Commit(slot.Id,initialRevision);throw new Exception("Stale commit accepted");}catch(InvalidOperationException){}
-            var complete=session.Commit(slot.Id,slot.Revision);var wanted=CareerSnapshot.Create(actual.State);wanted["godotSimulationRandom"]=actual.RandomState;
-            if(!JsonNode.DeepEquals(complete.State,wanted))throw new Exception("Coach match commit differs: "+Diff(complete.State,wanted,"$"));
+            var beforeReplay=(JsonObject)slot.State.DeepClone();var complete=session.Commit(slot.Id,slot.Revision);var wanted=CareerSnapshot.Create(actual.State);wanted["godotSimulationRandom"]=actual.RandomState;
+            var actualGame=complete.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
+            var rawGame=actual.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
+            var rawGoals=rawGame["result"]!["events"]!.AsArray().Where(e=>e?["type"]?.GetValue<string>()=="goal"&&e?["player"]!=null).ToArray();
+            if(rawGoals.Length>0)
+            {
+                var clips=actualGame["godotGoalReplays"] as JsonArray??throw new Exception("Goal replays were not archived");
+                if(clips.Count==0||clips.Count>CareerReplayArchive.MaxGoals)throw new Exception("Incorrect archived replay count");
+                var first=clips[0]!.AsObject();var expectedClip=CareerReplayKernel.Create(replaySource,beforeReplay.ToJsonString(),first["event"]!.ToJsonString(),rawGame["home"]!.GetValue<string>(),rawGame["away"]!.GetValue<string>());
+                if(!JsonNode.DeepEquals(first["clip"],expectedClip))throw new Exception("Archived clip differs from original replay");
+                var loaded=repo.Load(complete.Id);var savedGame=loaded.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
+                if(!JsonNode.DeepEquals(savedGame["godotGoalReplays"],clips))throw new Exception("Goal replay archive did not survive reload");
+            }
+            var comparison=(JsonObject)complete.State.DeepClone();var comparableGame=comparison["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!.AsObject();comparableGame.Remove("godotGoalReplays");
+            if(!JsonNode.DeepEquals(comparison,wanted))throw new Exception("Coach match commit differs: "+Diff(comparison,wanted,"$"));
+            var sampleGames=new JsonArray();for(int i=0;i<15;i++)sampleGames.Add(new JsonArray(new JsonObject{["id"]=i,["home"]="u",["away"]="v",["godotGoalReplays"]=new JsonArray(new JsonObject{["clip"]=new JsonObject()})}));
+            var sample=new JsonObject{["schedule"]=sampleGames};CareerReplayArchive.Attach(new JsonObject{["userTeamId"]="u"},new JsonObject(),sample,-1,"");
+            if(sampleGames.SelectMany(d=>d!.AsArray()).Count(g=>g!["godotGoalReplays"]!=null)!=12||sampleGames[0]![0]!["godotGoalReplays"]!=null||sampleGames[14]![0]!["godotGoalReplays"]==null)throw new Exception("Replay archive limit failed");
             try { session.Commit(slot.Id,slot.Revision);throw new Exception("Duplicate commit accepted"); } catch(InvalidOperationException) {}
             var another=repo.Create(start);another=session.Start(another.Id,another.Revision,id,now);another=session.Advance(another.Id,another.Revision,c["args"]!["steps"]![0]!.AsObject());
             var consumed=another.State["godotMatch"]!["randomAfter"]!.GetValue<uint>();another=session.Cancel(another.Id,another.Revision);

@@ -423,6 +423,8 @@ void fragment() {
                 await Capture("coach_match_" + suffix);match.ScrollMatchForSmoke();await Capture("coach_controls_" + suffix);
                 if(!await match.ReplaySmoke())throw new Exception("Replay goal fixture missing");await Wait();if(!match.SaveLayoutIsVisible())throw new Exception("Replay layout exceeds viewport");match.ScrollReplayForSmoke();await Capture("goal_replay_" + suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
+                if(_screen is not LeagueScreen archived||!archived.ShowArchivedReplayFixtureForSmoke())throw new Exception("Archived replay fixture missing");await Wait();if(!archived.SaveLayoutIsVisible())throw new Exception("Archived replay layout exceeds viewport");archived.ScrollReplayForSmoke();await Capture("archived_replay_" + suffix);CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen offseason || !offseason.ShowOffseasonFixtureForSmoke()) throw new Exception("Offseason fixture missing");
                 await Wait();if(!offseason.SaveLayoutIsVisible())throw new Exception("Offseason layout exceeds viewport");
                 await Capture("offseason_" + suffix);offseason.ScrollOffseasonForSmoke(false);await Capture("offseason_contracts_" + suffix);
@@ -451,7 +453,7 @@ void fragment() {
                 _items[i].EmitSignal(Button.SignalName.Pressed);
                 if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
                 screen.Smoke();
-                if (i == 0) { await screen.CareerFlowSmoke(); if(!screen.ShowMatchFixtureForSmoke()||!await screen.ReplaySmoke())throw new Exception("Replay UI smoke failed"); var close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Replay back missing");close.EmitSignal(Button.SignalName.Pressed); }
+                if (i == 0) { await screen.CareerFlowSmoke(); if(!screen.ShowMatchFixtureForSmoke()||!await screen.ReplaySmoke())throw new Exception("Replay UI smoke failed"); var close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Replay back missing");close.EmitSignal(Button.SignalName.Pressed); if(!screen.ShowArchivedReplayFixtureForSmoke())throw new Exception("Archived replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Archive back missing");close.EmitSignal(Button.SignalName.Pressed); }
                 var back = screen.FindChild("Back", true, false) as Button;
                 if (back == null) throw new Exception("League back button missing");
                 back.EmitSignal(Button.SignalName.Pressed);

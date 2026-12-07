@@ -182,6 +182,28 @@ public partial class LeagueScreen : Control
         }
         finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
+    internal bool ShowArchivedReplayFixtureForSmoke()
+    {
+        string temp=Path.Combine(OS.GetUserDataDir(),"smoke-archived-replay-"+Guid.NewGuid().ToString("N"));var previous=_careers;
+        try
+        {
+            _careers=new CareerSaveRepository(temp);_mine=_teams[0];CreateCareer();if(_saveView==null)return false;CloseSaveView();
+            var slot=_careers.Load(_careers.List()[0].Id);string user=slot.State["userTeamId"]!.GetValue<string>();var schedule=slot.State["schedule"]!.AsArray();
+            int day=Enumerable.Range(0,schedule.Count).First(i=>schedule[i]!.AsArray().Any(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user));
+            slot.State["day"]=day;slot.State["preseason"]!["done"]=true;slot.State["godotSimulationRandom"]=12345;slot=_careers.Save(slot.Id,slot.Revision,slot.State);
+            long id=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!["id"]!.GetValue<long>();
+            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),replaySource=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
+            var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,replaySource);
+            JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
+            slot=session.Start(slot.Id,slot.Revision,id,1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());
+            for(int tries=0;tries<8&&!slot.State["godotMatch"]!["view"]!["events"]!.AsArray().Any(e=>e?["type"]?.GetValue<string>()=="goal");tries++)
+            {slot=session.Cancel(slot.Id,slot.Revision);slot=session.Start(slot.Id,slot.Revision,id,1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());}
+            for(int blocks=0;blocks<34&&slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done";blocks++)slot=session.Advance(slot.Id,slot.Revision,Decision());
+            if(slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done")return false;
+            slot=session.Commit(slot.Id,slot.Revision);slot=_careers.Load(slot.Id);OpenCareer(slot.Id);if(_saveView==null)return false;_saveView.ShowArchivedReplayForSmoke();return true;
+        }
+        finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
+    }
     internal void ScrollMatchForSmoke() => _saveView?.ScrollMatchForSmoke();
     internal async Task<bool> ReplaySmoke()=>_saveView?.FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel && await panel.ReplaySmoke();
     internal void ScrollReplayForSmoke()=>_saveView?.ScrollReplayForSmoke();
@@ -261,6 +283,7 @@ public partial class LeagueScreen : Control
         if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок симуляции не найден."); return; }
         _careerBusy = true; view.SetCareerBusy(true, "Выполнение и сохранение… Это может занять время.");
         var repository = _careers;
+        string replaySource=action=="matchCommit"?Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"):"";
         _ = Task.Run(() =>
         {
             CareerSimulationService.Step? step = null; string? error = null;
@@ -269,7 +292,7 @@ public partial class LeagueScreen : Control
                 _careerKernel ??= new CareerSimulationKernel(source);
                 if (action.StartsWith("match", StringComparison.Ordinal))
                 {
-                    var match = new CareerMatchSession(repository, _careerKernel, source);
+                    var match = new CareerMatchSession(repository, _careerKernel, source, replaySource);
                     var saved = action switch {
                         "matchStart" => match.Start(slot.Id,slot.Revision,args["gameId"]!.GetValue<long>(),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
                         "matchAdvance" => match.Advance(slot.Id,slot.Revision,args),

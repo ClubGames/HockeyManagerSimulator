@@ -247,6 +247,7 @@ public partial class LegacyStandingsPreview : Control
         Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();
         if(target==null)throw new InvalidOperationException("Offseason capture target missing");_scroll.EnsureControlVisible(target);
     }
+    internal void ShowArchivedReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedReplayForSmoke();}
     internal void ScrollReplayForSmoke(){if(FindChild("ReplayRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollMatchForSmoke()
     {
