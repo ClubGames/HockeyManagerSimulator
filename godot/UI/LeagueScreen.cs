@@ -335,10 +335,21 @@ public partial class LeagueScreen : Control
                 if (!GodotObject.IsInstanceValid(view) || _saveView != view) return;
                 if (error != null) { view.SetCareerBusy(false, "Не удалось подтвердить результат. Откройте слот заново: " + error); return; }
                 string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm; var leaders = view.LeadersView;
+                // A completed trade transfers every selected player. Keep the editable draft after a
+                // rejection or unrelated action, but clear it only after an actual exchange.
+                if(action=="trade" && form!=null && step!=null && TradeCompleted(step.Slot.State,args))
+                    form=form with { Trade=form.Trade with { Give=Array.Empty<string>(), Get=Array.Empty<string>(), Cash=0 } };
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
                 _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
             }).CallDeferred();
         });
+    }
+    private static bool TradeCompleted(JsonObject state,JsonObject args)
+    {
+        string? user=state["userTeamId"]?.GetValue<string>(),partner=args["partner"]?.GetValue<string>();
+        if(user==null||partner==null||args["give"] is not JsonArray give||args["get"] is not JsonArray get||give.Count+get.Count==0||state["players"] is not JsonObject players)return false;
+        return give.All(id=>id!=null&&players[id.GetValue<string>()]?["teamId"]?.GetValue<string>()==partner)
+            && get.All(id=>id!=null&&players[id.GetValue<string>()]?["teamId"]?.GetValue<string>()==user);
     }
     private void DeleteCareer()
     {
@@ -656,7 +667,9 @@ public partial class LeagueScreen : Control
             for(int i=0;i<600&&!tradeVerdict.HasMeta("verdict");i++)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             if(!tradeVerdict.HasMeta("verdict") || tradeVerdict.Text.Contains("Не удалось") || tradeSelection.Text.Contains("Отдаём: —") || tradeSelection.Text.Contains("Получаем: —"))throw new Exception("Trade preview UI did not evaluate selected players: "+tradeVerdict.Text);
             if(_careers.Load(active.Id).Revision!=saved.Revision||_careers.Load(active.Id).State["godotSimulationRandom"]!.GetValue<uint>()!=saved.State["godotSimulationRandom"]!.GetValue<uint>())throw new Exception("Trade preview changed slot or RNG");
-            tradeOwn.EmitSignal(Godot.Button.SignalName.Pressed);if(!tradeSelection.Text.Contains("Отдаём: —"))throw new Exception("Trade selection did not toggle off");
+            tradeOwn.EmitSignal(Godot.Button.SignalName.Pressed);if(!tradeSelection.Text.Contains("Отдаём: —"))throw new Exception("Trade selection did not toggle off");tradeOwn.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(_saveView.FindChild("TradeCash",true,false) is not SpinBox draftCash||_saveView.FindChild("ScoutPartnerInfo",true,false) is not Godot.Label scoutInfo||!scoutInfo.Text.Contains("потенциал"))throw new Exception("Trade/scout details missing");draftCash.Value=7.5;
+            var beforeDraft=_saveView.ManagementForm!.Trade;
             if (_saveView.FindChild("ContractPlayer",true,false) is not OptionButton contractPlayer || _saveView.FindChild("ContractSalary",true,false) is not SpinBox contractSalary || contractPlayer.ItemCount<2) throw new Exception("Contract form missing");
             contractPlayer.Select(1);string targetId=contractPlayer.GetItemMetadata(1).AsString();contractSalary.Value=42.5;
             if(_saveView.FindChild("ContractBonusKind",true,false) is not OptionButton bonusKind||_saveView.FindChild("ContractBonusAmount",true,false) is not SpinBox bonusAmount||_saveView.FindChild("ContractBonusAdd",true,false) is not Godot.Button bonusAdd)throw new Exception("Multi-bonus form missing");
@@ -672,11 +685,21 @@ public partial class LeagueScreen : Control
             if(managed.Revision != saved.Revision + 1 || _saveView?.CurrentPage != "manage" || _saveView.FindChild("ManagementStatus", true, false) is not Godot.Label status || !status.Text.Contains("Звенья")) throw new Exception("Management result not saved or displayed");
             var restoredForm=_saveView.ManagementForm;
             if(restoredForm==null || restoredForm.Bonuses.Length!=2 || restoredForm.CoachBonuses.Length!=5 || Math.Abs(restoredForm.CoachBonuses[0]-3)>0.0001 || restoredForm.Target!=targetId || Math.Abs(restoredForm.Salary-42.5)>0.0001)throw new Exception($"Contract form was lost after a decision: target {restoredForm?.Target} expected {targetId}, salary {restoredForm?.Salary}");
+            if(restoredForm.Trade.Partner!=beforeDraft.Partner||!restoredForm.Trade.Give.SequenceEqual(beforeDraft.Give)||!restoredForm.Trade.Get.SequenceEqual(beforeDraft.Get)||Math.Abs(restoredForm.Trade.Cash-7.5)>0.001)throw new Exception("Trade draft was lost after unrelated decision");
+            if(_saveView.FindChild("ScoutPartner",true,false) is not Godot.Button sendScout)throw new Exception("Scout assignment control missing");
+            uint scoutRng=managed.State["godotSimulationRandom"]!.GetValue<uint>();sendScout.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            var afterScout=_careers.Load(active.Id);string scoutPlayer=beforeDraft.Desired;
+            if(afterScout.Revision!=managed.Revision+1||afterScout.State["godotSimulationRandom"]!.GetValue<uint>()!=scoutRng||!afterScout.State["scouting"]!["assignments"]!.AsArray().Any(x=>x?["kind"]?.GetValue<string>()=="player"&&x?["target"]?.GetValue<string>()==scoutPlayer))throw new Exception("Scout assignment was not persisted without RNG");
+            if(_saveView?.FindChild("ScoutCancel_player_"+scoutPlayer,true,false) is not Godot.Button cancelScout)throw new Exception("Active scouting assignment missing");
+            cancelScout.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            managed=_careers.Load(active.Id);if(managed.Revision!=afterScout.Revision+1||managed.State["scouting"]!["assignments"]!.AsArray().Any(x=>x?["kind"]?.GetValue<string>()=="player"&&x?["target"]?.GetValue<string>()==scoutPlayer)||managed.State["godotSimulationRandom"]!.GetValue<uint>()!=scoutRng)throw new Exception("Scout cancellation not saved");
             CloseSaveView(); OpenCareer(active.Id); if (_saveView == null || _careers.Load(active.Id).Revision != managed.Revision) throw new Exception("Managed career did not reopen"); CloseSaveView();
             // Test a decision and manual lineup through the real controls and disk service.
             managed=_careers.Load(active.Id); var ownTeam=managed.State["teams"]![managed.State["userTeamId"]!.GetValue<string>()]!.AsObject();
             foreach(var id in ownTeam["players"]!.AsArray()) { var p=managed.State["players"]![id!.GetValue<string>()]!.AsObject(); p.Remove("injury"); p["inLtir"]=false; }
             managed.State["league"]!["salaryCap"]=10000000000L;managed.State["board"]!["confidence"]=20;
+            string counterPartner=beforeDraft.Partner,counterOwn=beforeDraft.Give[0],counterOther=beforeDraft.Get[0];
+            managed.State["offers"]=new JsonArray(new JsonObject{["id"]=777,["from"]=counterPartner,["give"]=new JsonArray(counterOther),["get"]=new JsonArray(counterOwn),["day"]=day,["expires"]=day+5,["reason"]="Тестовое предложение"});
             managed.State["press"]=new JsonObject { ["id"]=99,["day"]=day,["gameId"]=1,["topic"]="Тема",["question"]="Вопрос?",["options"]=new JsonArray(new JsonObject { ["id"]="yes",["text"]="Да",["effects"]=new JsonObject { ["morale"]=1,["board"]=0,["fans"]=0 } }) };
             managed=_careers.Save(active.Id,managed.Revision,managed.State); OpenCareer(active.Id); _saveView!.SetPage("inbox");
             if(_saveView.FindChild("PressOption_yes",true,false) is not Godot.Button answer)throw new Exception("Press decision missing");
@@ -684,6 +707,8 @@ public partial class LeagueScreen : Control
             while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             var afterPress=_careers.Load(active.Id);if(afterPress.State["press"]!=null||_saveView?.CurrentPage!="inbox")throw new Exception("Press decision not saved");
             if(_saveView.FindChild("CareerInbox",true,false) is not CareerInboxPanel inbox||!await inbox.TasksReady())throw new Exception("Derived inbox tasks unavailable");
+            if(_saveView.FindChild("InboxCounter_777",true,false) is not Godot.Button counter)throw new Exception("Counteroffer navigation missing");counter.EmitSignal(Godot.Button.SignalName.Pressed);
+            var counterForm=_saveView.ManagementForm?.Trade;if(_saveView.CurrentPage!="manage"||counterForm==null||counterForm.Partner!=counterPartner||!counterForm.Give.SequenceEqual(new[]{counterOwn})||!counterForm.Get.SequenceEqual(new[]{counterOther})||counterForm.Cash!=0||_careers.Load(active.Id).Revision!=afterPress.Revision)throw new Exception("Counteroffer draft was not opened without saving");_saveView.SetPage("inbox");
             string boardTask="board-"+(afterPress.State["day"]!.GetValue<int>()>>3);
             var boardCard=inbox.FindChildren("*","VBoxContainer",true,false).OfType<VBoxContainer>().FirstOrDefault(c=>c.HasMeta("task_id")&&c.GetMeta("task_id").AsString()==boardTask);
             if(boardCard?.FindChild("InboxTaskOpen",true,false) is not Godot.Button boardOpen)throw new Exception("Inbox navigation missing");boardOpen.EmitSignal(Godot.Button.SignalName.Pressed);if(_saveView.CurrentPage!="overview")throw new Exception("Inbox navigation opened wrong page");_saveView.SetPage("inbox");

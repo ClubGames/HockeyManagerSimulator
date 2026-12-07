@@ -70,7 +70,7 @@ internal partial class CareerInboxPanel : VBoxContainer
         var offers=Get(_state,"offers");if(offers.ValueKind==JsonValueKind.Array)foreach(var o in offers.EnumerateArray())
         {
             count++;long id=Num(o,"id");var box=PanelBox(this,"Обмен · "+Team(Str(o,"from")));box.Name="InboxDecision_offer_"+id;box.AddChild(Label($"Получаем: {Names(Get(o,"give"))}\nОтдаём: {Names(Get(o,"get"))}\nСрок: день {Num(o,"expires")}\n{Str(o,"reason")}",13));
-            var row=new HFlowContainer();box.AddChild(row);Action(row,"Принять","offer",new JsonObject{["id"]=id,["accept"]=true},"Принять предложение обмена?");Action(row,"Отклонить","offer",new JsonObject{["id"]=id,["accept"]=false});
+            var row=new HFlowContainer();box.AddChild(row);Action(row,"Принять","offer",new JsonObject{["id"]=id,["accept"]=true},"Принять предложение обмена?");Action(row,"Отклонить","offer",new JsonObject{["id"]=id,["accept"]=false});var counter=Button("Изменить");counter.Name="InboxCounter_"+id;row.AddChild(counter);counter.Pressed+=()=>NavigateRequested?.Invoke("tradeCounter",id.ToString());
         }
         var rfa=Get(_state,"rfaOffers");if(rfa.ValueKind==JsonValueKind.Array)foreach(var o in rfa.EnumerateArray())
         {

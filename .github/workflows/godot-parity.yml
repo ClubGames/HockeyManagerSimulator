@@ -36,6 +36,7 @@ jobs:
       - run: node godot/tests/shot-map/parity.mjs
       - run: node godot/runtime/build-trade-preview.mjs
       - run: node godot/tests/trade-preview/parity.mjs
+      - run: node godot/tests/trade-market/parity.mjs
       - run: node godot/runtime/build-inbox-kernel.mjs
       - run: node godot/tests/inbox/parity.mjs
       - run: node godot/runtime/build-replay-kernel.mjs
