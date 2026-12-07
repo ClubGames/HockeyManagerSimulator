@@ -69,7 +69,14 @@ foreach(var item in fixtures)
             var slot=repo.Create(start);var session=new CareerMatchSession(repo,kernel,source,replaySource);long id=c["args"]!["gameId"]!.GetValue<long>();
             slot=session.Start(slot.Id,slot.Revision,id,now);var initialRevision=slot.Revision;
             try { new CareerSimulationService(repo,kernel).Advance(slot.Id,slot.Revision,"day",now);throw new Exception("Concurrent day accepted"); } catch(InvalidOperationException) {}
-            foreach(var command in c["args"]!["steps"]!.AsArray()) { slot=session.Advance(slot.Id,slot.Revision,command!.AsObject());slot=repo.Load(slot.Id);session=new CareerMatchSession(repo,new CareerSimulationKernel(source,TimeSpan.FromMinutes(5)),source,replaySource); }
+            foreach(var command in c["args"]!["steps"]!.AsArray()) {
+                slot=session.Advance(slot.Id,slot.Revision,command!.AsObject());slot=repo.Load(slot.Id);session=new CareerMatchSession(repo,new CareerSimulationKernel(source,TimeSpan.FromMinutes(5)),source,replaySource);
+                var pending=(JsonObject)slot.State.DeepClone();
+                try{session.Advance(slot.Id,slot.Revision,command.AsObject());throw new Exception("Pending period advanced");}catch(InvalidOperationException){}
+                try{session.Commit(slot.Id,slot.Revision);throw new Exception("Pending period committed");}catch(InvalidOperationException){}
+                slot=session.Reveal(slot.Id,slot.Revision);if(!JsonNode.DeepEquals(pending["godotMatch"]!["view"],slot.State["godotMatch"]!["view"])||pending["godotMatch"]!["randomAfter"]!.GetValue<uint>()!=slot.State["godotMatch"]!["randomAfter"]!.GetValue<uint>())throw new Exception("Reveal changed simulation");
+                try{session.Reveal(slot.Id,slot.Revision);throw new Exception("Duplicate reveal accepted");}catch(InvalidOperationException){}
+            }
             try {session.Commit(slot.Id,initialRevision);throw new Exception("Stale commit accepted");}catch(InvalidOperationException){}
             var beforeReplay=(JsonObject)slot.State.DeepClone();var complete=session.Commit(slot.Id,slot.Revision);var wanted=CareerSnapshot.Create(actual.State);wanted["godotSimulationRandom"]=actual.RandomState;
             var actualGame=complete.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
@@ -91,11 +98,13 @@ foreach(var item in fixtures)
             if(sampleGames.SelectMany(d=>d!.AsArray()).Count(g=>g!["godotGoalReplays"]!=null)!=12||sampleGames[0]![0]!["godotGoalReplays"]!=null||sampleGames[14]![0]!["godotGoalReplays"]==null)throw new Exception("Replay archive limit failed");
             try { session.Commit(slot.Id,slot.Revision);throw new Exception("Duplicate commit accepted"); } catch(InvalidOperationException) {}
             var another=repo.Create(start);another=session.Start(another.Id,another.Revision,id,now);another=session.Advance(another.Id,another.Revision,c["args"]!["steps"]![0]!.AsObject());
+            var legacy=repo.Create(start);legacy=session.Start(legacy.Id,legacy.Revision,id,now);legacy=session.Advance(legacy.Id,legacy.Revision,c["args"]!["steps"]![0]!.AsObject());legacy.State["godotMatch"]!.AsObject().Remove("revealPending");legacy=repo.Save(legacy.Id,legacy.Revision,legacy.State);
+            legacy=session.Advance(legacy.Id,legacy.Revision,c["args"]!["steps"]![1]!.AsObject());if(legacy.State["godotMatch"]!["revealPending"]?.GetValue<bool>()!=true)throw new Exception("Legacy match did not continue into playback");legacy=session.Cancel(legacy.Id,legacy.Revision);
             var consumed=another.State["godotMatch"]!["randomAfter"]!.GetValue<uint>();another=session.Cancel(another.Id,another.Revision);
             if(another.State["godotMatch"]!=null||another.State["godotSimulationRandom"]!.GetValue<uint>()!=consumed||another.State["day"]!.GetValue<int>()!=input["day"]!.GetValue<int>())throw new Exception("Match cancellation lost RNG or advanced the day");
             var corrupt=repo.Create(start);corrupt=session.Start(corrupt.Id,corrupt.Revision,id,now);corrupt=session.Advance(corrupt.Id,corrupt.Revision,c["args"]!["steps"]![0]!.AsObject());
             corrupt.State["godotMatch"]!["view"]!["score"]![0]=999;corrupt=repo.Save(corrupt.Id,corrupt.Revision,corrupt.State);
-            try {session.Advance(corrupt.Id,corrupt.Revision,c["args"]!["steps"]![1]!.AsObject());throw new Exception("Altered journal accepted");}catch(InvalidOperationException){}
+            try {session.Reveal(corrupt.Id,corrupt.Revision);throw new Exception("Altered journal accepted");}catch(InvalidOperationException){}
             if(repo.Load(corrupt.Id).Revision!=corrupt.Revision)throw new Exception("Altered journal changed slot");
             var wrongVersion=new CareerMatchSession(repo,kernel,source+" // different version");
             try {wrongVersion.Advance(corrupt.Id,corrupt.Revision,c["args"]!["steps"]![1]!.AsObject());throw new Exception("Changed engine accepted");}catch(InvalidOperationException){}

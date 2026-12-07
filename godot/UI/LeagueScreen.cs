@@ -173,10 +173,10 @@ public partial class LeagueScreen : Control
             string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source);
             slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);
             JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
-            slot=session.Advance(slot.Id,slot.Revision,Decision());
+            slot=session.Advance(slot.Id,slot.Revision,Decision());slot=session.Reveal(slot.Id,slot.Revision);
             // Layout and UI test must use an actual goal, not a fabricated event. Retry with the consumed RNG if the first period is scoreless.
             for(int attempts=0;attempts<8&&!slot.State["godotMatch"]!["view"]!["events"]!.AsArray().Any(e=>e?["type"]?.GetValue<string>()=="goal");attempts++)
-            {slot=session.Cancel(slot.Id,slot.Revision);slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());}
+            {slot=session.Cancel(slot.Id,slot.Revision);slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());slot=session.Reveal(slot.Id,slot.Revision);}
             if(!slot.State["godotMatch"]!["view"]!["events"]!.AsArray().Any(e=>e?["type"]?.GetValue<string>()=="goal"))return false;
             OpenCareer(slot.Id);return _saveView!=null;
         }
@@ -198,7 +198,8 @@ public partial class LeagueScreen : Control
             slot=session.Start(slot.Id,slot.Revision,id,1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());
             for(int tries=0;tries<8&&!slot.State["godotMatch"]!["view"]!["events"]!.AsArray().Any(e=>e?["type"]?.GetValue<string>()=="goal");tries++)
             {slot=session.Cancel(slot.Id,slot.Revision);slot=session.Start(slot.Id,slot.Revision,id,1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());}
-            for(int blocks=0;blocks<34&&slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done";blocks++)slot=session.Advance(slot.Id,slot.Revision,Decision());
+            slot=session.Reveal(slot.Id,slot.Revision);
+            for(int blocks=0;blocks<34&&slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done";blocks++){slot=session.Advance(slot.Id,slot.Revision,Decision());slot=session.Reveal(slot.Id,slot.Revision);}
             if(slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done")return false;
             slot=session.Commit(slot.Id,slot.Revision);slot=_careers.Load(slot.Id);OpenCareer(slot.Id);if(_saveView==null)return false;_saveView.ShowArchivedReplayForSmoke();return true;
         }
@@ -297,6 +298,7 @@ public partial class LeagueScreen : Control
                         "matchStart" => match.Start(slot.Id,slot.Revision,args["gameId"]!.GetValue<long>(),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
                         "matchAdvance" => match.Advance(slot.Id,slot.Revision,args),
                         "matchCommit" => match.Commit(slot.Id,slot.Revision),
+                        "matchReveal" => match.Reveal(slot.Id,slot.Revision),
                         "matchCancel" => match.Cancel(slot.Id,slot.Revision),
                         _ => throw new InvalidOperationException("Неизвестная команда матча.")
                     };
@@ -676,6 +678,22 @@ public partial class LeagueScreen : Control
             {
                 matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]==null)throw new Exception("Match journal missing");
                 CloseSaveView();OpenCareer(matchSlot.Id);
+                if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()==true)
+                {
+                    if(_saveView?.FindChild("CareerMatchCommit",true,false)!=null||_saveView?.FindChild("CareerMatchAdvance",true,false)!=null)throw new Exception("Pending period leaked match controls");
+                    if(block==1 && (_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel panel || !await panel.PeriodSmoke()))throw new Exception("Period reconstruction UI failed");
+                    if(block==1)
+                    {
+                        if(_saveView?.FindChild("PeriodContinue",true,false) is not Godot.Button resume||resume.Disabled)throw new Exception("Period completion missing");resume.EmitSignal(Godot.Button.SignalName.Pressed);
+                    }
+                    else
+                    {
+                        if(_saveView?.FindChild("PeriodSkip",true,false) is not Godot.Button skip)throw new Exception("Period skip missing");skip.EmitSignal(Godot.Button.SignalName.Pressed);
+                        var dialog=_saveView.FindChildren("*","ConfirmationDialog",true,false).OfType<ConfirmationDialog>().FirstOrDefault(x=>x.Title=="Пропустить просмотр?");if(dialog==null)throw new Exception("Period skip confirmation missing");dialog.EmitSignal(AcceptDialog.SignalName.Confirmed);dialog.Hide();
+                    }
+                    while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                    matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()!=false)throw new Exception("Period reveal not saved");
+                }
                 if(_saveView?.FindChild("CareerMatchCommit",true,false) is Godot.Button finish){finish.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);break;}
                 if(_saveView?.FindChild("CareerMatchAdvance",true,false) is not Godot.Button next)throw new Exception("Period control missing");next.EmitSignal(Godot.Button.SignalName.Pressed);
                 while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);

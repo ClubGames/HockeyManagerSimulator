@@ -39,16 +39,25 @@ public sealed class CareerMatchSession
         var r=Replay(slot.State,j,false);j["view"]=r.Match!.DeepClone();j["randomAfter"]=r.RandomState;
         slot.State["godotMatch"]=j;slot.State["godotSimulationRandom"]=seed;return saves.Save(id,revision,slot.State);
     }
+    private static bool Pending(JsonObject j)=>j["revealPending"] is JsonValue v && v.TryGetValue<bool>(out bool pending) && pending;
+    public CareerSaveRepository.Loaded Reveal(string id,long revision)
+    {
+        var slot=Load(id,revision);var j=Journal(slot.State);
+        if(!Pending(j))throw new InvalidOperationException("Нет ожидающего просмотра периода.");
+        Verify(slot.State,j);j["revealPending"]=false;return saves.Save(id,revision,slot.State);
+    }
     public CareerSaveRepository.Loaded Advance(string id,long revision,JsonObject step)
     {
         var slot=Load(id,revision);var j=Journal(slot.State);var previous=Verify(slot.State,j);
+        if(Pending(j))throw new InvalidOperationException("Сначала завершите или пропустите просмотр периода.");
         if(previous.Match!["status"]!.GetValue<string>()=="done")throw new InvalidOperationException("Матч завершён.");
         j["steps"]!.AsArray().Add(step.DeepClone());var r=Replay(slot.State,j,false);
-        j["view"]=r.Match!.DeepClone();j["randomAfter"]=r.RandomState;return saves.Save(id,revision,slot.State);
+        j["view"]=r.Match!.DeepClone();j["randomAfter"]=r.RandomState;j["revealPending"]=true;return saves.Save(id,revision,slot.State);
     }
     public CareerSaveRepository.Loaded Commit(string id,long revision)
     {
         var slot=Load(id,revision);var j=Journal(slot.State);var previous=Verify(slot.State,j);
+        if(Pending(j))throw new InvalidOperationException("Сначала завершите или пропустите просмотр периода.");
         if(previous.Match!["status"]!.GetValue<string>()!="done")throw new InvalidOperationException("Матч ещё не завершён.");
         var r=Replay(slot.State,j,true);var state=CareerSnapshot.Create(r.State);
         CareerReplayArchive.Attach(slot.State,r.State,state,j["gameId"]!.GetValue<long>(),replaySource);
