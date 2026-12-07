@@ -1,4 +1,4 @@
-import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawnSync} from 'node:child_process';
+import {build} from 'esbuild';import {pathToFileURL} from 'node:url';import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawnSync} from 'node:child_process';
 const source=readFileSync('src/components/ShotMap.tsx','utf8');
 const filterStart=source.indexOf('    return shots.filter((s) => {'),filterEnd=source.indexOf('\n  }, [shots, teamFilter',filterStart);
 const totalStart=source.indexOf('    let hxg = 0'),totalEnd=source.indexOf('\n  }, [shots, periodFilter]',totalStart);
@@ -14,4 +14,10 @@ for(let f=0;f<16;f++){
   const selected=filter(shots,team===-1?'all':team,period,danger);cases.push({shots:[...shots,...malformed],invalid:malformed.length,team,period,danger,ids:selected.map(x=>shots.indexOf(x)),totals:totals(shots,period),radii:selected.map(rad)});
  }
 }
-const dir=mkdtempSync(join(tmpdir(),'hms-shotmap-'));try{const file=join(dir,'cases.json');writeFileSync(file,JSON.stringify(cases));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/shot-map/ShotMap.csproj','--',file],{stdio:'inherit',timeout:300000});if(p.error)throw p.error;process.exitCode=p.status??1;}finally{rmSync(dir,{recursive:true,force:true});}
+const dir=mkdtempSync(join(tmpdir(),'hms-shotmap-'));try{
+ const bundle=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state.ts'; export * as roster from './src/game/roster.ts';`,resolveDir:process.cwd()},bundle:true,platform:'node',format:'esm',outfile:bundle,logLevel:'silent'});
+ const {game,roster}=await import(pathToFileURL(bundle));const originalRandom=Math.random;let rng=123456789;Math.random=()=>((rng=(Math.imul(rng,1664525)+1013904223)>>>0)/4294967296);
+ let saved;try{const state=game.createGameState(roster.parseRosterText(readFileSync('scripts/fixtures/test-roster.json','utf8')),'ska');game.store.set(state);for(let i=0;i<20;i++)game.simulateDay(true);saved=game.snapshot(game.store.get());game.store.set(null);}finally{Math.random=originalRandom;}
+ const real=saved.schedule.flat().filter(g=>g.played&&(g.home===saved.userTeamId||g.away===saved.userTeamId)&&g.result?.shotMap?.length).map(g=>g.result.shotMap);if(!real.length)throw Error('No real saved user shot map');
+ for(const shots of real.slice(0,4))for(const team of [-1,0,1])for(const period of [0,1,2,3,4])for(const danger of [false,true]){const selected=filter(shots,team===-1?'all':team,period,danger);cases.push({shots,invalid:0,team,period,danger,ids:selected.map(x=>shots.indexOf(x)),totals:totals(shots,period),radii:selected.map(rad)});}
+ const file=join(dir,'cases.json');writeFileSync(file,JSON.stringify(cases));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/shot-map/ShotMap.csproj','--',file],{stdio:'inherit',timeout:300000});if(p.error)throw p.error;process.exitCode=p.status??1;}finally{rmSync(dir,{recursive:true,force:true});}

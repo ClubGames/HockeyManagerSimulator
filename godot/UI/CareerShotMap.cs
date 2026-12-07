@@ -70,6 +70,7 @@ internal partial class CareerShotMap : VBoxContainer
         if(period!=2||!danger||filtered.Any(s=>s.Period!=2||s.Xg<.12&&s.Outcome!="goal"))throw new Exception("Shot period/danger filter failed");
         teamButtons[-1].EmitSignal(Godot.Button.SignalName.Pressed);periodButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);dangerButton.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("ShotPrevious",true,false) is not Button previous)throw new Exception("Shot navigation missing");previous.EmitSignal(Godot.Button.SignalName.Pressed);if(selected<0||!inspector.Text.Contains("xG"))throw new Exception("Shot inspector failed");
+        rink.SmokeClick(0);if(selected!=0)throw new Exception("Shot map pointer selection failed");
     }
 }
 
@@ -97,6 +98,10 @@ internal partial class ShotRink : Control
             else DrawCircle(p,radius,new Color(col.R,col.G,col.B,s.Xg>=.12?.78f:.48f));
             if(i==selected)DrawArc(p,radius+2*scale,0,Mathf.Tau,24,Colors.White,Math.Max(1,scale));
         }
+    }
+    internal void SmokeClick(int index)
+    {
+        if(Size.X<2||Size.Y<2)Size=new Vector2(320,160);var s=shots[index];var click=new InputEventMouseButton { ButtonIndex=MouseButton.Left,Pressed=true,Position=Point(Area(),s.X,s.Y) };_GuiInput(click);
     }
     public override void _GuiInput(InputEvent e)
     {
