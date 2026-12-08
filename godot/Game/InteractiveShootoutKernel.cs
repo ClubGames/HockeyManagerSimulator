@@ -1,0 +1,30 @@
+using System;
+using System.Text.Json.Nodes;
+using Jint;
+
+namespace HockeyManagerSimulator.Game;
+
+/// <summary>An isolated, stateful experimental PlayRink session. Not a career save.</summary>
+public sealed class InteractiveShootoutKernel
+{
+    private readonly Engine _engine;
+    public InteractiveShootoutKernel(string source, string roster, string request, uint seed)
+    {
+        if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(roster))
+            throw new ArgumentException("Нет данных встроенной лиги или движка.");
+        _engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+        _engine.Execute(source);
+        _engine.SetValue("__roster", roster); _engine.SetValue("__request", request); _engine.SetValue("__seed", (double)seed);
+        _engine.Execute("var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
+    }
+    private JsonObject Read(string expression) => JsonNode.Parse(_engine.Evaluate(expression).AsString()) as JsonObject
+        ?? throw new FormatException("Некорректное состояние серии.");
+    public JsonObject Metadata() => Read("__rinkSession.metadata()");
+    public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
+    /// <summary>Advance exactly one 1/60-second step. Input contains held button states.</summary>
+    public JsonObject Tick(string padJson)
+    {
+        _engine.SetValue("__pad", padJson);
+        return Read("__rinkSession.tick(__pad)");
+    }
+}

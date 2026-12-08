@@ -1,0 +1,59 @@
+import {build} from 'esbuild';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {spawnSync} from 'node:child_process';
+const dir=mkdtempSync(join(tmpdir(),'hms-interactive-'));
+try {
+ const file=join(dir,'original.mjs');
+ await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext}=await import(pathToFileURL(file));
+ const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
+ roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
+ const rosterText=JSON.stringify(roster), ctx=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/interactive-shootout.js','utf8'),ctx);
+ const mine=roster.teams[0].id,theirs=roster.teams[1].id;
+ const pack=await packTeam(roster,mine,null), candidateTeam=matchTeam(pack,0);
+ const probe=new GameSim({id:candidateTeam.team.id,lineup:candidateTeam.lineup},{id:candidateTeam.team.id,lineup:candidateTeam.lineup},candidateTeam.players,false,null);
+ const shooters=probe.shootoutCandidates(0).slice(0,3).map(id=>id.slice(2)).reverse();assert.equal(shooters.length,3);
+ const cases=[];let controlFrames=0, seenAttempts=0, total=0;
+ for(const side of [0,1])for(const opponent of [theirs,mine]) {
+  const request={mine,theirs:opponent,side,difficulty:side?'star':'pro',shooters},seed=73+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null);
+  const h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);
+  sim.soOrder[side]=shooters.map(id=>`${side}~${id}`);
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'so',periodMinutes:20,seed,difficulty:request.difficulty,so:{order:sim.soOrders()}});
+  const session=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),seed);
+  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players})));
+  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
+  assert.deepEqual(JSON.parse(session.snapshot()),get());
+  const pads=[],samples=[];let ownStart=-1, beforeControlled=null, moved=false, events=[];
+  for(let i=0;i<30000&&!rink.ended;i++) {
+   const live=rink.shootout?.live;
+   if(live?.side===side){if(ownStart<0)ownStart=i;controlFrames++;const frame=rink.frameAt(rink.tau).skaters.find(s=>s.ctrl);if(frame){if(!beforeControlled)beforeControlled=frame.pos;else if(Math.abs(frame.pos.x-beforeControlled.x)>1)moved=true;}}
+   else {ownStart=-1;beforeControlled=null;}
+   const age=ownStart<0?-1:i-ownStart;
+   const pad={mx:age>=0?(side===0?1:-1):0,my:0,sprint:age>=0,shoot:age>=150&&age<175,deke:false};
+   rink.advance(1/60,{...NO_PAD,...pad});const out=rink.drain();events.push(...out.filter(x=>x.type==='soAttempt'));
+   const got=JSON.parse(session.tick(JSON.stringify(pad))), expected=get(out);
+   assert.deepEqual(got,expected,`original mismatch at ${side}/${opponent}/${i}`);
+   if(i<600){pads.push(pad);if(i%30===0||i===599)samples.push({step:i,expected});}
+   total++;
+  }
+  assert(rink.ended,'series did not end');assert.equal(soNext(rink.soAttempts),null);assert(moved,'manual movement did not move a shooter');
+  assert(events.length>0);assert.equal(events.length,rink.soAttempts.length);seenAttempts+=events.length;
+  cases.push({request,seed,pads,samples});
+ }
+ // Bad inputs must not move the session; multiple sessions must never share state.
+ const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
+ for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));
+ assert.equal(x.snapshot(),before);x.tick(JSON.stringify({mx:1,my:0,sprint:true,shoot:false,deke:false}));assert.equal(y.snapshot(),before);
+ for(const bad of [{...request,difficulty:'allstar'},{...request,side:2},{...request,shooters:['missing']},{...request,shooters:[shooters[0],shooters[0]]}])assert.throws(()=>ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(bad),1));
+ assert.equal(JSON.stringify(roster),rosterText);
+ const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({roster,cases}));
+ const run=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/interactive-shootout/InteractiveShootout.csproj','--',fixture],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
+ console.log(`Original PlayRink parity: ${total} steps, ${seenAttempts} attempts, ${controlFrames} controlled frames.`);
+} finally {rmSync(dir,{recursive:true,force:true});}
