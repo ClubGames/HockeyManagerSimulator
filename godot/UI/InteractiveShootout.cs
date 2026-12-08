@@ -23,6 +23,7 @@ internal partial class InteractiveShootout : Control
     private ShootoutTouch touch = null!;
     private Label score = null!, status = null!, detail = null!;
     private Button pause = null!, touchToggle = null!, replayButton = null!;
+    private AcceptDialog help = null!;
     private Label charge = null!, attemptsLabel = null!;
     private int gamepadDevice = -1;
     private float padX, padY;
@@ -52,6 +53,9 @@ internal partial class InteractiveShootout : Control
         attemptsLabel=Label("",11,Muted);attemptsLabel.Name="InteractiveAttempts";attemptsLabel.ClipText=true;attemptsLabel.AutowrapMode=TextServer.AutowrapMode.Off;indicators.AddChild(attemptsLabel);
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
+        var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
+        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик и переназначение пока недоступны.\nСенсорные зоны можно включить кнопкой «Сенсор». В настройках доступен вариант для левши.\n\nЗолотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. Серия не сохраняется."};AddChild(help);
+        helpButton.Pressed+=()=>{if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         var settings=PreviewSettingsStore.Open();
         touch=new ShootoutTouch{ Name="InteractiveTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };body.AddChild(touch);
@@ -141,6 +145,7 @@ internal partial class InteractiveShootout : Control
     }
     public override void _Input(InputEvent e)
     {
+        if(help.Visible)return;
         if(e is InputEventKey key && !key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None ? key.PhysicalKeycode : key.Keycode;
@@ -205,6 +210,8 @@ internal partial class InteractiveShootout : Control
     internal void Smoke(string expectedShooter)
     {
         if(FindChild("InteractiveRink",true,false) is not LiveShootoutRink || pause.Disabled)throw new Exception("Interactive rink missing");
+        if(FindChild("InteractiveHelp",true,false) is not Button helpButton)throw new Exception("Interactive help missing");
+        helpButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!help.Visible||!paused)throw new Exception("Help did not pause the rink");help.Hide();TogglePause();
         double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Pause advanced the series");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         // A press and release between two physics ticks must not disappear.
@@ -274,7 +281,8 @@ internal partial class LiveShootoutRink : Control
         foreach(var (x,col) in new[]{(6.67,"#b64955"),(37.85,"#357fb1"),(50.0,"#b64955"),(62.15,"#357fb1"),(93.33,"#b64955")})DrawLine(P(x,0),P(x,100),Color.FromHtml(col),Math.Max(1,scale));
         foreach(var (x,y) in new[]{(16.67,26.7),(16.67,73.3),(83.33,26.7),(83.33,73.3),(50.0,50.0)})DrawArc(P(x,y),15*scale,0,Mathf.Tau,36,new Color(.5f,.35f,.4f,.65f),Math.Max(1,scale));
         foreach(int x in new[]{7,93})DrawArc(P(x,50),6*scale,0,Mathf.Tau,24,Color.FromHtml("#357fb1"),Math.Max(1,scale));
-        if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters){if(s?["pos"] is not JsonObject p)continue;double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true;int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);DrawCircle(center,radius,side==0?Color.FromHtml("#1269ab"):Color.FromHtml("#cb3144"));if(goalie||ctrl)DrawArc(center,radius+2,0,Mathf.Tau,24,ctrl?Colors.Gold:Colors.White,2);}
+        foreach(var (x1,x2) in new[]{(4.8,6.67),(93.33,95.2)}){var a=P(x1,46.95);var b=P(x2,53.05);DrawRect(new Rect2(a,b-a),Color.FromHtml("#b64955"),false,Math.Max(1,scale));}
+        if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters){if(s?["pos"] is not JsonObject p)continue;double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true;int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);DrawCircle(center,radius,side==0?Color.FromHtml("#1269ab"):Color.FromHtml("#cb3144"));if(goalie||ctrl)DrawArc(center,radius+2,0,Mathf.Tau,24,ctrl?Colors.Gold:Colors.White,2);if(s["dir"] is JsonObject d){float dx=(float)(d["x"]?.GetValue<double>()??0),dy=(float)(d["y"]?.GetValue<double>()??0);DrawLine(center,center+new Vector2(dx,dy)*(radius+5),Colors.White,Math.Max(1,scale));}}
         if(frame?["puck"] is JsonObject puck)DrawCircle(P(puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50),Math.Max(2,1.7f*scale),Color.FromHtml("#101820"));
     }
 }
