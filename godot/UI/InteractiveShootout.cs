@@ -128,8 +128,8 @@ internal partial class InteractiveShootout : Control
     internal void Smoke(string expectedShooter)
     {
         if(FindChild("InteractiveRink",true,false) is not LiveShootoutRink || pause.Disabled)throw new Exception("Interactive rink missing");
-        double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Button.SignalName.Pressed);_Process(.1);
-        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Pause advanced the series");pause.EmitSignal(Button.SignalName.Pressed);
+        double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Pause advanced the series");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         // A press and release between two physics ticks must not disappear.
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});
         using(var a=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!a.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Shot press lost");
@@ -164,7 +164,7 @@ internal partial class InteractiveShootout : Control
         }
         var attempts=state["attempts"] as JsonArray;
         if(failed||!moved||!shot||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
-        if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Button.SignalName.Pressed);
+        if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Godot.Button.SignalName.Pressed);
     }
 
 }
