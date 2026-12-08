@@ -8,14 +8,14 @@ namespace HockeyManagerSimulator.Game;
 public sealed class InteractiveShootoutKernel
 {
     private readonly Engine _engine;
-    public InteractiveShootoutKernel(string source, string roster, string request, uint seed)
+    public InteractiveShootoutKernel(string source, string roster, string request, uint seed, bool period = false)
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(roster))
             throw new ArgumentException("Нет данных встроенной лиги или движка.");
         _engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
         _engine.Execute(source);
         _engine.SetValue("__roster", roster); _engine.SetValue("__request", request); _engine.SetValue("__seed", (double)seed);
-        _engine.Execute("var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
+        _engine.Execute(period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
     }
     private JsonObject Read(string expression) => JsonNode.Parse(_engine.Evaluate(expression).AsString()) as JsonObject
         ?? throw new FormatException("Некорректное состояние серии.");

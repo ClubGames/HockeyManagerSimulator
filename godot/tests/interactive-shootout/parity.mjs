@@ -95,10 +95,41 @@ try {
   assert(withoutControl&&negative!==null&&positive!==null&&negative<positive,'aim marker did not track steering');
   cases.push({request,seed,pads,samples});
  }
+ // An independent regulation period: full per-tick parity and sampled Jint playback.
+ let periodSteps=0,periodShots=0,periodFaces=0;
+ for(const side of [0,1])for(const opponent of [theirs,mine]) {
+  const request={mine,theirs:opponent,side,difficulty:side?'star':'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=140+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:request.difficulty,seed});
+  const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed);
+  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),events}));
+  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players})));assert.deepEqual(JSON.parse(session.snapshot()),get());
+  const pads=[],samples=[];let carryAge=0,carryCount=0,controlled=0;
+  for(let i=0;i<40000&&!rink.ended;i++) {
+   const hud=rink.hud();if(hud.ctl)controlled++;
+   if(hud.context==='carry'){if(carryAge===0)carryCount++;carryAge++;}else carryAge=0;
+   const pad={mx:side===0?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28&&carryCount%2===0,pass:carryAge>=12&&carryAge<28&&carryCount%2===1,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain(),expected=get(events);
+   assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`period mismatch ${side}/${opponent}/${i}`);
+   periodShots+=events.filter(x=>x.type==='shot').length;periodFaces+=events.filter(x=>x.type==='faceoff').length;periodSteps++;
+   pads.push(pad);if(i%60===0||rink.ended)samples.push({step:i,expected});
+  }
+  assert(rink.ended&&rink.clock>=rink.len&&controlled>0,'period did not finish with user control');
+  const finished=session.snapshot(),neutral={mx:0,my:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false};
+  assert.equal(session.tick(JSON.stringify(neutral)),finished,'finished period advanced');
+  assert(rink.releases.some(r=>r.side===side),'no release by user team');
+  cases.push({mode:'period',request,seed,pads,samples});
+ }
+ assert(periodShots>0&&periodFaces>0,'period fixtures missed shots or faceoffs');
+ console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs across both sides and same-team fixtures.`);
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
  for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},{mx:0,my:0,sx:2,sprint:false,shoot:false,deke:false},{mx:0,my:0,sy:null,sprint:false,shoot:false,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));
  assert.equal(x.snapshot(),before);x.tick(JSON.stringify({mx:1,my:0,sprint:true,shoot:false,deke:false}));assert.equal(y.snapshot(),before);
+ const req={mine,theirs,side:0,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},period=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(req),11),periodBefore=period.snapshot();
+ for(const bad of [{...req,periodMinutes:0},{...req,penaltyClock:9},{...req,autoSwitch:null},{...req,side:2}])assert.throws(()=>ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(bad),11));
+ for(const bad of [{mx:0,my:0,sprint:false,shoot:false,deke:false,pass:true,swap:false},{mx:0,my:0,sprint:false,shoot:false,deke:false,pass:2,swap:false,faceoff:false}])assert.throws(()=>period.tick(JSON.stringify(bad)));
+ assert.equal(period.snapshot(),periodBefore);
  for(const bad of [{...request,difficulty:'allstar'},{...request,side:2},{...request,shooters:['missing']},{...request,shooters:[shooters[0],shooters[0]]}])assert.throws(()=>ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(bad),1));
  assert.equal(JSON.stringify(roster),rosterText);
  const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({roster,cases}));

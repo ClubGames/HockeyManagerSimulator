@@ -82,7 +82,7 @@ int steps = 0, checkedFrames = 0, liveRecordings = 0;
 var watch = Stopwatch.StartNew();
 foreach (var item in root["cases"]!.AsArray())
 {
-    var game = new InteractiveShootoutKernel(source, roster, item!["request"]!.ToJsonString(), item["seed"]!.GetValue<uint>());
+    var game = new InteractiveShootoutKernel(source, roster, item!["request"]!.ToJsonString(), item["seed"]!.GetValue<uint>(), item["mode"]?.GetValue<string>() == "period");
     var pads = item["pads"]!.AsArray(); var samples = item["samples"]!.AsArray(); var liveReplay=new InteractiveReplayBuffer(); int n = 0;
     for (int i = 0; i < pads.Count; i++)
     {
