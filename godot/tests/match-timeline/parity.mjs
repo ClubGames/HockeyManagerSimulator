@@ -10,8 +10,8 @@ import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-timeline-'));
 try {
  const file=join(dir,'original.mjs');
- await build({stdin:{contents:`export {createGameState} from './src/game/state';export {timelineFrame,advanceRinkClock} from './src/game/rinkPlayback';export {foldEvents,applyEvent} from './src/game/live';export {blockLen} from './src/game/engine';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
- const {createGameState,timelineFrame,advanceRinkClock,foldEvents,applyEvent,blockLen}=await import(pathToFileURL(file));
+ await build({stdin:{contents:`export {createGameState} from './src/game/state';export {timelineFrame,advanceRinkClock} from './src/game/rinkPlayback';export {foldEvents,applyEvent} from './src/game/live';export {blockLen} from './src/game/engine';export {intermissionHints} from './src/game/assistant';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {createGameState,timelineFrame,advanceRinkClock,foldEvents,applyEvent,blockLen,intermissionHints}=await import(pathToFileURL(file));
  const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
  roster.teams=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.gamesPerTeam=8;delete roster.calendarEvents;
  const keep=new Set([...roster.teams.flatMap(t=>t.players),...roster.freeAgents]);roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>keep.has(id)));
@@ -36,11 +36,19 @@ try {
    const original=foldEvents(previousEvents,game.home);assert.deepEqual(expected.liveBefore,visible(original));
    for(let n=0;n<expected.events.length;n++){applyEvent(original,expected.events[n],game.home);assert.deepEqual(expected.liveAfter[n],visible(original));}
    previousEvents.push(...expected.events);assert.deepEqual(original.shots,view.shots);assert.deepEqual(original.score,view.score);
+   let expectedAdvice=null;
+   if(['playing','ot'].includes(view.status)){
+    const initialText=JSON.stringify(state),advice=JSON.parse(context.HockeyMatchTimeline.prepare(initialText,true));assert.equal(JSON.stringify(state),initialText);assert.deepEqual(advice.view,view);assert.equal(advice.randomAfter,result.randomState);
+    let bench=expected.benchBefore;for(const changed of expected.benchAfter)if(changed)bench=changed;
+    const reference=intermissionHints({live:original,userIdx:game.home===state.userTeamId?0:1,faceoffs:[0,0],lineup:bench.lineup,P:state.players,tactics:view.tactics,period:view.period,goalieId:view.goalie,shortBench:view.shortBench});
+    expectedAdvice={advice:advice.advice,backupAvailable:advice.backupAvailable};assert.deepEqual(advice.advice,JSON.parse(JSON.stringify(reference)));assert.equal(advice.advice.some(x=>x.id==='fo'),false,'Unavailable faceoffs must not produce advice');
+    const pending=structuredClone(state);pending.godotMatch.revealPending=true;assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(pending),true));
+   }else assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(state),true));
    assert.equal(expected.blockDuration,expected.kind==='so'?0:blockLen(expected.kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg'));
    const frames=[];for(const seg of expected.timeline.slice(0,4))for(const t of [seg.start,(seg.start+seg.end)/2,seg.end])frames.push({sec:t,frame:timelineFrame(expected.timeline,t)});
    const advances=expected.timeline.length?[{sec:expected.start,dt:4.25,speed:2,expected:advanceRinkClock(expected.timeline,expected.start,4.25,2)}]:[];
    const category=playoff&&expected.kind==='ot'?'playoffOt':expected.kind;
-   if((!playoff||category==='playoffOt')&&selected[category]<(category==='playing'?4:category==='ot'?2:1)){cases.push({state:structuredClone(state),expected,frames,advances});selected[category]++;}
+   if((!playoff||category==='playoffOt')&&selected[category]<(category==='playing'?4:category==='ot'?2:1)){cases.push({state:structuredClone(state),expected,expectedAdvice,frames,advances});selected[category]++;}
    if(view.status==='done')break;
   }
  }

@@ -9,6 +9,12 @@ foreach(var item in root["cases"]!.AsArray())
  var state=item!["state"]!.AsObject();var before=state.ToJsonString();var data=CareerTimelineKernel.Prepare(script,career,before);
  if(state.ToJsonString()!=before)throw new Exception("Presentation changed state");
  if(!JsonNode.DeepEquals(data,item["expected"]))throw new Exception("Period data differs at "+count);
+ if(item["expectedAdvice"] is JsonObject expectedAdvice)
+ {
+  var advice=CareerTimelineKernel.Prepare(script,career,before,adviceOnly:true);if(!JsonNode.DeepEquals(advice,expectedAdvice)||state.ToJsonString()!=before)throw new Exception("Intermission advice differs at "+count);
+  var hidden=(JsonObject)state.DeepClone();hidden["godotMatch"]!["revealPending"]=true;try{CareerTimelineKernel.Prepare(script,career,hidden.ToJsonString(),adviceOnly:true);throw new Exception("Unrevealed advice accepted");}catch(InvalidOperationException){}
+ }
+ else {try{CareerTimelineKernel.Prepare(script,career,before,adviceOnly:true);throw new Exception("Advice accepted outside intermission");}catch(InvalidOperationException){}}
  using var doc=JsonDocument.Parse(data.ToJsonString());var timeline=new RinkTimeline(doc.RootElement.GetProperty("timeline"));
  foreach(var e in item["frames"]!.AsArray())
  {

@@ -3169,6 +3169,74 @@ var HockeyMatchTimeline = (() => {
     return L;
   }
 
+  // src/game/assistant.ts
+  var lastName2 = (p) => p ? p.name.split(" ").slice(-1)[0] : "\u2014";
+  var faceoffSkill = (p) => p.skills.puckControl ?? p.skills.puckHandling ?? p.skills.passing ?? 60;
+  function intermissionHints(h) {
+    const { live, userIdx: u, P, lineup: L } = h;
+    const o = 1 - u;
+    const out = [];
+    const diff = live.score[u] - live.score[o];
+    const fo = h.faceoffs[u] + h.faceoffs[o];
+    if (fo >= 8) {
+      const pct = Math.round(h.faceoffs[o] / fo * 100);
+      if (pct >= 60) {
+        const c2 = L.F[1]?.[0] ? P[L.F[1][0]] : null;
+        const top2 = new Set([L.F[0]?.[0], L.F[1]?.[0]].filter(Boolean));
+        const cand = [...L.F.flat(), L.u20F ?? null].filter((id) => !!id && !!P[id] && !top2.has(id)).map((id) => P[id]).sort((a, b) => faceoffSkill(b) - faceoffSkill(a))[0];
+        if (c2 && cand && faceoffSkill(cand) > faceoffSkill(c2) + 2) {
+          out.push({ id: "fo", tone: "bad", text: `\u0421\u043E\u043F\u0435\u0440\u043D\u0438\u043A \u0432\u044B\u0438\u0433\u0440\u044B\u0432\u0430\u0435\u0442 ${pct}% \u0432\u0431\u0440\u0430\u0441\u044B\u0432\u0430\u043D\u0438\u0439. \u041F\u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 ${lastName2(cand)} (\u0440\u0443\u043A\u0438 ${faceoffSkill(cand)}) \u0446\u0435\u043D\u0442\u0440\u043E\u043C \u0432\u043E 2-\u0435 \u0437\u0432\u0435\u043D\u043E \u0432\u043C\u0435\u0441\u0442\u043E ${lastName2(c2)} (${faceoffSkill(c2)}).`, action: { kind: "swap", a: cand.id, b: c2.id }, actionLabel: `${lastName2(cand)} \u2192 \u0446\u0435\u043D\u0442\u0440 2-\u0433\u043E \u0437\u0432\u0435\u043D\u0430` });
+        } else {
+          out.push({ id: "fo", tone: "warn", text: `\u0421\u043E\u043F\u0435\u0440\u043D\u0438\u043A \u0432\u044B\u0438\u0433\u0440\u044B\u0432\u0430\u0435\u0442 ${pct}% \u0432\u0431\u0440\u0430\u0441\u044B\u0432\u0430\u043D\u0438\u0439. \u041B\u0443\u0447\u0448\u0435 \u0438\u0433\u0440\u0430\u0442\u044C \u043E\u0442 \u043E\u0431\u043E\u0440\u043E\u043D\u044B \u043F\u043E\u0441\u043B\u0435 \u043F\u0440\u043E\u0438\u0433\u0440\u0430\u043D\u043D\u044B\u0445 \u0432\u0431\u0440\u0430\u0441\u044B\u0432\u0430\u043D\u0438\u0439 \u0432 \u0441\u0432\u043E\u0435\u0439 \u0437\u043E\u043D\u0435.` });
+        }
+      } else if (pct <= 38) out.push({ id: "fo", tone: "good", text: `\u041C\u044B \u0432\u044B\u0438\u0433\u0440\u044B\u0432\u0430\u0435\u043C ${100 - pct}% \u0432\u0431\u0440\u0430\u0441\u044B\u0432\u0430\u043D\u0438\u0439 \u2014 \u0431\u043E\u043B\u044C\u0448\u0435 \u0432\u043B\u0430\u0434\u0435\u043D\u0438\u044F, \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0430\u0439\u0442\u0435 \u0432 \u0442\u043E\u043C \u0436\u0435 \u0434\u0443\u0445\u0435.` });
+    }
+    const sh = live.shots[u], so = live.shots[o];
+    const xg = live.xg[u], xo = live.xg[o];
+    if (so >= sh + 7) {
+      if (h.tactics.forecheck !== "aggressive" && diff <= 0)
+        out.push({ id: "shots", tone: "bad", text: `\u0421\u043E\u043F\u0435\u0440\u043D\u0438\u043A \u043F\u0435\u0440\u0435\u0431\u0440\u043E\u0441\u0430\u043B \u043D\u0430\u0441 ${so}:${sh}. \u041D\u0443\u0436\u0435\u043D \u0430\u0433\u0440\u0435\u0441\u0441\u0438\u0432\u043D\u044B\u0439 \u0444\u043E\u0440\u0447\u0435\u043A \u2014 \u0434\u0430\u0432\u0438\u0442\u0435 \u043D\u0430 \u0437\u0430\u0449\u0438\u0442\u043D\u0438\u043A\u043E\u0432 \u0432 \u0438\u0445 \u0437\u043E\u043D\u0435.`, action: { kind: "forecheck", value: "aggressive" }, actionLabel: "\u0410\u0433\u0440\u0435\u0441\u0441\u0438\u0432\u043D\u044B\u0439 \u0444\u043E\u0440\u0447\u0435\u043A" });
+      else if (diff > 0 && h.tactics.forecheck !== "trap")
+        out.push({ id: "shots", tone: "warn", text: `\u0412\u0435\u0434\u0451\u043C, \u043D\u043E \u0431\u0440\u043E\u0441\u043A\u0438 ${sh}:${so}. \u0417\u0430\u043A\u0440\u043E\u0439\u0442\u0435 \u0441\u0440\u0435\u0434\u043D\u044E\u044E \u0437\u043E\u043D\u0443 (\u043B\u043E\u0432\u0443\u0448\u043A\u0430), \u0447\u0442\u043E\u0431\u044B \u0443\u0434\u0435\u0440\u0436\u0430\u0442\u044C \u0441\u0447\u0451\u0442.`, action: { kind: "forecheck", value: "trap" }, actionLabel: "\u041B\u043E\u0432\u0443\u0448\u043A\u0430 \u0432 \u0441\u0440\u0435\u0434\u043D\u0435\u0439 \u0437\u043E\u043D\u0435" });
+    }
+    if (xg + 0.6 < xo && h.tactics.style === "shoot") {
+      out.push({ id: "xg", tone: "warn", text: `\u0411\u0440\u043E\u0441\u0430\u0435\u043C \u043C\u043D\u043E\u0433\u043E, \u043D\u043E \u0438\u0437\u0434\u0430\u043B\u0435\u043A\u0430: xG ${xg.toFixed(2)}:${xo.toFixed(2)}. \u0418\u0433\u0440\u0430\u0439\u0442\u0435 \u0447\u0435\u0440\u0435\u0437 \u043F\u043E\u0437\u0438\u0446\u0438\u043E\u043D\u043D\u0443\u044E \u0430\u0442\u0430\u043A\u0443 \u0438 \u043F\u044F\u0442\u0430\u0447\u043E\u043A.`, action: { kind: "style", value: "cycle" }, actionLabel: "\u041F\u043E\u0437\u0438\u0446\u0438\u043E\u043D\u043D\u0430\u044F \u0430\u0442\u0430\u043A\u0430" });
+    } else if (xg > xo + 0.8 && diff <= 0) {
+      out.push({ id: "xg", tone: "good", text: `\u041F\u043E \u043A\u0430\u0447\u0435\u0441\u0442\u0432\u0443 \u043C\u043E\u043C\u0435\u043D\u0442\u043E\u0432 \u043C\u044B \u043B\u0443\u0447\u0448\u0435 (xG ${xg.toFixed(2)}:${xo.toFixed(2)}). \u0413\u043E\u043B\u044B \u043F\u0440\u0438\u0434\u0443\u0442 \u2014 \u043D\u0435 \u043B\u043E\u043C\u0430\u0439\u0442\u0435 \u0438\u0433\u0440\u0443.` });
+    } else if (sh <= 5 && h.period >= 1 && h.tactics.style !== "shoot") {
+      out.push({ id: "xg", tone: "warn", text: `\u0412\u0441\u0435\u0433\u043E ${sh} \u0431\u0440\u043E\u0441\u043A\u043E\u0432. \u0411\u043E\u043B\u044C\u0448\u0435 \u0431\u0440\u043E\u0441\u0430\u0439\u0442\u0435 \u0441 \u0445\u043E\u0434\u0443 \u2014 \u043F\u043E\u0434\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u044F \u0438 \u0434\u043E\u0431\u0438\u0432\u0430\u043D\u0438\u044F \u0440\u0435\u0448\u0430\u044E\u0442.`, action: { kind: "style", value: "shoot" }, actionLabel: "\u0411\u043E\u043B\u044C\u0448\u0435 \u0431\u0440\u043E\u0441\u043A\u043E\u0432" });
+    }
+    if (live.ppChances[u] >= 2 && live.ppGoals[u] === 0) {
+      const pp1 = L.pp1.filter(Boolean);
+      const pp2 = L.pp2.filter(Boolean);
+      const worst = pp1.map((id) => P[id]).filter(Boolean).sort((a, b) => (a.skills.shooting ?? 60) + (a.skills.passing ?? 60) - ((b.skills.shooting ?? 60) + (b.skills.passing ?? 60)))[0];
+      const best = pp2.map((id) => P[id]).filter(Boolean).sort((a, b) => (b.skills.shooting ?? 60) + (b.skills.passing ?? 60) - ((a.skills.shooting ?? 60) + (a.skills.passing ?? 60)))[0];
+      if (worst && best && (best.skills.shooting ?? 60) + (best.skills.passing ?? 60) > (worst.skills.shooting ?? 60) + (worst.skills.passing ?? 60)) {
+        out.push({ id: "pp", tone: "warn", text: `\u0411\u043E\u043B\u044C\u0448\u0438\u043D\u0441\u0442\u0432\u043E 0 \u0438\u0437 ${live.ppChances[u]}. \u041F\u0435\u0440\u0435\u0432\u0435\u0434\u0438\u0442\u0435 ${lastName2(best)} \u0432 \u043F\u0435\u0440\u0432\u0443\u044E \u0431\u0440\u0438\u0433\u0430\u0434\u0443 \u0432\u043C\u0435\u0441\u0442\u043E ${lastName2(worst)}.`, action: { kind: "pp", a: best.id, b: worst.id }, actionLabel: `${lastName2(best)} \u0432 1-\u0435 \u0431\u043E\u043B\u044C\u0448\u0438\u043D\u0441\u0442\u0432\u043E` });
+      } else out.push({ id: "pp", tone: "warn", text: `\u0411\u043E\u043B\u044C\u0448\u0438\u043D\u0441\u0442\u0432\u043E 0 \u0438\u0437 ${live.ppChances[u]}: \u0431\u043E\u043B\u044C\u0448\u0435 \u0434\u0432\u0438\u0436\u0435\u043D\u0438\u044F \u0431\u0435\u0437 \u0448\u0430\u0439\u0431\u044B \u0438 \u0431\u0440\u043E\u0441\u043A\u043E\u0432 \u043E\u0442 \u0441\u0438\u043D\u0435\u0439 \u0441 \u043F\u043E\u0434\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435\u043C.` });
+    }
+    if (live.pim[u] >= 8 && live.pim[u] >= live.pim[o] + 4) {
+      out.push({ id: "pim", tone: "warn", text: `${live.pim[u]} \u043C\u0438\u043D\u0443\u0442 \u0448\u0442\u0440\u0430\u0444\u0430. \u041C\u0435\u043D\u044C\u0448\u0435 \u0441\u0438\u043B\u043E\u0432\u044B\u0445 \u0432 \u0447\u0443\u0436\u043E\u0439 \u0437\u043E\u043D\u0435 \u2014 \u0430\u0433\u0440\u0435\u0441\u0441\u0438\u0432\u043D\u044B\u0439 \u0444\u043E\u0440\u0447\u0435\u043A \u043F\u0440\u043E\u0432\u043E\u0446\u0438\u0440\u0443\u0435\u0442 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F.`, action: h.tactics.forecheck === "aggressive" ? { kind: "forecheck", value: "balanced" } : void 0, actionLabel: h.tactics.forecheck === "aggressive" ? "\u0421\u0431\u0430\u043B\u0430\u043D\u0441\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u0439 \u0444\u043E\u0440\u0447\u0435\u043A" : void 0 });
+    }
+    if (h.goalieId) {
+      const g = live.goalies[h.goalieId];
+      if (g && g.shotsAgainst >= 8) {
+        const sv = g.saves / g.shotsAgainst;
+        const backup = L.backupG ? P[L.backupG] : null;
+        if (sv < 0.84 && backup && g.goalsAgainst >= 3) {
+          out.push({ id: "g", tone: "bad", text: `${lastName2(P[h.goalieId])}: ${(sv * 100).toFixed(1)}% \u043E\u0442\u0440\u0430\u0436\u0451\u043D\u043D\u044B\u0445. ${lastName2(backup)} \u0433\u043E\u0442\u043E\u0432 (\u0441\u0432\u0435\u0436\u0435\u0441\u0442\u044C ${goalieFreshness(backup)}%) \u2014 \u0437\u0430\u043C\u0435\u043D\u0430 \u043C\u043E\u0436\u0435\u0442 \u0432\u0441\u0442\u0440\u044F\u0445\u043D\u0443\u0442\u044C \u043A\u043E\u043C\u0430\u043D\u0434\u0443.`, action: { kind: "goalie" }, actionLabel: `\u0412\u044B\u043F\u0443\u0441\u0442\u0438\u0442\u044C ${lastName2(backup)}` });
+        } else if (sv >= 0.95 && g.shotsAgainst >= 12) out.push({ id: "g", tone: "good", text: `${lastName2(P[h.goalieId])} \u0432 \u0443\u0434\u0430\u0440\u0435: ${g.saves} \u0438\u0437 ${g.shotsAgainst}.` });
+      }
+    }
+    if (h.period === 2 && diff >= 1 && !h.shortBench) {
+      out.push({ id: "bench", tone: "warn", text: "\u0412\u0435\u0434\u0451\u043C \u043F\u0435\u0440\u0435\u0434 \u0442\u0440\u0435\u0442\u044C\u0438\u043C \u043F\u0435\u0440\u0438\u043E\u0434\u043E\u043C. \u041C\u043E\u0436\u043D\u043E \u0441\u043E\u043A\u0440\u0430\u0442\u0438\u0442\u044C \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0443 \u0434\u043E \u0442\u0440\u0451\u0445 \u0437\u0432\u0435\u043D\u044C\u0435\u0432 \u2014 \u043B\u0438\u0434\u0435\u0440\u044B \u043F\u043E\u043B\u0443\u0447\u0430\u0442 \u0431\u043E\u043B\u044C\u0448\u0435 \u0432\u0440\u0435\u043C\u0435\u043D\u0438, \u043D\u043E \u0431\u044B\u0441\u0442\u0440\u0435\u0435 \u0443\u0441\u0442\u0430\u043D\u0443\u0442.", action: { kind: "shortBench", value: true }, actionLabel: "\u0418\u0433\u0440\u0430\u0442\u044C \u0432 3 \u0437\u0432\u0435\u043D\u0430" });
+    } else if (h.period === 2 && diff <= -2 && h.tactics.forecheck !== "aggressive") {
+      out.push({ id: "bench", tone: "bad", text: `\u041F\u0440\u043E\u0438\u0433\u0440\u044B\u0432\u0430\u0435\u043C ${live.score[u]}:${live.score[o]}. \u0412 \u0442\u0440\u0435\u0442\u044C\u0435\u043C \u043F\u0435\u0440\u0438\u043E\u0434\u0435 \u043D\u0443\u0436\u0435\u043D \u043F\u0440\u0435\u0441\u0441\u0438\u043D\u0433 \u0438 \u0440\u0430\u043D\u043D\u0435\u0435 \u0441\u043D\u044F\u0442\u0438\u0435 \u0432\u0440\u0430\u0442\u0430\u0440\u044F.`, action: { kind: "forecheck", value: "aggressive" }, actionLabel: "\u041F\u0440\u0435\u0441\u0441\u0438\u043D\u0433" });
+    }
+    if (!out.length) out.push({ id: "ok", tone: "good", text: "\u0418\u0433\u0440\u0430 \u0438\u0434\u0451\u0442 \u043F\u043E \u043F\u043B\u0430\u043D\u0443 \u2014 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0445 \u0437\u0430\u043C\u0435\u0447\u0430\u043D\u0438\u0439 \u043D\u0435\u0442." });
+    return out.slice(0, 4);
+  }
+
   // godot/runtime/live-coaching.ts
   function applyLiveInterventions(sim, step, state, game, initial, start, kind) {
     const actions = step.interventions ?? [];
@@ -3423,9 +3491,10 @@ var HockeyMatchTimeline = (() => {
   }
 
   // godot/runtime/match-timeline.ts
-  function prepare(input) {
+  function prepare(input, adviceOnly = false) {
     const state = JSON.parse(input), j = state.godotMatch;
     if (!j || state.phase === "offseason" || !Array.isArray(j.steps) || j.steps.length < 1 || j.steps.length > 34) throw new Error("\u041D\u0435\u0442 \u0441\u044B\u0433\u0440\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u0435\u0440\u0438\u043E\u0434\u0430");
+    if (adviceOnly && (j.revealPending || !["playing", "ot"].includes(j.view?.status))) throw new Error("\u0421\u043E\u0432\u0435\u0442\u044B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u043E\u0441\u043B\u0435 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043F\u0435\u0440\u0438\u043E\u0434\u0430");
     const game = (state.schedule[state.day] ?? []).find((g) => g.id === j.gameId && !g.played && (g.home === state.userTeamId || g.away === state.userTeamId));
     if (!game) throw new Error("\u041C\u0430\u0442\u0447 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D");
     let rng = j.seed >>> 0;
@@ -3440,7 +3509,7 @@ var HockeyMatchTimeline = (() => {
       if (j.version === 5) installLiveSnapshots(sim);
       const atEvent = /* @__PURE__ */ new WeakMap(), raw = sim, push = raw.push;
       const bench = () => ({ lineup: cloneLineup(sim.team(side).lineup), backupAvailable: !!sim.team(side).lineup.backupG && !!state.players[sim.team(side).lineup.backupG] && !isUnavailable(state.players[sim.team(side).lineup.backupG], state.phase), goalie: sim.goalies[side], timeoutUsed: sim.timeoutUsed[side], forecheck: sim.tactics[side].forecheck, style: sim.tactics[side].style, shortBench: sim.shortBench[side] });
-      raw.push = function(...args) {
+      if (!adviceOnly) raw.push = function(...args) {
         const count = this.events.length;
         push.apply(this, args);
         if (this.events.length > count) atEvent.set(this.events[this.events.length - 1], bench());
@@ -3464,10 +3533,10 @@ var HockeyMatchTimeline = (() => {
           sim.setLineup(side, L);
           sim.setGoalie(side, L.starterG);
         }
-        benchBefore = bench();
-        const live = foldEvents(sim.events, game.home);
+        if (!adviceOnly) benchBefore = bench();
+        const live = adviceOnly ? null : foldEvents(sim.events, game.home);
         const visible = () => JSON.parse(JSON.stringify({ score: live.score, shots: live.shots, xg: live.xg, dangerShots: live.dangerShots, hits: live.hits, pim: live.pim, ppGoals: live.ppGoals, ppChances: live.ppChances, periods: live.periods, penUntil: live.penUntil, box: live.box }));
-        liveBefore = visible();
+        if (!adviceOnly) liveBefore = visible();
         if (sim.status === "so") {
           const candidates = sim.shootoutCandidates(side), selected = step.shooters ?? [];
           if (!Array.isArray(selected) || selected.length > 3 || new Set(selected).size !== selected.length || selected.some((id) => !candidates.includes(id))) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0438\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u0438 \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432");
@@ -3479,22 +3548,30 @@ var HockeyMatchTimeline = (() => {
         else events = sim.simPeriod();
         events = (j.version >= 4 ? applyLiveInterventions3 : j.version === 3 ? applyLiveInterventions2 : applyLiveInterventions)(sim, step, state, game, events, start, kind);
         end = sim.sec;
-        liveAfter = events.map((e) => {
-          applyEvent(live, e, game.home);
-          return visible();
-        });
-        let last = JSON.stringify(benchBefore);
-        benchAfter = events.map((e) => {
-          const b = atEvent.get(e);
-          if (!b) throw new Error("\u041D\u0435\u0442 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u044F \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0434\u043B\u044F \u0441\u043E\u0431\u044B\u0442\u0438\u044F");
-          const key2 = JSON.stringify(b);
-          if (key2 === last) return null;
-          last = key2;
-          return b;
-        });
+        if (!adviceOnly) {
+          liveAfter = events.map((e) => {
+            applyEvent(live, e, game.home);
+            return visible();
+          });
+          let last = JSON.stringify(benchBefore);
+          benchAfter = events.map((e) => {
+            const b = atEvent.get(e);
+            if (!b) throw new Error("\u041D\u0435\u0442 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u044F \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0434\u043B\u044F \u0441\u043E\u0431\u044B\u0442\u0438\u044F");
+            const key2 = JSON.stringify(b);
+            if (key2 === last) return null;
+            last = key2;
+            return b;
+          });
+        }
       }
       const view = { gameId: game.id, home: game.home, away: game.away, period: sim.period, status: sim.status, score: sim.score, shots: sim.shots, stats: sim.stats, periodScores: sim.periodScores, goalie: sim.goalies[side], backup: sim.team(side).lineup.backupG, timeoutUsed: sim.timeoutUsed[side], tactics: sim.tactics[side], shortBench: sim.shortBench[side], emptyNet: sim.forceEmptyNet[side], shootoutCandidates: sim.status === "so" ? sim.shootoutCandidates(side) : [], events: sim.events.filter((e) => ["goal", "penalty", "so_goal", "so_miss", "period_start", "period_end", "info"].includes(e.type)).slice(-60) };
       const randomAfter = rng;
+      if (adviceOnly) {
+        const advice = intermissionHints({ live: foldEvents(sim.events, game.home), userIdx: side, faceoffs: [0, 0], lineup: sim.team(side).lineup, P: state.players, tactics: sim.tactics[side], period: sim.period, goalieId: sim.goalies[side], shortBench: sim.shortBench[side] });
+        const backup = sim.team(side).lineup.backupG;
+        const backupAvailable = !!backup && !!state.players[backup] && !isUnavailable(state.players[backup], state.phase);
+        return JSON.stringify({ view, randomAfter, advice, backupAvailable });
+      }
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
       const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");
       const manualEmpty = j.version >= 3 ? { before: !!j.steps[j.steps.length - 1].emptyNet, after: manualEmptyStates(j.steps[j.steps.length - 1], events, state, game) } : void 0;

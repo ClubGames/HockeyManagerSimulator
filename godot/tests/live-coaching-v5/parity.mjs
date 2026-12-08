@@ -2,8 +2,8 @@ import {build} from 'esbuild';import vm from 'node:vm';import assert from 'node:
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {pathToFileURL} from 'node:url';import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-live-coach-'));
 try{
- const file=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state';export * as edit from './src/game/lineupEdit';export {clearTradeCache} from './src/game/ai';export {__godotResetPressSeq} from './src/game/press';export {FORECHECK_INFO,ATTACK_STYLE_INFO} from './src/game/chemistry';export {manualEmptyStates} from './godot/runtime/live-coaching-v4';export {installLiveSnapshots} from './godot/runtime/live-snapshot-v5';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'exports',setup(b){b.onLoad({filter:/[\\/]src[\\/]game[\\/]press\.ts$/},a=>({loader:'ts',contents:readFileSync(a.path,'utf8')+'\nexport function __godotResetPressSeq(){pressSeq=1;}'}));b.onLoad({filter:/[\\/]src[\\/]game[\\/]state\.ts$/},a=>({loader:'ts',contents:readFileSync(a.path,'utf8')+'\nexport function __godotSetNewsId(n:number){newsId=n;}'}));}}]});
- const {game,edit,clearTradeCache,__godotResetPressSeq,FORECHECK_INFO,ATTACK_STYLE_INFO,manualEmptyStates,installLiveSnapshots}=await import(pathToFileURL(file));const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
+ const file=join(dir,'original.mjs');await build({stdin:{contents:`export * as game from './src/game/state';export * as edit from './src/game/lineupEdit';export {clearTradeCache} from './src/game/ai';export {__godotResetPressSeq} from './src/game/press';export {FORECHECK_INFO,ATTACK_STYLE_INFO} from './src/game/chemistry';export {manualEmptyStates} from './godot/runtime/live-coaching-v4';export {installLiveSnapshots} from './godot/runtime/live-snapshot-v5';export {foldEvents} from './src/game/live';export {intermissionHints} from './src/game/assistant';export {isUnavailable} from './src/game/medical';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'exports',setup(b){b.onLoad({filter:/[\\/]src[\\/]game[\\/]press\.ts$/},a=>({loader:'ts',contents:readFileSync(a.path,'utf8')+'\nexport function __godotResetPressSeq(){pressSeq=1;}'}));b.onLoad({filter:/[\\/]src[\\/]game[\\/]state\.ts$/},a=>({loader:'ts',contents:readFileSync(a.path,'utf8')+'\nexport function __godotSetNewsId(n:number){newsId=n;}'}));}}]});
+ const {game,edit,clearTradeCache,__godotResetPressSeq,FORECHECK_INFO,ATTACK_STYLE_INFO,manualEmptyStates,installLiveSnapshots,foldEvents,intermissionHints,isUnavailable}=await import(pathToFileURL(file));const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
  roster.teams=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.gamesPerTeam=8;delete roster.calendarEvents;const keep=new Set([...roster.teams.flatMap(t=>t.players),...roster.freeAgents]);roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>keep.has(id)));
  const initial=game.createGameState(roster,roster.teams[0].id);initial.preseason.done=true;initial.day=initial.schedule.findIndex(day=>day.some(g=>g.home===initial.userTeamId||g.away===initial.userTeamId));
  const id=initial.schedule[initial.day].find(g=>g.home===initial.userTeamId||g.away===initial.userTeamId).id,now=1700000000000;
@@ -11,7 +11,7 @@ try{
  const legacyVM=vm.createContext({}),liveVM=vm.createContext({}),timelineVM=vm.createContext({});vm.runInContext(legacy,legacyVM);vm.runInContext(live,liveVM);vm.runInContext(timeline,timelineVM);
  const apply=(ctx,state,steps,commit,seed)=>JSON.parse(ctx.HockeyCareerKernel.apply(JSON.stringify(state),'coachMatch',seed,now,JSON.stringify({gameId:id,steps,commit})));
  const simple=()=>({forecheck:'balanced',style:'balanced',pullGoalie:'normal',shortBench:false,emptyNet:false,timeout:false,swapGoalie:false,shooters:[]});
- function reference(base,steps,commit,seed){
+ function reference(base,steps,commit,seed,adviceOnly=false){
   let rng=seed;const old=Math.random,time=Date.now;Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296};Date.now=()=>now;
   try{
    clearTradeCache();const s=structuredClone(base);game.__godotSetNewsId(Math.max(0,...s.news.map(n=>n.id))+1);game.store.set(s);const g=s.schedule[s.day].find(g=>g.id===id),sim=game.makeUserSim(s,g).sim,side=g.home===s.userTeamId?0:1,team=s.teams[s.userTeamId];installLiveSnapshots(sim);
@@ -42,6 +42,7 @@ try{
     }
    }
    const match={gameId:g.id,home:g.home,away:g.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};
+   if(adviceOnly){const backup=sim.team(side).lineup.backupG;return JSON.parse(JSON.stringify({advice:intermissionHints({live:foldEvents(sim.events,g.home),userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:s.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]}),backupAvailable:!!backup&&!!s.players[backup]&&!isUnavailable(s.players[backup],s.phase)}));}
    const copied=structuredClone(match);if(commit){__godotResetPressSeq();game.commitUserResult(g.id,sim.result());}
    return JSON.parse(JSON.stringify({state:game.store.get(),randomState:rng,userPlayed:commit,...(commit?{message:'Матч и игровой день сохранены.'}:{}),match:copied}));
   }finally{game.store.set(null);clearTradeCache();Math.random=old;Date.now=time;}
@@ -113,7 +114,7 @@ try{
   checkAt(420,'звенья',b=>assert.deepEqual(b.lineup.F[0],from.benchBefore.lineup.F[1]));
   checkAt(700,'ТАЙМ-АУТ',b=>assert.equal(b.timeoutUsed,true));
   for(let block=0;block<33&&preview.match.status!=='done';block++){steps.push(simple());preview=apply(liveVM,initial,steps,false,seed);}
-  assert.equal(preview.match.status,'done');const output=apply(liveVM,initial,steps,true,seed);assert.deepEqual(output,reference(initial,steps,true,seed));cases.push({input:initial,seed,now,gameId:id,steps,expected:output});
+  assert.equal(preview.match.status,'done');const output=apply(liveVM,initial,steps,true,seed);assert.deepEqual(output,reference(initial,steps,true,seed));cases.push({input:initial,seed,now,gameId:id,steps,expected:output,expectedAdvice:reference(initial,[steps[0]],false,seed,true)});
   const bad=[{elapsed:-1,kind:'press'},{elapsed:1201,kind:'press'},{elapsed:20,kind:'invalid'}];for(const invalid of bad)assert.throws(()=>apply(liveVM,initial,[{...simple(),interventions:[invalid]}],false,seed));
   assert.throws(()=>apply(liveVM,initial,[{...simple(),interventions:[{elapsed:100,kind:'timeout'},{elapsed:200,kind:'timeout'}]}],false,seed));
   assert.throws(()=>apply(liveVM,initial,[{...simple(),interventions:[{elapsed:200,kind:'press'},{elapsed:100,kind:'protect'}]}],false,seed));
@@ -124,6 +125,7 @@ try{
   const steps=[{...simple(),interventions:[{elapsed:100,kind:'fore_trap'},{elapsed:100,kind:'style_cycle'},{elapsed:100,kind:'goalie'},{elapsed:100,kind:'swap_12'},{elapsed:100,kind:'timeout'}]}],seed=31;
   const out=apply(liveVM,base,steps,false,seed),journal={version:5,gameId:id,seed,now,steps,view:out.match,randomAfter:out.randomState};
   const frame=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal})));
+  const advice=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal}),true));assert.deepEqual({advice:advice.advice,backupAvailable:advice.backupAvailable},reference(base,steps,false,seed,true));assert.deepEqual(advice.view,out.match);assert.equal(advice.randomAfter,out.randomState);assert.equal(advice.timeline,undefined);
   const at=time=>{let b=frame.benchBefore;frame.events.forEach((e,i)=>{if(e.sec<=time&&frame.benchAfter[i])b=frame.benchAfter[i];});return b;};
   const before=at(99.999),after=at(100);assert.equal(before.forecheck,'balanced');assert.equal(before.style,'balanced');assert.equal(before.timeoutUsed,false);
   assert.equal(after.forecheck,'trap');assert.equal(after.style,'cycle');assert.equal(after.timeoutUsed,true);assert.equal(after.lineup.backupG,before.lineup.starterG);assert.deepEqual(after.lineup.F[0],before.lineup.F[1]);

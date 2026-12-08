@@ -721,7 +721,7 @@ public partial class LeagueScreen : Control
             if(!_careerBusy)throw new Exception("Lineup edit did not start");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             var afterLineup=_careers.Load(active.Id);if(afterLineup.State["teams"]![afterLineup.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![0]![0]!.GetValue<string>()!=chosen || _saveView?.CurrentPage!="lineup")throw new Exception("Lineup edit not saved");
             CloseSaveView(); OpenCareer(active.Id);if(_careers.Load(active.Id).Revision!=afterLineup.Revision)throw new Exception("Decisions did not reopen");CloseSaveView();
-            CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);CareerPeriodPlayback.BenchRevealSmoke(this);
+            CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);CareerPeriodPlayback.BenchRevealSmoke(this);CareerMatchPanel.AdviceSmoke(this);
             // Play an actual user game through the period controls; reopen between blocks.
             var matchSlot=_careers.Load(active.Id);string user=matchSlot.State["userTeamId"]!.GetValue<string>();
             int matchDay=Enumerable.Range(matchSlot.State["day"]!.GetValue<int>(),matchSlot.State["schedule"]!.AsArray().Count-matchSlot.State["day"]!.GetValue<int>()).First(i=>matchSlot.State["schedule"]![i]!.AsArray().Any(g=>g!["played"]!.GetValue<bool>()==false&&(g["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)));
@@ -783,6 +783,14 @@ public partial class LeagueScreen : Control
                     }
                     while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
                     matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()!=false)throw new Exception("Period reveal not saved");
+                    string stage=matchSlot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>();
+                    if(stage is "playing" or "ot")
+                    {
+                        long revision=matchSlot.Revision;uint rng=matchSlot.State["godotSimulationRandom"]!.GetValue<uint>();
+                        if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel advicePanel||!await advicePanel.AdviceReady()||advicePanel.FindChild("IntermissionAdvice",true,false)==null)throw new Exception("Intermission advice unavailable");
+                        var unchanged=_careers.Load(matchSlot.Id);if(unchanged.Revision!=revision||unchanged.State["godotSimulationRandom"]!.GetValue<uint>()!=rng)throw new Exception("Advice changed save or RNG");
+                    }
+                    else if(_saveView?.FindChild("IntermissionAdvice",true,false)!=null)throw new Exception("Advice visible outside intermission");
                 }
                 if(_saveView?.FindChild("CareerMatchCommit",true,false) is Godot.Button finish){finish.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);break;}
                 if(_saveView?.FindChild("CareerMatchAdvance",true,false) is not Godot.Button next)throw new Exception("Period control missing");next.EmitSignal(Godot.Button.SignalName.Pressed);

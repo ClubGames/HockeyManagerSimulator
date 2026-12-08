@@ -17,6 +17,7 @@ foreach(var c in root["cases"]!.AsArray())
   if(slot.State["godotMatch"]!["version"]!.GetValue<int>()!=5)throw new Exception("Live journal not selected");
   var steps=c["steps"]!.AsArray();var first=(JsonObject)steps[0]!.DeepClone();var actions=(JsonArray)first["interventions"]!.DeepClone();first.Remove("interventions");
   slot=session.Advance(slot.Id,slot.Revision,first);slot=repo.Load(slot.Id);
+  try{CareerTimelineKernel.Prepare(timeline,career,slot.State.ToJsonString(),live,live3,live4,live5,adviceOnly:true);throw new Exception("Unrevealed advice accepted");}catch(InvalidOperationException){}
   try{CareerTimelineKernel.Prepare(timeline,career,slot.State.ToJsonString(),live,live3,live4,live5+" changed");throw new Exception("Wrong timeline engine accepted");}catch(InvalidOperationException){}
   try{CareerTimelineKernel.Prepare(timeline,career,slot.State.ToJsonString(),live,live3,live4);throw new Exception("Missing v5 engine accepted");}catch(InvalidOperationException){}
   foreach(var action in actions)
@@ -41,6 +42,10 @@ foreach(var c in root["cases"]!.AsArray())
   var wrong=new CareerMatchSession(repo,new CareerSimulationKernel(career),career,"",live,live3,live4,live5+" // changed");
   try{wrong.Reveal(slot.Id,slot.Revision);throw new Exception("Wrong live engine accepted");}catch(InvalidOperationException){}
   slot=Session().Reveal(slot.Id,slot.Revision);
+  var saved=slot.State.ToJsonString();long savedRevision=slot.Revision;var advice=CareerTimelineKernel.Prepare(timeline,career,saved,live,live3,live4,live5,adviceOnly:true);
+  if(!JsonNode.DeepEquals(advice,c["expectedAdvice"])||repo.Load(slot.Id).Revision!=savedRevision||slot.State.ToJsonString()!=saved)throw new Exception("Advice differs or changed the save");
+  var damaged=(JsonObject)slot.State.DeepClone();damaged["godotMatch"]!["view"]!["score"]![0]=999;
+  try{CareerTimelineKernel.Prepare(timeline,career,damaged.ToJsonString(),live,live3,live4,live5,adviceOnly:true);throw new Exception("Altered advice journal accepted");}catch(InvalidOperationException){}
   for(int i=1;i<steps.Count;i++){session=Session();slot=session.Advance(slot.Id,slot.Revision,steps[i]!.AsObject());slot=repo.Load(slot.Id);slot=Session().Reveal(slot.Id,slot.Revision);}
   var final=Session().Commit(slot.Id,slot.Revision);var wanted=CareerSnapshot.Create(c["expected"]!["state"]!.AsObject());wanted["godotSimulationRandom"]=c["expected"]!["randomState"]!.DeepClone();
   if(!JsonNode.DeepEquals(final.State,wanted))throw new Exception("Committed live match differs from original");
