@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Visualises a precomputed block. It is not an interactive live simulation.</summary>
 internal partial class CareerPeriodPlayback : VBoxContainer
 {
-    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
+    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost,logHost;private CareerShotMap? shotMap;private readonly List<JsonElement> shownLog=new();private string logFilter="all";private int logPage;private bool logFollow=true,logDirty=true;private Label? logCount,logText;private Button? logPrevious,logNext;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
     private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed=4;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
@@ -72,6 +72,16 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(shootout){homeAttempts=Label("",12,Text);homeAttempts.Name="ShootoutHome";AddChild(homeAttempts);awayAttempts=Label("",12,Text);awayAttempts.Name="ShootoutAway";AddChild(awayAttempts);}
 
         feed=Label("",12,Text);feed.Name="PeriodFeed";AddChild(feed);
+        var logToggle=Button("Лента показанных событий");logToggle.Name="PeriodLogToggle";AddChild(logToggle);
+        logHost=new VBoxContainer{Name="PeriodLogHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(logHost);
+        logHost.AddChild(Label(shootout?"Только показанные попытки этой серии.":"Только события показанной части текущего отрезка.",11,Muted));
+        var filters=new HFlowContainer();logHost.AddChild(filters);
+        foreach(var (key,title) in new[]{("all","Все"),("goals","Голы"),("penalties","Удаления"),("shots","Броски"),("other","Другие")})
+        {var b=Button(title);b.Name="PeriodLogFilter_"+key;filters.AddChild(b);b.Pressed+=()=>{logFilter=key;logFollow=true;logDirty=true;UpdateLog();};}
+        logCount=Label("",11,Ice);logCount.Name="PeriodLogCount";logHost.AddChild(logCount);logText=Label("",11,Text);logText.Name="PeriodLogText";logHost.AddChild(logText);
+        var pages=new HFlowContainer();logHost.AddChild(pages);logPrevious=Button("← Ранее");logPrevious.Name="PeriodLogPrevious";pages.AddChild(logPrevious);logNext=Button("Позднее →");logNext.Name="PeriodLogNext";pages.AddChild(logNext);
+        logPrevious.Pressed+=()=>{logPage=Math.Max(0,logPage-1);logFollow=false;logDirty=true;UpdateLog();};logNext.Pressed+=()=>{logPage++;logDirty=true;UpdateLog();};
+        logToggle.Pressed+=()=>{logHost.Visible=!logHost.Visible;if(logHost.Visible){logDirty=true;UpdateLog();}};
         if(!shootout)
         {
             replayArea=new VBoxContainer{Name="PeriodReplayArea",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(replayArea);
@@ -138,6 +148,16 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         int remaining=(int)Math.Floor(Math.Max(0,blockDuration-(clock-start)));string kind=data.GetProperty("kind").GetString()=="ot"?"Овертайм":events.Length>0&&events[0].TryGetProperty("period",out var p)?$"Период {p.GetInt32()}":"Период";
         return $"{kind} · осталось {remaining/60}:{remaining%60:00} · скорость {speed:0}×";
     }
+    private void UpdateLog()
+    {
+        if(logHost?.Visible!=true||!logDirty)return;logDirty=false;
+        bool Select(JsonElement e){string type=S(e,"type");return logFilter switch {"goals"=>type is "goal" or "so_goal","penalties"=>type=="penalty","shots"=>type is "goal" or "shot" or "miss","other"=>type is not ("goal" or "so_goal" or "shot" or "miss" or "penalty"),_=>true};}
+        var filtered=shownLog.Where(Select).ToArray();const int size=20;int pages=Math.Max(1,(filtered.Length+size-1)/size);logPage=logFollow?pages-1:Math.Clamp(logPage,0,pages-1);
+        if(logPage==pages-1)logFollow=true;
+        logCount!.Text=$"Событий: {filtered.Length} · страница {logPage+1}/{pages}";logPrevious!.Disabled=logPage==0;logNext!.Disabled=logPage>=pages-1;
+        var rows=filtered.Skip(logPage*size).Take(size).Select(e=>{string time=S(e,"time"),type=S(e,"type");return (time.Length>0?time+" · ":"")+(type is "so_goal" or "so_miss"?"Буллит · ":"")+S(e,"text");});
+        logText!.Text=filtered.Length==0?"Нет показанных событий в этом фильтре.":string.Join("\n",rows);
+    }
     private void SyncShotMap()
     {
         if(shotHost==null)return;
@@ -162,7 +182,8 @@ internal partial class CareerPeriodPlayback : VBoxContainer
 
         if(e.TryGetProperty("score",out var s)&&s.ValueKind==JsonValueKind.Array&&s.GetArrayLength()==2){score[0]=s[0].GetInt32();score[1]=s[1].GetInt32();}
         if(shootout&&e.TryGetProperty("so",out var so)&&so.ValueKind==JsonValueKind.Array&&so.GetArrayLength()==2)soLabel.Text=$"Буллиты: {so[0].GetInt32()} : {so[1].GetInt32()}";
-        string text=S(e,"text");if(text.Length>0&&(type is "goal" or "penalty" or "period_start" or "period_end" or "info" or "so_goal" or "so_miss" or "shot" or "miss"))
+        string text=S(e,"text");if(text.Length>0){shownLog.Add(e.Clone());logDirty=true;}
+        if(text.Length>0&&(type is "goal" or "penalty" or "period_start" or "period_end" or "info" or "so_goal" or "so_miss" or "shot" or "miss"))
         {recent.Enqueue((S(e,"time").Length>0?S(e,"time")+"  ":"")+text);while(recent.Count>6)recent.Dequeue();}
     }
     private void Refresh()
@@ -173,11 +194,11 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             while(index<events.Length&&events[index].GetProperty("sec").GetDouble()<=clock){Apply(events[index],index);index++;}
             var frame=timeline.Sample(clock);if(frame!=null&&advanced&&manualEmpty)frame=frame with {Skaters=frame.Skaters.Where(p=>!p.Goalie||p.Side!=(userHome?0:1)).ToArray()};rink?.SetFrame(frame);
         }
-        scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";clockLabel.Text=ClockText();feed.Text=string.Join("\n",recent);UpdateStats();UpdateManpower();RefreshBench();
+        scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";clockLabel.Text=ClockText();feed.Text=string.Join("\n",recent);UpdateStats();UpdateManpower();UpdateLog();RefreshBench();
         if(pullButton!=null)pullButton.Text=manualEmpty?"Вернуть вратаря":"Снять вратаря";
         if(goalieStatus!=null)goalieStatus.Text=manualEmpty?"Ваш вратарь снят · пустые ворота":"";
         if(data.GetProperty("kind").GetString()=="ot"&&events.Take(index).Any(e=>S(e,"type")=="goal"))foreach(var b in coachButtons)b.Disabled=true;
-        if((shootout?index>=events.Length:clock>=end)) {while(index<events.Length){Apply(events[index],index);index++;}scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";feed.Text=string.Join("\n",recent);UpdateStats();UpdateManpower();RefreshBench();finished=true;playing=false;play.Disabled=true;foreach(var b in coachButtons)b.Disabled=true;continueButton.Disabled=false;}
+        if((shootout?index>=events.Length:clock>=end)) {while(index<events.Length){Apply(events[index],index);index++;}scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";feed.Text=string.Join("\n",recent);UpdateStats();UpdateManpower();UpdateLog();RefreshBench();finished=true;playing=false;play.Disabled=true;foreach(var b in coachButtons)b.Disabled=true;continueButton.Disabled=false;}
     }
     private void UpdateManpower()
     {
@@ -290,12 +311,32 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         var at=Create(10);parent.AddChild(at);if(!at.liveGoalies!.Text.Contains("Вратарь 1/1 (100.0%)"))throw new Exception("Checkpoint goalie stats wrong");
         foreach(var panel in new[]{p,at}){parent.RemoveChild(panel);panel.QueueFree();}
     }
+    internal static void EventLogSmoke(Node parent)
+    {
+        string shots=string.Join(",",Enumerable.Range(0,25).Select(n=>"{\"sec\":20,\"type\":\"shot\",\"text\":\"Бросок "+n+"\"}"));
+        using var data=JsonDocument.Parse("{\"kind\":\"playing\",\"start\":0,\"end\":1200,\"before\":[0,0],\"timeline\":[],\"events\":[{\"sec\":0,\"type\":\"period_start\",\"text\":\"Начало\"},{\"sec\":10,\"type\":\"goal\",\"text\":\"Первый гол\"},{\"sec\":10,\"type\":\"penalty\",\"text\":\"Удаление\"},"+shots+",{\"sec\":30,\"type\":\"goal\",\"text\":\"Будущий гол\"}]}");
+        CareerPeriodPlayback Create(double? position=null)=>new(data.RootElement.Clone(),"Хозяева","Гости","h","a",position);
+        void Click(CareerPeriodPlayback p,string name){if(p.FindChild(name,true,false) is not Button b)throw new Exception("Event log control missing: "+name);b.EmitSignal(Godot.Button.SignalName.Pressed);}
+        var p=Create();parent.AddChild(p);Click(p,"PeriodLogToggle");if(!p.logText!.Text.Contains("Начало")||p.logText.Text.Contains("Первый гол"))throw new Exception("Event log revealed future events");
+        p.clock=10;p.Refresh();Click(p,"PeriodLogFilter_goals");if(!p.logText.Text.Contains("Первый гол")||p.logText.Text.Contains("Удаление")||p.logText.Text.Contains("Будущий"))throw new Exception("Event log goal filter leaked or omitted events");
+        Click(p,"PeriodLogFilter_penalties");if(!p.logText.Text.Contains("Удаление")||p.logText.Text.Contains("Первый"))throw new Exception("Event log penalty filter is wrong");
+        p.clock=20;p.Refresh();Click(p,"PeriodLogFilter_shots");if(!p.logCount!.Text.Contains("Событий: 26")||!p.logText.Text.Contains("Бросок 24"))throw new Exception("Event log newest page is wrong");
+        Click(p,"PeriodLogPrevious");if(!p.logText.Text.Contains("Первый гол")||p.logText.Text.Contains("Бросок 24"))throw new Exception("Event log older page is wrong");
+        p.clock=30;p.Refresh();if(p.logText.Text.Contains("Будущий гол")||!p.logText.Text.Contains("Первый гол"))throw new Exception("Event log moved away from earlier page");
+        Click(p,"PeriodLogNext");if(!p.logText.Text.Contains("Будущий гол"))throw new Exception("Event log newest page missing revealed goal");
+        var before=Create(9);parent.AddChild(before);Click(before,"PeriodLogToggle");if(before.logText!.Text.Contains("Первый гол"))throw new Exception("Event log checkpoint leaked future");
+        var at=Create(10);parent.AddChild(at);Click(at,"PeriodLogToggle");if(!at.logText!.Text.Contains("Первый гол")||!at.logText.Text.Contains("Удаление")||at.logText.Text.Contains("Будущий"))throw new Exception("Event log checkpoint lost events");
+        foreach(var panel in new[]{p,before,at}){parent.RemoveChild(panel);panel.QueueFree();}
+    }
     internal static void ShootoutSmoke(Node parent)
     {
         using var json=JsonDocument.Parse("""{"kind":"so","start":3900,"end":3900,"before":[1,1],"timeline":[],"events":[{"type":"period_start","text":"Серия началась"},{"type":"so_goal","text":"Первый буллит забит","team":"h","round":1,"so":[1,0]},{"type":"so_miss","text":"Второй буллит мимо","team":"a","round":1,"so":[1,0]},{"type":"period_end","text":"Победа хозяев","score":[2,1],"so":[1,0]}]}""");
         var playback=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a");parent.AddChild(playback);
+        if(playback.FindChild("PeriodLogToggle",true,false) is not Button logToggle)throw new Exception("Shootout log unavailable");logToggle.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!playback.logText!.Text.Contains("Серия началась")||playback.logText.Text.Contains("Первый буллит"))throw new Exception("Shootout log leaked attempts");
         if(playback.index!=1||playback.score[0]!=1||playback.score[1]!=1||playback.feed.Text.Contains("Победа")||playback.soLabel.Text!="Буллиты: 0 : 0"||!playback.homeAttempts.Text.Contains("1 ○")||!playback.awayAttempts.Text.Contains("1 ○"))throw new Exception("Shootout result disclosed early");
         for(int i=0;i<4;i++)playback._Process(.25);
+        if(!playback.logText.Text.Contains("Первый буллит")||playback.logText.Text.Contains("Второй буллит"))throw new Exception("Shootout log did not update by attempt");
         if(playback.index!=2||!playback.homeAttempts.Text.Contains("1 ●")||!playback.awayAttempts.Text.Contains("1 ○")||playback.feed.Text.Contains("Второй")||playback.score[0]!=1||playback.score[1]!=1)throw new Exception("Shootout attempts disclosed out of order");
         var restored=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",1.1);parent.AddChild(restored);restored.VerifyCheckpoint(1.1);
         if(restored.index!=2||!restored.homeAttempts.Text.Contains("1 ●")||!restored.awayAttempts.Text.Contains("1 ○")||restored.feed.Text.Contains("Второй"))throw new Exception("Shootout checkpoint revealed future attempts");
