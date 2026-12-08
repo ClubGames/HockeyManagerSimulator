@@ -42,7 +42,7 @@ internal partial class QuickSimulationResult : Control
             var hs=result.GetProperty("homeStats");var @as=result.GetProperty("awayStats");
             body.AddChild(Label($"Броски: {Number(hs,"shots")} : {Number(@as,"shots")} · Штраф: {Number(hs,"pim")} : {Number(@as,"pim")} мин · Силовые: {Number(hs,"hits")} : {Number(@as,"hits")}",12,Text));
             if(result.TryGetProperty("periodScores",out var periods)&&periods.ValueKind==JsonValueKind.Array)body.AddChild(Label("По отрезкам: "+string.Join(" · ",periods.EnumerateArray().Where(p=>p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2).Select(p=>$"{p[0].GetInt32()}:{p[1].GetInt32()}")),12,Muted));
-            if(result.TryGetProperty("shotMap",out var shots)&&shots.ValueKind==JsonValueKind.Array){var toggle=Button("Карта бросков · xG");body.AddChild(toggle);var map=new VBoxContainer{Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(map);toggle.Pressed+=()=>{map.Visible=!map.Visible;if(map.Visible&&map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots.Clone(),players.Clone(),home,away));};}
+            if(result.TryGetProperty("shotMap",out var shots)&&shots.ValueKind==JsonValueKind.Array){var toggle=Button("Карта бросков · xG");toggle.Name="QuickShotMapToggle";body.AddChild(toggle);var map=new VBoxContainer{Name="QuickShotMapHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(map);toggle.Pressed+=()=>{map.Visible=!map.Visible;if(map.Visible&&map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots.Clone(),players.Clone(),home,away));};}
         }
         if(kind=="match"&&result.TryGetProperty("events",out var goalEvents)&&goalEvents.ValueKind==JsonValueKind.Array)
         {
