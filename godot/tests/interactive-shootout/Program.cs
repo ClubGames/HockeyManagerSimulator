@@ -62,6 +62,18 @@ if(recording.Frames.Count!=3||recording.Frames[0].Frame["puck"]!["x"]!.GetValue<
 recording.Observe(ReplayState(2,true,1,20));if(recording.Frames[0].Frame["puck"]!["x"]!.GetValue<double>()!=10)throw new Exception("New attempt overwrote last completed replay");
 for(int i=1;i<=520;i++)recording.Observe(ReplayState(2+i*.04,true,1,20+i));
 if(!recording.Observe(ReplayState(24,false,2,999))||recording.Frames.Count!=InteractiveReplayBuffer.MaxFrames||!recording.Truncated||recording.Attempt?["shooter"]?.GetValue<string>()!="p1")throw new Exception("Replay bound or replacement failed");
+if(recording.History.Count!=2||recording.History[0].Attempt?["shooter"]?.GetValue<string>()!="p0"||recording.History[1].Attempt?["shooter"]?.GetValue<string>()!="p1")throw new Exception("Replay history order wrong");
+// Repeated short attempts keep only the newest five; selecting a recording never touches live data.
+var history=new InteractiveReplayBuffer();
+for(int n=0;n<8;n++){history.Observe(ReplayState(n*2,true,n,n));history.Observe(ReplayState(n*2+.04,true,n,n+.5));history.Observe(ReplayState(n*2+.08,false,n+1,n+1));}
+if(history.History.Count!=InteractiveReplayBuffer.MaxAttempts||history.History[0].Attempt?["shooter"]?.GetValue<string>()!="p3"||history.Attempt?["shooter"]?.GetValue<string>()!="p7")throw new Exception("Replay attempt count bound failed");
+var bounded=new InteractiveReplayBuffer();
+for(int n=0;n<3;n++){for(int i=0;i<479;i++)bounded.Observe(ReplayState(n*20+i*.04,true,n,i));bounded.Observe(ReplayState(n*20+19.2,false,n+1,999));}
+int totalFrames=0;foreach(var entry in bounded.History)totalFrames+=entry.Frames.Count;
+if(totalFrames>InteractiveReplayBuffer.MaxStoredFrames||bounded.History.Count!=2||bounded.History[0].Attempt?["shooter"]?.GetValue<string>()!="p1"||bounded.Attempt?["shooter"]?.GetValue<string>()!="p2")throw new Exception("Replay total memory bound failed");
+// Degenerate same-time frames cannot replace a usable recording.
+var previous=history.Attempt?["shooter"]?.GetValue<string>();history.Observe(ReplayState(100,true,8,1));history.Observe(ReplayState(100,false,9,2));
+if(history.Attempt?["shooter"]?.GetValue<string>()!=previous)throw new Exception("Zero-duration replay displaced usable history");
 
 if (args.Length != 1) throw new ArgumentException("Fixture required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
