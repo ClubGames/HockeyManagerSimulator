@@ -3396,6 +3396,31 @@ var HockeyMatchTimeline = (() => {
     return events;
   }
 
+  // godot/runtime/live-snapshot-v5.ts
+  function installLiveSnapshots(sim) {
+    const s = sim;
+    if (typeof s.captureSnap !== "function" || typeof s.restoreSnap !== "function" || !Array.isArray(s.goalies) || !Array.isArray(s.gOn) || !s.gMin || !s.teamOf || !Array.isArray(s.forceEmptyNet)) throw new Error("\u041D\u0435\u043F\u043E\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u043C\u0430\u044F \u0432\u0435\u0440\u0441\u0438\u044F \u0441\u043D\u0438\u043C\u043A\u0430 \u043C\u0430\u0442\u0447\u0430");
+    const capture = s.captureSnap, restore = s.restoreSnap;
+    s.captureSnap = function() {
+      const snap = capture.call(this);
+      snap.godotV5 = { goalies: [...this.goalies], gOn: [...this.gOn], gMin: { ...this.gMin }, teamOf: { ...this.teamOf }, forceEmptyNet: [...this.forceEmptyNet], home: cloneLineup(this.home.lineup), away: cloneLineup(this.away.lineup) };
+      return snap;
+    };
+    s.restoreSnap = function(snap) {
+      const extra = snap?.godotV5;
+      if (!extra) throw new Error("\u0421\u043D\u0438\u043C\u043E\u043A \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u043E\u0433\u043E \u043C\u0430\u0442\u0447\u0430 \u043D\u0435\u043F\u043E\u043B\u043E\u043D");
+      restore.call(this, snap);
+      this.goalies = [...extra.goalies];
+      this.gOn = [...extra.gOn];
+      this.gMin = { ...extra.gMin };
+      this.teamOf = { ...extra.teamOf };
+      this.forceEmptyNet = [...extra.forceEmptyNet];
+      this.tactics = [{ ...snap.tactics[0] }, { ...snap.tactics[1] }];
+      this.setLineup(0, cloneLineup(extra.home));
+      this.setLineup(1, cloneLineup(extra.away));
+    };
+  }
+
   // godot/runtime/match-timeline.ts
   function prepare(input) {
     const state = JSON.parse(input), j = state.godotMatch;
@@ -3411,6 +3436,7 @@ var HockeyMatchTimeline = (() => {
     Date.now = () => j.now;
     try {
       const sim = makeUserSim(state, game).sim, side = game.home === state.userTeamId ? 0 : 1;
+      if (j.version === 5) installLiveSnapshots(sim);
       let start = 0, end = 0, before = [0, 0], events = [], kind = "", liveBefore, liveAfter = [];
       for (const step of j.steps) {
         if (!step || typeof step !== "object" || sim.status === "done" || !["balanced", "aggressive", "trap"].includes(step.forecheck) || !["balanced", "shoot", "cycle"].includes(step.style) || !["normal", "early", "never"].includes(step.pullGoalie) || typeof step.shortBench !== "boolean" || typeof step.emptyNet !== "boolean" || typeof step.timeout !== "boolean" || typeof step.swapGoalie !== "boolean") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0440\u0435\u0448\u0435\u043D\u0438\u0435 \u043D\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0435");
@@ -3442,7 +3468,7 @@ var HockeyMatchTimeline = (() => {
           events = sim.simShootout();
         } else if (sim.status === "ot") events = sim.simOT();
         else events = sim.simPeriod();
-        events = (j.version === 4 ? applyLiveInterventions3 : j.version === 3 ? applyLiveInterventions2 : applyLiveInterventions)(sim, step, state, game, events, start, kind);
+        events = (j.version >= 4 ? applyLiveInterventions3 : j.version === 3 ? applyLiveInterventions2 : applyLiveInterventions)(sim, step, state, game, events, start, kind);
         end = sim.sec;
         liveAfter = events.map((e) => {
           applyEvent(live, e, game.home);
@@ -3454,7 +3480,7 @@ var HockeyMatchTimeline = (() => {
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
       const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");
       const manualEmpty = j.version >= 3 ? { before: !!j.steps[j.steps.length - 1].emptyNet, after: manualEmptyStates(j.steps[j.steps.length - 1], events, state, game) } : void 0;
-      return JSON.stringify({ view, randomAfter, start, end, before, kind, events, timeline, liveBefore, liveAfter, blockDuration, ...manualEmpty ? { manualEmpty } : {}, ...j.version === 4 ? { benchLineup: sim.team(side).lineup } : {} });
+      return JSON.stringify({ view, randomAfter, start, end, before, kind, events, timeline, liveBefore, liveAfter, blockDuration, ...manualEmpty ? { manualEmpty } : {}, ...j.version >= 4 ? { benchLineup: sim.team(side).lineup } : {} });
     } finally {
       Math.random = random;
       Date.now = now;

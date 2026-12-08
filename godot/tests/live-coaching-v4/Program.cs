@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using HockeyManagerSimulator.Game;
 if(args.Length!=1)throw new ArgumentException("Fixture required");
 var root=JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
-string career=File.ReadAllText("godot/assets/runtime/career-kernel.js"),live=File.ReadAllText("godot/assets/runtime/live-career-kernel.js"),live3=File.ReadAllText("godot/assets/runtime/live-career-v3.js"),live4=File.ReadAllText("godot/assets/runtime/live-career-v4.js"),timeline=File.ReadAllText("godot/assets/runtime/match-timeline.js");
+string career=File.ReadAllText("godot/assets/runtime/career-kernel.js"),live=File.ReadAllText("godot/assets/runtime/live-career-kernel.js"),live3=File.ReadAllText("godot/assets/runtime/live-career-v3.js"),live4=File.ReadAllText("godot/assets/runtime/live-career-v4.js"),live5=File.ReadAllText("godot/assets/runtime/live-career-v5.js"),timeline=File.ReadAllText("godot/assets/runtime/match-timeline.js");
 int tested=0;
 foreach(var c in root["cases"]!.AsArray())
 {
@@ -17,6 +17,11 @@ foreach(var c in root["cases"]!.AsArray())
   if(slot.State["godotMatch"]!["version"]!.GetValue<int>()!=4)throw new Exception("Live journal not selected");
   var steps=c["steps"]!.AsArray();var first=(JsonObject)steps[0]!.DeepClone();var actions=(JsonArray)first["interventions"]!.DeepClone();first.Remove("interventions");
   slot=session.Advance(slot.Id,slot.Revision,first);slot=repo.Load(slot.Id);
+  // A v4 match must remain a v4 match when opened in an installation that also has v5.
+  var compatible=new CareerMatchSession(repo,new CareerSimulationKernel(career),career,"",live,live3,live4,live5);
+  slot=compatible.Checkpoint(slot.Id,slot.Revision,0);slot=repo.Load(slot.Id);
+  _=CareerTimelineKernel.Prepare(timeline,career,slot.State.ToJsonString(),live,live3,live4,live5);
+  if(slot.State["godotMatch"]!["version"]!.GetValue<int>()!=4)throw new Exception("Old journal was upgraded unexpectedly");
   foreach(var action in actions)
   {
    session=Session();double elapsed=action!["elapsed"]!.GetValue<double>();string name=action["kind"]!.GetValue<string>();
