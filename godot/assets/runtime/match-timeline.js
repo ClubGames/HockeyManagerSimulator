@@ -2844,6 +2844,7 @@ var HockeyMatchTimeline = (() => {
       u20D: L.u20D ?? null
     };
   }
+  var dressedSkaters = (L) => new Set([...L.F.flat(), ...L.D.flat()].filter((x) => !!x));
 
   // src/game/rinkGeometry.ts
   var RINK = {
@@ -3236,6 +3237,11 @@ var HockeyMatchTimeline = (() => {
     if (!out.length) out.push({ id: "ok", tone: "good", text: "\u0418\u0433\u0440\u0430 \u0438\u0434\u0451\u0442 \u043F\u043E \u043F\u043B\u0430\u043D\u0443 \u2014 \u0441\u0443\u0449\u0435\u0441\u0442\u0432\u0435\u043D\u043D\u044B\u0445 \u0437\u0430\u043C\u0435\u0447\u0430\u043D\u0438\u0439 \u043D\u0435\u0442." });
     return out.slice(0, 4);
   }
+  function promoteToPP1(L, a, b) {
+    const pp1 = L.pp1.map((id) => id === b ? a : id);
+    const pp2 = L.pp2.map((id) => id === a ? b : id);
+    return { ...L, pp1, pp2 };
+  }
 
   // godot/runtime/live-coaching.ts
   function applyLiveInterventions(sim, step, state, game, initial, start, kind) {
@@ -3490,6 +3496,19 @@ var HockeyMatchTimeline = (() => {
     };
   }
 
+  // godot/runtime/intermission-pp-v6.ts
+  function validIntermissionPP(sim, change, state, side) {
+    if (!change || typeof change !== "object" || Array.isArray(change) || Object.keys(change).some((k) => !["a", "b"].includes(k)) || typeof change.a !== "string" || typeof change.b !== "string" || !change.a || !change.b || change.a === change.b || sim.period < 1 || !["playing", "ot"].includes(sim.status)) return false;
+    const { a, b } = change, L = sim.team(side).lineup, team = state.teams[state.userTeamId], dressed = dressedSkaters(L);
+    return !!team && Array.isArray(team.players) && L.pp2.includes(a) && L.pp1.includes(b) && !L.pp1.includes(a) && !L.pp2.includes(b) && [a, b].every((id) => dressed.has(id) && team.players.includes(id) && state.players[id]?.teamId === state.userTeamId && !isUnavailable(state.players[id], state.phase));
+  }
+  function applyIntermissionPP(sim, step, state, side) {
+    if (step.ppChange === void 0) return;
+    if (!validIntermissionPP(sim, step.ppChange, state, side)) throw new Error("\u0418\u0433\u0440\u043E\u043A\u0438 \u0431\u043E\u043B\u044C\u0448\u0438\u043D\u0441\u0442\u0432\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0438\u043B\u0438 \u043F\u0435\u0440\u0435\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0430 \u043D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u0430");
+    const { a, b } = step.ppChange;
+    sim.setLineup(side, promoteToPP1(sim.team(side).lineup, a, b));
+  }
+
   // godot/runtime/match-timeline.ts
   function prepare(input, adviceOnly = false) {
     const state = JSON.parse(input), j = state.godotMatch;
@@ -3506,7 +3525,7 @@ var HockeyMatchTimeline = (() => {
     Date.now = () => j.now;
     try {
       const sim = makeUserSim(state, game).sim, side = game.home === state.userTeamId ? 0 : 1;
-      if (j.version === 5) installLiveSnapshots(sim);
+      if (j.version >= 5) installLiveSnapshots(sim);
       const atEvent = /* @__PURE__ */ new WeakMap(), raw = sim, push = raw.push;
       const bench = () => ({ lineup: cloneLineup(sim.team(side).lineup), backupAvailable: !!sim.team(side).lineup.backupG && !!state.players[sim.team(side).lineup.backupG] && !isUnavailable(state.players[sim.team(side).lineup.backupG], state.phase), goalie: sim.goalies[side], timeoutUsed: sim.timeoutUsed[side], forecheck: sim.tactics[side].forecheck, style: sim.tactics[side].style, shortBench: sim.shortBench[side] });
       if (!adviceOnly) raw.push = function(...args) {
@@ -3520,6 +3539,7 @@ var HockeyMatchTimeline = (() => {
         start = sim.sec;
         before = [...sim.score];
         kind = sim.status;
+        if (j.version >= 6) applyIntermissionPP(sim, step, state, side);
         sim.setTactics(side, { forecheck: step.forecheck, style: step.style, pullGoalie: step.pullGoalie });
         sim.setShortBench(side, step.shortBench);
         sim.setForceEmptyNet(side, step.emptyNet);
@@ -3570,7 +3590,11 @@ var HockeyMatchTimeline = (() => {
         const advice = intermissionHints({ live: foldEvents(sim.events, game.home), userIdx: side, faceoffs: [0, 0], lineup: sim.team(side).lineup, P: state.players, tactics: sim.tactics[side], period: sim.period, goalieId: sim.goalies[side], shortBench: sim.shortBench[side] });
         const backup = sim.team(side).lineup.backupG;
         const backupAvailable = !!backup && !!state.players[backup] && !isUnavailable(state.players[backup], state.phase);
-        return JSON.stringify({ view, randomAfter, advice, backupAvailable });
+        const pp = advice.find((h) => h.action?.kind === "pp")?.action;
+        const ppAvailable = j.version >= 6 && pp?.kind === "pp" && validIntermissionPP(sim, { a: pp.a, b: pp.b }, state, side);
+        const ppPairs = j.version >= 6 ? sim.team(side).lineup.pp2.flatMap((a) => sim.team(side).lineup.pp1.map((b) => ({ a, b })).filter((p) => validIntermissionPP(sim, p, state, side))) : [];
+        const ppOptions = { second: [...new Set(ppPairs.map((p) => p.a))], first: [...new Set(ppPairs.map((p) => p.b))] };
+        return JSON.stringify({ view, randomAfter, advice, backupAvailable, ...j.version >= 6 ? { ppAvailable: !!ppAvailable, ppOptions } : {} });
       }
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
       const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");

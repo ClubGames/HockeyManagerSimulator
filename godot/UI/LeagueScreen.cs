@@ -170,7 +170,7 @@ public partial class LeagueScreen : Control
             int day=Enumerable.Range(0,schedule.Count).First(i=>schedule[i]!.AsArray().Any(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user));
             slot.State["day"]=day;slot.State["preseason"]!["done"]=true;slot.State["godotSimulationRandom"]=12345;slot=_careers.Save(slot.Id,slot.Revision,slot.State);
             var game=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!;
-            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");string liveSource=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"";var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,"",liveSource,live3Source,live4Source,live5Source);
+            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");string liveSource=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"",live6Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"):"";var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,"",liveSource,live3Source,live4Source,live5Source,live6Source);
             slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);
             JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
             slot=session.Advance(slot.Id,slot.Revision,Decision());if(!pending)slot=session.Reveal(slot.Id,slot.Revision);
@@ -294,7 +294,7 @@ public partial class LeagueScreen : Control
         var repository = _careers;
         string inboxSource=action=="dismissInbox"?Godot.FileAccess.GetFileAsString("res://assets/runtime/inbox-kernel.js"):"";
         string replaySource=action=="matchCommit"?Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"):"";
-        string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"";
+        string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"",live6Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"):"";
         _ = Task.Run(() =>
         {
             CareerSimulationService.Step? step = null; string? error = null;
@@ -308,7 +308,7 @@ public partial class LeagueScreen : Control
                 }
                 else if (action.StartsWith("match", StringComparison.Ordinal))
                 {
-                    var match = new CareerMatchSession(repository, _careerKernel, source, replaySource,liveSource,live3Source,live4Source,live5Source);
+                    var match = new CareerMatchSession(repository, _careerKernel, source, replaySource,liveSource,live3Source,live4Source,live5Source,live6Source);
                     var saved = action switch {
                         "matchStart" => match.Start(slot.Id,slot.Revision,args["gameId"]!.GetValue<long>(),DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()),
                         "matchAdvance" => match.Advance(slot.Id,slot.Revision,args),
@@ -728,9 +728,10 @@ public partial class LeagueScreen : Control
             matchSlot.State["day"]=matchDay;matchSlot.State["press"]=null;matchSlot=_careers.Save(matchSlot.Id,matchSlot.Revision,matchSlot.State);OpenCareer(matchSlot.Id);
             if(_saveView?.FindChild("CareerMatchStart",true,false) is not Godot.Button startMatch)throw new Exception("Coach match start missing");startMatch.EmitSignal(Godot.Button.SignalName.Pressed);
             while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+            string stagedPpA="",stagedPpB="";
             for(int block=0;block<34;block++)
             {
-                matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]==null)throw new Exception("Match journal missing");if(matchSlot.State["godotMatch"]!["version"]!.GetValue<int>()!=5)throw new Exception("New match did not select snapshot-safe journal");
+                matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]==null)throw new Exception("Match journal missing");if(matchSlot.State["godotMatch"]!["version"]!.GetValue<int>()!=6)throw new Exception("New match did not select snapshot-safe journal");
                 CloseSaveView();OpenCareer(matchSlot.Id);
                 if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()==true)
                 {
@@ -789,12 +790,19 @@ public partial class LeagueScreen : Control
                         long revision=matchSlot.Revision;uint rng=matchSlot.State["godotSimulationRandom"]!.GetValue<uint>();
                         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel advicePanel||!await advicePanel.AdviceReady()||advicePanel.FindChild("IntermissionAdvice",true,false)==null)throw new Exception("Intermission advice unavailable");
                         var unchanged=_careers.Load(matchSlot.Id);if(unchanged.Revision!=revision||unchanged.State["godotSimulationRandom"]!.GetValue<uint>()!=rng)throw new Exception("Advice changed save or RNG");
+                        if(block==1)
+                        {
+                            if(advicePanel.FindChild("IntermissionPpFirst",true,false) is not OptionButton ppFirst||advicePanel.FindChild("IntermissionPpSecond",true,false) is not OptionButton ppSecond||advicePanel.FindChild("IntermissionPpSelect",true,false) is not Godot.Button selectPp||selectPp.Disabled||advicePanel.FindChild("IntermissionPpClear",true,false) is not Godot.Button clearPp)throw new Exception("Intermission power-play selectors unavailable");
+                            stagedPpA=ppSecond.GetItemMetadata(ppSecond.Selected).AsString();stagedPpB=ppFirst.GetItemMetadata(ppFirst.Selected).AsString();selectPp.EmitSignal(Godot.Button.SignalName.Pressed);
+                            if(clearPp.Disabled||_careers.Load(matchSlot.Id).Revision!=revision)throw new Exception("Power-play staging saved prematurely");clearPp.EmitSignal(Godot.Button.SignalName.Pressed);if(!clearPp.Disabled)throw new Exception("Power-play staging did not clear");selectPp.EmitSignal(Godot.Button.SignalName.Pressed);
+                        }
                     }
                     else if(_saveView?.FindChild("IntermissionAdvice",true,false)!=null)throw new Exception("Advice visible outside intermission");
                 }
                 if(_saveView?.FindChild("CareerMatchCommit",true,false) is Godot.Button finish){finish.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);break;}
                 if(_saveView?.FindChild("CareerMatchAdvance",true,false) is not Godot.Button next)throw new Exception("Period control missing");next.EmitSignal(Godot.Button.SignalName.Pressed);
                 while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                if(block==1){var savedPp=_careers.Load(matchSlot.Id).State["godotMatch"]!["steps"]![1]!["ppChange"];if(savedPp?["a"]?.GetValue<string>()!=stagedPpA||savedPp?["b"]?.GetValue<string>()!=stagedPpB)throw new Exception("Power-play selection not saved with next period");}
             }
             matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!=null||matchSlot.State["day"]!.GetValue<int>()!=matchDay+1)throw new Exception("Coached match was not committed");CloseSaveView();
             // Offseason decisions exercise actual controls and are persisted before the next season.

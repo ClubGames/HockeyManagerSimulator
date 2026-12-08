@@ -10,6 +10,7 @@ import { applyLiveInterventions } from './live-coaching';
 import { applyLiveInterventions as applyLiveV3, manualEmptyStates } from './live-coaching-v3';
 import { applyLiveInterventions as applyLiveV4 } from './live-coaching-v4';
 import { installLiveSnapshots } from './live-snapshot-v5';
+import { applyIntermissionPP, validIntermissionPP } from './intermission-pp-v6';
 
 export function prepare(input: string, adviceOnly=false): string {
   const state=JSON.parse(input),j=state.godotMatch;
@@ -21,7 +22,7 @@ export function prepare(input: string, adviceOnly=false): string {
   Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;};Date.now=()=>j.now;
   try {
     const sim=makeUserSim(state,game).sim,side=game.home===state.userTeamId?0:1;
-    if(j.version===5)installLiveSnapshots(sim);
+    if(j.version>=5)installLiveSnapshots(sim);
     // Record the actual bench at each event, including original events retained by a replan.
     // Never use the precomputed end-of-period bench as the currently visible bench.
     const atEvent=new WeakMap<object,any>(), raw=sim as any, push=raw.push;
@@ -31,6 +32,7 @@ export function prepare(input: string, adviceOnly=false): string {
     for(const step of j.steps){
       if(!step||typeof step!=='object'||sim.status==='done'||!['balanced','aggressive','trap'].includes(step.forecheck)||!['balanced','shoot','cycle'].includes(step.style)||!['normal','early','never'].includes(step.pullGoalie)||typeof step.shortBench!=='boolean'||typeof step.emptyNet!=='boolean'||typeof step.timeout!=='boolean'||typeof step.swapGoalie!=='boolean')throw new Error('Недопустимое решение на скамейке');
       start=sim.sec;before=[...sim.score];kind=sim.status;
+      if(j.version>=6)applyIntermissionPP(sim,step,state,side);
       sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
       if(step.timeout&&!sim.useTeamTimeout(side,sim.sec))throw new Error('Тайм-аут уже использован');
       if(step.swapGoalie){const L=cloneLineup(sim.team(side).lineup);if(!L.backupG||!state.players[L.backupG]||isUnavailable(state.players[L.backupG],state.phase))throw new Error('Запасной вратарь недоступен');const old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
@@ -55,7 +57,11 @@ export function prepare(input: string, adviceOnly=false): string {
       const advice=intermissionHints({live:foldEvents(sim.events,game.home),userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:state.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]});
       const backup=sim.team(side).lineup.backupG;
       const backupAvailable=!!backup&&!!state.players[backup]&&!isUnavailable(state.players[backup],state.phase);
-      return JSON.stringify({view,randomAfter,advice,backupAvailable});
+      const pp=advice.find(h=>h.action?.kind==='pp')?.action;
+      const ppAvailable=j.version>=6&&pp?.kind==='pp'&&validIntermissionPP(sim,{a:pp.a,b:pp.b},state,side);
+      const ppPairs=j.version>=6?sim.team(side).lineup.pp2.flatMap(a=>sim.team(side).lineup.pp1.map(b=>({a,b})).filter(p=>validIntermissionPP(sim,p,state,side))):[];
+      const ppOptions={second:[...new Set(ppPairs.map(p=>p.a))],first:[...new Set(ppPairs.map(p=>p.b))]};
+      return JSON.stringify({view,randomAfter,advice,backupAvailable,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{})});
     }
     const timeline=kind==='so'?[]:buildRinkTimeline(events,state.teams[game.home],state.teams[game.away],state.players,start,end);
     const blockDuration=kind==='so'?0:blockLen(kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg');
