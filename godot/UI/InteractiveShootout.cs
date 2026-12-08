@@ -31,6 +31,7 @@ internal partial class InteractiveShootout : Control
     private bool resultShown;
     private int gamepadDevice = -1;
     private float padX, padY, skillX, skillY;
+    private Vector2 touchSkillOrigin;
     private double connectionCheck;
     private double accumulator;
     private bool paused, failed, replaying, pausedBeforeReplay, replayPlaying, updatingSeek;
@@ -59,7 +60,7 @@ internal partial class InteractiveShootout : Control
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
-        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В настройках доступен вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
+        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
         helpButton.Pressed+=()=>{if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         replaySeek=new HSlider{Name="InteractiveReplaySeek",Visible=false,MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replaySeek);
@@ -69,7 +70,7 @@ internal partial class InteractiveShootout : Control
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
         restart=Button("Новая серия с теми же клубами");restart.Name="InteractiveRestart";restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=()=>{restart.Disabled=true;RestartRequested?.Invoke();};
-        touch.SetLefty(settings.Get("touchLefty")=="true");
+        touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost; UpdateState();
     }
@@ -208,8 +209,8 @@ internal partial class InteractiveShootout : Control
         }
         if(e is InputEventScreenTouch screen && touch.Visible)
         {
-            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0)return;if(region==0&&fingers.ContainsValue(0))return;fingers[screen.Index]=region;UpdateFinger(screen.Index,screen.Position);}
-            else {if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else input.SetAction(region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}
+            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index))return;if((region==0||region==4)&&fingers.ContainsValue(region))return;fingers[screen.Index]=region;if(region==4)touchSkillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
+            else {if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else if(region==4)input.SetTouchSkill(0,0,false);else input.SetAction(region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}
             GetViewport().SetInputAsHandled();
         }
         else if(e is InputEventScreenDrag drag && touch.Visible && fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
@@ -218,9 +219,10 @@ internal partial class InteractiveShootout : Control
     {
         int region=fingers[index];
         if(region==0){var vector=touch.Direction(position);input.SetTouchDirection(vector.X,vector.Y,true);touch.SetStick(vector);}
+        else if(region==4){var vector=touch.SkillDirection(position,touchSkillOrigin);input.SetTouchSkill(vector.X,vector.Y,true);touch.SetSkill(touchSkillOrigin,vector);}
         else {input.SetAction(region-1,true,true);touch.SetActive(region,true);}
     }
-    internal void PrepareForSmoke() => SetTouchVisible(true);
+    internal void PrepareForSmoke() { touch.SetSkillEnabled(true);SetTouchVisible(true); }
     internal bool LayoutForCapture()
     {
         if(!paused)TogglePause();
@@ -291,14 +293,27 @@ internal partial class InteractiveShootout : Control
         // The on-screen layout is optional on desktop; exercise it and both handednesses.
         if(!touch.Visible||touch.Size.X<=0)throw new Exception("Touch layout not ready");touch.SetLefty(true);
         if(touch.Region(touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.8f,touch.Size.Y*.5f))!=0)throw new Exception("Left-handed stick not mirrored");
-        touch.SetLefty(false);
+        Vector2 mirroredSkill=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.555f,touch.Size.Y*.5f);
+        if(touch.Region(mirroredSkill)!=4)throw new Exception("Left-handed skill stick not mirrored");
+        touch.SetSkillEnabled(false);if(touch.Region(mirroredSkill)==4)throw new Exception("Disabled skill region still active");touch.SetSkillEnabled(true);touch.SetLefty(false);
         // Simultaneous touch movement and shot, then release independently.
-        Vector2 move=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.35f,touch.Size.Y*.5f);
+        Vector2 move=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.27f,touch.Size.Y*.5f);
         Vector2 fire=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.715f,touch.Size.Y*.5f);
         _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});_Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=true});
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch press failed");
         _Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=false});
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch release failed");
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=false});ClearInput();
+        // A full skill flick can occur between ticks, alongside movement, and a second finger cannot steal it.
+        Vector2 skillCenter=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.445f,touch.Size.Y*.5f);
+        Vector2 skillUp=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.445f,0);
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});
+        _Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});
+        _Input(new InputEventScreenTouch{Index=10,Position=skillCenter,Pressed=true});
+        _Input(new InputEventScreenDrag{Index=9,Position=skillUp});_Input(new InputEventScreenTouch{Index=9,Position=skillUp,Pressed=false});
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("mx").GetDouble()<=0||p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Touch skill start failed");
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()>-.9)throw new Exception("Touch skill flick lost");
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Touch skill release lost");
         _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=false});ClearInput();
         _Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.LeftX,AxisValue=.7f});
         _Input(new InputEventJoypadButton{Device=7,ButtonIndex=JoyButton.A,Pressed=true});
@@ -310,7 +325,7 @@ internal partial class InteractiveShootout : Control
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()>=-.9)throw new Exception("Skill-stick flick lost");
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Skill-stick release lost");GamepadDisconnected();ClearInput();
         // Exercise the actual original rink from the UI: skate the selected first shooter and release a shot.
-        int age=0;double? startX=null;bool moved=false,shot=false;
+        int age=0;double? startX=null;bool moved=false,shot=false,touchDeke=false;
         for(int i=0;i<1800 && (state["attempts"] as JsonArray)!.Count==0 && !failed;i++)
         {
             string controlled=Str(state["hud"]?["ctl"]);
@@ -322,6 +337,8 @@ internal partial class InteractiveShootout : Control
                 var player=skaters?.FirstOrDefault(x=>Str(x?["id"])==controlled);
                 double x=player?["pos"]?["x"]?.GetValue<double>()??50;
                 startX??=x;if(Math.Abs(x-startX.Value)>1)moved=true;
+                if(Str(player?["move"])=="side")touchDeke=true;
+                if(age==90){_Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});_Input(new InputEventScreenDrag{Index=9,Position=skillCenter+new Vector2(80,0)});_Input(new InputEventScreenTouch{Index=9,Position=skillCenter+new Vector2(80,0),Pressed=false});}
                 if(age==1)_Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
                 if(age==120)_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
                 if(age==145){_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});shot=true;}
@@ -329,7 +346,7 @@ internal partial class InteractiveShootout : Control
             _Process(1.0/60+.00000001);
         }
         var attempts=state["attempts"] as JsonArray;
-        if(failed||!moved||!shot||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
+        if(failed||!moved||!shot||!touchDeke||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
         if(replayButton.Disabled||replay.Frames.Count<2)throw new Exception("Live attempt replay missing");
         double at=state["tau"]!.GetValue<double>();string rinkBefore=game.Snapshot().ToJsonString(),displayBefore=state.ToJsonString();
         replayButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
@@ -363,40 +380,46 @@ internal partial class LiveShootoutRink : Control
     }
 }
 
-/// <summary>Three independent action touch regions and a fixed analog movement region.</summary>
+/// <summary>Independent movement, optional floating skill stick, and three action regions.</summary>
 internal partial class ShootoutTouch : Control
 {
-    private Vector2 stick;
-    private bool lefty;
+    private Vector2 stick, skill, skillOrigin;
+    private bool lefty, skillEnabled;
     internal void SetLefty(bool value){lefty=value;QueueRedraw();}
-    private readonly bool[] active = new bool[4];
+    internal void SetSkillEnabled(bool value){skillEnabled=value;QueueRedraw();}
+    private readonly bool[] active = new bool[5];
     private Rect2 Area(int region)
     {
         float w=Size.X,h=Size.Y;
-        float start=w*.43f, each=(w-start)/3;
-        var r=region==0?new Rect2(4,4,w*.43f-8,h-8):new Rect2(start+(region-1)*each+3,4,each-6,h-8);
+        float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=(w-start)/3;
+        var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(start+(region-1)*each+3,4,each-6,h-8);
         if(lefty)r.Position=new Vector2(w-r.End.X,r.Position.Y);
         return r;
     }
-    private Vector2 Local(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
-    internal int Region(Vector2 global){var p=Local(global);for(int i=0;i<4;i++)if(Area(i).HasPoint(p))return i;return -1;}
+    internal Vector2 LocalPoint(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
+    internal int Region(Vector2 global){var p=LocalPoint(global);for(int i=0;i<(skillEnabled?5:4);i++)if(Area(i).HasPoint(p))return i;return -1;}
     internal Vector2 Direction(Vector2 global)
     {
-        var r=Area(0);var v=Local(global)-(r.Position+r.Size/2);float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return (v/radius).LimitLength(1);
+        var r=Area(0);var v=LocalPoint(global)-(r.Position+r.Size/2);float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return (v/radius).LimitLength(1);
+    }
+    internal Vector2 SkillDirection(Vector2 global,Vector2 origin)
+    {
+        var r=Area(4);float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return ((LocalPoint(global)-origin)/radius).LimitLength(1);
     }
     internal void SetStick(Vector2 value){stick=value;active[0]=true;QueueRedraw();}
-    internal void SetActive(int region,bool value){active[region]=value;if(region==0&&!value)stick=Vector2.Zero;QueueRedraw();}
-    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;QueueRedraw();}
+    internal void SetSkill(Vector2 origin,Vector2 value){skillOrigin=origin;skill=value;active[4]=true;QueueRedraw();}
+    internal void SetActive(int region,bool value){active[region]=value;if(region==0&&!value)stick=Vector2.Zero;if(region==4&&!value)skill=Vector2.Zero;QueueRedraw();}
+    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;active[4]=false;skill=Vector2.Zero;QueueRedraw();}
     public override void _Draw()
     {
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
-        for(int i=0;i<4;i++)
+        for(int i=0;i<(skillEnabled?5:4);i++)
         {
             var r=Area(i);DrawRect(r,active[i]?Color.FromHtml("#264d68"):Color.FromHtml("#182639"));DrawRect(r,Color.FromHtml("#64869f"),false,1);
-            string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",_=>"ФИНТ"};
+            string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",_=>"КЛЮШКА"};
             DrawString(font,r.Position+new Vector2(6,18),text,HorizontalAlignment.Left,r.Size.X-12,11,Colors.White);
             if(i==2)DrawString(font,r.Position+new Vector2(6,36),"отпустить",HorizontalAlignment.Left,r.Size.X-12,10,Color.FromHtml("#b9ccda"));
-            if(i==0){Vector2 c=r.Position+r.Size/2;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+stick*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
+            if(i==0||i==4){Vector2 c=i==4&&active[4]?skillOrigin:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+v*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
         }
     }
 }

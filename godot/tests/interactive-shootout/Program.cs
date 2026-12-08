@@ -33,6 +33,15 @@ controls.SetGamepadSkill(0,-1);controls.ClearGamepad();using(var p=JsonDocument.
 controls.Clear();for(int i=0;i<1000;i++)controls.SetGamepadSkill(0,i%2==0?1:-1);
 for(int i=0;i<125;i++)controls.NextPad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=-1)throw new Exception("Skill input backlog did not settle");
 controls.Clear();
+// Touch begins at rest, preserves a fast swipe and release, and wins over a held pad.
+controls.SetGamepadSkill(0,1);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=1)throw new Exception("Gamepad skill setup failed");
+controls.SetTouchSkill(0,0,true);controls.SetTouchSkill(0,-1,true);controls.SetTouchSkill(0,0,false);
+foreach(double expected in new[]{0.0,-1.0,1.0})using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=expected)throw new Exception("Touch flick or priority lost");
+controls.SetTouchSkill(1,0,true);controls.ClearGamepad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=1)throw new Exception("Disconnect erased touch flick");
+controls.SetTouchSkill(0,0,false);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=0)throw new Exception("Touch release stuck");
+controls.SetTouchSkill(double.NaN,double.PositiveInfinity,true);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=0||p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Invalid touch vector accepted");
+controls.SetTouchSkill(4,3,true);using(var p=JsonDocument.Parse(controls.NextPad()))if(Math.Abs(p.RootElement.GetProperty("sx").GetDouble()-.8)>1e-9||Math.Abs(p.RootElement.GetProperty("sy").GetDouble()-.6)>1e-9)throw new Exception("Touch vector not clamped");
+controls.Clear();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=0||p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Clear left skill input active");
 
 // Only completed attempts become available; keep a bounded copy, never live/future frames.
 var recording = new InteractiveReplayBuffer();
