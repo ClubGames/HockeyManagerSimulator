@@ -721,7 +721,7 @@ public partial class LeagueScreen : Control
             if(!_careerBusy)throw new Exception("Lineup edit did not start");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             var afterLineup=_careers.Load(active.Id);if(afterLineup.State["teams"]![afterLineup.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![0]![0]!.GetValue<string>()!=chosen || _saveView?.CurrentPage!="lineup")throw new Exception("Lineup edit not saved");
             CloseSaveView(); OpenCareer(active.Id);if(_careers.Load(active.Id).Revision!=afterLineup.Revision)throw new Exception("Decisions did not reopen");CloseSaveView();
-            CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);CareerPeriodPlayback.BenchRevealSmoke(this);CareerPeriodPlayback.ManpowerSmoke(this);CareerPeriodPlayback.ShotRevealSmoke(this);CareerPeriodPlayback.GoalieRevealSmoke(this);CareerPeriodPlayback.EventLogSmoke(this);CareerMatchPanel.AdviceSmoke(this);CareerBreakStats.Smoke(this);
+            CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);CareerPeriodPlayback.BenchRevealSmoke(this);CareerPeriodPlayback.ManpowerSmoke(this);CareerPeriodPlayback.ShotRevealSmoke(this);CareerPeriodPlayback.GoalieRevealSmoke(this);CareerPeriodPlayback.EventLogSmoke(this);CareerRevealedLog.Smoke(this);CareerMatchPanel.AdviceSmoke(this);CareerBreakStats.Smoke(this);
             // Play an actual user game through the period controls; reopen between blocks.
             var matchSlot=_careers.Load(active.Id);string user=matchSlot.State["userTeamId"]!.GetValue<string>();
             int matchDay=Enumerable.Range(matchSlot.State["day"]!.GetValue<int>(),matchSlot.State["schedule"]!.AsArray().Count-matchSlot.State["day"]!.GetValue<int>()).First(i=>matchSlot.State["schedule"]![i]!.AsArray().Any(g=>g!["played"]!.GetValue<bool>()==false&&(g["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)));
@@ -800,6 +800,7 @@ public partial class LeagueScreen : Control
                         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel advicePanel||!await advicePanel.AdviceReady()||advicePanel.FindChild("IntermissionAdvice",true,false)==null)throw new Exception("Intermission advice unavailable");
                         if(advicePanel.FindChild("CareerBreakStats",true,false) is not CareerBreakStats breakStats||breakStats.FindChild("BreakStatsMatch",true,false) is not Godot.Button matchStats||breakStats.FindChild("BreakStatsPeriod",true,false) is not Godot.Button periodStats)throw new Exception("Intermission statistics unavailable");
                         matchStats.EmitSignal(Godot.Button.SignalName.Pressed);periodStats.EmitSignal(Godot.Button.SignalName.Pressed);
+                        if(advicePanel.FindChild("MatchLogToggle",true,false) is not Godot.Button matchLog)throw new Exception("Match history unavailable");matchLog.EmitSignal(Godot.Button.SignalName.Pressed);if(advicePanel.FindChild("MatchLogCount",true,false) is not Godot.Label logCount||logCount.Text.Contains("Событий: 0"))throw new Exception("Match history empty");matchLog.EmitSignal(Godot.Button.SignalName.Pressed);
                         var unchanged=_careers.Load(matchSlot.Id);if(unchanged.Revision!=revision||unchanged.State["godotSimulationRandom"]!.GetValue<uint>()!=rng)throw new Exception("Advice changed save or RNG");
                         if(block==1)
                         {
@@ -815,6 +816,7 @@ public partial class LeagueScreen : Control
                         {
                             long revision=matchSlot.Revision;uint rng=matchSlot.State["godotSimulationRandom"]!.GetValue<uint>();
                             if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel statsPanel||!await statsPanel.StatsReady()||statsPanel.FindChild("FinalMatchStats",true,false)==null||statsPanel.FindChild("CareerBreakStats",true,false)==null)throw new Exception("Final match statistics unavailable");
+                            if(statsPanel.FindChild("MatchLogToggle",true,false) is not Godot.Button finalLog)throw new Exception("Final match history unavailable");finalLog.EmitSignal(Godot.Button.SignalName.Pressed);if(statsPanel.FindChild("MatchLogCount",true,false) is not Godot.Label finalCount||finalCount.Text.Contains("Событий: 0"))throw new Exception("Final match history empty");
                             var unchanged=_careers.Load(matchSlot.Id);if(unchanged.Revision!=revision||unchanged.State["godotSimulationRandom"]!.GetValue<uint>()!=rng)throw new Exception("Final statistics changed save or RNG");
                         }
                     }

@@ -178,19 +178,24 @@ public partial class CareerMatchPanel : VBoxContainer
             try
             {
                 if(error!=null||result==null){status.Text="Советы недоступны: "+error;statsStatus.Text="Статистика недоступна: "+error;done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());statsHost.AddChild(new CareerBreakStats(doc.RootElement.GetProperty("breakStats"),state.GetProperty("players"),homeName,awayName));statsStatus.Text="Только раскрытые события; счёт периода показан отдельно от счёта матча.";ShowAdvice(host,status,doc.RootElement.GetProperty("advice"),B(doc.RootElement,"backupAvailable"),fore,style,shortBench,swap,allowPp,B(doc.RootElement,"ppAvailable"),doc.RootElement.TryGetProperty("ppOptions",out var ppOptions)?ppOptions:default,state.GetProperty("players"),stagePp);done.TrySetResult(true);
+                using var doc=JsonDocument.Parse(result.ToJsonString());statsHost.AddChild(new CareerBreakStats(doc.RootElement.GetProperty("breakStats"),state.GetProperty("players"),homeName,awayName));AddMatchHistory(statsHost,doc.RootElement.GetProperty("breakStats"));statsStatus.Text="Только раскрытые события; счёт периода показан отдельно от счёта матча.";ShowAdvice(host,status,doc.RootElement.GetProperty("advice"),B(doc.RootElement,"backupAvailable"),fore,style,shortBench,swap,allowPp,B(doc.RootElement,"ppAvailable"),doc.RootElement.TryGetProperty("ppOptions",out var ppOptions)?ppOptions:default,state.GetProperty("players"),stagePp);done.TrySetResult(true);
             }
             catch(Exception e){status.Text="Советы недоступны: "+e.Message;statsStatus.Text="Не удалось показать статистику: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
+    }
+    private static void AddMatchHistory(VBoxContainer host,JsonElement stats)
+    {
+        if(!stats.TryGetProperty("history",out var events)||events.ValueKind!=JsonValueKind.Array)return;
+        var log=new CareerRevealedLog(wholeMatch:true);host.AddChild(log);foreach(var e in events.EnumerateArray())log.Append(e);
     }
     private async Task<bool> PrepareStats(VBoxContainer host,Label status,string homeName,string awayName)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),live=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),v3=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),v4=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),v5=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),v6=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,live,v3,v4,v5,live6Source:v6,statsOnly:true));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
-            if(!GodotObject.IsInstanceValid(this)){done.TrySetResult(false);return;}
+            if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             try{if(error!=null||result==null){status.Text="Статистика недоступна: "+error;done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());host.AddChild(new CareerBreakStats(doc.RootElement.GetProperty("breakStats"),state.GetProperty("players"),homeName,awayName,onlyMatch:S(doc.RootElement,"kind")=="so"));status.Text="Только раскрытые события матча.";done.TrySetResult(true);}
+                using var doc=JsonDocument.Parse(result.ToJsonString());host.AddChild(new CareerBreakStats(doc.RootElement.GetProperty("breakStats"),state.GetProperty("players"),homeName,awayName,onlyMatch:S(doc.RootElement,"kind")=="so"));AddMatchHistory(host,doc.RootElement.GetProperty("breakStats"));status.Text="Только раскрытые события матча.";done.TrySetResult(true);}
             catch(Exception e){status.Text="Не удалось показать статистику: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }

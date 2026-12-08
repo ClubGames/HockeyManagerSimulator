@@ -3600,7 +3600,8 @@ var HockeyMatchTimeline = (() => {
         periodLive.score = [sim.score[0] - before[0], sim.score[1] - before[1]];
         const selectStats = (l) => ({ score: l.score, shots: l.shots, xg: l.xg, dangerShots: l.dangerShots, ppGoals: l.ppGoals, ppChances: l.ppChances, pim: l.pim, hits: l.hits, goalies: l.goalies });
         const notable = (list) => list.filter((e) => e.type === "goal" || e.type === "penalty").map((e) => ({ type: e.type, period: e.period, time: e.time, team: e.team, player: e.player, players: e.players, strength: e.strength, pim: e.pim, text: e.text, score: e.score }));
-        const breakStats = { period: selectStats(periodLive), match: selectStats(matchLive), periodEvents: notable(events), matchEvents: notable(sim.events) };
+        const history = sim.events.filter((e) => typeof e.text === "string" && e.text.length > 0).map((e) => ({ type: e.type, period: e.period, time: e.time, team: e.team, round: e.round, text: e.text, ...kind === "so" && e.period === sim.period ? { shootout: true } : {} }));
+        const breakStats = { period: selectStats(periodLive), match: selectStats(matchLive), periodEvents: notable(events), matchEvents: notable(sim.events), history };
         if (statsOnly) return JSON.stringify({ view, randomAfter, breakStats, kind });
         const advice = intermissionHints({ live: matchLive, userIdx: side, faceoffs: [0, 0], lineup: sim.team(side).lineup, P: state.players, tactics: sim.tactics[side], period: sim.period, goalieId: sim.goalies[side], shortBench: sim.shortBench[side] });
         const backup = sim.team(side).lineup.backupG;

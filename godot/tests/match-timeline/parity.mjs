@@ -40,7 +40,8 @@ try {
    const statKeys=['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'];
    const stats=l=>Object.fromEntries(statKeys.map(k=>[k,structuredClone(l[k])]));
    const notable=es=>JSON.parse(JSON.stringify(es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,players:e.players,strength:e.strength,pim:e.pim,text:e.text,score:e.score}))));
-   const breakStats={period:stats(periodLive),match:stats(original),periodEvents:notable(expected.events),matchEvents:notable(previousEvents)};
+   const history=JSON.parse(JSON.stringify(previousEvents.filter(e=>typeof e.text==='string'&&e.text.length>0).map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,round:e.round,text:e.text,...(expected.kind==='so'&&e.period===view.period?{shootout:true}:{})}))));
+   const breakStats={period:stats(periodLive),match:stats(original),periodEvents:notable(expected.events),matchEvents:notable(previousEvents),history};
    if(expected.kind==='so'){assert.equal(breakStats.periodEvents.length,0,'Shootout attempts must not become regulation goals');assert(breakStats.matchEvents.every(e=>e.type==='goal'||e.type==='penalty'));assert.deepEqual(breakStats.match.score,view.score);}
    const expectedStats={breakStats,kind:expected.kind},summary=JSON.parse(context.HockeyMatchTimeline.prepare(JSON.stringify(state),false,true));
    assert.deepEqual({breakStats:summary.breakStats,kind:summary.kind},expectedStats,'Final statistics differ from original fold');assert.deepEqual(summary.view,view);assert.equal(summary.randomAfter,result.randomState);

@@ -48,7 +48,8 @@ try{
    if(adviceOnly||statsAudit){const backup=sim.team(side).lineup.backupG,matchLive=foldEvents(sim.events,g.home),periodLive=foldEvents(lastEvents,g.home);periodLive.score=[sim.score[0]-beforeScore[0],sim.score[1]-beforeScore[1]];
     const stats=l=>Object.fromEntries(['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'].map(k=>[k,l[k]]));
     const notable=es=>es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,players:e.players,strength:e.strength,pim:e.pim,text:e.text,score:e.score}));
-    const breakStats={period:stats(periodLive),match:stats(matchLive),periodEvents:notable(lastEvents),matchEvents:notable(sim.events)};
+    const history=sim.events.filter(e=>typeof e.text==='string'&&e.text.length>0).map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,round:e.round,text:e.text,...(lastKind==='so'&&e.period===sim.period?{shootout:true}:{})}));
+    const breakStats={period:stats(periodLive),match:stats(matchLive),periodEvents:notable(lastEvents),matchEvents:notable(sim.events),history};
     if(statsAudit)return JSON.parse(JSON.stringify({breakStats,kind:lastKind}));
     return JSON.parse(JSON.stringify({advice:intermissionHints({live:matchLive,userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:s.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]}),backupAvailable:!!backup&&!!s.players[backup]&&!isUnavailable(s.players[backup],s.phase),breakStats}));}
    const copied=structuredClone(match);if(commit){__godotResetPressSeq();game.commitUserResult(g.id,sim.result());}
