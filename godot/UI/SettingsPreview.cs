@@ -57,7 +57,7 @@ public partial class SettingsPreview : Control
         var header = new HBoxContainer(); content.AddChild(header);
         header.AddChild(TextLabel("НАСТРОЙКИ", 20, Text));
         var closeX = StyledButton("×"); closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
-        var warning = TextLabel("ПРОТОТИП: работают скорости просмотра и повтора; остальные настройки пока не подключены", 12, Ice); content.AddChild(warning);
+        var warning = TextLabel("ПРОТОТИП: подключены скорости просмотра и повтора и сложность интерактивных буллитов; остальные настройки пока не влияют на игру", 12, Ice); content.AddChild(warning);
         _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
         _tabs = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddChild(_tabs);

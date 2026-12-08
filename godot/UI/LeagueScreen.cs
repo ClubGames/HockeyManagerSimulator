@@ -595,8 +595,8 @@ public partial class LeagueScreen : Control
     private async Task<bool> RunInteractive()
     {
         if(_quickBusy||_mine==null||_opponent==null||_kind!=ScreenKind.Shootout)return false;
-        var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);
-        var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters};
+        var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);int side=_away?1:0;
+        var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=side,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters};
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
@@ -605,7 +605,7 @@ public partial class LeagueScreen : Control
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
             if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить серию: "+error;done.TrySetResult(false);return;}
-            try{_interactive=new InteractiveShootout(kernel,metadata,initial,_away?1:0);_interactive.Closed+=CloseInteractive;_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
+            try{_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось открыть серию: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }

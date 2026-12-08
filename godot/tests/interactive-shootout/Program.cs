@@ -41,6 +41,7 @@ foreach (var item in root["cases"]!.AsArray())
 }
 watch.Stop();
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");
+if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Console.WriteLine($"::notice title=Interactive bridge timing::{steps} steps in {watch.Elapsed.TotalSeconds:F2}s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s); includes setup, JSON and comparisons; not Godot FPS or a device benchmark.");
 
 static void Compare(JsonNode? a, JsonNode? b, string path, double tolerance)
 {

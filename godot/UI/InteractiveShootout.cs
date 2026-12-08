@@ -215,6 +215,7 @@ internal partial class ShootoutTouch : Control
             var r=Area(i);DrawRect(r,active[i]?Color.FromHtml("#264d68"):Color.FromHtml("#182639"));DrawRect(r,Color.FromHtml("#64869f"),false,1);
             string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",_=>"ФИНТ"};
             DrawString(font,r.Position+new Vector2(6,18),text,HorizontalAlignment.Left,r.Size.X-12,11,Colors.White);
+            if(i==2)DrawString(font,r.Position+new Vector2(6,36),"отпустить",HorizontalAlignment.Left,r.Size.X-12,10,Color.FromHtml("#b9ccda"));
             if(i==0){Vector2 c=r.Position+r.Size/2;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+stick*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
         }
     }
