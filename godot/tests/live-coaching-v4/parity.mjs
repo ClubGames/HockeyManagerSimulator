@@ -67,6 +67,8 @@ try{
    assert.deepEqual(output,reference(base,steps,false,seed));
    let journal={version:4,gameId:id,seed,now,steps,view:output.match,randomAfter:output.randomState};
    let frame=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal})));assert.deepEqual(frame.benchLineup,L);
+   let visible=frame.benchBefore;for(let n=0;n<frame.events.length;n++){if(frame.events[n].sec>=50)break;if(frame.benchAfter[n])visible=frame.benchAfter[n];}assert.notDeepEqual(visible.lineup.F[i],L.F[i],'Future line swap leaked before its event');
+   for(let n=0;n<frame.events.length;n++){if(frame.events[n].sec>50)break;if(frame.benchAfter[n])visible=frame.benchAfter[n];}assert.deepEqual(visible.lineup,L,'Revealed line swap missing from bench');
    steps.push(simple());output=apply(liveVM,base,steps,false,seed);journal={...journal,steps,view:output.match,randomAfter:output.randomState};
    frame=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal})));assert.deepEqual(frame.benchLineup,L,'Line change did not persist');
    for(const bad of ['swap_11','swap_21','swap_15','swap_00','swap_abc'])assert.throws(()=>apply(liveVM,base,[{...simple(),interventions:[{elapsed:50,kind:bad}]}],false,seed));

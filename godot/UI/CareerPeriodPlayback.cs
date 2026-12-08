@@ -208,7 +208,10 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         var before=Create(9);parent.AddChild(before);Check(before,"Бета","Альфа",false,false,"balanced");
         var at=Create(10);parent.AddChild(at);Check(at,"Альфа","Альфа",true,true,"aggressive");
         playback.clock=1200;playback.Refresh();playback.Refresh();if(playback.coachButtons.Any(b=>!b.Disabled))throw new Exception("Finished period re-enabled coaching");
-        foreach(var p in new[]{playback,before,at}){parent.RemoveChild(p);p.QueueFree();}
+        using var overtime=JsonDocument.Parse("""{"kind":"ot","start":3600,"end":3900,"before":[0,0],"timeline":[],"events":[{"sec":3600,"type":"period_start"},{"sec":3610,"type":"goal","player":"a","team":"h","score":[1,0]}],"benchBefore":{"forecheck":"balanced","style":"balanced","timeoutUsed":false,"shortBench":false,"backupAvailable":false,"lineup":{"backupG":"b","F":[["a"],["b"]],"D":[["a"]]}},"benchAfter":[null,{"forecheck":"aggressive","style":"shoot","timeoutUsed":false,"shortBench":false,"backupAvailable":true,"lineup":{"backupG":"b","F":[["a"],["b"]],"D":[["a"]]}}]}""");
+        var ot=new CareerPeriodPlayback(overtime.RootElement.Clone(),"Хозяева","Гости","h","a",canCoach:true,advanced:true,canSwapLines:true,players:roster.RootElement.Clone());parent.AddChild(ot);
+        if(ot.goalieButton?.Disabled!=true)throw new Exception("Unavailable backup enabled");ot.clock=3610;ot.Refresh();ot.Refresh();if(ot.coachButtons.Any(b=>!b.Disabled))throw new Exception("Overtime goal re-enabled coaching");
+        foreach(var p in new[]{playback,before,at,ot}){parent.RemoveChild(p);p.QueueFree();}
     }
     internal static void ShootoutSmoke(Node parent)
     {
