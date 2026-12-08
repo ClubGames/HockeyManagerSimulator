@@ -21,7 +21,11 @@ internal partial class InteractiveShootout : Control
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
     private Label score = null!, status = null!, detail = null!;
-    private Button pause = null!;
+    private Button pause = null!, touchToggle = null!;
+    private Label charge = null!, attemptsLabel = null!;
+    private int gamepadDevice = -1;
+    private float padX, padY;
+    private double connectionCheck;
     private double accumulator;
     private bool paused, failed;
     internal event Action? Closed;
@@ -38,16 +42,32 @@ internal partial class InteractiveShootout : Control
         var back=Button("← Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
         score=Label("",16,Ice,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(score);
         pause=Button("Пауза");pause.Name="InteractivePause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
+        touchToggle=Button("Сенсор");touchToggle.Name="InteractiveTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
         status=Label("",12,Text);status.Name="InteractiveStatus";status.AutowrapMode=TextServer.AutowrapMode.Off;status.ClipText=true;body.AddChild(status);
-        detail=Label("WASD/стрелки · Shift рывок · Пробел зажать/отпустить · E финт · золото: ваш игрок",11,Muted);detail.AutowrapMode=TextServer.AutowrapMode.Off;detail.ClipText=true;body.AddChild(detail);
+        detail=Label("WASD/стрелки · Shift рывок · Пробел/J бросок · Q/L/E финт · геймпад: стик, A, X, LB · золото: ваш игрок",11,Muted);detail.AutowrapMode=TextServer.AutowrapMode.Off;detail.ClipText=true;body.AddChild(detail);
+        var indicators=new HBoxContainer();body.AddChild(indicators);
+        attemptsLabel=Label("",11,Muted);attemptsLabel.Name="InteractiveAttempts";attemptsLabel.ClipText=true;attemptsLabel.AutowrapMode=TextServer.AutowrapMode.Off;indicators.AddChild(attemptsLabel);
+        charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
+        var settings=PreviewSettingsStore.Open();
         touch=new ShootoutTouch{ Name="InteractiveTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };body.AddChild(touch);
+        touch.SetLefty(settings.Get("touchLefty")=="true");
+        SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost; UpdateState();
     }
     public override void _ExitTree() { GetWindow().FocusExited-=FocusLost; }
     private void FocusLost() { if(!paused && !Ended) TogglePause(); else ClearInput(); }
     private bool Ended => state["ended"]?.GetValue<bool>() == true;
-    private void ClearInput() { keys.Clear();fingers.Clear();input.Clear();touch.SetState(Vector2.Zero,false,false,false); }
+    private void ClearInput() { keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=0;touch.SetState(Vector2.Zero,false,false,false); }
+    private void SetTouchVisible(bool visible)
+    {
+        // Changing layout releases active contacts instead of leaving a stuck action.
+        ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";
+    }
+    private void GamepadDisconnected()
+    {
+        input.ClearGamepad();gamepadDevice=-1;padX=padY=0;
+    }
     private void TogglePause()
     {
         if(Ended||failed)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();
@@ -55,6 +75,8 @@ internal partial class InteractiveShootout : Control
     public override void _Process(double delta)
     {
         if(paused||failed||Ended)return;
+        connectionCheck+=Math.Max(0,delta);
+        if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))GamepadDisconnected();}
         // Avoid a spiral after stalls: simulation slows instead of skipping physics or input edges.
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);
         int count=0;
@@ -79,6 +101,10 @@ internal partial class InteractiveShootout : Control
         string player=Str(live?["shooter"]);
         string phase=Ended?"Серия завершена":paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(live["side"]?.GetValue<int>()==userSide?"ваш":"соперник")} · {PlayerName(player)}":"Подготовка попытки";
         status.Text=phase+last;
+        var mine=new List<string>();var theirs=new List<string>();
+        if(attempts!=null)foreach(var attempt in attempts){if(attempt==null)continue;int side=attempt["side"]?.GetValue<int>()??0;bool goal=attempt["goal"]?.GetValue<bool>()==true;(side==0?mine:theirs).Add(goal?"●":"○");}
+        attemptsLabel.Text=$"{home}: {string.Join(" ",mine)}     {away}: {string.Join(" ",theirs)}";
+        double power=state["hud"]?["power"]?.GetValue<double>()??0;charge.Text=power>.01?$"Замах {Math.Round(power*100):0}%":"";
         if(Ended){pause.Disabled=true;detail.Text="Серия завершена. Результат не сохраняется; выход вернёт к выбору команд.";ClearInput();}
     }
     private void UpdateDirection()
@@ -86,28 +112,45 @@ internal partial class InteractiveShootout : Control
         int x=(keys.Contains(Key.D)||keys.Contains(Key.Right)?1:0)-(keys.Contains(Key.A)||keys.Contains(Key.Left)?1:0);
         int y=(keys.Contains(Key.S)||keys.Contains(Key.Down)?1:0)-(keys.Contains(Key.W)||keys.Contains(Key.Up)?1:0);
         input.SetKeyboardDirection(x,y);
-        input.SetAction(0,keys.Contains(Key.Shift));input.SetAction(1,keys.Contains(Key.Space));input.SetAction(2,keys.Contains(Key.E));
+        input.SetAction(0,keys.Contains(Key.Shift));input.SetAction(1,keys.Contains(Key.Space)||keys.Contains(Key.J));input.SetAction(2,keys.Contains(Key.E)||keys.Contains(Key.Q)||keys.Contains(Key.L));
     }
     public override void _Input(InputEvent e)
     {
         if(e is InputEventKey key && !key.Echo)
         {
-            Key k=key.Keycode;
-            if(k==Key.Escape && key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
-            if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.E)
+            Key k=key.PhysicalKeycode!=Key.None ? key.PhysicalKeycode : key.Keycode;
+            if((k==Key.Escape||k==Key.P) && key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.E or Key.Q or Key.L)
             {
                 if(!paused&&!failed&&!Ended){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateDirection();}
                 GetViewport().SetInputAsHandled();return;
             }
         }
+        if(e is InputEventJoypadButton button)
+        {
+            if(button.ButtonIndex==JoyButton.Start && button.Pressed && (gamepadDevice<0||gamepadDevice==button.Device))
+            {TogglePause();GetViewport().SetInputAsHandled();return;}
+            int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:-1;
+            if(action<0||paused||failed||Ended)return;
+            if(gamepadDevice<0 && button.Pressed)gamepadDevice=button.Device;
+            if(gamepadDevice!=button.Device)return;
+            input.SetGamepadAction(action,button.Pressed);GetViewport().SetInputAsHandled();return;
+        }
         if(paused||failed||Ended)return;
-        if(e is InputEventScreenTouch screen)
+        if(e is InputEventJoypadMotion motion && motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY)
+        {
+            if(gamepadDevice<0 && Math.Abs(motion.AxisValue)>=.18)gamepadDevice=motion.Device;
+            if(gamepadDevice!=motion.Device)return;
+            if(motion.Axis==JoyAxis.LeftX)padX=motion.AxisValue;else padY=motion.AxisValue;
+            input.SetGamepadDirection(padX,padY);GetViewport().SetInputAsHandled();return;
+        }
+        if(e is InputEventScreenTouch screen && touch.Visible)
         {
             if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0)return;if(region==0&&fingers.ContainsValue(0))return;fingers[screen.Index]=region;UpdateFinger(screen.Index,screen.Position);}
             else {if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else input.SetAction(region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}
             GetViewport().SetInputAsHandled();
         }
-        else if(e is InputEventScreenDrag drag && fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
+        else if(e is InputEventScreenDrag drag && touch.Visible && fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
     }
     private void UpdateFinger(int index,Vector2 position)
     {
@@ -118,6 +161,7 @@ internal partial class InteractiveShootout : Control
     internal bool LayoutForCapture()
     {
         if(!paused)TogglePause();
+        SetTouchVisible(true);
         var bounds=GetViewport().GetVisibleRect();
         foreach(Control c in new Control[]{score,status,rink,touch,pause})
         {
@@ -135,6 +179,10 @@ internal partial class InteractiveShootout : Control
         using(var a=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!a.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Shot press lost");
         using(var b=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(b.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Shot release lost");
         ClearInput();
+        // The on-screen layout is optional on desktop; exercise it and both handednesses.
+        SetTouchVisible(true);touch.SetLefty(true);
+        if(touch.Region(touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.8f,touch.Size.Y*.5f))!=0)throw new Exception("Left-handed stick not mirrored");
+        touch.SetLefty(false);
         // Simultaneous touch movement and shot, then release independently.
         Vector2 move=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.35f,touch.Size.Y*.5f);
         Vector2 fire=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.715f,touch.Size.Y*.5f);
@@ -143,6 +191,12 @@ internal partial class InteractiveShootout : Control
         _Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=false});
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch release failed");
         _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=false});ClearInput();
+        _Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.LeftX,AxisValue=.7f});
+        _Input(new InputEventJoypadButton{Device=7,ButtonIndex=JoyButton.A,Pressed=true});
+        _Input(new InputEventJoypadButton{Device=7,ButtonIndex=JoyButton.A,Pressed=false});
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Gamepad press failed");
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Gamepad release failed");
+        GamepadDisconnected();using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("mx").GetDouble()!=0)throw new Exception("Gamepad disconnect stuck movement");ClearInput();
         // Exercise the actual original rink from the UI: skate the selected first shooter and release a shot.
         int age=0;double? startX=null;bool moved=false,shot=false;
         for(int i=0;i<1800 && (state["attempts"] as JsonArray)!.Count==0 && !failed;i++)
@@ -190,13 +244,16 @@ internal partial class LiveShootoutRink : Control
 internal partial class ShootoutTouch : Control
 {
     private Vector2 stick;
+    private bool lefty;
+    internal void SetLefty(bool value){lefty=value;QueueRedraw();}
     private readonly bool[] active = new bool[4];
     private Rect2 Area(int region)
     {
         float w=Size.X,h=Size.Y;
-        if(region==0)return new Rect2(4,4,w*.43f-8,h-8);
         float start=w*.43f, each=(w-start)/3;
-        return new Rect2(start+(region-1)*each+3,4,each-6,h-8);
+        var r=region==0?new Rect2(4,4,w*.43f-8,h-8):new Rect2(start+(region-1)*each+3,4,each-6,h-8);
+        if(lefty)r.Position=new Vector2(w-r.End.X,r.Position.Y);
+        return r;
     }
     private Vector2 Local(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
     internal int Region(Vector2 global){var p=Local(global);for(int i=0;i<4;i++)if(Area(i).HasPoint(p))return i;return -1;}

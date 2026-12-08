@@ -15,6 +15,16 @@ controls.SetAction(1,true); controls.SetAction(1,true,true); controls.SetAction(
 using (var p=JsonDocument.Parse(controls.NextPad())) if (!p.RootElement.GetProperty("shoot").GetBoolean() || p.RootElement.GetProperty("mx").GetDouble()!=-.5) throw new Exception("Combined touch input lost");
 controls.SetAction(1,false,true); using (var p=JsonDocument.Parse(controls.NextPad())) if (p.RootElement.GetProperty("shoot").GetBoolean()) throw new Exception("Touch release lost");
 controls.SetAction(2,true,true); controls.Clear(); using (var p=JsonDocument.Parse(controls.NextPad())) if (p.RootElement.GetProperty("deke").GetBoolean() || p.RootElement.GetProperty("mx").GetDouble()!=0) throw new Exception("Clear did not release input");
+controls.SetKeyboardDirection(-1,0);controls.SetGamepadDirection(.1,0);
+using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Gamepad dead zone failed");
+controls.SetGamepadDirection(.59,0);controls.SetGamepadAction(1,true);controls.SetGamepadAction(1,false);
+using (var p=JsonDocument.Parse(controls.NextPad())) if(!p.RootElement.GetProperty("shoot").GetBoolean() || Math.Abs(p.RootElement.GetProperty("mx").GetDouble()-.5)>1e-9)throw new Exception("Gamepad stick or press failed");
+using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Gamepad release failed");
+controls.SetGamepadAction(1,true);controls.SetAction(1,true);controls.ClearGamepad();
+using (var p=JsonDocument.Parse(controls.NextPad())) if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Gamepad disconnect released another input");
+controls.SetAction(1,false);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Keyboard release lost after disconnect");
+controls.SetGamepadDirection(double.NaN,1);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Non-finite stick accepted");
+controls.Clear();
 
 if (args.Length != 1) throw new ArgumentException("Fixture required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
