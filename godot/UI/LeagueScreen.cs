@@ -730,7 +730,7 @@ public partial class LeagueScreen : Control
             while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             for(int block=0;block<34;block++)
             {
-                matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]==null)throw new Exception("Match journal missing");
+                matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]==null)throw new Exception("Match journal missing");if(matchSlot.State["godotMatch"]!["version"]!.GetValue<int>()!=5)throw new Exception("New match did not select snapshot-safe journal");
                 CloseSaveView();OpenCareer(matchSlot.Id);
                 if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()==true)
                 {
@@ -759,6 +759,16 @@ public partial class LeagueScreen : Control
                         while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
                         matchSlot=_careers.Load(matchSlot.Id);interventions=matchSlot.State["godotMatch"]!["steps"]![0]!["interventions"] as JsonArray;
                         if(interventions?.Count!=3||interventions[2]!["kind"]!.GetValue<string>()!="swap_12")throw new Exception("Line swap not saved");
+                        string firstGoalie=matchSlot.State["godotMatch"]!["view"]!["goalie"]!.GetValue<string>(),reserveGoalie=matchSlot.State["godotMatch"]!["view"]!["backup"]!.GetValue<string>();
+                        savedCursor=matchSlot.State["godotMatch"]!["revealCursor"]!.GetValue<double>();CloseSaveView();OpenCareer(matchSlot.Id);
+                        if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel goaliePanel||!await goaliePanel.PeriodReady())throw new Exception("Goalie controls unavailable");
+                        if(_saveView.FindChild("PeriodCoachGoalie",true,false) is not Godot.Button changeGoalie||changeGoalie.Disabled)throw new Exception("Goalie substitution unavailable");changeGoalie.EmitSignal(Godot.Button.SignalName.Pressed);
+                        while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                        matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!["view"]!["goalie"]!.GetValue<string>()!=reserveGoalie||matchSlot.State["godotMatch"]!["view"]!["backup"]!.GetValue<string>()!=firstGoalie)throw new Exception("Goalie intervention not saved");
+                        savedCursor=matchSlot.State["godotMatch"]!["revealCursor"]!.GetValue<double>();CloseSaveView();OpenCareer(matchSlot.Id);
+                        if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel afterGoalie||!await afterGoalie.PeriodReady()||_saveView.FindChild("PeriodCoachSwap",true,false) is not Godot.Button swapAgain)throw new Exception("Replan after goalie swap unavailable");swapAgain.EmitSignal(Godot.Button.SignalName.Pressed);
+                        while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                        matchSlot=_careers.Load(matchSlot.Id);if(matchSlot.State["godotMatch"]!["view"]!["goalie"]!.GetValue<string>()!=reserveGoalie||matchSlot.State["godotMatch"]!["view"]!["backup"]!.GetValue<string>()!=firstGoalie)throw new Exception("Later intervention lost goalie swap");
                         savedCursor=matchSlot.State["godotMatch"]!["revealCursor"]!.GetValue<double>();CloseSaveView();OpenCareer(matchSlot.Id);
                         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel panel||!await panel.PeriodSmoke(savedCursor))throw new Exception("Period reconstruction UI failed");
                     }

@@ -49,6 +49,7 @@ public partial class CareerMatchPanel : VBoxContainer
             var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>skipConfirm.PopupCentered();skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
             double? cursor=journal.TryGetProperty("revealCursor",out var savedCursor)&&savedCursor.TryGetDouble(out double saved)&&double.IsFinite(saved)?saved:null;
             int matchVersion=journal.TryGetProperty("version",out var ver)&&ver.TryGetInt32(out int v)?v:0;bool canCoach=matchVersion is 2 or 3 or 4 or 5;bool timeoutUsed=false,pressActive=false,protectActive=false,shortBenchActive=false;string activeFore="balanced",activeStyle="balanced";
+            if(matchVersion is 2 or 3 or 4)box.AddChild(Label("Матч начат в прежней версии. Для совместимости пересчёт использует старый механизм, где состояние вратарей может восстанавливаться неточно.",11,Muted));
             if(journal.TryGetProperty("steps",out var steps)&&steps.ValueKind==JsonValueKind.Array)
             {
                 foreach(var step in steps.EnumerateArray())
