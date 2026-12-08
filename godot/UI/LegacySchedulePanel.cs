@@ -187,7 +187,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         }
         if(g.ShootoutReplays.ValueKind==JsonValueKind.Array&&g.ShootoutReplays.GetArrayLength()>0)
         {
-            var archive=PanelBox(box,"Сохранённые повторы буллитов");archive.AddChild(Label("Первые 30 попыток тренерского матча. Траектория условна и не показывает причину незабитого броска. Старые матчи могут не содержать повторов.",11,Muted));
+            var archive=PanelBox(box,"Сохранённые повторы буллитов");archive.AddChild(Label("До 30 попыток тренерского матча: при длинной серии первые 29 и последняя. Траектория условна и не показывает причину незабитого броска. Старые матчи могут не содержать повторов.",11,Muted));
             var host=new VBoxContainer{Name="ArchivedShootoutReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
             foreach(var item in g.ShootoutReplays.EnumerateArray().Take(30))
             {

@@ -101,8 +101,9 @@ foreach(var item in fixtures)
                 if(clips.Count!=Math.Min(rawAttempts.Length,CareerReplayArchive.MaxShootoutAttempts))throw new Exception("Incorrect shootout replay count");
                 using var players=System.Text.Json.JsonDocument.Parse(beforeReplay["players"]!.ToJsonString());
                 for(int i=0;i<clips.Count;i++){
-                    var entry=clips[i]!.AsObject();if(!JsonNode.DeepEquals(entry["event"],rawAttempts[i]))throw new Exception("Archived attempt changed");
-                    using var attempt=System.Text.Json.JsonDocument.Parse(rawAttempts[i]!.ToJsonString());var expectedClip=ShootoutReplay.Create(attempt.RootElement,players.RootElement,rawGame["home"]!.GetValue<string>(),rawGame["away"]!.GetValue<string>());
+                    int sourceIndex=i==CareerReplayArchive.MaxShootoutAttempts-1&&rawAttempts.Length>CareerReplayArchive.MaxShootoutAttempts?rawAttempts.Length-1:i;
+                    var entry=clips[i]!.AsObject();if(!JsonNode.DeepEquals(entry["event"],rawAttempts[sourceIndex]))throw new Exception("Archived attempt changed");
+                    using var attempt=System.Text.Json.JsonDocument.Parse(rawAttempts[sourceIndex]!.ToJsonString());var expectedClip=ShootoutReplay.Create(attempt.RootElement,players.RootElement,rawGame["home"]!.GetValue<string>(),rawGame["away"]!.GetValue<string>());
                     if(!JsonNode.DeepEquals(entry["clip"],expectedClip))throw new Exception("Archived attempt differs from reconstruction");
                 }
                 var loaded=repo.Load(complete.Id);var savedGame=loaded.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
@@ -179,7 +180,7 @@ foreach(var item in fixtures)
     var snapshot=new JsonObject{["schedule"]=new JsonArray(new JsonArray(new JsonObject{["id"]=42,["home"]="u",["away"]="v",["result"]=new JsonObject{["homeScore"]=2,["awayScore"]=1}}))};
     var beforeCopy=before.DeepClone();var rawCopy=raw.DeepClone();var unmodified=snapshot.DeepClone();string replay=File.ReadAllText("godot/assets/runtime/replay-kernel.js");
     CareerReplayArchive.Attach(before,raw,snapshot,42,replay);var target=snapshot["schedule"]![0]![0]!.AsObject();
-    if(target["godotShootoutReplays"] is not JsonArray clips||clips.Count!=CareerReplayArchive.MaxShootoutAttempts||clips[0]!["event"]!["player"]!.GetValue<string>()!="u1")throw new Exception("Shootout archive did not skip invalid data or respect cap");
+    if(target["godotShootoutReplays"] is not JsonArray clips||clips.Count!=CareerReplayArchive.MaxShootoutAttempts||clips[0]!["event"]!["player"]!.GetValue<string>()!="u1"||clips[^1]!["event"]!["round"]!.GetValue<int>()!=20||clips[^1]!["event"]!["player"]!.GetValue<string>()!="v1")throw new Exception("Shootout archive did not skip invalid data, respect cap or preserve final attempt");
     target.Remove("godotShootoutReplays");if(!JsonNode.DeepEquals(before,beforeCopy)||!JsonNode.DeepEquals(raw,rawCopy)||!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Archive changed simulation or inputs");
     CareerReplayArchive.Attach(before,raw,snapshot,42,"");if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Disabled archive unexpectedly changed match");
     var other=(JsonObject)before.DeepClone();other["userTeamId"]="other";CareerReplayArchive.Attach(other,raw,snapshot,42,replay);if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Non-user game received an archive");

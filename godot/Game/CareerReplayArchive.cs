@@ -37,16 +37,15 @@ public static class CareerReplayArchive
                 if(clips.Count>0)target["godotGoalReplays"]=clips;
             }
             catch(Exception){/* presentation is optional and must not discard the match */}
-            // Shootout reconstruction is independent of the JS goal-replay bundle. Only the first
-            // bounded set is stored; the original result and the RNG remain untouched.
+            // Shootout reconstruction is independent of the JS goal-replay bundle. For a very
+            // long series keep the first 29 and last valid attempt, preserving the decider.
             try
             {
                 using var players=JsonDocument.Parse(before["players"]?.ToJsonString()??"null");var clips=new JsonArray();string home=S(source["home"]),away=S(source["away"]);
                 foreach(var node in events)
                 {
-                    if(clips.Count>=MaxShootoutAttempts)break;
                     if(node is not JsonObject attempt||S(attempt["type"]) is not ("so_goal" or "so_miss"))continue;
-                    try{using var e=JsonDocument.Parse(attempt.ToJsonString());var clip=ShootoutReplay.Create(e.RootElement,players.RootElement,home,away);if(clip!=null)clips.Add(new JsonObject{["event"]=attempt.DeepClone(),["clip"]=clip});}catch(Exception){/* skip malformed attempt */}
+                    try{using var e=JsonDocument.Parse(attempt.ToJsonString());var clip=ShootoutReplay.Create(e.RootElement,players.RootElement,home,away);if(clip!=null){var entry=new JsonObject{["event"]=attempt.DeepClone(),["clip"]=clip};if(clips.Count<MaxShootoutAttempts)clips.Add(entry);else clips[MaxShootoutAttempts-1]=entry;}}catch(Exception){/* skip malformed attempt */}
                 }
                 if(clips.Count>0)target["godotShootoutReplays"]=clips;
             }
