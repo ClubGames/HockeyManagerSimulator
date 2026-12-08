@@ -399,6 +399,9 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Shootout);
                 if(_screen is not LeagueScreen shootout||!await shootout.ShootoutReplayForCapture())throw new Exception("Shootout replay capture fixture missing");
                 await Wait();if(!shootout.ScrollQuickReplayForCapture())throw new Exception("Shootout replay layout exceeds viewport");await Capture("shootout_replay_" + suffix);CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Shootout);
+                if(_screen is not LeagueScreen interactive||!await interactive.InteractiveForCapture())throw new Exception("Interactive shootout capture fixture missing");
+                await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive shootout layout exceeds viewport");await Capture("interactive_shootout_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen career) throw new Exception("Career missing");
                 await Capture("career_" + suffix);

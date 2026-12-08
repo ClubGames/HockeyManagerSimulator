@@ -36,7 +36,8 @@ public partial class LeagueScreen : Control
     private CareerSaveRepository _careers = null!;
     private CareerSimulationKernel? _careerKernel;
     private bool _careerBusy, _quickBusy;
-    private Button? _quickSimulate, _quickWatch;
+    private Button? _quickSimulate, _quickWatch, _interactiveStart;
+    private InteractiveShootout? _interactive;
     private QuickPlayback? _quickPlayback;
     private QuickSimulationResult? _quickResult;
     private Task<bool>? _quickTask;
@@ -489,7 +490,7 @@ public partial class LeagueScreen : Control
     private void BuildQuick(VBoxContainer content)
     {
         content.AddChild(Label(_kind == ScreenKind.Shootout
-            ? "Серия буллитов вне карьеры: автоматический расчёт, выбор исполнителей и схематический просмотр. Управление на льду ещё не перенесено."
+            ? "Серия буллитов вне карьеры: экспериментальное управление на 2D-льду или автоматический расчёт и схематический просмотр."
             : "Товарищеский матч вне карьеры: автоматический расчёт и схематический просмотр. Управление хоккеистом и интерактивный матч ещё не перенесены.", 13, Muted));
         if (_kind == ScreenKind.Friendly)
         {
@@ -512,8 +513,9 @@ public partial class LeagueScreen : Control
         _kits = new VBoxContainer { Name = "UniformPicker" }; content.AddChild(_kits);
         _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
-        var start = Button(_kind == ScreenKind.Shootout ? "На лёд — к буллитам" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
-        content.AddChild(Label("Управление игроком и интерактивный матч на льду пока не перенесены.", 12, Ice));
+        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов · 2D" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
+        if(_kind==ScreenKind.Shootout){_interactiveStart=start;start.Pressed+=()=>{if(!_quickBusy)_quickTask=RunInteractive();};}
+        content.AddChild(Label(_kind==ScreenKind.Shootout?"Эксперимент: физика оригинала, вид сверху, серия не сохраняется. Форма на рисунок и расчёт не влияет.":"Управление хоккеистом в товарищеском матче пока не перенесено.", 12, Ice));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
         _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
         _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
@@ -585,9 +587,31 @@ public partial class LeagueScreen : Control
         AddCard(cards, _spectator ? "Команда 1" : "Ваш клуб", _mine, !_opponentTab, _away ? "в гостях" : "дома", () => { _opponentTab = false; RefreshSelection(); RefreshGrid(); });
         AddCard(cards, _spectator ? "Команда 2" : "Соперник", _opponent, _opponentTab, _away ? "дома" : "в гостях", () => { _opponentTab = true; RefreshSelection(); RefreshGrid(); });
         RefreshKits(); RefreshShooters();
-        _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : "Клубы выбраны · доступна быстрая симуляция без управления";
+        _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : _kind==ScreenKind.Shootout ? "Клубы выбраны · можно играть или симулировать" : "Клубы выбраны · доступна быстрая симуляция без управления";
+        if(_interactiveStart!=null)_interactiveStart.Disabled=_quickBusy||_mine==null||_opponent==null;
         if(_quickSimulate!=null)_quickSimulate.Disabled=_quickBusy||_mine==null||_opponent==null;
         if(_quickWatch!=null)_quickWatch.Disabled=_quickBusy||_mine==null||_opponent==null;
+    }
+    private async Task<bool> RunInteractive()
+    {
+        if(_quickBusy||_mine==null||_opponent==null||_kind!=ScreenKind.Shootout)return false;
+        var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);
+        var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters};
+        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),text=request.ToJsonString();
+        uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
+        InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
+        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;}
+        var done=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
+            _quickBusy=false;RefreshSelection();
+            if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить серию: "+error;done.TrySetResult(false);return;}
+            try{_interactive=new InteractiveShootout(kernel,metadata,initial,_away?1:0);_interactive.Closed+=CloseInteractive;_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
+            catch(Exception e){_hint.Text="Не удалось открыть серию: "+e.Message;_scroll.Show();done.TrySetResult(false);}
+        }).CallDeferred();return await done.Task;
+    }
+    private void CloseInteractive()
+    {
+        if(_interactive==null)return;RemoveChild(_interactive);_interactive.QueueFree();_interactive=null;_scroll.Show();RefreshSelection();_interactiveStart?.GrabFocus();
     }
     private async Task<bool> RunQuick(bool watch)
     {
@@ -595,11 +619,11 @@ public partial class LeagueScreen : Control
         var shooters=new JsonArray();if(_kind==ScreenKind.Shootout)foreach(string id in _shooters)shooters.Add(id);
         var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["kind"]=_kind==ScreenKind.Shootout?"so":"match",["shooters"]=shooters};
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
-        _quickBusy=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;if(_quickWatch!=null)_quickWatch.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
+        _quickBusy=true;if(_interactiveStart!=null)_interactiveStart.Disabled=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;if(_quickWatch!=null)_quickWatch.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
         try{output=await Task.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
-            _quickBusy=false;if(_quickSimulate!=null)_quickSimulate.Disabled=_mine==null||_opponent==null;if(_quickWatch!=null)_quickWatch.Disabled=_mine==null||_opponent==null;
+            _quickBusy=false;if(_interactiveStart!=null)_interactiveStart.Disabled=_mine==null||_opponent==null;if(_quickSimulate!=null)_quickSimulate.Disabled=_mine==null||_opponent==null;if(_quickWatch!=null)_quickWatch.Disabled=_mine==null||_opponent==null;
             if(error!=null||output==null){_hint.Text="Не удалось рассчитать матч: "+error;done.TrySetResult(false);return;}
             try{using var doc=JsonDocument.Parse(output.ToJsonString());var data=doc.RootElement.Clone();_scroll.Hide();
                 if(watch){_quickPlayback=new QuickPlayback(data);_quickPlayback.Closed+=()=>CloseQuickPlayback();_quickPlayback.ResultRequested+=()=>{CloseQuickPlayback(false);ShowQuickResult(data);};AddChild(_quickPlayback);}else ShowQuickResult(data);done.TrySetResult(true);}
@@ -626,6 +650,12 @@ public partial class LeagueScreen : Control
         await _quickResult.ReplaySmoke(true,true);return true;
     }
     internal bool ScrollQuickReplayForCapture()=>_quickResult?.ScrollReplayForCapture()==true;
+    internal async Task<bool> InteractiveForCapture()
+    {
+        if(_kind!=ScreenKind.Shootout)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=31;RefreshSelection();
+        bool ok=await RunInteractive();_quickSmokeSeed=null;return ok&&_interactive!=null;
+    }
+    internal bool InteractiveLayoutForCapture()=>_interactive?.LayoutForCapture()==true;
     internal async Task QuickFlowSmoke()
     {
         if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");
@@ -644,6 +674,13 @@ public partial class LeagueScreen : Control
             _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_quickPlayback==null||_quickResult!=null)throw new Exception("Quick skip fixture did not start");
             await _quickPlayback.SkipSmoke();if(_quickPlayback!=null||_quickResult==null)throw new Exception("Quick skip did not open result");CloseQuickResult();
+        }
+        if(_kind==ScreenKind.Shootout){
+            _away=false;RefreshSelection();
+            if(_interactiveStart==null||_interactiveStart.Disabled)throw new Exception("Interactive shootout unavailable");
+            _quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
+            if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive shootout failed: "+_hint.Text);
+            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0]);if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
         }
         _away=oldAway;RefreshSelection();
     }
@@ -713,7 +750,7 @@ public partial class LeagueScreen : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
-        if ((_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible))) return;
+        if (_interactive != null || (_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible))) return;
         Closed?.Invoke(); GetViewport().SetInputAsHandled();
     }
     /// <summary>Headless UI-to-engine-to-disk smoke on a real built-in match day.</summary>

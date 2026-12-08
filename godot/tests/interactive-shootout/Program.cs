@@ -5,6 +5,17 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using HockeyManagerSimulator.Game;
 
+// Input edges are never lost when a complete tap arrives between simulation steps.
+var controls = new InteractiveInput();
+controls.SetKeyboardDirection(1, 1);
+controls.SetAction(1,true); controls.SetAction(1,false);
+using (var p=JsonDocument.Parse(controls.NextPad())) { if (!p.RootElement.GetProperty("shoot").GetBoolean() || Math.Abs(p.RootElement.GetProperty("mx").GetDouble()-Math.Sqrt(.5))>1e-12) throw new Exception("Shot press or diagonal movement lost"); }
+using (var p=JsonDocument.Parse(controls.NextPad())) if (p.RootElement.GetProperty("shoot").GetBoolean()) throw new Exception("Shot release lost");
+controls.SetAction(1,true); controls.SetAction(1,true,true); controls.SetAction(1,false); controls.SetTouchDirection(-.5,0,true);
+using (var p=JsonDocument.Parse(controls.NextPad())) if (!p.RootElement.GetProperty("shoot").GetBoolean() || p.RootElement.GetProperty("mx").GetDouble()!=-.5) throw new Exception("Combined touch input lost");
+controls.SetAction(1,false,true); using (var p=JsonDocument.Parse(controls.NextPad())) if (p.RootElement.GetProperty("shoot").GetBoolean()) throw new Exception("Touch release lost");
+controls.SetAction(2,true,true); controls.Clear(); using (var p=JsonDocument.Parse(controls.NextPad())) if (p.RootElement.GetProperty("deke").GetBoolean() || p.RootElement.GetProperty("mx").GetDouble()!=0) throw new Exception("Clear did not release input");
+
 if (args.Length != 1) throw new ArgumentException("Fixture required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js"), roster = root["roster"]!.ToJsonString();

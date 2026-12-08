@@ -29,7 +29,7 @@ internal partial class QuickSimulationResult : Control
         bool so=result.TryGetProperty("so",out var soValue)&&soValue.ValueKind==JsonValueKind.True,ot=result.TryGetProperty("ot",out var otValue)&&otValue.ValueKind==JsonValueKind.True;string kind=TextOf(data,"kind");
         body.AddChild(Label(kind=="so"?"СИМУЛЯЦИЯ СЕРИИ БУЛЛИТОВ":"СИМУЛЯЦИЯ ТОВАРИЩЕСКОГО МАТЧА",20,Ice,true));
         var score=Label($"{home}  {Number(result,"homeScore")} : {Number(result,"awayScore")}  {away}"+(so?" · Б":ot?" · ОТ":""),22,Text,true);score.Name="QuickResultScore";body.AddChild(score);
-        body.AddChild(Label("Результат рассчитан сразу по движку оригинала и никуда не сохранён. Управление игроком пока не перенесено; доступный просмотр — схематическая реконструкция событий. Выбор формы на расчёт не влияет.",12,Muted));
+        body.AddChild(Label("Результат рассчитан сразу по движку оригинала и никуда не сохранён. В этой симуляции управление недоступно; просмотр — схематическая реконструкция событий. Выбор формы на расчёт не влияет.",12,Muted));
         if(so&&result.TryGetProperty("events",out var shootoutEvents)&&shootoutEvents.ValueKind==JsonValueKind.Array)
         {
             var attempts=shootoutEvents.EnumerateArray().Where(e=>TextOf(e,"type") is "so_goal" or "so_miss").ToArray();

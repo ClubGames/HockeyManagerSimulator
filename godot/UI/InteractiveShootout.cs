@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json.Nodes;
+using Godot;
+using HockeyManagerSimulator.Game;
+using static HockeyManagerSimulator.UI.PreviewUi;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>Unsaved experimental top-down presentation of the original PlayRink shootout.</summary>
+internal partial class InteractiveShootout : Control
+{
+    private readonly InteractiveShootoutKernel game;
+    private readonly JsonObject metadata;
+    private readonly int userSide;
+    private JsonObject state;
+    private readonly InteractiveInput input = new();
+    private readonly HashSet<Key> keys = new();
+    private readonly Dictionary<int, int> fingers = new();
+    private LiveShootoutRink rink = null!;
+    private ShootoutTouch touch = null!;
+    private Label score = null!, status = null!, detail = null!;
+    private Button pause = null!;
+    private double accumulator;
+    private bool paused, failed;
+    internal event Action? Closed;
+    internal InteractiveShootout(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, int userSide)
+    { this.game=game; this.metadata=metadata; this.state=state; this.userSide=userSide; Name="InteractiveShootout"; }
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach(string s in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(s,8);
+        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
+        var row=new HBoxContainer();body.AddChild(row);
+        var back=Button("← Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        score=Label("",16,Ice,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(score);
+        pause=Button("Пауза");pause.Name="InteractivePause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
+        status=Label("",12,Text);status.Name="InteractiveStatus";status.AutowrapMode=TextServer.AutowrapMode.Off;status.ClipText=true;body.AddChild(status);
+        detail=Label("WASD/стрелки · Shift рывок · Пробел зажать/отпустить · E финт · золото: ваш игрок",11,Muted);detail.AutowrapMode=TextServer.AutowrapMode.Off;detail.ClipText=true;body.AddChild(detail);
+        rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
+        touch=new ShootoutTouch{ Name="InteractiveTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };body.AddChild(touch);
+        GetWindow().FocusExited+=FocusLost; UpdateState();
+    }
+    public override void _ExitTree() { GetWindow().FocusExited-=FocusLost; }
+    private void FocusLost() { if(!paused && !Ended) TogglePause(); else ClearInput(); }
+    private bool Ended => state["ended"]?.GetValue<bool>() == true;
+    private void ClearInput() { keys.Clear();fingers.Clear();input.Clear();touch.SetState(Vector2.Zero,false,false,false); }
+    private void TogglePause()
+    {
+        if(Ended||failed)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();
+    }
+    public override void _Process(double delta)
+    {
+        if(paused||failed||Ended)return;
+        // Avoid a spiral after stalls: simulation slows instead of skipping physics or input edges.
+        accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);
+        int count=0;
+        try {
+            while(accumulator>=1.0/60 && count++<4 && !Ended){accumulator-=1.0/60;state=game.Tick(input.NextPad());}
+            if(count>0 || Ended)UpdateState();
+        } catch(Exception e) { failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message; }
+    }
+    private static string Str(JsonNode? n,string fallback="") => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : fallback;
+    private string PlayerName(string id) => Str(metadata["players"]?[id]?["name"],id);
+    private void UpdateState()
+    {
+        rink.SetFrame(state["frame"] as JsonObject);
+        string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
+        var tally=state["shootout"]?["so"] as JsonArray;
+        int h=tally?[0]?.GetValue<int>()??0,a=tally?[1]?.GetValue<int>()??0;
+        score.Text=$"{home}  {h} : {a}  {away}";
+        var attempts=state["attempts"] as JsonArray;
+        string last="";
+        if(attempts is { Count: > 0 }) {var x=attempts[^1]!;last=$" · {PlayerName(Str(x["shooter"]))}: {(x["goal"]?.GetValue<bool>()==true?"гол":"не забит")}";}
+        var live=state["shootout"]?["live"];
+        string player=Str(live?["shooter"]);
+        string phase=Ended?"Серия завершена":paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(live["side"]?.GetValue<int>()==userSide?"ваш":"соперник")} · {PlayerName(player)}":"Подготовка попытки";
+        status.Text=phase+last;
+        if(Ended){pause.Disabled=true;detail.Text="Серия завершена. Результат не сохраняется; выход вернёт к выбору команд.";ClearInput();}
+    }
+    private void UpdateDirection()
+    {
+        int x=(keys.Contains(Key.D)||keys.Contains(Key.Right)?1:0)-(keys.Contains(Key.A)||keys.Contains(Key.Left)?1:0);
+        int y=(keys.Contains(Key.S)||keys.Contains(Key.Down)?1:0)-(keys.Contains(Key.W)||keys.Contains(Key.Up)?1:0);
+        input.SetKeyboardDirection(x,y);
+        input.SetAction(0,keys.Contains(Key.Shift));input.SetAction(1,keys.Contains(Key.Space));input.SetAction(2,keys.Contains(Key.E));
+    }
+    public override void _Input(InputEvent e)
+    {
+        if(e is InputEventKey key && !key.Echo)
+        {
+            Key k=key.Keycode;
+            if(k==Key.Escape && key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.E)
+            {
+                if(!paused&&!failed&&!Ended){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateDirection();}
+                GetViewport().SetInputAsHandled();return;
+            }
+        }
+        if(paused||failed||Ended)return;
+        if(e is InputEventScreenTouch screen)
+        {
+            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0)return;if(region==0&&fingers.ContainsValue(0))return;fingers[screen.Index]=region;UpdateFinger(screen.Index,screen.Position);}
+            else {if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else input.SetAction(region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}
+            GetViewport().SetInputAsHandled();
+        }
+        else if(e is InputEventScreenDrag drag && fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
+    }
+    private void UpdateFinger(int index,Vector2 position)
+    {
+        int region=fingers[index];
+        if(region==0){var vector=touch.Direction(position);input.SetTouchDirection(vector.X,vector.Y,true);touch.SetStick(vector);}
+        else {input.SetAction(region-1,true,true);touch.SetActive(region,true);}
+    }
+    internal bool LayoutForCapture()
+    {
+        if(!paused)TogglePause();
+        var bounds=GetViewport().GetVisibleRect();
+        foreach(Control c in new Control[]{score,status,rink,touch,pause})
+        {
+            var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)return false;
+        }
+        return true;
+    }
+    internal void Smoke(string expectedShooter)
+    {
+        if(FindChild("InteractiveRink",true,false) is not LiveShootoutRink || pause.Disabled)throw new Exception("Interactive rink missing");
+        double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Button.SignalName.Pressed);_Process(.1);
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Pause advanced the series");pause.EmitSignal(Button.SignalName.Pressed);
+        // A press and release between two physics ticks must not disappear.
+        _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});
+        using(var a=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!a.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Shot press lost");
+        using(var b=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(b.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Shot release lost");
+        ClearInput();
+        // Simultaneous touch movement and shot, then release independently.
+        Vector2 move=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.35f,touch.Size.Y*.5f);
+        Vector2 fire=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.715f,touch.Size.Y*.5f);
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});_Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=true});
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch press failed");
+        _Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=false});
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch release failed");
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=false});ClearInput();
+        // Exercise the actual original rink from the UI: skate the selected first shooter and release a shot.
+        int age=0;double? startX=null;bool moved=false,shot=false;
+        for(int i=0;i<1800 && (state["attempts"] as JsonArray)!.Count==0 && !failed;i++)
+        {
+            string controlled=Str(state["hud"]?["ctl"]);
+            if(controlled.Length>0)
+            {
+                if(controlled!=expectedShooter)throw new Exception("Wrong controlled shooter: "+controlled);
+                age++;
+                var skaters=state["frame"]?["skaters"] as JsonArray;
+                var player=skaters?.FirstOrDefault(x=>Str(x?["id"])==controlled);
+                double x=player?["pos"]?["x"]?.GetValue<double>()??50;
+                startX??=x;if(Math.Abs(x-startX.Value)>1)moved=true;
+                if(age==1)_Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
+                if(age==120)_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
+                if(age==145){_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});shot=true;}
+            }
+            _Process(1.0/60+.00000001);
+        }
+        var attempts=state["attempts"] as JsonArray;
+        if(failed||!moved||!shot||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
+        if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Button.SignalName.Pressed);
+    }
+
+}
+
+internal partial class LiveShootoutRink : Control
+{
+    private JsonObject? frame;
+    internal void SetFrame(JsonObject? value){frame=value;QueueRedraw();}
+    public override void _Draw()
+    {
+        float w=Math.Min(Size.X,Size.Y*2),h=w/2;if(w<1)return;var r=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);float scale=w/200;
+        Vector2 P(double x,double y)=>r.Position+new Vector2((float)(x/100*w),(float)(y/100*h));
+        DrawRect(r,Color.FromHtml("#dceef4"));DrawRect(r,Color.FromHtml("#436280"),false,Math.Max(1,scale));
+        foreach(var (x,col) in new[]{(6.67,"#b64955"),(37.85,"#357fb1"),(50.0,"#b64955"),(62.15,"#357fb1"),(93.33,"#b64955")})DrawLine(P(x,0),P(x,100),Color.FromHtml(col),Math.Max(1,scale));
+        foreach(var (x,y) in new[]{(16.67,26.7),(16.67,73.3),(83.33,26.7),(83.33,73.3),(50.0,50.0)})DrawArc(P(x,y),15*scale,0,Mathf.Tau,36,new Color(.5f,.35f,.4f,.65f),Math.Max(1,scale));
+        foreach(int x in new[]{7,93})DrawArc(P(x,50),6*scale,0,Mathf.Tau,24,Color.FromHtml("#357fb1"),Math.Max(1,scale));
+        if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters){if(s?["pos"] is not JsonObject p)continue;double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true;int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);DrawCircle(center,radius,side==0?Color.FromHtml("#1269ab"):Color.FromHtml("#cb3144"));if(goalie||ctrl)DrawArc(center,radius+2,0,Mathf.Tau,24,ctrl?Colors.Gold:Colors.White,2);}
+        if(frame?["puck"] is JsonObject puck)DrawCircle(P(puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50),Math.Max(2,1.7f*scale),Color.FromHtml("#101820"));
+    }
+}
+
+/// <summary>Three independent action touch regions and a fixed analog movement region.</summary>
+internal partial class ShootoutTouch : Control
+{
+    private Vector2 stick;
+    private readonly bool[] active = new bool[4];
+    private Rect2 Area(int region)
+    {
+        float w=Size.X,h=Size.Y;
+        if(region==0)return new Rect2(4,4,w*.43f-8,h-8);
+        float start=w*.43f, each=(w-start)/3;
+        return new Rect2(start+(region-1)*each+3,4,each-6,h-8);
+    }
+    private Vector2 Local(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
+    internal int Region(Vector2 global){var p=Local(global);for(int i=0;i<4;i++)if(Area(i).HasPoint(p))return i;return -1;}
+    internal Vector2 Direction(Vector2 global)
+    {
+        var r=Area(0);var v=Local(global)-(r.Position+r.Size/2);float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return (v/radius).LimitLength(1);
+    }
+    internal void SetStick(Vector2 value){stick=value;active[0]=true;QueueRedraw();}
+    internal void SetActive(int region,bool value){active[region]=value;if(region==0&&!value)stick=Vector2.Zero;QueueRedraw();}
+    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;QueueRedraw();}
+    public override void _Draw()
+    {
+        var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
+        for(int i=0;i<4;i++)
+        {
+            var r=Area(i);DrawRect(r,active[i]?Color.FromHtml("#264d68"):Color.FromHtml("#182639"));DrawRect(r,Color.FromHtml("#64869f"),false,1);
+            string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",_=>"ФИНТ"};
+            DrawString(font,r.Position+new Vector2(6,18),text,HorizontalAlignment.Left,r.Size.X-12,11,Colors.White);
+            if(i==0){Vector2 c=r.Position+r.Size/2;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+stick*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
+        }
+    }
+}
