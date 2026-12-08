@@ -13,18 +13,18 @@ public sealed class InteractiveInput
     // without dropping a short tap from a different device.
     private sealed class Buttons
     {
-        private readonly bool[] held = new bool[3];
-        private readonly Queue<(bool Sprint, bool Shoot, bool Deke)> edges = new();
-        private (bool Sprint, bool Shoot, bool Deke) Current => (held[0],held[1],held[2]);
+        private readonly bool[] held = new bool[6];
+        private readonly Queue<(bool Sprint, bool Shoot, bool Deke, bool Pass, bool Swap, bool Faceoff)> edges = new();
+        private (bool Sprint, bool Shoot, bool Deke, bool Pass, bool Swap, bool Faceoff) Current => (held[0],held[1],held[2],held[3],held[4],held[5]);
         public void Set(int action, bool down)
         {
             if (action < 0 || action >= held.Length) throw new ArgumentOutOfRangeException(nameof(action));
             if (held[action] == down) return;
             held[action] = down;
-            if (edges.Count >= 120) { edges.Clear(); edges.Enqueue((false,false,false)); }
+            if (edges.Count >= 120) { edges.Clear(); edges.Enqueue((false,false,false,false,false,false)); }
             edges.Enqueue(Current);
         }
-        public (bool Sprint, bool Shoot, bool Deke) Next() => edges.Count > 0 ? edges.Dequeue() : Current;
+        public (bool Sprint, bool Shoot, bool Deke, bool Pass, bool Swap, bool Faceoff) Next() => edges.Count > 0 ? edges.Dequeue() : Current;
         public void Clear() { Array.Clear(held); edges.Clear(); }
     }
     private readonly SkillStick gamepadSkill = new(), touchSkill = new();
@@ -86,12 +86,13 @@ public sealed class InteractiveInput
     {
         var k = keyboard.Next(); var t = touch.Next(); var g = gamepad.Next();
         bool sprint = k.Sprint || t.Sprint || g.Sprint, shoot = k.Shoot || t.Shoot || g.Shoot, deke = k.Deke || t.Deke || g.Deke;
+        bool pass = k.Pass || t.Pass || g.Pass, swap = k.Swap || t.Swap || g.Swap, faceoff = k.Faceoff || t.Faceoff || g.Faceoff;
         bool stick = gx != 0 || gy != 0;
         double x = touchMoving ? tx : stick ? gx : kx, y = touchMoving ? ty : stick ? gy : ky, length = Math.Sqrt(x*x + y*y);
         if (length > 1) { x /= length; y /= length; }
         var gameSkill = gamepadSkill.Next(); var fingerSkill = touchSkill.Next();
         var (sx,sy,_) = fingerSkill.Active ? fingerSkill : gameSkill;
-        return JsonSerializer.Serialize(new { mx = x, my = y, sx, sy, sprint, shoot, deke });
+        return JsonSerializer.Serialize(new { mx = x, my = y, sx, sy, sprint, shoot, deke, pass, swap, faceoff });
     }
     public void Clear()
     {

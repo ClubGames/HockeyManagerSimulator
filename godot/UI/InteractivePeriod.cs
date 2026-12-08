@@ -1,0 +1,172 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Godot;
+using HockeyManagerSimulator.Game;
+using static HockeyManagerSimulator.UI.PreviewUi;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>One isolated regulation period, not a career or a complete match.</summary>
+internal partial class InteractivePeriod : Control
+{
+    private readonly InteractiveShootoutKernel game;
+    private readonly JsonObject metadata;
+    private JsonObject state;
+    private readonly InteractiveInput input = new();
+    private readonly HashSet<Key> keys = new();
+    private readonly Dictionary<int,int> fingers = new();
+    private LiveShootoutRink rink = null!;
+    private ShootoutTouch touch = null!;
+    private Button pause = null!, touchToggle = null!;
+    private Label score = null!, status = null!, detail = null!, totals = null!;
+    private AcceptDialog help = null!;
+    private ConfirmationDialog exit = null!;
+    private bool paused, failed;
+    private double accumulator, connectionCheck;
+    private int gamepadDevice = -1;
+    private float padX, padY, skillX, skillY;
+    private Vector2 skillOrigin;
+    private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · ? справка";
+    internal event Action? Closed;
+    internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state)
+    { this.game=game;this.metadata=metadata;this.state=state;Name="InteractivePeriod"; }
+    private bool Ended => state["ended"]?.GetValue<bool>()==true;
+    private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
+    private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach(string key in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(key,8);
+        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
+        var row=new HBoxContainer();body.AddChild(row);
+        var back=Button("← Выход");back.Name="PeriodBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
+        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(score);
+        pause=Button("Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
+        touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
+        var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
+        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};AddChild(help);
+        helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title="Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены период останется на паузе."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
+        status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
+        detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
+        totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(totals);
+        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);
+        touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
+        var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");
+        SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
+        GetWindow().FocusExited+=FocusLost;UpdateState();
+    }
+    public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
+    private void ClearInput(){keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false);}
+    private void FocusLost(){if(!paused&&!Ended&&!failed)TogglePause();else ClearInput();}
+    private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";}
+    private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
+    private void TogglePause(){if(Ended||failed)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();}
+    private void RequestExit(){if(Ended||failed){Closed?.Invoke();return;}if(!paused)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
+    public override void _Process(double delta)
+    {
+        if(paused||failed||Ended)return;
+        connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
+        accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
+        try{while(accumulator>=1.0/60&&count++<4&&!Ended){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
+        catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private void UpdateState()
+    {
+        rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+        var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
+        int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
+        score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г · {remaining/60:00}:{remaining%60:00}";
+        var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
+        string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
+        status.Text=Ended?"Период завершён · результат не сохраняется":paused?"Пауза":$"{action}{(id.Length>0?" · "+Player(id):"")}";
+        string caption=Str(state["frame"]?["caption"]);detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:Hint;
+        var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
+        totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();}
+    }
+    private void UpdateKeyboard()
+    {
+        int x=(keys.Contains(Key.D)||keys.Contains(Key.Right)?1:0)-(keys.Contains(Key.A)||keys.Contains(Key.Left)?1:0);
+        int y=(keys.Contains(Key.S)||keys.Contains(Key.Down)?1:0)-(keys.Contains(Key.W)||keys.Contains(Key.Up)?1:0);
+        input.SetKeyboardDirection(x,y);input.SetAction(0,keys.Contains(Key.Shift));input.SetAction(1,keys.Contains(Key.Space)||keys.Contains(Key.J));
+        input.SetAction(2,keys.Contains(Key.Q)||keys.Contains(Key.E)||keys.Contains(Key.L));input.SetAction(3,keys.Contains(Key.K));input.SetAction(4,keys.Contains(Key.Tab));input.SetAction(5,keys.Contains(Key.F));
+    }
+    public override void _Input(InputEvent e)
+    {
+        if(help.Visible||exit.Visible)return;
+        if(e is InputEventKey key&&!key.Echo)
+        {
+            Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
+            if((k==Key.Escape||k==Key.P)&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.Q or Key.E or Key.L or Key.K or Key.Tab or Key.F)
+            {if(!paused&&!failed&&!Ended){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
+        }
+        if(e is InputEventJoypadButton button)
+        {
+            if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
+            int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:button.ButtonIndex==JoyButton.B?3:button.ButtonIndex==JoyButton.Y?4:button.ButtonIndex==JoyButton.RightShoulder?5:-1;
+            if(action<0||paused||failed||Ended)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
+            input.SetGamepadAction(action,button.Pressed);GetViewport().SetInputAsHandled();return;
+        }
+        if(paused||failed||Ended)return;
+        if(e is InputEventJoypadMotion motion&&motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY or JoyAxis.RightX or JoyAxis.RightY)
+        {
+            if(gamepadDevice<0&&Math.Abs(motion.AxisValue)>=.18)gamepadDevice=motion.Device;if(gamepadDevice!=motion.Device)return;
+            if(motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY){if(motion.Axis==JoyAxis.LeftX)padX=motion.AxisValue;else padY=motion.AxisValue;input.SetGamepadDirection(padX,padY);}
+            else{if(motion.Axis==JoyAxis.RightX)skillX=motion.AxisValue;else skillY=motion.AxisValue;input.SetGamepadSkill(skillX,skillY);}GetViewport().SetInputAsHandled();return;
+        }
+        if(e is InputEventScreenTouch screen&&touch.Visible)
+        {
+            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index)||((region==0||region==4)&&fingers.ContainsValue(region)))return;fingers[screen.Index]=region;if(region==4)skillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
+            else{if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else if(region==4)input.SetTouchSkill(0,0,false);else input.SetAction(region==5?3:region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}GetViewport().SetInputAsHandled();
+        }
+        else if(e is InputEventScreenDrag drag&&touch.Visible&&fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
+    }
+    private void UpdateFinger(int index,Vector2 point)
+    {
+        int region=fingers[index];
+        if(region==0){var v=touch.Direction(point);input.SetTouchDirection(v.X,v.Y,true);touch.SetStick(v);}
+        else if(region==4){var v=touch.SkillDirection(point,skillOrigin);input.SetTouchSkill(v.X,v.Y,true);touch.SetSkill(skillOrigin,v);}
+        else{input.SetAction(region==5?3:region-1,true,true);touch.SetActive(region,true);}
+    }
+    internal void PrepareForSmoke(){touch.SetSkillEnabled(true);SetTouchVisible(true);}
+    internal bool LayoutForCapture()
+    {
+        var bounds=GetViewport().GetVisibleRect();
+        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle})
+        {if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Period control {c.Name} exceeds viewport: {r}/{bounds}");}
+        if(touch.Visible)touch.ValidateRegions();return true;
+    }
+    internal void Smoke()
+    {
+        double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Period pause advanced");pause.EmitSignal(Godot.Button.SignalName.Pressed);
+        _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
+        using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass press lost");
+        using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass release lost");ClearInput();
+        var at=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.94f,touch.Size.Y*.5f);
+        if(touch.Region(at)!=5)throw new Exception("Period touch pass region missing");
+        _Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=true});_Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=false});
+        using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass lost");
+        using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass stuck");ClearInput();
+        _Input(new InputEventKey{Keycode=Key.D,Pressed=true});
+        bool controlled=false,moved=false;string id="";double? start=null;
+        for(int i=0;i<1200&&!Ended&&!failed;i++)
+        {
+            _Process(1.0/60+.00000001);string current=Str(state["hud"]?["ctl"]);if(current.Length==0)continue;controlled=true;
+            if(id.Length==0)id=current;
+            var sk=(state["frame"]?["skaters"] as JsonArray)?.FirstOrDefault(s=>Str(s?["id"])==id);
+            if(sk?["pos"]?["x"] is JsonValue value&&value.TryGetValue<double>(out double x)){start??=x;if(Math.Abs(x-start.Value)>1)moved=true;}
+            if(moved)break;
+        }
+        _Input(new InputEventKey{Keycode=Key.D,Pressed=false});
+        if(failed||!controlled||!moved)throw new Exception("Period control or movement failed");
+        double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");exit.Hide();
+    }
+}

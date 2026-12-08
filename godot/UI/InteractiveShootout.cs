@@ -447,7 +447,7 @@ internal partial class LiveShootoutRink : Control
         string? carrier=frame?["carrier"]?.GetValue<string>();
         if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters)
         {
-            if(s?["pos"] is not JsonObject p)continue;
+            if(s?["box"]?.GetValue<bool>()==true||s?["pos"] is not JsonObject p)continue;
             double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);
             bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true,hasPuck=carrier!=null&&carrier==s["id"]?.GetValue<string>();
             int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);
@@ -473,41 +473,44 @@ internal partial class LiveShootoutRink : Control
 internal partial class ShootoutTouch : Control
 {
     private Vector2 stick, skill, skillOrigin;
-    private bool lefty, skillEnabled;
+    private bool lefty, skillEnabled, passEnabled;
     internal void SetLefty(bool value){lefty=value;QueueRedraw();}
     internal void SetSkillEnabled(bool value){skillEnabled=value;QueueRedraw();}
-    private readonly bool[] active = new bool[5];
+    internal void SetPassEnabled(bool value){passEnabled=value;QueueRedraw();}
+    private readonly bool[] active = new bool[6];
+    private int[] Regions => skillEnabled ? (passEnabled ? new[]{0,1,2,3,4,5} : new[]{0,1,2,3,4}) : (passEnabled ? new[]{0,1,2,3,5} : new[]{0,1,2,3});
     private Rect2 Area(int region)
     {
         float w=Size.X,h=Size.Y;
-        float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=w*(1-start)/3;
-        var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(w*start+(region-1)*each+3,4,each-6,h-8);
+        float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=w*(1-start)/(passEnabled?4:3);
+        int action=region==5?3:region-1;
+        var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(w*start+action*each+3,4,each-6,h-8);
         if(lefty)r.Position=new Vector2(w-r.End.X,r.Position.Y);
         return r;
     }
     // Test the actual, possibly scaled viewport geometry, including disabled skill and both hands.
     internal void ValidateRegions()
     {
-        bool oldLefty=lefty,oldSkill=skillEnabled;
+        bool oldLefty=lefty,oldSkill=skillEnabled,oldPass=passEnabled;
         try
         {
-            foreach(bool enabled in new[]{false,true})foreach(bool left in new[]{false,true})
+            foreach(bool enabled in new[]{false,true})foreach(bool left in new[]{false,true})foreach(bool pass in new[]{false,true})
             {
-                skillEnabled=enabled;lefty=left;int count=enabled?5:4;
-                for(int i=0;i<count;i++)
+                skillEnabled=enabled;lefty=left;passEnabled=pass;int[] regions=Regions;
+                for(int index=0;index<regions.Length;index++)
                 {
-                    Rect2 r=Area(i);
+                    int i=regions[index];Rect2 r=Area(i);
                     if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<0||r.Position.Y<0||r.End.X>Size.X||r.End.Y>Size.Y)throw new Exception("Touch region out of bounds");
-                    for(int j=0;j<i;j++)if(r.Intersects(Area(j)))throw new Exception("Touch regions overlap");
+                    for(int j=0;j<index;j++)if(r.Intersects(Area(regions[j])))throw new Exception("Touch regions overlap");
                     Vector2 center=GetGlobalTransformWithCanvas()*(r.Position+r.Size/2);
                     if(Region(center)!=i)throw new Exception("Touch region not reachable");
                 }
             }
         }
-        finally {lefty=oldLefty;skillEnabled=oldSkill;}
+        finally {lefty=oldLefty;skillEnabled=oldSkill;passEnabled=oldPass;}
     }
     internal Vector2 LocalPoint(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
-    internal int Region(Vector2 global){var p=LocalPoint(global);for(int i=0;i<(skillEnabled?5:4);i++)if(Area(i).HasPoint(p))return i;return -1;}
+    internal int Region(Vector2 global){var p=LocalPoint(global);foreach(int i in Regions)if(Area(i).HasPoint(p))return i;return -1;}
     internal Vector2 Direction(Vector2 global)
     {
         var r=Area(0);var v=LocalPoint(global)-(r.Position+r.Size/2);float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return (v/radius).LimitLength(1);
@@ -519,14 +522,14 @@ internal partial class ShootoutTouch : Control
     internal void SetStick(Vector2 value){stick=value;active[0]=true;QueueRedraw();}
     internal void SetSkill(Vector2 origin,Vector2 value){skillOrigin=origin;skill=value;active[4]=true;QueueRedraw();}
     internal void SetActive(int region,bool value){active[region]=value;if(region==0&&!value)stick=Vector2.Zero;if(region==4&&!value)skill=Vector2.Zero;QueueRedraw();}
-    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;active[4]=false;skill=Vector2.Zero;QueueRedraw();}
+    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;active[4]=false;active[5]=false;skill=Vector2.Zero;QueueRedraw();}
     public override void _Draw()
     {
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
-        for(int i=0;i<(skillEnabled?5:4);i++)
+        foreach(int i in Regions)
         {
             var r=Area(i);DrawRect(r,active[i]?Color.FromHtml("#264d68"):Color.FromHtml("#182639"));DrawRect(r,Color.FromHtml("#64869f"),false,1);
-            string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",_=>"КЛЮШКА"};
+            string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",4=>"КЛЮШКА",_=>"ПАС"};
             DrawString(font,r.Position+new Vector2(6,18),text,HorizontalAlignment.Left,r.Size.X-12,11,Colors.White);
             if(i==2)DrawString(font,r.Position+new Vector2(6,36),"отпустить",HorizontalAlignment.Left,r.Size.X-12,10,Color.FromHtml("#b9ccda"));
             if(i==0||i==4){Vector2 c=i==4&&active[4]?skillOrigin:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+v*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}

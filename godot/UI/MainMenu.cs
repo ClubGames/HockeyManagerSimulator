@@ -395,7 +395,9 @@ void fragment() {
                 SetLevel(false); await Capture("menu_" + suffix);
                 SetLevel(true); await Capture("play_" + suffix);
                 OpenSettings(); await Capture("settings_" + suffix); CloseSettings();
-                OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix); CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix);
+                if(_screen is not LeagueScreen friendly||!await friendly.PeriodForCapture())throw new Exception("Interactive period capture fixture missing");
+                await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Shootout);
                 if(_screen is not LeagueScreen shootout||!await shootout.ShootoutReplayForCapture())throw new Exception("Shootout replay capture fixture missing");
                 await Wait();if(!shootout.ScrollQuickReplayForCapture())throw new Exception("Shootout replay layout exceeds viewport");await Capture("shootout_replay_" + suffix);CloseScreen();

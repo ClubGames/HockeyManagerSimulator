@@ -37,6 +37,10 @@ controls.SetGamepadSkill(0,-1);controls.ClearGamepad();using(var p=JsonDocument.
 controls.Clear();for(int i=0;i<1000;i++)controls.SetGamepadSkill(0,i%2==0?1:-1);
 for(int i=0;i<125;i++)controls.NextPad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=-1)throw new Exception("Skill input backlog did not settle");
 controls.Clear();
+controls.SetAction(3,true);controls.SetAction(3,false);controls.SetGamepadAction(4,true);controls.SetGamepadAction(4,false);controls.SetAction(5,true,true);controls.SetAction(5,false,true);
+using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean()||!p.RootElement.GetProperty("swap").GetBoolean()||!p.RootElement.GetProperty("faceoff").GetBoolean())throw new Exception("Period action presses lost");
+using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean()||p.RootElement.GetProperty("swap").GetBoolean()||p.RootElement.GetProperty("faceoff").GetBoolean())throw new Exception("Period action releases lost");
+controls.Clear();
 // Touch begins at rest, preserves a fast swipe and release, and wins over a held pad.
 controls.SetGamepadSkill(0,1);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=1)throw new Exception("Gamepad skill setup failed");
 controls.SetTouchSkill(0,0,true);controls.SetTouchSkill(0,-1,true);controls.SetTouchSkill(0,0,false);
