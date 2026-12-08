@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Visualises a precomputed block. It is not an interactive live simulation.</summary>
 internal partial class CareerPeriodPlayback : VBoxContainer
 {
-    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private CareerRevealedLog eventLog=null!;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
+    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines,standalone;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private CareerRevealedLog eventLog=null!;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
     private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
@@ -19,10 +19,10 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     internal event Action<double>? CheckpointRequested;
     internal event Action<double,string>? CoachingRequested;
     internal event Action<JsonElement>? ReplayRequested;
-    internal CareerPeriodPlayback(JsonElement data,string home,string away,string homeId,string awayId,double? position=null,bool canCoach=false,bool timeoutUsed=false,bool pressActive=false,bool protectActive=false,bool advanced=false,string activeFore="balanced",string activeStyle="balanced",bool shortBench=false,string backupName="",bool userHome=true,bool canSwapLines=false,JsonElement players=default,PreviewSettingsStore? settings=null)
+    internal CareerPeriodPlayback(JsonElement data,string home,string away,string homeId,string awayId,double? position=null,bool canCoach=false,bool timeoutUsed=false,bool pressActive=false,bool protectActive=false,bool advanced=false,string activeFore="balanced",string activeStyle="balanced",bool shortBench=false,string backupName="",bool userHome=true,bool canSwapLines=false,JsonElement players=default,PreviewSettingsStore? settings=null,bool standalone=false)
     {
         speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("matchSpeed");
-        this.data=data;this.home=home;this.away=away;this.homeId=homeId;this.awayId=awayId;this.canCoach=canCoach;this.timeoutUsed=timeoutUsed;this.pressActive=pressActive;this.protectActive=protectActive;this.advanced=advanced;this.activeFore=activeFore;this.activeStyle=activeStyle;this.shortBench=shortBench;this.backupName=backupName;this.userHome=userHome;this.canSwapLines=canSwapLines;this.players=players;shootout=data.GetProperty("kind").GetString()=="so";
+        this.standalone=standalone;this.data=data;this.home=home;this.away=away;this.homeId=homeId;this.awayId=awayId;this.canCoach=canCoach;this.timeoutUsed=timeoutUsed;this.pressActive=pressActive;this.protectActive=protectActive;this.advanced=advanced;this.activeFore=activeFore;this.activeStyle=activeStyle;this.shortBench=shortBench;this.backupName=backupName;this.userHome=userHome;this.canSwapLines=canSwapLines;this.players=players;shootout=data.GetProperty("kind").GetString()=="so";
         start=data.GetProperty("start").GetDouble();end=data.GetProperty("end").GetDouble();blockDuration=data.TryGetProperty("blockDuration",out var dur)?dur.GetDouble():Math.Max(0,end-start);clock=start;
         if(data.TryGetProperty("liveBefore",out var initial))live=initial;if(data.TryGetProperty("liveAfter",out var after))liveAfter=after;
         if(data.TryGetProperty("benchAfter",out var benchStates))benchAfter=benchStates;
@@ -63,7 +63,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     {
         AddThemeConstantOverride("separation",8);scoreLabel=Label("",20,Ice,true);scoreLabel.Name="PeriodScore";AddChild(scoreLabel);
         clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";AddChild(clockLabel);
-        AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":"Схематическая реконструкция по событиям; для старого журнала решения доступны в перерыве.",11,Muted));
+        AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":standalone?"Схематическая реконструкция по событиям; это не управление игроком и не запись матча.":"Схематическая реконструкция по событиям; для старого журнала решения доступны в перерыве.",11,Muted));
         if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";AddChild(rink);AddChild(Label("Голубой — хозяева · красный — гости · белая точка — шайба",11,Muted));}
         liveLabel=Label("",12,Text);liveLabel.Name="PeriodLiveStats";AddChild(liveLabel);
         if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";AddChild(manpowerLabel);}
@@ -130,7 +130,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
                 }
             }
         }
-        var save=Button("Сохранить позицию");save.Name="PeriodSave";controls.AddChild(save);save.Pressed+=()=>CheckpointRequested?.Invoke(shootout?soClock:Math.Max(0,clock-start));
+        if(!standalone){var save=Button("Сохранить позицию");save.Name="PeriodSave";controls.AddChild(save);save.Pressed+=()=>CheckpointRequested?.Invoke(shootout?soClock:Math.Max(0,clock-start));}
         continueButton=Button("К перерыву / результату");continueButton.Name="PeriodContinue";continueButton.Disabled=true;AddChild(continueButton);continueButton.Pressed+=()=>Completed?.Invoke();
         Refresh();
     }

@@ -36,7 +36,8 @@ public partial class LeagueScreen : Control
     private CareerSaveRepository _careers = null!;
     private CareerSimulationKernel? _careerKernel;
     private bool _careerBusy, _quickBusy;
-    private Button? _quickSimulate;
+    private Button? _quickSimulate, _quickWatch;
+    private QuickPlayback? _quickPlayback;
     private QuickSimulationResult? _quickResult;
     private Task<bool>? _quickTask;
     private uint? _quickSmokeSeed;
@@ -501,7 +502,8 @@ public partial class LeagueScreen : Control
         var start = Button(_kind == ScreenKind.Shootout ? "На лёд — к буллитам" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
         content.AddChild(Label("Управление игроком и просмотр матча на льду пока не перенесены.", 12, Ice));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
-        _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick();};
+        _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
+        _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
         content.AddChild(Label("Отдельная симуляция без управления и сохранения; форма на расчёт не влияет.",11,Muted));
         RefreshGrid(); RefreshSelection();
     }
@@ -572,22 +574,33 @@ public partial class LeagueScreen : Control
         RefreshKits(); RefreshShooters();
         _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : "Клубы выбраны · доступна быстрая симуляция без управления";
         if(_quickSimulate!=null)_quickSimulate.Disabled=_quickBusy||_mine==null||_opponent==null;
+        if(_quickWatch!=null)_quickWatch.Disabled=_quickBusy||_mine==null||_opponent==null;
     }
-    private async Task<bool> RunQuick()
+    private async Task<bool> RunQuick(bool watch)
     {
         if(_quickBusy||_mine==null||_opponent==null)return false;
         var shooters=new JsonArray();if(_kind==ScreenKind.Shootout)foreach(string id in _shooters)shooters.Add(id);
         var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["kind"]=_kind==ScreenKind.Shootout?"so":"match",["shooters"]=shooters};
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
-        _quickBusy=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
+        _quickBusy=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;if(_quickWatch!=null)_quickWatch.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
         try{output=await Task.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
-            _quickBusy=false;if(_quickSimulate!=null)_quickSimulate.Disabled=_mine==null||_opponent==null;
+            _quickBusy=false;if(_quickSimulate!=null)_quickSimulate.Disabled=_mine==null||_opponent==null;if(_quickWatch!=null)_quickWatch.Disabled=_mine==null||_opponent==null;
             if(error!=null||output==null){_hint.Text="Не удалось рассчитать матч: "+error;done.TrySetResult(false);return;}
-            try{using var doc=JsonDocument.Parse(output.ToJsonString());_quickResult=new QuickSimulationResult(doc.RootElement.Clone());_quickResult.Closed+=CloseQuickResult;_scroll.Hide();AddChild(_quickResult);done.TrySetResult(true);}
+            try{using var doc=JsonDocument.Parse(output.ToJsonString());var data=doc.RootElement.Clone();_scroll.Hide();
+                if(watch){_quickPlayback=new QuickPlayback(data);_quickPlayback.Closed+=()=>CloseQuickPlayback();_quickPlayback.ResultRequested+=()=>{CloseQuickPlayback(false);ShowQuickResult(data);};AddChild(_quickPlayback);}else ShowQuickResult(data);done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось показать результат: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
+    }
+    private void ShowQuickResult(JsonElement data)
+    {
+        _quickResult=new QuickSimulationResult(data);_quickResult.Closed+=CloseQuickResult;_scroll.Hide();AddChild(_quickResult);
+    }
+    private void CloseQuickPlayback(bool returnToSelection=true)
+    {
+        if(_quickPlayback==null)return;RemoveChild(_quickPlayback);_quickPlayback.QueueFree();_quickPlayback=null;
+        if(returnToSelection){_scroll.Show();RefreshSelection();_quickWatch?.GrabFocus();}
     }
     private void CloseQuickResult()
     {
@@ -602,7 +615,11 @@ public partial class LeagueScreen : Control
         if(_kind==ScreenKind.Shootout){var attempts=_quickResult.Data.GetProperty("result").GetProperty("events").EnumerateArray();var first=attempts.FirstOrDefault(e=>e.TryGetProperty("team",out var team)&&team.GetString()=="1~"+_mine!.Id&&e.TryGetProperty("type",out var type)&&(type.GetString() is "so_goal" or "so_miss"));if(first.ValueKind!=JsonValueKind.Object||first.GetProperty("player").GetString()!="1~"+_shooters[0])throw new Exception("Selected away-side shooter was not used");if(_quickResult.FindChild("QuickShootoutTally",true,false) is not Label tally||!tally.Text.Contains("попытки:"))throw new Exception("Shootout series tally missing");}
         if(_kind==ScreenKind.Friendly){if(_quickResult.FindChild("QuickShotMapToggle",true,false) is not Godot.Button mapToggle)throw new Exception("Quick shot map missing");mapToggle.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickResult.FindChild("CareerShotMap",true,false) is not CareerShotMap map||map.TotalShotCount<1)throw new Exception("Quick shot map failed");mapToggle.EmitSignal(Godot.Button.SignalName.Pressed);await _quickResult.ReplaySmoke();}
         log.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickResult.FindChild("MatchLogCount",true,false) is not Label count||count.Text.Contains("Событий: 0"))throw new Exception("Quick match events missing");
-        back.EmitSignal(Godot.Button.SignalName.Pressed);_away=oldAway;RefreshSelection();if(_quickResult!=null||!_scroll.Visible||_quickSimulate.Disabled)throw new Exception("Quick result back failed");
+        back.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickResult!=null||!_scroll.Visible||_quickSimulate.Disabled)throw new Exception("Quick result back failed");
+        if(_quickWatch==null||_quickWatch.Disabled)throw new Exception("Quick watch unavailable");
+        _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;if(_quickTask==null||!await _quickTask||_quickPlayback==null||_quickResult!=null)throw new Exception("Quick watch did not start");
+        await _quickPlayback.Smoke();if(_quickPlayback!=null||_quickResult==null)throw new Exception("Quick playback did not open result");
+        CloseQuickResult();_away=oldAway;RefreshSelection();
     }
     private void ResetKits() { _homeKit = "home"; _awayKit = "away"; }
     private void RefreshKits()

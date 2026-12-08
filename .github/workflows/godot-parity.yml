@@ -48,6 +48,7 @@ jobs:
       - run: node godot/runtime/build-live-career-v6.mjs
       - run: node godot/runtime/build-live-career-v7.mjs
       - run: node godot/runtime/build-quick-simulation.mjs
+      - run: node godot/runtime/build-quick-playback.mjs
       - run: node godot/runtime/build-match-timeline.mjs
       - run: node godot/tests/match-timeline/parity.mjs
       - run: node godot/tests/manpower/parity.mjs

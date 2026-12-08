@@ -1,0 +1,83 @@
+using System;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Godot;
+using HockeyManagerSimulator.Game;
+using static HockeyManagerSimulator.UI.PreviewUi;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>Watch an already calculated, unsaved quick game without exposing future events.</summary>
+internal partial class QuickPlayback : Control
+{
+    private readonly JsonElement data;private readonly string input,home,away,homeId,awayId;
+    private VBoxContainer body=null!,host=null!;private Label status=null!;private int request,block;private bool busy;private Task<bool>? pending,replayPending;
+    internal event Action? Closed;internal event Action? ResultRequested;
+    internal QuickPlayback(JsonElement data)
+    {
+        this.data=data;input=data.GetRawText();home=data.GetProperty("home").GetProperty("name").GetString()??"";away=data.GetProperty("away").GetProperty("name").GetString()??"";
+        homeId=data.GetProperty("home").GetProperty("id").GetString()??"";awayId=data.GetProperty("away").GetProperty("id").GetString()??"";Name="QuickPlayback";
+    }
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var scroll=new ScrollContainer{HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);scroll.OffsetLeft=16;scroll.OffsetTop=16;scroll.OffsetRight=-16;scroll.OffsetBottom=-16;
+        body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",10);scroll.AddChild(body);
+        var back=Button("← К выбору команд");back.Name="QuickPlaybackBack";body.AddChild(back);back.Pressed+=()=>{request++;Closed?.Invoke();};
+        body.AddChild(Label("ПРОСМОТР БЫСТРОЙ СИМУЛЯЦИИ",20,Ice,true));
+        body.AddChild(Label("Матч уже рассчитан. Площадка и движения — схематическая реконструкция событий, не интерактивная игра. Матч и позиция просмотра не сохраняются.",12,Muted));
+        var skip=Button("Пропустить до результата");skip.Name="QuickPlaybackSkip";body.AddChild(skip);
+        var confirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="Все оставшиеся события и итог откроются сразу. Результат не изменится."};AddChild(confirm);skip.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>{request++;ResultRequested?.Invoke();};
+        status=Label("",12,Muted);body.AddChild(status);host=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(host);pending=LoadBlock(0);
+    }
+    private async Task<bool> LoadBlock(int next)
+    {
+        if(busy)return false;busy=true;int token=++request;status.Text="Подготовка отрезка…";
+        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-playback.js");JsonObject? result=null;string? error=null;
+        try{result=await Task.Run(()=>QuickSimulationKernel.PreparePlayback(source,input,next));}catch(Exception e){error=e.Message;}
+        var done=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token){done.TrySetResult(false);return;}
+            busy=false;if(result==null){status.Text="Не удалось подготовить просмотр: "+error;done.TrySetResult(false);return;}
+            try{
+                using var doc=JsonDocument.Parse(result.ToJsonString());var prepared=doc.RootElement.Clone();int count=prepared.GetProperty("count").GetInt32();block=next;
+                foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
+                var playback=new CareerPeriodPlayback(prepared,home,away,homeId,awayId,players:data.GetProperty("players"),standalone:true);host.AddChild(playback);
+                playback.Completed+=()=>{if(block+1<count)pending=LoadBlock(block+1);else{request++;ResultRequested?.Invoke();}};
+                playback.ReplayRequested+=goal=>{replayPending=OpenReplay(playback,goal);};status.Text="";done.TrySetResult(true);
+            }catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message;done.TrySetResult(false);}
+        }).CallDeferred();return await done.Task;
+    }
+    private async Task<bool> OpenReplay(CareerPeriodPlayback playback,JsonElement goal)
+    {
+        int token=++request;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
+        var state=new JsonObject{["teams"]=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())},["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};
+        string stateText=state.ToJsonString(),eventText=goal.GetRawText();playback.ReplayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
+        try{clip=await Task.Run(()=>CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        var done=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token||!GodotObject.IsInstanceValid(playback)||!playback.IsInsideTree()){done.TrySetResult(false);return;}
+            foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}
+            if(clip==null){playback.ReplayStatus.Text=error==null?"Недостаточно данных для повтора.":"Не удалось построить повтор: "+error;done.TrySetResult(false);return;}
+            try{using var doc=JsonDocument.Parse(clip.ToJsonString());playback.ReplayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goal.GetProperty("time").GetString()+" · "+goal.GetProperty("text").GetString()));playback.ReplayStatus.Text="";
+                var close=Button("Закрыть повтор");close.Name="QuickPlaybackReplayClose";playback.ReplayHost.AddChild(close);close.Pressed+=()=>{request++;foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}};done.TrySetResult(true);
+            }catch(Exception e){playback.ReplayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
+        }).CallDeferred();return await done.Task;
+    }
+    internal async Task Smoke()
+    {
+        if(pending==null||!await pending)throw new Exception("Quick playback failed: "+status.Text);
+        int visited=0;
+        while(FindChild("CareerPeriodPlayback",true,false) is CareerPeriodPlayback p){
+            if(p.FindChild("PeriodSave",true,false)!=null)throw new Exception("Unsaved quick playback offered a checkpoint");
+            if(visited==0&&data.GetProperty("kind").GetString()=="match"&&p.RevealGoalForSmoke()){
+                if(p.FindChild("PeriodGoalReplayButton",true,false) is not Button replay)throw new Exception("Revealed quick goal missing");replay.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(replayPending==null||!await replayPending)throw new Exception("Quick live replay failed");p.VerifyReplayPaused();
+                if(p.FindChild("QuickPlaybackReplayClose",true,false) is not Button close)throw new Exception("Quick live replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);
+            }
+            p.Smoke();visited++;if(p.FindChild("PeriodContinue",true,false) is not Button next)throw new Exception("Quick playback continue missing");next.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!IsInsideTree()||IsQueuedForDeletion())break;
+            if(pending==null||!await pending)throw new Exception("Quick next block failed: "+status.Text);
+        }
+        if(visited<1)throw new Exception("No quick playback blocks");
+    }
+}
