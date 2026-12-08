@@ -48,9 +48,31 @@ try {
   const finished=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false})),finished,'finished series advanced or repeated events');
   cases.push({request,seed,pads,samples});
  }
+ // A real PlayRink right-stick flick, independent of the shot button, for both sides.
+ for(const side of [0,1]) for(const mode of ['wrist','slap','deke']) {
+  const request={mine,theirs,side,difficulty:'pro',shooters},seed=92+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);sim.soOrder[side]=shooters.map(id=>`${side}~${id}`);
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'so',periodMinutes:20,seed,difficulty:'pro',so:{order:sim.soOrders()}});
+  const session=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),seed);
+  const pads=[],samples=[];let age=0,shot=false;
+  for(let i=0;i<4000&&!rink.ended;i++){
+   const live=rink.shootout?.live;if(live?.side===side)age++;else age=0;
+   const sy=mode==='wrist'?(age>=120&&age<124?-1:0):mode==='slap'?(age>=90&&age<116?1:age>=117&&age<121?-1:0):0;
+   const pad={mx:age>0?(side===0?1:-1):0,my:0,sx:mode==='deke'&&age>=90&&age<94?1:0,sy,sprint:age>0,shoot:mode==='deke'&&age>=150&&age<175,deke:false};
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
+   const expected=JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
+   assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`skill-stick mismatch side ${side} step ${i}`);
+   pads.push(pad);if(i%60===0)samples.push({step:i,expected});
+   if(mode==='deke'?rink.frameAt(rink.tau).skaters.some(s=>s.ctrl&&s.move==='side'):rink.releases.some(r=>r.side===side&&r.kind===mode))shot=true;
+   if(shot&&rink.soAttempts.some(x=>x.side===side))break;
+  }
+  assert(shot&&rink.soAttempts.some(x=>x.side===side),`${mode} skill stick did not produce a real attempt`);
+  cases.push({request,seed,pads,samples});
+ }
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
- for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));
+ for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},{mx:0,my:0,sx:2,sprint:false,shoot:false,deke:false},{mx:0,my:0,sy:null,sprint:false,shoot:false,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));
  assert.equal(x.snapshot(),before);x.tick(JSON.stringify({mx:1,my:0,sprint:true,shoot:false,deke:false}));assert.equal(y.snapshot(),before);
  for(const bad of [{...request,difficulty:'allstar'},{...request,side:2},{...request,shooters:['missing']},{...request,shooters:[shooters[0],shooters[0]]}])assert.throws(()=>ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(bad),1));
  assert.equal(JSON.stringify(roster),rosterText);

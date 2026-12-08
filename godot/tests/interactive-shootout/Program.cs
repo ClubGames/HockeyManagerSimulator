@@ -26,6 +26,12 @@ controls.SetGamepadAction(1,true);controls.SetAction(1,true);controls.ClearGamep
 using (var p=JsonDocument.Parse(controls.NextPad())) if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Gamepad disconnect released another input");
 controls.SetAction(1,false);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Keyboard release lost after disconnect");
 controls.SetGamepadDirection(double.NaN,1);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Non-finite stick accepted");
+controls.Clear();controls.SetGamepadSkill(0,1);controls.SetGamepadSkill(0,0);controls.SetGamepadSkill(0,-1);controls.SetGamepadSkill(0,0);
+foreach(double expected in new[]{1.0,0.0,-1.0,0.0})using(var p=JsonDocument.Parse(controls.NextPad()))if(Math.Abs(p.RootElement.GetProperty("sy").GetDouble()-expected)>1e-9)throw new Exception("Skill-stick transition lost");
+controls.SetGamepadSkill(.1,0);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=0)throw new Exception("Skill-stick dead zone failed");
+controls.SetGamepadSkill(0,-1);controls.ClearGamepad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Disconnect kept skill stick active");
+controls.Clear();for(int i=0;i<1000;i++)controls.SetGamepadSkill(0,i%2==0?1:-1);
+for(int i=0;i<125;i++)controls.NextPad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=-1)throw new Exception("Skill input backlog did not settle");
 controls.Clear();
 
 // Only completed attempts become available; keep a bounded copy, never live/future frames.

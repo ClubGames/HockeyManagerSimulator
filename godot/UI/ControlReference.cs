@@ -27,7 +27,7 @@ internal static class ControlReference
     internal static void Add(VBoxContainer parent, bool pad)
     {
         var body = PanelBox(parent, pad ? "Геймпад" : "Клавиатура");
-        body.AddChild(Label("Раскладка оригинальной игры. В 2D-буллитах работает сокращённая схема: WASD/стрелки, Shift, пробел/J и Q/L/E; геймпад — левый стик, A, X, LB и Start. Переназначение, правый стик и управление полным матчем ещё не перенесены.", 12, Ice));
+        body.AddChild(Label("Раскладка оригинальной игры. В 2D-буллитах работает сокращённая схема: WASD/стрелки, Shift, пробел/J и Q/L/E; геймпад — левый стик, A, X, LB, Start и правый стик для бросков и финтов. Это не полная схема оригинала; переназначение и управление полным матчем ещё не перенесены.", 12, Ice));
         string group = "";
         foreach (var row in Rows)
         {

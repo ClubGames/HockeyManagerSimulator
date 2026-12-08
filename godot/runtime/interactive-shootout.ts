@@ -55,10 +55,12 @@ export function create(rosterText: string, requestText: string, seed: number) {
       const raw = JSON.parse(padText);
       if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
           !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 ||
+          (raw.sx !== undefined && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1)) ||
+          (raw.sy !== undefined && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1)) ||
           ['sprint', 'shoot', 'deke'].some(k => typeof raw[k] !== 'boolean'))
         throw new Error('Недопустимое управление');
-      // Restricted top-view controls; held shot is released by changing shoot to false.
-      const pad: PadState = { ...NO_PAD, mx: raw.mx, my: raw.my, sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke };
+      // Top-view button and skill-stick controls; held button shots are released by changing shoot to false.
+      const pad: PadState = { ...NO_PAD, mx: raw.mx, my: raw.my, sx: raw.sx ?? 0, sy: raw.sy ?? 0, sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke };
       if (!rink.ended) rink.advance(1 / 60, pad);
       return state(rink.drain());
     },

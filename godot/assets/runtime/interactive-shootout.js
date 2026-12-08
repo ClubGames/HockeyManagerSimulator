@@ -8646,9 +8646,9 @@ var HockeyInteractiveShootout = (() => {
       snapshot: () => state([]),
       tick: (padText) => {
         const raw = JSON.parse(padText);
-        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || ["sprint", "shoot", "deke"].some((k) => typeof raw[k] !== "boolean"))
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || ["sprint", "shoot", "deke"].some((k) => typeof raw[k] !== "boolean"))
           throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
-        const pad = { ...NO_PAD, mx: raw.mx, my: raw.my, sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke };
+        const pad = { ...NO_PAD, mx: raw.mx, my: raw.my, sx: raw.sx ?? 0, sy: raw.sy ?? 0, sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke };
         if (!rink.ended) rink.advance(1 / 60, pad);
         return state(rink.drain());
       }

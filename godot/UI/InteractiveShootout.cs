@@ -30,7 +30,7 @@ internal partial class InteractiveShootout : Control
     private Button restart = null!;
     private bool resultShown;
     private int gamepadDevice = -1;
-    private float padX, padY;
+    private float padX, padY, skillX, skillY;
     private double connectionCheck;
     private double accumulator;
     private bool paused, failed, replaying, pausedBeforeReplay, replayPlaying, updatingSeek;
@@ -59,7 +59,7 @@ internal partial class InteractiveShootout : Control
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
-        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик и переназначение пока недоступны.\nСенсорные зоны можно включить кнопкой «Сенсор». В настройках доступен вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
+        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В настройках доступен вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
         helpButton.Pressed+=()=>{if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         replaySeek=new HSlider{Name="InteractiveReplaySeek",Visible=false,MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replaySeek);
@@ -76,7 +76,7 @@ internal partial class InteractiveShootout : Control
     public override void _ExitTree() { GetWindow().FocusExited-=FocusLost; }
     private void FocusLost() { if(replaying)EndReplay();if(!paused && !Ended) TogglePause(); else ClearInput(); }
     private bool Ended => state["ended"]?.GetValue<bool>() == true;
-    private void ClearInput() { keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=0;touch.SetState(Vector2.Zero,false,false,false); }
+    private void ClearInput() { keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false); }
     private void SetTouchVisible(bool visible)
     {
         // Changing layout releases active contacts instead of leaving a stuck action.
@@ -84,7 +84,7 @@ internal partial class InteractiveShootout : Control
     }
     private void GamepadDisconnected()
     {
-        input.ClearGamepad();gamepadDevice=-1;padX=padY=0;
+        input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;
     }
     private void TogglePause()
     {
@@ -198,12 +198,13 @@ internal partial class InteractiveShootout : Control
             input.SetGamepadAction(action,button.Pressed);GetViewport().SetInputAsHandled();return;
         }
         if(replaying||paused||failed||Ended)return;
-        if(e is InputEventJoypadMotion motion && motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY)
+        if(e is InputEventJoypadMotion motion && motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY or JoyAxis.RightX or JoyAxis.RightY)
         {
             if(gamepadDevice<0 && Math.Abs(motion.AxisValue)>=.18)gamepadDevice=motion.Device;
             if(gamepadDevice!=motion.Device)return;
-            if(motion.Axis==JoyAxis.LeftX)padX=motion.AxisValue;else padY=motion.AxisValue;
-            input.SetGamepadDirection(padX,padY);GetViewport().SetInputAsHandled();return;
+            if(motion.Axis==JoyAxis.LeftX||motion.Axis==JoyAxis.LeftY){if(motion.Axis==JoyAxis.LeftX)padX=motion.AxisValue;else padY=motion.AxisValue;input.SetGamepadDirection(padX,padY);}
+            else {if(motion.Axis==JoyAxis.RightX)skillX=motion.AxisValue;else skillY=motion.AxisValue;input.SetGamepadSkill(skillX,skillY);}
+            GetViewport().SetInputAsHandled();return;
         }
         if(e is InputEventScreenTouch screen && touch.Visible)
         {
@@ -305,6 +306,9 @@ internal partial class InteractiveShootout : Control
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Gamepad press failed");
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Gamepad release failed");
         GamepadDisconnected();using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("mx").GetDouble()!=0)throw new Exception("Gamepad disconnect stuck movement");ClearInput();
+        _Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.RightY,AxisValue=-1});_Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.RightY,AxisValue=0});
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()>=-.9)throw new Exception("Skill-stick flick lost");
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Skill-stick release lost");GamepadDisconnected();ClearInput();
         // Exercise the actual original rink from the UI: skate the selected first shooter and release a shot.
         int age=0;double? startX=null;bool moved=false,shot=false;
         for(int i=0;i<1800 && (state["attempts"] as JsonArray)!.Count==0 && !failed;i++)
