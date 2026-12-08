@@ -58,7 +58,7 @@ internal partial class InteractiveShootout : Control
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
-        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик и переназначение пока недоступны.\nСенсорные зоны можно включить кнопкой «Сенсор». В настройках доступен вариант для левши.\n\nЗолотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. Серия не сохраняется."};AddChild(help);
+        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик и переназначение пока недоступны.\nСенсорные зоны можно включить кнопкой «Сенсор». В настройках доступен вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. Серия не сохраняется."};AddChild(help);
         helpButton.Pressed+=()=>{if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         var settings=PreviewSettingsStore.Open();
@@ -129,22 +129,22 @@ internal partial class InteractiveShootout : Control
         string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
         var tally=state["shootout"]?["so"] as JsonArray;
         int h=tally?[0]?.GetValue<int>()??0,a=tally?[1]?.GetValue<int>()??0;
-        score.Text=$"{home}  {h} : {a}  {away}";
+        score.Text=$"Х {home}  {h} : {a}  {away} Г";
         var attempts=state["attempts"] as JsonArray;
         string last="";
         if(attempts is { Count: > 0 }) {var x=attempts[^1]!;last=$" · {PlayerName(Str(x["shooter"]))}: {(x["goal"]?.GetValue<bool>()==true?"гол":"не забит")}";}
         var live=state["shootout"]?["live"];
         string player=Str(live?["shooter"]);
-        string phase=Ended?(h==a?"Серия завершена без победителя":$"Победитель: {(h>a?home:away)}"):paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(live["side"]?.GetValue<int>()==userSide?"ваш":"соперник")} · {PlayerName(player)}":"Подготовка попытки";
+        string phase=Ended?(h==a?"Серия завершена без победителя":$"Победитель: {(h>a?home:away)} ({(h>a?"хозяева":"гости")})"):paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(live["side"]?.GetValue<int>()==userSide?"ваш":"соперник")} · {PlayerName(player)}":"Подготовка попытки";
         status.Text=phase+last;
         var mine=new List<string>();var theirs=new List<string>();
         if(attempts!=null)foreach(var attempt in attempts){if(attempt==null)continue;int side=attempt["side"]?.GetValue<int>()??0;bool goal=attempt["goal"]?.GetValue<bool>()==true;(side==0?mine:theirs).Add(goal?"●":"○");}
-        attemptsLabel.Text=$"{home}: {string.Join(" ",mine)}     {away}: {string.Join(" ",theirs)}";
+        attemptsLabel.Text=$"Х {home}: {string.Join(" ",mine)}     Г {away}: {string.Join(" ",theirs)}";
         double power=state["hud"]?["power"]?.GetValue<double>()??0;charge.Text=power>.01?$"Замах {Math.Round(power*100):0}%":"";
         if(Ended){pause.Disabled=true;detail.Text="Серия завершена. Результат не сохраняется; выход вернёт к выбору команд.";ClearInput();
             if(!resultShown){
                 resultShown=true;touch.Visible=false;touchToggle.Disabled=true;resultScroll.Visible=true;restart.Visible=true;
-                var lines=new List<string>();if(attempts!=null)foreach(var x in attempts){if(x==null)continue;int side=x["side"]?.GetValue<int>()??0;string who=PlayerName(Str(x["shooter"]));string result=x["goal"]?.GetValue<bool>()==true?"ГОЛ":"не забит";lines.Add($"Раунд {x["round"]} · {(side==0?home:away)} · {who} — {result}");}
+                var lines=new List<string>();if(attempts!=null)foreach(var x in attempts){if(x==null)continue;int side=x["side"]?.GetValue<int>()??0;string who=PlayerName(Str(x["shooter"]));string result=x["goal"]?.GetValue<bool>()==true?"ГОЛ":"не забит";lines.Add($"Раунд {x["round"]} · {(side==0?"хозяева":"гости")} {(side==0?home:away)} · {who} — {result}");}
                 resultDetails.Text=lines.Count==0?"Нет попыток.":string.Join("\n",lines);
             }
         }
@@ -231,6 +231,29 @@ internal partial class InteractiveShootout : Control
         if(so?[0]?.GetValue<int>()!=home||so?[1]?.GetValue<int>()!=away||!score.Text.Contains($"{home} : {away}")||resultDetails.Text.Split('\n').Length!=attempts.Count)return false;
         string winner=home==away?"без победителя":Str(metadata[home>away?"home":"away"]?["short"]);
         return status.Text.Contains(winner);
+    }
+    internal void SmokeAway(string expectedShooter)
+    {
+        if(userSide!=1)throw new Exception("Away fixture on wrong side");
+        int age=0;double? startX=null;bool moved=false,shot=false,opponent=false;
+        for(int i=0;i<4000&&!failed&&!Ended;i++)
+        {
+            var live=state["shootout"]?["live"];int side=live?["side"]?.GetValue<int>()??-1;string controlled=Str(state["hud"]?["ctl"]);
+            if(side==0){opponent=true;if(controlled.Length!=0)throw new Exception("Opponent shooter was controllable");}
+            if(side==1){
+                if(controlled!=expectedShooter)throw new Exception("Wrong away shooter: "+controlled);age++;
+                var player=(state["frame"]?["skaters"] as JsonArray)?.FirstOrDefault(x=>Str(x?["id"])==controlled);
+                double x=player?["pos"]?["x"]?.GetValue<double>()??50;startX??=x;if(x<startX.Value-1)moved=true;
+                if(age==1)_Input(new InputEventKey{Keycode=Key.Left,Pressed=true});
+                if(age==120)_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
+                if(age==145){_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});shot=true;}
+            }
+            _Process(1.0/60+.00000001);
+            if((state["attempts"] as JsonArray)?.Any(x=>x?["side"]?.GetValue<int>()==1)==true)break;
+        }
+        var own=(state["attempts"] as JsonArray)?.FirstOrDefault(x=>x?["side"]?.GetValue<int>()==1);
+        if(!opponent||!moved||!shot||Str(own?["shooter"])!=expectedShooter||failed)throw new Exception("Away shootout control failed: "+status.Text);
+        if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Godot.Button.SignalName.Pressed);
     }
     internal void Smoke(string expectedShooter, bool leaveOpen=false)
     {

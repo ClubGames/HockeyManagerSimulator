@@ -688,6 +688,9 @@ public partial class LeagueScreen : Control
             restart.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive rematch failed");
             if(_interactive.FindChild("InteractiveBack",true,false) is not Button interactiveBack)throw new Exception("Interactive back missing");interactiveBack.EmitSignal(Godot.Button.SignalName.Pressed);
             if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
+            _away=true;RefreshSelection();_quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
+            if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Away interactive shootout failed");
+            _interactive.SmokeAway("1~"+_shooters[0]);if(_interactive!=null||!_scroll.Visible)throw new Exception("Away interactive shootout back failed");
         }
         _away=oldAway;RefreshSelection();
     }
