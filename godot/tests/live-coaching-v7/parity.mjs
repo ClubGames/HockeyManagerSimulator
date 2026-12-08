@@ -132,6 +132,11 @@ try{
   const duplicate=edit.cloneLineup(old);duplicate.F[0][1]=sa;probe.setLineup(side,duplicate);assert(!validIntermissionSwap(probe,sw,probeState,side),'Duplicate skater accepted');probe.setLineup(side,edit.cloneLineup(old));
   probe.status='so';assert(!validIntermissionSwap(probe,sw,probeState,side));probe.status='playing';probe.period=0;assert(!validIntermissionSwap(probe,sw,probeState,side));
   const v6=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/live-career-v6.js','utf8'),v6);assert.deepEqual(apply(liveVM,base,[steps[0],{...simple(),ppChange:{a,b}}],false,seed),apply(v6,base,[steps[0],{...simple(),ppChange:{a,b}}],false,seed),'Version 7 changed v6 behavior without swaps');
+  // Exercise changes across forward, defence and U20 slots, not only within one line.
+  const variations=[[old.F[0][0],old.D[0][0]],[old.F[0][0],old.u20F],[old.D[0][0],old.u20D]].filter(([x,y])=>x&&y&&summary.swapOptions.includes(x)&&summary.swapOptions.includes(y));
+  for(const [x,y] of variations){const variant=[steps[0],{...simple(),swapChange:{a:x,b:y}}],actual=apply(liveVM,base,variant,false,seed),j={version:7,gameId:id,seed,now,steps:variant,view:actual.match,randomAfter:actual.randomState};
+   const nextFrame=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:j})));assert.deepEqual(actual,reference(base,variant,false,seed));assert.deepEqual(nextFrame.benchBefore.lineup,swapInLineup(old,x,y));
+   const nextAdvice=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:j}),true));assert.equal(nextAdvice.swapPositions[x],summary.swapPositions[y]);assert.equal(nextAdvice.swapPositions[y],summary.swapPositions[x]);}
   for(const invalid of [null,{}, {a,b:a}, {a:b,b:a},{a:'not-on-team',b}, {a,b,other:true}, [], {a:1,b}])assert.throws(()=>apply(liveVM,base,[steps[0],{...simple(),ppChange:invalid}],false,seed),'Invalid power-play change accepted');
   assert.throws(()=>apply(liveVM,base,[{...simple(),ppChange:{a,b}}],false,seed),'Power-play change before first period accepted');
   steps.push(next);out=apply(liveVM,base,steps,false,seed);assert.deepEqual(out,reference(base,steps,false,seed));
