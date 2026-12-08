@@ -28,7 +28,7 @@ try {
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'so',periodMinutes:20,seed,difficulty:request.difficulty,so:{order:sim.soOrders()}});
   const session=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),seed);
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players})));
-  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
+  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
   assert.deepEqual(JSON.parse(session.snapshot()),get());
   const pads=[],samples=[];let ownStart=-1, beforeControlled=null, moved=false, events=[];
   for(let i=0;i<30000&&!rink.ended;i++) {
@@ -62,7 +62,7 @@ try {
    const sy=mode==='wrist'?(age>=120&&age<124?-1:0):mode==='slap'?(age>=90&&age<116?1:age>=117&&age<121?-1:0):0;
    const pad={mx:age>0?(side===0?1:-1):0,my:0,sx:mode==='deke'&&age>=90&&age<94?1:0,sy,sprint:age>0,shoot:mode==='deke'&&age>=150&&age<175,deke:false};
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
-   const expected=JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
+   const expected=JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
    assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`skill-stick mismatch side ${side} step ${i}`);
    pads.push(pad);skillSteps++;if(i%60===0)samples.push({step:i,expected});
    if(mode==='deke'?rink.frameAt(rink.tau).skaters.some(s=>s.ctrl&&s.move==='side'):rink.releases.some(r=>r.side===side&&r.kind===mode))shot=true;
@@ -72,6 +72,29 @@ try {
   cases.push({request,seed,pads,samples});
  }
  console.log(`Skill-stick parity: ${skillSteps} steps across wrist shots, slap shots and dekes on both sides.`);
+ // Aim is the original, pre-error preview, not a simulated shot or guessed trajectory.
+ for(const side of [0,1]) {
+  const request={mine,theirs,side,difficulty:'pro',shooters},seed=111+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);sim.soOrder[side]=shooters.map(id=>`${side}~${id}`);
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'so',periodMinutes:20,seed,difficulty:'pro',so:{order:sim.soOrders()}});
+  const session=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),seed), pads=[],samples=[];
+  let age=0,negative=null,positive=null,withoutControl=false;
+  for(let i=0;i<3000&&!rink.ended;i++) {
+   const live=rink.shootout?.live;age=live?.side===side?age+1:0;
+   const pad={mx:age?(side===0?1:-1):0,my:age?(age<60?-.8:.8):0,sprint:false,shoot:false,deke:false};
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain(),aim=rink.aimMarker();
+   const expected=JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),aim,shootout:rink.shootout,attempts:rink.soAttempts,events}));
+   const got=JSON.parse(session.tick(JSON.stringify(pad)));assert.deepEqual(got,expected,`aim mismatch ${side}/${i}`);
+   assert.equal(session.snapshot(),session.snapshot(),'reading aim changed the snapshot');
+   if(!got.hud.ctl){assert.equal(aim,null);withoutControl=true;}
+   if(aim){assert(Math.abs(aim.x-(side===0?26:-26))<1e-8);assert(Math.abs(aim.z)<1);if(age===50)negative=aim.z;if(age===80)positive=aim.z;}
+   pads.push(pad);if(i%60===0||age===50||age===80)samples.push({step:i,expected});
+   if(negative!==null&&positive!==null&&withoutControl)break;
+  }
+  assert(withoutControl&&negative!==null&&positive!==null&&negative<positive,'aim marker did not track steering');
+  cases.push({request,seed,pads,samples});
+ }
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
  for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},{mx:0,my:0,sx:2,sprint:false,shoot:false,deke:false},{mx:0,my:0,sy:null,sprint:false,shoot:false,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));

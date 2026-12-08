@@ -46,7 +46,7 @@ export function create(rosterText: string, requestText: string, seed: number) {
   const metadata = JSON.stringify({ home: h.team, away: a.team, players });
   function state(events: unknown[]) {
     return JSON.stringify({ tau: rink.tau, ended: rink.ended, frame: rink.frameAt(rink.tau),
-      hud: rink.hud(), shootout: rink.shootout, attempts: rink.soAttempts, events });
+      hud: rink.hud(), aim: rink.aimMarker(), shootout: rink.shootout, attempts: rink.soAttempts, events });
   }
   return {
     metadata: () => metadata,

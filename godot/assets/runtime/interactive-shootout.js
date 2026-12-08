@@ -8636,6 +8636,7 @@ var HockeyInteractiveShootout = (() => {
         ended: rink.ended,
         frame: rink.frameAt(rink.tau),
         hud: rink.hud(),
+        aim: rink.aimMarker(),
         shootout: rink.shootout,
         attempts: rink.soAttempts,
         events

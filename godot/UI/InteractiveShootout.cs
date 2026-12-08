@@ -61,7 +61,7 @@ internal partial class InteractiveShootout : Control
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
-        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
+        help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление, голубое кольцо — владелец шайбы. Жёлтая метка на воротах показывает исходный прицел до ошибки броска (не гарантию гола); в 2D высота не показана. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
         helpButton.Pressed+=()=>{if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         exitConfirm=new ConfirmationDialog{Name="InteractiveExitConfirm",Title="Выйти из серии?",DialogText="Серия не сохраняется. Выйти и потерять текущий результат? После отмены игра останется на паузе."};AddChild(exitConfirm);exitConfirm.Confirmed+=()=>Closed?.Invoke();
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
@@ -146,7 +146,7 @@ internal partial class InteractiveShootout : Control
     private string PlayerName(string id) => Str(metadata["players"]?[id]?["name"],id);
     private void UpdateState()
     {
-        rink.SetFrame(state["frame"] as JsonObject);
+        rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
         string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
         var tally=state["shootout"]?["so"] as JsonArray;
         int h=tally?[0]?.GetValue<int>()??0,a=tally?[1]?.GetValue<int>()??0;
@@ -156,8 +156,10 @@ internal partial class InteractiveShootout : Control
         if(attempts is { Count: > 0 }) {var x=attempts[^1]!;last=$" · {PlayerName(Str(x["shooter"]))}: {(x["goal"]?.GetValue<bool>()==true?"гол":"не забит")}";}
         var live=state["shootout"]?["live"];
         string player=Str(live?["shooter"]);
-        string phase=Ended?(h==a?"Серия завершена без победителя":$"Победитель: {(h>a?home:away)} ({(h>a?"хозяева":"гости")})"):paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(live["side"]?.GetValue<int>()==userSide?"ваш":"соперник")} · {PlayerName(player)}":"Подготовка попытки";
+        int liveSide=live?["side"]?.GetValue<int>()??-1;
+        string phase=Ended?(h==a?"Серия завершена без победителя":$"Победитель: {(h>a?home:away)} ({(h>a?"хозяева":"гости")})"):paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(liveSide==userSide?"ваш":"соперник")} {(liveSide==0?"→":"←")} · {PlayerName(player)}":"Подготовка попытки";
         status.Text=phase+last;
+        string move=Str(state["hud"]?["move"]);detail.Text=move.Length>0?$"Действие: {move} · ? — управление":ControlsHint;
         var mine=new List<string>();var theirs=new List<string>();
         if(attempts!=null)foreach(var attempt in attempts){if(attempt==null)continue;int side=attempt["side"]?.GetValue<int>()??0;bool goal=attempt["goal"]?.GetValue<bool>()==true;(side==0?mine:theirs).Add(goal?"●":"○");}
         attemptsLabel.Text=$"Х {home}: {string.Join(" ",mine)}     Г {away}: {string.Join(" ",theirs)}";
@@ -267,13 +269,14 @@ internal partial class InteractiveShootout : Control
     internal void SmokeAway(string expectedShooter)
     {
         if(userSide!=1)throw new Exception("Away fixture on wrong side");
-        int age=0;double? startX=null;bool moved=false,shot=false,opponent=false;
+        int age=0;double? startX=null;bool moved=false,shot=false,opponent=false,seenAim=false;
         for(int i=0;i<4000&&!failed&&!Ended;i++)
         {
             var live=state["shootout"]?["live"];int side=live?["side"]?.GetValue<int>()??-1;string controlled=Str(state["hud"]?["ctl"]);
-            if(side==0){opponent=true;if(controlled.Length!=0)throw new Exception("Opponent shooter was controllable");}
+            if(side==0){opponent=true;if(controlled.Length!=0||state["aim"]!=null)throw new Exception("Opponent shooter was controllable or aimed");}
             if(side==1){
                 if(controlled!=expectedShooter)throw new Exception("Wrong away shooter: "+controlled);age++;
+                if(LiveShootoutRink.PositionForAim(state["aim"] as JsonObject) is Vector2 aim){if(aim.X>8||aim.X<5||aim.Y<45||aim.Y>55)throw new Exception("Away aim marker in wrong net");seenAim=true;}
                 var player=(state["frame"]?["skaters"] as JsonArray)?.FirstOrDefault(x=>Str(x?["id"])==controlled);
                 double x=player?["pos"]?["x"]?.GetValue<double>()??50;startX??=x;if(x<startX.Value-1)moved=true;
                 if(age==1)_Input(new InputEventKey{Keycode=Key.Left,Pressed=true});
@@ -284,13 +287,16 @@ internal partial class InteractiveShootout : Control
             if((state["attempts"] as JsonArray)?.Any(x=>x?["side"]?.GetValue<int>()==1)==true)break;
         }
         var own=(state["attempts"] as JsonArray)?.FirstOrDefault(x=>x?["side"]?.GetValue<int>()==1);
-        if(!opponent||!moved||!shot||Str(own?["shooter"])!=expectedShooter||failed)throw new Exception("Away shootout control failed: "+status.Text);
+        if(!opponent||!moved||!shot||!seenAim||Str(own?["shooter"])!=expectedShooter||failed)throw new Exception("Away shootout control failed: "+status.Text);
         if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!exitConfirm.Visible||!paused)throw new Exception("Away exit confirmation missing");exitConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed);exitConfirm.Hide();
     }
     internal void Smoke(string expectedShooter, bool leaveOpen=false)
     {
         if(FindChild("InteractiveRink",true,false) is not LiveShootoutRink || pause.Disabled)throw new Exception("Interactive rink missing");
+        if(LiveShootoutRink.PositionForAim(null)!=null||LiveShootoutRink.PositionForAim(new JsonObject{["x"]=40.0,["z"]=0.0})!=null||LiveShootoutRink.PositionForAim(new JsonObject{["x"]=0.0})!=null)throw new Exception("Invalid aim marker accepted");
+        var left=LiveShootoutRink.PositionForAim(new JsonObject{["x"]=-26.0,["z"]=-.6});var right=LiveShootoutRink.PositionForAim(new JsonObject{["x"]=26.0,["z"]=.6});
+        if(left==null||right==null||Math.Abs(left.Value.X+right.Value.X-100)>.001||Math.Abs(left.Value.Y+right.Value.Y-100)>.001)throw new Exception("Aim projection not mirrored");
         if(FindChild("InteractiveHelp",true,false) is not Button helpButton)throw new Exception("Interactive help missing");
         helpButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!help.Visible||!paused)throw new Exception("Help did not pause the rink");help.Hide();TogglePause();
         if(FindChild("InteractiveBack",true,false) is not Button exitButton)throw new Exception("Interactive back missing");
@@ -339,19 +345,20 @@ internal partial class InteractiveShootout : Control
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()>=-.9)throw new Exception("Skill-stick flick lost");
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Skill-stick release lost");GamepadDisconnected();ClearInput();
         // Exercise the actual original rink from the UI: skate the selected first shooter and release a shot.
-        int age=0;double? startX=null;bool moved=false,shot=false,touchDeke=false;
+        int age=0;double? startX=null;bool moved=false,shot=false,touchDeke=false,seenAim=false;
         for(int i=0;i<1800 && (state["attempts"] as JsonArray)!.Count==0 && !failed;i++)
         {
             string controlled=Str(state["hud"]?["ctl"]);
             if(controlled.Length>0)
             {
                 if(controlled!=expectedShooter)throw new Exception("Wrong controlled shooter: "+controlled);
+                if(LiveShootoutRink.PositionForAim(state["aim"] as JsonObject) is Vector2 aim){if(aim.X<92||aim.X>95||aim.Y<45||aim.Y>55)throw new Exception("Home aim marker in wrong net");seenAim=true;}
                 age++;
                 var skaters=state["frame"]?["skaters"] as JsonArray;
                 var player=skaters?.FirstOrDefault(x=>Str(x?["id"])==controlled);
                 double x=player?["pos"]?["x"]?.GetValue<double>()??50;
                 startX??=x;if(Math.Abs(x-startX.Value)>1)moved=true;
-                if(Str(player?["move"])=="side")touchDeke=true;
+                if(Str(player?["move"])=="side"){touchDeke=true;if(Str(state["hud"]?["move"]).Length>0&&!detail.Text.Contains(Str(state["hud"]?["move"])))throw new Exception("Deke feedback missing");}
                 if(age==90){_Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});_Input(new InputEventScreenDrag{Index=9,Position=skillCenter+new Vector2(80,0)});_Input(new InputEventScreenTouch{Index=9,Position=skillCenter+new Vector2(80,0),Pressed=false});}
                 if(age==1)_Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
                 if(age==120)_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
@@ -360,11 +367,11 @@ internal partial class InteractiveShootout : Control
             _Process(1.0/60+.00000001);
         }
         var attempts=state["attempts"] as JsonArray;
-        if(failed||!moved||!shot||!touchDeke||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
+        if(failed||!moved||!shot||!touchDeke||!seenAim||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
         if(replayButton.Disabled||replay.Frames.Count<2)throw new Exception("Live attempt replay missing");
         double at=state["tau"]!.GetValue<double>();string rinkBefore=game.Snapshot().ToJsonString(),displayBefore=state.ToJsonString();
         replayButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
-        if(!replaying||state["tau"]!.GetValue<double>()!=at||!status.Text.Contains("реальное движение"))throw new Exception("Replay advanced the live rink");
+        if(!replaying||rink.HasAim||state["tau"]!.GetValue<double>()!=at||!status.Text.Contains("реальное движение"))throw new Exception("Replay advanced the live rink");
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});double held=replayTime;_Process(.1);if(replayPlaying||replayTime!=held)throw new Exception("Replay pause failed");
         replaySeek.Value=.5;double middle=(replay.Frames[0].Time+replay.Frames[^1].Time)/2;if(Math.Abs(replayTime-middle)>.04||state["tau"]!.GetValue<double>()!=at)throw new Exception("Replay seek failed");
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});_Process(.1);if(!replayPlaying||replayTime<=middle)throw new Exception("Replay resume failed");
@@ -378,8 +385,16 @@ internal partial class InteractiveShootout : Control
 
 internal partial class LiveShootoutRink : Control
 {
-    private JsonObject? frame;
-    internal void SetFrame(JsonObject? value){frame=value;QueueRedraw();}
+    private JsonObject? frame, aim;
+    internal bool HasAim => PositionForAim(aim) != null;
+    internal void SetFrame(JsonObject? value,JsonObject? marker=null){frame=value;aim=marker;QueueRedraw();}
+    // AimMark is in centred world metres (x and z); LiveFrame is in rink percentages.
+    // Height is intentionally not shown by the top view.
+    internal static Vector2? PositionForAim(JsonObject? marker)
+    {
+        if(marker?["x"] is not JsonValue xv||marker["z"] is not JsonValue zv||!xv.TryGetValue<double>(out double x)||!zv.TryGetValue<double>(out double z)||!double.IsFinite(x)||!double.IsFinite(z)||Math.Abs(x)>RinkGeometry.Length/2||Math.Abs(z)>RinkGeometry.Width/2)return null;
+        return new Vector2((float)(50+x/RinkGeometry.Length*100),(float)(50+z/RinkGeometry.Width*100));
+    }
     public override void _Draw()
     {
         float w=Math.Min(Size.X,Size.Y*2),h=w/2;if(w<1)return;var r=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);float scale=w/200;
@@ -389,8 +404,28 @@ internal partial class LiveShootoutRink : Control
         foreach(var (x,y) in new[]{(16.67,26.7),(16.67,73.3),(83.33,26.7),(83.33,73.3),(50.0,50.0)})DrawArc(P(x,y),15*scale,0,Mathf.Tau,36,new Color(.5f,.35f,.4f,.65f),Math.Max(1,scale));
         foreach(int x in new[]{7,93})DrawArc(P(x,50),6*scale,0,Mathf.Tau,24,Color.FromHtml("#357fb1"),Math.Max(1,scale));
         foreach(var (x1,x2) in new[]{(4.8,6.67),(93.33,95.2)}){var a=P(x1,46.95);var b=P(x2,53.05);DrawRect(new Rect2(a,b-a),Color.FromHtml("#b64955"),false,Math.Max(1,scale));}
-        if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters){if(s?["pos"] is not JsonObject p)continue;double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true;int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);DrawCircle(center,radius,side==0?Color.FromHtml("#1269ab"):Color.FromHtml("#cb3144"));if(goalie||ctrl)DrawArc(center,radius+2,0,Mathf.Tau,24,ctrl?Colors.Gold:Colors.White,2);if(s["dir"] is JsonObject d){float dx=(float)(d["x"]?.GetValue<double>()??0),dy=(float)(d["y"]?.GetValue<double>()??0);DrawLine(center,center+new Vector2(dx,dy)*(radius+5),Colors.White,Math.Max(1,scale));}}
-        if(frame?["puck"] is JsonObject puck)DrawCircle(P(puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50),Math.Max(2,1.7f*scale),Color.FromHtml("#101820"));
+        string? carrier=frame?["carrier"]?.GetValue<string>();
+        if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters)
+        {
+            if(s?["pos"] is not JsonObject p)continue;
+            double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);
+            bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true,hasPuck=carrier!=null&&carrier==s["id"]?.GetValue<string>();
+            int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);
+            var color=side==0?Color.FromHtml("#1269ab"):Color.FromHtml("#cb3144");
+            if(goalie){var rect=new Rect2(center-new Vector2(radius,radius*.75f),new Vector2(radius*2,radius*1.5f));DrawRect(rect,color);DrawRect(rect,Colors.White,false,1);}
+            else DrawCircle(center,radius,color);
+            if(hasPuck)DrawArc(center,radius+5,0,Mathf.Tau,24,Color.FromHtml("#00c9dc"),2);
+            if(ctrl)DrawArc(center,radius+2,0,Mathf.Tau,24,Colors.Gold,2);
+            if(s["dir"] is JsonObject d){float dx=(float)(d["x"]?.GetValue<double>()??0),dy=(float)(d["y"]?.GetValue<double>()??0);DrawLine(center,center+new Vector2(dx,dy)*(radius+5),Colors.White,Math.Max(1,scale));}
+        }
+        if(PositionForAim(aim) is Vector2 target)
+        {
+            var at=P(target.X,target.Y);double power=aim?["charge"]?.GetValue<double>()??0;
+            Color color=power>.6?Color.FromHtml("#ff453a"):Color.FromHtml("#ffd23f");
+            DrawCircle(at,Math.Max(4,2.2f*scale),Color.FromHtml("#172632"));
+            DrawArc(at,Math.Max(3,1.7f*scale),0,Mathf.Tau,24,color,2);DrawCircle(at,Math.Max(1,scale*.45f),color);
+        }
+        if(frame?["puck"] is JsonObject puck){var at=P(puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50);float rad=Math.Max(2,1.7f*scale);DrawCircle(at,rad+1,Colors.White);DrawCircle(at,rad,Color.FromHtml("#101820"));}
     }
 }
 
