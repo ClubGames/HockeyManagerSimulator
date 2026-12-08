@@ -325,12 +325,13 @@ internal partial class InteractiveShootout : Control
         var attempts=state["attempts"] as JsonArray;
         if(failed||!moved||!shot||attempts is not {Count:>0}||Str(attempts[0]?["shooter"])!=expectedShooter)throw new Exception("Interactive movement, shot or attempt failed: "+status.Text);
         if(replayButton.Disabled||replay.Frames.Count<2)throw new Exception("Live attempt replay missing");
-        double at=state["tau"]!.GetValue<double>();replayButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        double at=state["tau"]!.GetValue<double>();string rinkBefore=game.Snapshot().ToJsonString(),displayBefore=state.ToJsonString();
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(!replaying||state["tau"]!.GetValue<double>()!=at||!status.Text.Contains("реальное движение"))throw new Exception("Replay advanced the live rink");
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});double held=replayTime;_Process(.1);if(replayPlaying||replayTime!=held)throw new Exception("Replay pause failed");
         replaySeek.Value=.5;double middle=(replay.Frames[0].Time+replay.Frames[^1].Time)/2;if(Math.Abs(replayTime-middle)>.04||state["tau"]!.GetValue<double>()!=at)throw new Exception("Replay seek failed");
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});_Process(.1);if(!replayPlaying||replayTime<=middle)throw new Exception("Replay resume failed");
-        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);if(replaying||paused||state["tau"]!.GetValue<double>()!=at)throw new Exception("Replay did not restore play");
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);if(replaying||paused||state["tau"]!.GetValue<double>()!=at||state.ToJsonString()!=displayBefore||game.Snapshot().ToJsonString()!=rinkBefore)throw new Exception("Replay changed the live rink or did not restore play");
         pause.EmitSignal(Godot.Button.SignalName.Pressed);replayButton.EmitSignal(Godot.Button.SignalName.Pressed);replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!paused||replaying)throw new Exception("Replay did not restore pause");
         if(!leaveOpen){if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Godot.Button.SignalName.Pressed);}
