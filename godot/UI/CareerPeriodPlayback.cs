@@ -74,11 +74,10 @@ internal partial class CareerPeriodPlayback : VBoxContainer
 
         feed=Label("",12,Text);feed.Name="PeriodFeed";AddChild(feed);
         eventLog=new CareerRevealedLog(shootout:shootout,homeId:homeId,awayId:awayId,home:home,away:away);AddChild(eventLog);
-        if(!shootout)
         {
             replayArea=new VBoxContainer{Name="PeriodReplayArea",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(replayArea);
-            replayArea.AddChild(Label("ПОВТОРЫ ПОКАЗАННЫХ ГОЛОВ",13,Ice,true));
-            replayArea.AddChild(Label("Открытие повтора ставит период на паузу. Следующие события не показываются.",11,Muted));
+            replayArea.AddChild(Label(shootout?"ПОВТОРЫ ПОКАЗАННЫХ БУЛЛИТОВ":"ПОВТОРЫ ПОКАЗАННЫХ ГОЛОВ",13,Ice,true));
+            replayArea.AddChild(Label("Открытие повтора ставит просмотр на паузу. Следующие события не показываются.",11,Muted));
             replayButtons=new VBoxContainer{Name="PeriodReplayButtons",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayArea.AddChild(replayButtons);
             ReplayStatus=Label("",11,Muted);ReplayStatus.Name="PeriodReplayStatus";replayArea.AddChild(ReplayStatus);
             ReplayHost=new VBoxContainer{Name="PeriodReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayArea.AddChild(ReplayHost);
@@ -154,9 +153,9 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(benchAfter.ValueKind==JsonValueKind.Array&&eventIndex<benchAfter.GetArrayLength()&&benchAfter[eventIndex].ValueKind==JsonValueKind.Object)ReadBench(benchAfter[eventIndex]);
         if(manualEmptyData.ValueKind==JsonValueKind.Object&&manualEmptyData.GetProperty("after") is var values&&values.ValueKind==JsonValueKind.Array&&eventIndex<values.GetArrayLength())manualEmpty=values[eventIndex].GetBoolean();
         string type=S(e,"type");
-        if(!shootout&&type=="goal"&&S(e,"player").Length>0)
+        if((!shootout&&type=="goal"||shootout&&(type is "so_goal" or "so_miss"))&&S(e,"player").Length>0)
         {
-            var goal=e.Clone();var button=Button($"▶ {S(goal,"time")} · {S(goal,"text")}");button.Name="PeriodGoalReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.Alignment=HorizontalAlignment.Left;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayButtons.AddChild(button);replayArea.Visible=true;
+            var goal=e.Clone();var button=Button($"▶ {S(goal,"time")} · {S(goal,"text")}");button.Name=shootout?"PeriodShootoutReplayButton":"PeriodGoalReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.Alignment=HorizontalAlignment.Left;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayButtons.AddChild(button);replayArea.Visible=true;
             button.Pressed+=()=>{playing=false;if(!finished)play.Text="Продолжить просмотр";ReplayRequested?.Invoke(goal);};
         }
         if(shootout&&(type is "so_goal" or "so_miss")&&e.TryGetProperty("round",out var r)&&r.TryGetInt32(out int round)&&round>0&&round<=200)
@@ -313,25 +312,31 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     }
     internal static void ShootoutSmoke(Node parent)
     {
-        using var json=JsonDocument.Parse("""{"kind":"so","start":3900,"end":3900,"before":[1,1],"timeline":[],"events":[{"type":"period_start","text":"Серия началась"},{"type":"so_goal","text":"Первый буллит забит","team":"h","round":1,"so":[1,0]},{"type":"so_miss","text":"Второй буллит мимо","team":"a","round":1,"so":[1,0]},{"type":"period_end","text":"Победа хозяев","score":[2,1],"so":[1,0]}]}""");
+        using var json=JsonDocument.Parse("""{"kind":"so","start":3900,"end":3900,"before":[1,1],"timeline":[],"events":[{"type":"period_start","text":"Серия началась"},{"type":"so_goal","text":"Первый буллит забит","player":"h1","team":"h","round":1,"so":[1,0]},{"type":"so_miss","text":"Второй буллит мимо","player":"a1","team":"a","round":1,"so":[1,0]},{"type":"period_end","text":"Победа хозяев","score":[2,1],"so":[1,0]}]}""");
         var playback=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a");parent.AddChild(playback);
         if(playback.FindChild("PeriodLogToggle",true,false) is not Button logToggle)throw new Exception("Shootout log unavailable");logToggle.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!playback.eventLog.DisplayText.Contains("Серия началась")||playback.eventLog.DisplayText.Contains("Первый буллит"))throw new Exception("Shootout log leaked attempts");
+        playback.VerifyReplayButtons();
         if(playback.index!=1||playback.score[0]!=1||playback.score[1]!=1||playback.feed.Text.Contains("Победа")||playback.soLabel.Text!="Буллиты: 0 : 0"||!playback.homeAttempts.Text.Contains("1 ○")||!playback.awayAttempts.Text.Contains("1 ○"))throw new Exception("Shootout result disclosed early");
         playback.speed=4;for(int i=0;i<4;i++)playback._Process(.25);
         if(!playback.eventLog.DisplayText.Contains("Первый буллит")||playback.eventLog.DisplayText.Contains("Второй буллит"))throw new Exception("Shootout log did not update by attempt");
         if(playback.index!=2||!playback.homeAttempts.Text.Contains("1 ●")||!playback.awayAttempts.Text.Contains("1 ○")||playback.feed.Text.Contains("Второй")||playback.score[0]!=1||playback.score[1]!=1)throw new Exception("Shootout attempts disclosed out of order");
-        var restored=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",1.1);parent.AddChild(restored);restored.VerifyCheckpoint(1.1);
+        playback.VerifyReplayButtons();if(playback.replayButtons.GetChildCount()!=1)throw new Exception("Shootout replay revealed too early");
+        JsonElement requested=default;playback.ReplayRequested+=e=>requested=e;
+        if(playback.FindChild("PeriodShootoutReplayButton",true,false) is not Button replay)throw new Exception("Shootout replay unavailable");
+        replay.EmitSignal(Godot.Button.SignalName.Pressed);playback.VerifyReplayPaused();if(S(requested,"player")!="h1")throw new Exception("Wrong shootout replay requested");
+        var restored=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",1.1);parent.AddChild(restored);restored.VerifyCheckpoint(1.1);restored.VerifyReplayButtons();
         if(restored.index!=2||!restored.homeAttempts.Text.Contains("1 ●")||!restored.awayAttempts.Text.Contains("1 ○")||restored.feed.Text.Contains("Второй"))throw new Exception("Shootout checkpoint revealed future attempts");
         parent.RemoveChild(restored);restored.QueueFree();
-        playback.Smoke();if(playback.score[0]!=2||playback.score[1]!=1||!playback.soLabel.Text.Contains("1 : 0")||!playback.homeAttempts.Text.Contains("1 ●")||!playback.awayAttempts.Text.Contains("1 ×"))throw new Exception("Shootout presentation result differs");
+        playback.Smoke();playback.VerifyReplayButtons();if(playback.replayButtons.GetChildCount()!=2)throw new Exception("Revealed shootout replay missing");if(playback.score[0]!=2||playback.score[1]!=1||!playback.soLabel.Text.Contains("1 : 0")||!playback.homeAttempts.Text.Contains("1 ●")||!playback.awayAttempts.Text.Contains("1 ×"))throw new Exception("Shootout presentation result differs");
         parent.RemoveChild(playback);playback.QueueFree();
     }
     private int RevealedGoalCount()=>events.Take(index).Count(e=>S(e,"type")=="goal"&&S(e,"player").Length>0);
+    private int RevealedReplayCount()=>events.Take(index).Count(e=>S(e,"player").Length>0&&(shootout?(S(e,"type") is "so_goal" or "so_miss"):S(e,"type")=="goal"));
     private void VerifyReplayButtons()
     {
-        int actual=shootout?0:replayButtons.GetChildCount();if(actual!=RevealedGoalCount())throw new Exception("Goal replay list disclosed an unrevealed event");
-        if(!shootout&&replayArea.Visible!=(actual>0))throw new Exception("Goal replay visibility invalid");
+        int actual=replayButtons.GetChildCount();if(actual!=RevealedReplayCount())throw new Exception("Replay list disclosed an unrevealed event");
+        if(replayArea.Visible!=(actual>0))throw new Exception("Replay visibility invalid");
     }
     internal bool RevealGoalForSmoke()
     {
@@ -349,10 +354,16 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         GetParent().RemoveChild(after);after.QueueFree();
         playing=false;clock=Math.Max(clock,goalTime);Refresh();VerifyReplayButtons();return RevealedGoalCount()>0;
     }
+    internal bool RevealAttemptForSmoke()
+    {
+        if(!shootout)return false;VerifyReplayButtons();
+        int target=Array.FindIndex(events,e=>(S(e,"type") is "so_goal" or "so_miss")&&S(e,"player").Length>0);
+        if(target<0)return false;playing=false;soClock=Math.Max(soClock,target);Refresh();VerifyReplayButtons();return RevealedReplayCount()>0;
+    }
     internal void VerifyReplayPaused()
     {
-        if(playing)throw new Exception("Period did not pause for replay");double beforeClock=clock;int beforeIndex=index;_Process(.25);
-        if(clock!=beforeClock||index!=beforeIndex)throw new Exception("Period advanced during replay");VerifyReplayButtons();
+        if(playing)throw new Exception("Period did not pause for replay");double beforeClock=clock,beforeShootout=soClock;int beforeIndex=index;_Process(.25);
+        if(clock!=beforeClock||soClock!=beforeShootout||index!=beforeIndex)throw new Exception("Period advanced during replay");VerifyReplayButtons();
     }
     internal void VerifyCheckpoint(double expected)
     {

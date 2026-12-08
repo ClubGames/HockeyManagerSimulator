@@ -74,11 +74,11 @@ public partial class CareerMatchPanel : VBoxContainer
         {
             goalEvents=events;foreach(var e in events.EnumerateArray().TakeLast(10))log.AddChild(Label($"{S(e,"time")}  {S(e,"text")}",12,Muted));
         }
-        var goals=goalEvents.ValueKind==JsonValueKind.Array?goalEvents.EnumerateArray().Where(e=>S(e,"type")=="goal"&&S(e,"player").Length>0).ToArray():Array.Empty<JsonElement>();
-        if(goals.Length>0)
+        var replayEvents=goalEvents.ValueKind==JsonValueKind.Array?goalEvents.EnumerateArray().Where(e=>(S(e,"type") is "goal" or "so_goal" or "so_miss")&&S(e,"player").Length>0).ToArray():Array.Empty<JsonElement>();
+        if(replayEvents.Length>0)
         {
-            var replayBox=PanelBox(box,"Повторы голов");replayBox.AddChild(Label("Доступны голы из текущего журнала матча; повторы голов тренерского матча сохраняются после подтверждения результата.",11,Muted));
-            foreach(var e in goals){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name="CareerGoalReplayButton";b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
+            var replayBox=PanelBox(box,"Повторы голов и буллитов");replayBox.AddChild(Label("Доступны события текущего журнала; после подтверждения матча сохраняются только повторы голов. Буллиты показаны условно, без записи траекторий.",11,Muted));
+            foreach(var e in replayEvents){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name=S(e,"type")=="goal"?"CareerGoalReplayButton":"CareerShootoutReplayButton";b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
             replayStatus=Label("",11,Muted);replayStatus.Name="ReplayStatus";replayBox.AddChild(replayStatus);replayHost=new VBoxContainer{Name="ReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayBox.AddChild(replayHost);
         }
         if((status is "so" or "done")&&view.GetProperty("period").GetInt32()>0)
@@ -296,19 +296,32 @@ public partial class CareerMatchPanel : VBoxContainer
     {
         if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),stateText=state.GetRawText(),eventText=goal.GetRawText();
         replayStatus.Text="Подготовка повтора…";string? error=null;JsonObject? result=null;
-        try{result=await Task.Run(()=>CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        bool shootout=S(goal,"type") is "so_goal" or "so_miss";
+        try{result=await Task.Run(()=>shootout?ShootoutReplay.Create(goal,state.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
         var completion=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||request!=replayRequest){completion.TrySetResult(false);return;}
             try
             {
                 foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
-                if(error!=null||result==null){replayStatus.Text=error!=null?"Не удалось построить повтор: "+error:"Недостаточно данных для повтора этого гола.";completion.TrySetResult(false);return;}
-                using var parsed=JsonDocument.Parse(result.ToJsonString());var replay=new CareerGoalReplay(parsed.RootElement.Clone(),$"{S(goal,"time")} · {S(goal,"text")}");replayHost.AddChild(replay);replayStatus.Text="";
+                if(error!=null||result==null){replayStatus.Text=error!=null?"Не удалось построить повтор: "+error:"Недостаточно данных для повтора этого события.";completion.TrySetResult(false);return;}
+                using var parsed=JsonDocument.Parse(result.ToJsonString());var replay=new CareerGoalReplay(parsed.RootElement.Clone(),$"{S(goal,"time")} · {S(goal,"text")}",shootout:shootout);replayHost.AddChild(replay);replayStatus.Text="";
                 var close=Button("Закрыть повтор");close.Name="ReplayClose";replayHost.AddChild(close);close.Pressed+=()=>{replayRequest++;foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}};
                 completion.TrySetResult(true);
             }
             catch(Exception e){replayStatus.Text="Не удалось показать повтор: "+e.Message;completion.TrySetResult(false);}
         }).CallDeferred();return await completion.Task;
+    }
+    internal static async Task ShootoutReplaySmoke(Node parent)
+    {
+        using var state=JsonDocument.Parse("""{"day":0,"userTeamId":"h","schedule":[[]],"players":{"h1":{"name":"Бьющий"},"ag":{"name":"Вратарь"}}}""");
+        using var attempt=JsonDocument.Parse("""{"type":"so_miss","team":"h","player":"h1","goalie":"ag","time":"1-й раунд","text":"Попытка не забита"}""");
+        string original=state.RootElement.GetRawText();var panel=new CareerMatchPanel(state.RootElement.Clone()){homeId="h",awayId="a"};parent.AddChild(panel);
+        panel.replayHost=new VBoxContainer();panel.AddChild(panel.replayHost);panel.replayStatus=Label("",11,Muted);panel.AddChild(panel.replayStatus);
+        try{
+            if(!await panel.OpenReplay(attempt.RootElement.Clone())||panel.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Career shootout replay failed: "+panel.replayStatus.Text);
+            replay.Smoke();if(panel.FindChild("ReplayClose",true,false) is not Button close)throw new Exception("Career shootout replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(panel.replayHost.GetChildCount()!=0||panel.state.GetRawText()!=original)throw new Exception("Career shootout replay changed state or did not close");
+        }finally{parent.RemoveChild(panel);panel.QueueFree();}
     }
     internal async Task<bool> ReplaySmoke()
     {

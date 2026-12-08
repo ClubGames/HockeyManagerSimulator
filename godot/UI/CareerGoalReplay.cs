@@ -12,21 +12,21 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>2D playback of the original event-based reconstruction, not recorded tracking or 3D gameplay.</summary>
 internal partial class CareerGoalReplay : VBoxContainer
 {
-    private readonly JsonElement clip;private readonly string description;private readonly bool archived;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!;
+    private readonly JsonElement clip;private readonly string description;private readonly bool archived,shootout;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!;
     private double time,duration,speed;private bool playing,updating;
-    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null)
+    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null,bool shootout=false)
     {
         speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("replaySpeed");
         var duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         var raw=clip.GetProperty("tracks");if(raw.ValueKind!=JsonValueKind.Array||raw.GetArrayLength()>32)throw new FormatException("Некорректные игроки повтора.");
         foreach(var track in raw.EnumerateArray()){int side=track.GetProperty("side").GetInt32();if(side is not (0 or 1))throw new FormatException("Некорректная команда.");ReplayPaths.Read(track.GetProperty("keys"));}ReplayPaths.Read(clip.GetProperty("puck"));
-        this.clip=clip;this.description=description;this.archived=archived;Name="CareerGoalReplay";SizeFlagsHorizontal=SizeFlags.ExpandFill;
+        this.clip=clip;this.description=description;this.archived=archived;this.shootout=shootout;Name="CareerGoalReplay";SizeFlagsHorizontal=SizeFlags.ExpandFill;
     }
     public override void _Ready()
     {
-        AddThemeConstantOverride("separation",8);AddChild(Label(archived?"СОХРАНЁННЫЙ ПОВТОР · 2D":"ПОВТОР ГОЛА · 2D",16,Ice,true));
+        AddThemeConstantOverride("separation",8);AddChild(Label(shootout?"ПОВТОР БУЛЛИТА · 2D":archived?"СОХРАНЁННЫЙ ПОВТОР · 2D":"ПОВТОР ГОЛА · 2D",16,Ice,true));
         AddChild(Label(description+" · "+GetText(clip,"label"),12,Text));
-        AddChild(Label("Схематическая реконструкция по событию. Движение игроков не является записью реального матча; 3D пока недоступно.",11,Muted));
+        AddChild(Label(shootout?"Условная реконструкция: в событии нет записи траектории. Путь шайбы не воспроизводит указанную в тексте причину незабитого броска — сейв, промах или штангу.":"Схематическая реконструкция по событию. Движение игроков не является записью реального матча; 3D пока недоступно.",11,Muted));
         duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         rink=new ReplayRink(clip);rink.Name="ReplayRink";AddChild(rink);
         AddChild(Label("Голубой — хозяева · красный — гости · белая точка — шайба",11,Muted));
@@ -49,7 +49,7 @@ internal partial class CareerGoalReplay : VBoxContainer
     internal void Smoke()
     {
         const string settingsPath="user://replay-speed-smoke.cfg";var settings=new PreviewSettingsStore(settingsPath,false);settings.Reset();settings.Set("replaySpeed",".75");settings=new PreviewSettingsStore(settingsPath,false);
-        var configured=new CareerGoalReplay(clip,description,archived,settings);GetParent().AddChild(configured);if(configured.speed!=.75||!configured.clock.Text.Contains("0.75×"))throw new Exception("Saved replay speed not applied");if(configured.FindChild("ReplaySpeed_1_5",true,false) is not Button selected)throw new Exception("Fractional replay speed missing");selected.EmitSignal(Godot.Button.SignalName.Pressed);if(configured.speed!=1.5)throw new Exception("Fractional replay speed failed");GetParent().RemoveChild(configured);configured.QueueFree();settings.Reset();DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(settingsPath));
+        var configured=new CareerGoalReplay(clip,description,archived,settings,shootout);GetParent().AddChild(configured);if(configured.speed!=.75||!configured.clock.Text.Contains("0.75×"))throw new Exception("Saved replay speed not applied");if(configured.FindChild("ReplaySpeed_1_5",true,false) is not Button selected)throw new Exception("Fractional replay speed missing");selected.EmitSignal(Godot.Button.SignalName.Pressed);if(configured.speed!=1.5)throw new Exception("Fractional replay speed failed");GetParent().RemoveChild(configured);configured.QueueFree();settings.Reset();DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(settingsPath));
         if(rink.TrackCount<1||!playing)throw new Exception("Replay did not start");play.EmitSignal(Godot.Button.SignalName.Pressed);if(playing)throw new Exception("Replay pause failed");
         scrub.Value=.5;if(Math.Abs(time-duration*.5)>.02)throw new Exception("Replay seek failed");
         if(FindChild("ReplayRestart",true,false) is not Button restart)throw new Exception("Replay restart missing");restart.EmitSignal(Godot.Button.SignalName.Pressed);if(!playing||time!=0)throw new Exception("Replay restart failed");

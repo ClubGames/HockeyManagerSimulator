@@ -53,12 +53,13 @@ internal partial class QuickPlayback : Control
         int token=++request;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
         var state=new JsonObject{["teams"]=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())},["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};
         string stateText=state.ToJsonString(),eventText=goal.GetRawText();playback.ReplayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
-        try{clip=await Task.Run(()=>CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        bool shootout=goal.TryGetProperty("type",out var type)&&type.GetString() is "so_goal" or "so_miss";
+        try{clip=await Task.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token||!GodotObject.IsInstanceValid(playback)||!playback.IsInsideTree()){done.TrySetResult(false);return;}
             foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}
             if(clip==null){playback.ReplayStatus.Text=error==null?"Недостаточно данных для повтора.":"Не удалось построить повтор: "+error;done.TrySetResult(false);return;}
-            try{using var doc=JsonDocument.Parse(clip.ToJsonString());playback.ReplayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goal.GetProperty("time").GetString()+" · "+goal.GetProperty("text").GetString()));playback.ReplayStatus.Text="";
+            try{using var doc=JsonDocument.Parse(clip.ToJsonString());playback.ReplayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goal.GetProperty("time").GetString()+" · "+goal.GetProperty("text").GetString(),shootout:shootout));playback.ReplayStatus.Text="";
                 var close=Button("Закрыть повтор");close.Name="QuickPlaybackReplayClose";playback.ReplayHost.AddChild(close);close.Pressed+=()=>{request++;foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}};done.TrySetResult(true);
             }catch(Exception e){playback.ReplayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
@@ -82,6 +83,11 @@ internal partial class QuickPlayback : Control
                 if(p.FindChild("PeriodGoalReplayButton",true,false) is not Button replay)throw new Exception("Revealed quick goal missing");replay.EmitSignal(Godot.Button.SignalName.Pressed);
                 if(replayPending==null||!await replayPending)throw new Exception("Quick live replay failed");p.VerifyReplayPaused();
                 if(p.FindChild("QuickPlaybackReplayClose",true,false) is not Button close)throw new Exception("Quick live replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);
+            }
+            if(data.GetProperty("kind").GetString()=="so"&&p.RevealAttemptForSmoke()){
+                if(p.FindChild("PeriodShootoutReplayButton",true,false) is not Button replay)throw new Exception("Revealed quick shootout attempt missing");replay.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(replayPending==null||!await replayPending||p.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay clip)throw new Exception("Quick shootout replay failed");p.VerifyReplayPaused();clip.Smoke();
+                if(p.FindChild("QuickPlaybackReplayClose",true,false) is not Button close)throw new Exception("Quick shootout replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);
             }
             p.Smoke();visited++;if(p.FindChild("PeriodContinue",true,false) is not Button next)throw new Exception("Quick playback continue missing");next.EmitSignal(Godot.Button.SignalName.Pressed);
             if(!IsInsideTree()||IsQueuedForDeletion())break;

@@ -41,6 +41,7 @@ jobs:
       - run: node godot/tests/inbox/parity.mjs
       - run: node godot/runtime/build-replay-kernel.mjs
       - run: node godot/tests/replays/parity.mjs
+      - run: dotnet run --project godot/tests/shootout-replay/ShootoutReplay.csproj
       - run: node godot/runtime/build-live-career-kernel.mjs
       - run: node godot/runtime/build-live-career-v3.mjs
       - run: node godot/runtime/build-live-career-v4.mjs
