@@ -30,6 +30,13 @@ internal partial class QuickSimulationResult : Control
         body.AddChild(Label(kind=="so"?"СИМУЛЯЦИЯ СЕРИИ БУЛЛИТОВ":"СИМУЛЯЦИЯ ТОВАРИЩЕСКОГО МАТЧА",20,Ice,true));
         var score=Label($"{home}  {Number(result,"homeScore")} : {Number(result,"awayScore")}  {away}"+(so?" · Б":ot?" · ОТ":""),22,Text,true);score.Name="QuickResultScore";body.AddChild(score);
         body.AddChild(Label("Результат рассчитан сразу по движку оригинала и никуда не сохранён. Управление игроком и просмотр матча на льду пока не перенесены. Выбор формы на расчёт не влияет.",12,Muted));
+        if(so&&result.TryGetProperty("events",out var shootoutEvents)&&shootoutEvents.ValueKind==JsonValueKind.Array)
+        {
+            var attempts=shootoutEvents.EnumerateArray().Where(e=>TextOf(e,"type") is "so_goal" or "so_miss").ToArray();
+            int homeAttempts=attempts.Count(e=>TextOf(e,"team")==homeId),awayAttempts=attempts.Count(e=>TextOf(e,"team")==awayId);
+            int homeGoals=attempts.Count(e=>TextOf(e,"team")==homeId&&TextOf(e,"type")=="so_goal"),awayGoals=attempts.Count(e=>TextOf(e,"team")==awayId&&TextOf(e,"type")=="so_goal");
+            var tally=Label($"Серия буллитов: {homeGoals} : {awayGoals} · попытки: {homeAttempts} : {awayAttempts}",12,Ice);tally.Name="QuickShootoutTally";body.AddChild(tally);
+        }
         if(kind=="match")
         {
             var hs=result.GetProperty("homeStats");var @as=result.GetProperty("awayStats");
