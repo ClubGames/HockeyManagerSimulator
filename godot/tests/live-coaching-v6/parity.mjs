@@ -125,6 +125,23 @@ try{
   assert.equal(out.match.status,'done');const output=apply(liveVM,base,steps,true,seed);assert.deepEqual(output,reference(base,steps,true,seed));assert.equal(JSON.stringify(base),snapshot,'Power-play preview mutated career');
   cases.push({input:base,seed,now,gameId:id,steps,expected:output,before:old,after:changed});
  }
+ // A real assistant PP recommendation can be staged, without relying on a fabricated hint.
+ {
+  const base=structuredClone(initial),g=base.schedule[base.day].find(x=>x.id===id);base.userTeamId=g.home;const lineup=base.teams[base.userTeamId].lineup;
+  for(const player of lineup.pp1.filter(Boolean)){base.players[player].skills.shooting=10;base.players[player].skills.passing=10;}
+  for(const player of lineup.pp2.filter(Boolean)){base.players[player].skills.shooting=99;base.players[player].skills.passing=99;}
+  let found=false;
+  for(let seed=1;seed<400&&!found;seed++){
+   const steps=[simple()],out=apply(liveVM,base,steps,false,seed),journal={version:6,gameId:id,seed,now,steps,view:out.match,randomAfter:out.randomState};
+   const advice=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal}),true)),hint=advice.advice.find(x=>x.id==='pp'&&x.action?.kind==='pp');if(!hint)continue;
+   assert.equal(advice.ppAvailable,true);assert(advice.ppOptions.second.includes(hint.action.a));assert(advice.ppOptions.first.includes(hint.action.b));
+   const old=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal}))).benchLineup;
+   steps.push({...simple(),ppChange:{a:hint.action.a,b:hint.action.b}});const after=apply(liveVM,base,steps,false,seed);
+   const next=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:{...journal,steps,view:after.match,randomAfter:after.randomState}})));
+   assert.deepEqual(next.benchBefore.lineup,promoteToPP1(old,hint.action.a,hint.action.b));assert.deepEqual(after,reference(base,steps,false,seed));found=true;
+  }
+  assert(found,'No real power-play assistant recommendation found');
+ }
  const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({cases}));
  const run=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/live-coaching-v6/LiveCoachingV6.csproj','--',fixture],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
  console.log(`Live coaching v6: ${cases.length} complete matches, power-play changes, validation and snapshot compatibility checked.`);

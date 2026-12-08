@@ -736,6 +736,12 @@ public partial class LeagueScreen : Control
                 if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()==true)
                 {
                     if(_saveView?.FindChild("CareerMatchCommit",true,false)!=null||_saveView?.FindChild("CareerMatchAdvance",true,false)!=null)throw new Exception("Pending period leaked match controls");
+                    if(block==2)
+                    {
+                        if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel ppPanel||!await ppPanel.PeriodReady())throw new Exception("Power-play period unavailable");
+                        string a=matchSlot.State["players"]![stagedPpA]!["name"]!.GetValue<string>(),b=matchSlot.State["players"]![stagedPpB]!["name"]!.GetValue<string>();
+                        if(ppPanel.FindChild("PeriodPP1",true,false) is not Label pp1||!pp1.Text.Contains(a)||ppPanel.FindChild("PeriodPP2",true,false) is not Label pp2||!pp2.Text.Contains(b))throw new Exception("Power-play change not visible during next period");
+                    }
                     if(block==1)
                     {
                         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel initial||!await initial.PeriodReady())throw new Exception("Period reconstruction failed");
