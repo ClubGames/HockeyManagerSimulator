@@ -15,8 +15,9 @@ try{
   let rng=seed;const old=Math.random,time=Date.now;Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296};Date.now=()=>now;
   try{
    clearTradeCache();const s=structuredClone(base);game.__godotSetNewsId(Math.max(0,...s.news.map(n=>n.id))+1);game.store.set(s);const g=s.schedule[s.day].find(g=>g.id===id),sim=game.makeUserSim(s,g).sim,side=g.home===s.userTeamId?0:1,team=s.teams[s.userTeamId];installLiveSnapshots(sim);
+   let lastEvents=[],beforeScore=[0,0];
    for(const step of steps){
-    const start=sim.sec;if(step.ppChange)sim.setLineup(side,promoteToPP1(sim.team(side).lineup,step.ppChange.a,step.ppChange.b));sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
+    beforeScore=[...sim.score];const start=sim.sec;if(step.ppChange)sim.setLineup(side,promoteToPP1(sim.team(side).lineup,step.ppChange.a,step.ppChange.b));sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
     if(step.timeout)sim.useTeamTimeout(side,sim.sec);if(step.swapGoalie){const L=edit.cloneLineup(sim.team(side).lineup),old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
     let ev;if(sim.status==='so'){const order=[...step.shooters];for(const candidate of sim.shootoutCandidates(side))if(order.length<3&&!order.includes(candidate))order.push(candidate);sim.soOrder[side]=order;ev=sim.simShootout();}else if(sim.status==='ot')ev=sim.simOT();else ev=sim.simPeriod();
     for(const a of step.interventions??[]){const at=start+a.elapsed;let n=0;while(n<ev.length&&ev[n].sec<=at)n++;const seen=ev.slice(0,n),prefix=JSON.stringify(seen);
@@ -40,9 +41,13 @@ try{
       if(!sim.useTeamTimeout(side,at))throw Error('Reference timeout reused');return `⏱ ТАЙМ-АУТ (30 сек) «${team.name}» — тренерский штаб сбивает кураж соперника и выпускает лидеров!`;
      });assert(ev);assert.equal(JSON.stringify(ev.slice(0,n)),prefix,'Previously revealed events changed');
     }
+    lastEvents=ev;
    }
    const match={gameId:g.id,home:g.home,away:g.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};
-   if(adviceOnly){const backup=sim.team(side).lineup.backupG;return JSON.parse(JSON.stringify({advice:intermissionHints({live:foldEvents(sim.events,g.home),userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:s.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]}),backupAvailable:!!backup&&!!s.players[backup]&&!isUnavailable(s.players[backup],s.phase)}));}
+   if(adviceOnly){const backup=sim.team(side).lineup.backupG,matchLive=foldEvents(sim.events,g.home),periodLive=foldEvents(lastEvents,g.home);periodLive.score=[sim.score[0]-beforeScore[0],sim.score[1]-beforeScore[1]];
+    const stats=l=>Object.fromEntries(['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'].map(k=>[k,l[k]]));
+    const notable=es=>es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,pim:e.pim,text:e.text,score:e.score}));
+    return JSON.parse(JSON.stringify({advice:intermissionHints({live:matchLive,userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:s.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]}),backupAvailable:!!backup&&!!s.players[backup]&&!isUnavailable(s.players[backup],s.phase),breakStats:{period:stats(periodLive),match:stats(matchLive),periodEvents:notable(lastEvents),matchEvents:notable(sim.events)}}));}
    const copied=structuredClone(match);if(commit){__godotResetPressSeq();game.commitUserResult(g.id,sim.result());}
    return JSON.parse(JSON.stringify({state:game.store.get(),randomState:rng,userPlayed:commit,...(commit?{message:'Матч и игровой день сохранены.'}:{}),match:copied}));
   }finally{game.store.set(null);clearTradeCache();Math.random=old;Date.now=time;}
@@ -117,6 +122,7 @@ try{
   for(const invalid of [null,{}, {a,b:a}, {a:b,b:a},{a:'not-on-team',b}, {a,b,other:true}, [], {a:1,b}])assert.throws(()=>apply(liveVM,base,[steps[0],{...simple(),ppChange:invalid}],false,seed),'Invalid power-play change accepted');
   assert.throws(()=>apply(liveVM,base,[{...simple(),ppChange:{a,b}}],false,seed),'Power-play change before first period accepted');
   steps.push(next);out=apply(liveVM,base,steps,false,seed);assert.deepEqual(out,reference(base,steps,false,seed));
+  const summaryAfter=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal(out)}),true));assert.deepEqual({advice:summaryAfter.advice,backupAvailable:summaryAfter.backupAvailable,breakStats:summaryAfter.breakStats},reference(base,steps,false,seed,true));
   frame=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal(out)})));assert.deepEqual(frame.view,out.match);assert.equal(frame.randomAfter,out.randomState);assert.deepEqual(frame.benchBefore.lineup,changed);assert.deepEqual(frame.benchLineup,changed);
   const info=frame.events.findIndex(e=>e.sec===frame.start+100&&e.type==='info'&&e.text.includes('ВСЕ ВПЕРЁД'));assert(info>=0);let shown=frame.benchBefore;for(let i=0;i<=info;i++)if(frame.benchAfter[i])shown=frame.benchAfter[i];assert.deepEqual(shown.lineup,changed,'Replan lost the power-play change');
   while(out.match.status!=='done'&&steps.length<34){steps.push(simple());out=apply(liveVM,base,steps,false,seed);

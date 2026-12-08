@@ -83,9 +83,10 @@ public partial class CareerMatchPanel : VBoxContainer
         }
         if(status!="done")
         {
-            VBoxContainer? adviceHost=null;Label? adviceStatus=null;
+            VBoxContainer? adviceHost=null,statsHost=null;Label? adviceStatus=null,statsStatus=null;
             if((status is "playing" or "ot")&&view.GetProperty("period").GetInt32()>0)
             {
+                statsHost=PanelBox(box,"Статистика перерыва");statsHost.Name="IntermissionStats";statsStatus=Label("Подготовка статистики…",11,Muted);statsHost.AddChild(statsStatus);
                 adviceHost=PanelBox(box,"Помощник тренера");adviceHost.Name="IntermissionAdvice";
                 adviceHost.AddChild(Label("По раскрытым событиям матча. Вбрасывания в этой реконструкции не учитываются; выбор применяется к следующему отрезку.",11,Muted));
                 adviceStatus=Label("Подготовка рекомендаций…",11,Muted);adviceHost.AddChild(adviceStatus);
@@ -110,13 +111,13 @@ public partial class CareerMatchPanel : VBoxContainer
                 var ids=candidates.EnumerateArray().Select(x=>x.GetString()??"").Where(x=>x.Length>0).ToArray();
                 for(int i=0;i<Math.Min(3,ids.Length);i++)shooters.Add(Choice($"Буллит {i+1}",ids[i],ids.Select(id=>(id,Player(id))).ToArray()));
             }
-            if(adviceHost!=null&&adviceStatus!=null)
+            if(adviceHost!=null&&adviceStatus!=null&&statsHost!=null&&statsStatus!=null)
             {
                 var pending=Label("Перестановка большинства не выбрана. Изменение действует только в этом матче.",11,Muted);pending.Name="IntermissionPpPending";pending.Visible=journalVersion>=6;adviceHost.AddChild(pending);
                 var clear=Button("Отменить перестановку большинства");clear.Name="IntermissionPpClear";clear.Disabled=true;clear.Visible=journalVersion>=6;adviceHost.AddChild(clear);
                 void StagePp(string a,string b){pendingPp=new JsonObject{["a"]=a,["b"]=b};pending.Text=$"На следующий отрезок: {Player(a)} вместо {Player(b)} в 1-й бригаде.";clear.Disabled=false;}
                 clear.Pressed+=()=>{pendingPp=null;pending.Text="Перестановка большинства не выбрана. Изменение действует только в этом матче.";clear.Disabled=true;};
-                advicePending=PrepareAdvice(adviceHost,adviceStatus,fore,style,shortBench,swap,journalVersion>=6,StagePp);
+                advicePending=PrepareAdvice(adviceHost,adviceStatus,statsHost,statsStatus,Team(home),Team(away),fore,style,shortBench,swap,journalVersion>=6,StagePp);
             }
             var next=Button(status=="so"?"Провести буллиты":status=="ot"?"Играть овертайм":"Играть период");next.Name="CareerMatchAdvance";box.AddChild(next);
             next.Pressed+=()=>{var list=new JsonArray();foreach(var shooter in shooters)list.Add(Selected(shooter));var step=new JsonObject{["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull),["shortBench"]=shortBench.ButtonPressed,["emptyNet"]=empty.ButtonPressed,["timeout"]=timeout.ButtonPressed,["swapGoalie"]=swap.ButtonPressed,["shooters"]=list};if(pendingPp!=null)step["ppChange"]=pendingPp.DeepClone();ActionRequested?.Invoke("matchAdvance",step);};
@@ -163,7 +164,7 @@ public partial class CareerMatchPanel : VBoxContainer
             };
         }
     }
-    private async Task<bool> PrepareAdvice(VBoxContainer host,Label status,OptionButton fore,OptionButton style,CheckButton shortBench,CheckButton swap,bool allowPp,Action<string,string> stagePp)
+    private async Task<bool> PrepareAdvice(VBoxContainer host,Label status,VBoxContainer statsHost,Label statsStatus,string homeName,string awayName,OptionButton fore,OptionButton style,CheckButton shortBench,CheckButton swap,bool allowPp,Action<string,string> stagePp)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),live3Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),live4Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),live5Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),live6Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,adviceOnly:true,live6Source:live6Source));}catch(Exception e){error=e.Message;}
@@ -171,10 +172,10 @@ public partial class CareerMatchPanel : VBoxContainer
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             try
             {
-                if(error!=null||result==null){status.Text="Советы недоступны: "+error;done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());ShowAdvice(host,status,doc.RootElement.GetProperty("advice"),B(doc.RootElement,"backupAvailable"),fore,style,shortBench,swap,allowPp,B(doc.RootElement,"ppAvailable"),doc.RootElement.TryGetProperty("ppOptions",out var ppOptions)?ppOptions:default,state.GetProperty("players"),stagePp);done.TrySetResult(true);
+                if(error!=null||result==null){status.Text="Советы недоступны: "+error;statsStatus.Text="Статистика недоступна: "+error;done.TrySetResult(false);return;}
+                using var doc=JsonDocument.Parse(result.ToJsonString());statsHost.AddChild(new CareerBreakStats(doc.RootElement.GetProperty("breakStats"),state.GetProperty("players"),homeName,awayName));statsStatus.Text="Только раскрытые события; счёт периода показан отдельно от счёта матча.";ShowAdvice(host,status,doc.RootElement.GetProperty("advice"),B(doc.RootElement,"backupAvailable"),fore,style,shortBench,swap,allowPp,B(doc.RootElement,"ppAvailable"),doc.RootElement.TryGetProperty("ppOptions",out var ppOptions)?ppOptions:default,state.GetProperty("players"),stagePp);done.TrySetResult(true);
             }
-            catch(Exception e){status.Text="Советы недоступны: "+e.Message;done.TrySetResult(false);}
+            catch(Exception e){status.Text="Советы недоступны: "+e.Message;statsStatus.Text="Не удалось показать статистику: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
     internal async Task<bool> AdviceReady()=>advicePending!=null&&await advicePending;

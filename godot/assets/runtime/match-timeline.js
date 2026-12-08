@@ -3587,14 +3587,19 @@ var HockeyMatchTimeline = (() => {
       const view = { gameId: game.id, home: game.home, away: game.away, period: sim.period, status: sim.status, score: sim.score, shots: sim.shots, stats: sim.stats, periodScores: sim.periodScores, goalie: sim.goalies[side], backup: sim.team(side).lineup.backupG, timeoutUsed: sim.timeoutUsed[side], tactics: sim.tactics[side], shortBench: sim.shortBench[side], emptyNet: sim.forceEmptyNet[side], shootoutCandidates: sim.status === "so" ? sim.shootoutCandidates(side) : [], events: sim.events.filter((e) => ["goal", "penalty", "so_goal", "so_miss", "period_start", "period_end", "info"].includes(e.type)).slice(-60) };
       const randomAfter = rng;
       if (adviceOnly) {
-        const advice = intermissionHints({ live: foldEvents(sim.events, game.home), userIdx: side, faceoffs: [0, 0], lineup: sim.team(side).lineup, P: state.players, tactics: sim.tactics[side], period: sim.period, goalieId: sim.goalies[side], shortBench: sim.shortBench[side] });
+        const matchLive = foldEvents(sim.events, game.home), periodLive = foldEvents(events, game.home);
+        periodLive.score = [sim.score[0] - before[0], sim.score[1] - before[1]];
+        const selectStats = (l) => ({ score: l.score, shots: l.shots, xg: l.xg, dangerShots: l.dangerShots, ppGoals: l.ppGoals, ppChances: l.ppChances, pim: l.pim, hits: l.hits, goalies: l.goalies });
+        const notable = (list) => list.filter((e) => e.type === "goal" || e.type === "penalty").map((e) => ({ type: e.type, period: e.period, time: e.time, team: e.team, player: e.player, pim: e.pim, text: e.text, score: e.score }));
+        const breakStats = { period: selectStats(periodLive), match: selectStats(matchLive), periodEvents: notable(events), matchEvents: notable(sim.events) };
+        const advice = intermissionHints({ live: matchLive, userIdx: side, faceoffs: [0, 0], lineup: sim.team(side).lineup, P: state.players, tactics: sim.tactics[side], period: sim.period, goalieId: sim.goalies[side], shortBench: sim.shortBench[side] });
         const backup = sim.team(side).lineup.backupG;
         const backupAvailable = !!backup && !!state.players[backup] && !isUnavailable(state.players[backup], state.phase);
         const pp = advice.find((h) => h.action?.kind === "pp")?.action;
         const ppAvailable = j.version >= 6 && pp?.kind === "pp" && validIntermissionPP(sim, { a: pp.a, b: pp.b }, state, side);
         const ppPairs = j.version >= 6 ? sim.team(side).lineup.pp2.flatMap((a) => sim.team(side).lineup.pp1.map((b) => ({ a, b })).filter((p) => validIntermissionPP(sim, p, state, side))) : [];
         const ppOptions = { second: [...new Set(ppPairs.map((p) => p.a))], first: [...new Set(ppPairs.map((p) => p.b))] };
-        return JSON.stringify({ view, randomAfter, advice, backupAvailable, ...j.version >= 6 ? { ppAvailable: !!ppAvailable, ppOptions } : {} });
+        return JSON.stringify({ view, randomAfter, advice, backupAvailable, breakStats, ...j.version >= 6 ? { ppAvailable: !!ppAvailable, ppOptions } : {} });
       }
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
       const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");

@@ -41,7 +41,13 @@ try {
     const initialText=JSON.stringify(state),advice=JSON.parse(context.HockeyMatchTimeline.prepare(initialText,true));assert.equal(JSON.stringify(state),initialText);assert.deepEqual(advice.view,view);assert.equal(advice.randomAfter,result.randomState);
     let bench=expected.benchBefore;for(const changed of expected.benchAfter)if(changed)bench=changed;
     const reference=intermissionHints({live:original,userIdx:game.home===state.userTeamId?0:1,faceoffs:[0,0],lineup:bench.lineup,P:state.players,tactics:view.tactics,period:view.period,goalieId:view.goalie,shortBench:view.shortBench});
-    expectedAdvice={advice:advice.advice,backupAvailable:advice.backupAvailable};assert.deepEqual(advice.advice,JSON.parse(JSON.stringify(reference)));assert.equal(advice.advice.some(x=>x.id==='fo'),false,'Unavailable faceoffs must not produce advice');
+    const periodLive=foldEvents(expected.events,game.home);periodLive.score=[view.score[0]-expected.before[0],view.score[1]-expected.before[1]];
+    const statKeys=['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'];
+    const stats=l=>Object.fromEntries(statKeys.map(k=>[k,structuredClone(l[k])]));
+    const notable=es=>JSON.parse(JSON.stringify(es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,pim:e.pim,text:e.text,score:e.score}))));
+    const breakStats={period:stats(periodLive),match:stats(original),periodEvents:notable(expected.events),matchEvents:notable(previousEvents)};
+    assert.deepEqual(advice.breakStats,breakStats,'Intermission statistics differ from the original event fold');
+    expectedAdvice={advice:advice.advice,backupAvailable:advice.backupAvailable,breakStats};assert.deepEqual(advice.advice,JSON.parse(JSON.stringify(reference)));assert.equal(advice.advice.some(x=>x.id==='fo'),false,'Unavailable faceoffs must not produce advice');
     const pending=structuredClone(state);pending.godotMatch.revealPending=true;assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(pending),true));
    }else assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(state),true));
    assert.equal(expected.blockDuration,expected.kind==='so'?0:blockLen(expected.kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg'));

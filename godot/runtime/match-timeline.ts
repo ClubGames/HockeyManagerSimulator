@@ -54,14 +54,20 @@ export function prepare(input: string, adviceOnly=false): string {
     if(adviceOnly){
       // Rink-level faceoff tallies are not recorded by this presentation. A zero tally
       // intentionally suppresses faceoff advice rather than inventing statistics.
-      const advice=intermissionHints({live:foldEvents(sim.events,game.home),userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:state.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]});
+      const matchLive=foldEvents(sim.events,game.home),periodLive=foldEvents(events,game.home);
+      // Events carry the running match score; a period tab must show goals in that block only.
+      periodLive.score=[sim.score[0]-before[0],sim.score[1]-before[1]];
+      const selectStats=(l:any)=>({score:l.score,shots:l.shots,xg:l.xg,dangerShots:l.dangerShots,ppGoals:l.ppGoals,ppChances:l.ppChances,pim:l.pim,hits:l.hits,goalies:l.goalies});
+      const notable=(list:any[])=>list.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,pim:e.pim,text:e.text,score:e.score}));
+      const breakStats={period:selectStats(periodLive),match:selectStats(matchLive),periodEvents:notable(events),matchEvents:notable(sim.events)};
+      const advice=intermissionHints({live:matchLive,userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:state.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]});
       const backup=sim.team(side).lineup.backupG;
       const backupAvailable=!!backup&&!!state.players[backup]&&!isUnavailable(state.players[backup],state.phase);
       const pp=advice.find(h=>h.action?.kind==='pp')?.action;
       const ppAvailable=j.version>=6&&pp?.kind==='pp'&&validIntermissionPP(sim,{a:pp.a,b:pp.b},state,side);
       const ppPairs=j.version>=6?sim.team(side).lineup.pp2.flatMap(a=>sim.team(side).lineup.pp1.map(b=>({a,b})).filter(p=>validIntermissionPP(sim,p,state,side))):[];
       const ppOptions={second:[...new Set(ppPairs.map(p=>p.a))],first:[...new Set(ppPairs.map(p=>p.b))]};
-      return JSON.stringify({view,randomAfter,advice,backupAvailable,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{})});
+      return JSON.stringify({view,randomAfter,advice,backupAvailable,breakStats,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{})});
     }
     const timeline=kind==='so'?[]:buildRinkTimeline(events,state.teams[game.home],state.teams[game.away],state.players,start,end);
     const blockDuration=kind==='so'?0:blockLen(kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg');
