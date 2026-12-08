@@ -462,6 +462,7 @@ void fragment() {
                 _items[i].EmitSignal(Button.SignalName.Pressed);
                 if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
                 screen.Smoke();
+                if(i!=0)await screen.QuickFlowSmoke();
                 if (i == 0) { await screen.CareerFlowSmoke(); if(!screen.ShowMatchFixtureForSmoke()||!await screen.ReplaySmoke())throw new Exception("Replay UI smoke failed"); var close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Replay back missing");close.EmitSignal(Button.SignalName.Pressed); if(!screen.ShowArchivedReplayFixtureForSmoke())throw new Exception("Archived replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Archive back missing");close.EmitSignal(Button.SignalName.Pressed);if(!screen.ShowMatchFixtureForSmoke(true)||!await screen.ShowPeriodForCapture()||!await screen.PeriodReplaySmoke())throw new Exception("Live replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Live replay back missing");close.EmitSignal(Button.SignalName.Pressed); }
                 var back = screen.FindChild("Back", true, false) as Button;
                 if (back == null) throw new Exception("League back button missing");

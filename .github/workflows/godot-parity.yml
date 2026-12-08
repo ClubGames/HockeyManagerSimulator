@@ -47,6 +47,7 @@ jobs:
       - run: node godot/runtime/build-live-career-v5.mjs
       - run: node godot/runtime/build-live-career-v6.mjs
       - run: node godot/runtime/build-live-career-v7.mjs
+      - run: node godot/runtime/build-quick-simulation.mjs
       - run: node godot/runtime/build-match-timeline.mjs
       - run: node godot/tests/match-timeline/parity.mjs
       - run: node godot/tests/manpower/parity.mjs
@@ -120,3 +121,4 @@ jobs:
       - run: node godot/tests/live-coaching-v5/parity.mjs
       - run: node godot/tests/live-coaching-v6/parity.mjs
       - run: node godot/tests/live-coaching-v7/parity.mjs
+      - run: node godot/tests/quick-simulation/parity.mjs

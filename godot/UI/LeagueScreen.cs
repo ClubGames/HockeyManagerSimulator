@@ -35,7 +35,10 @@ public partial class LeagueScreen : Control
     private PreviewCopyRepository _copies = null!;
     private CareerSaveRepository _careers = null!;
     private CareerSimulationKernel? _careerKernel;
-    private bool _careerBusy;
+    private bool _careerBusy, _quickBusy;
+    private Button? _quickSimulate;
+    private QuickSimulationResult? _quickResult;
+    private Task<bool>? _quickTask;
     private VBoxContainer _careerSlots = null!;
     private Button? _createCareer;
     private ConfirmationDialog _createCareerConfirm = null!, _deleteCareerConfirm = null!, _restoreCareerConfirm = null!;
@@ -471,12 +474,12 @@ public partial class LeagueScreen : Control
     private void BuildQuick(VBoxContainer content)
     {
         content.AddChild(Label(_kind == ScreenKind.Shootout
-            ? "Вы бьёте за свой клуб — один на один с вратарём, от центральной линии. Вратари и бьющие соперника — за компьютером. По три броска, при равенстве — по одному до первого промаха."
-            : "Целый матч между любыми двумя клубами из установленных модов — вы управляете хоккеистом своей команды. Результат никуда не записывается.", 13, Muted));
+            ? "Серия буллитов вне карьеры. Сейчас доступны только автоматический расчёт и выбор исполнителей; управление на льду ещё не перенесено."
+            : "Товарищеский матч вне карьеры. Сейчас доступен только автоматический расчёт; управление хоккеистом и просмотр на льду ещё не перенесены.", 13, Muted));
         if (_kind == ScreenKind.Friendly)
         {
-            content.AddChild(Label("Кто играет", 12, Muted)); var modes = new HBoxContainer(); content.AddChild(modes);
-            var player = Button("Игрок против бота", true); var bots = Button("Боты против ботов"); modes.AddChild(player); modes.AddChild(bots);
+            content.AddChild(Label("Кто играет на льду · пока недоступно", 12, Muted)); var modes = new HBoxContainer(); content.AddChild(modes);
+            var player = Button("Игрок против бота", true); var bots = Button("Боты против ботов"); player.Disabled=true;bots.Disabled=true;modes.AddChild(player); modes.AddChild(bots);
             player.Pressed += () => { _spectator = false; player.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); bots.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
             bots.Pressed += () => { _spectator = true; bots.AddThemeStyleboxOverride("normal", Box(new Color(Ice.R, Ice.G, Ice.B, .15f), Ice)); player.AddThemeStyleboxOverride("normal", Box(Panel2, Line)); RefreshSelection(); };
         }
@@ -495,7 +498,10 @@ public partial class LeagueScreen : Control
         _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
         var start = Button(_kind == ScreenKind.Shootout ? "На лёд — к буллитам" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
-        content.AddChild(Label("Запуск матча пока не перенесён.", 12, Ice));
+        content.AddChild(Label("Управление игроком и просмотр матча на льду пока не перенесены.", 12, Ice));
+        _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
+        _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick();};
+        content.AddChild(Label("Отдельная симуляция без управления и сохранения; форма на расчёт не влияет.",11,Muted));
         RefreshGrid(); RefreshSelection();
     }
     private void BuildGrid(VBoxContainer parent)
@@ -563,7 +569,36 @@ public partial class LeagueScreen : Control
         AddCard(cards, _spectator ? "Команда 1" : "Ваш клуб", _mine, !_opponentTab, _away ? "в гостях" : "дома", () => { _opponentTab = false; RefreshSelection(); RefreshGrid(); });
         AddCard(cards, _spectator ? "Команда 2" : "Соперник", _opponent, _opponentTab, _away ? "дома" : "в гостях", () => { _opponentTab = true; RefreshSelection(); RefreshGrid(); });
         RefreshKits(); RefreshShooters();
-        _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : "Клубы выбраны · игровой матч пока не перенесён";
+        _hint.Text = _mine == null ? "Выберите свой клуб" : _opponent == null ? "Выберите соперника" : "Клубы выбраны · доступна быстрая симуляция без управления";
+        if(_quickSimulate!=null)_quickSimulate.Disabled=_quickBusy||_mine==null||_opponent==null;
+    }
+    private async Task<bool> RunQuick()
+    {
+        if(_quickBusy||_mine==null||_opponent==null)return false;
+        var shooters=new JsonArray();if(_kind==ScreenKind.Shootout)foreach(string id in _shooters)shooters.Add(id);
+        var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["kind"]=_kind==ScreenKind.Shootout?"so":"match",["shooters"]=shooters};
+        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),input=request.ToJsonString();uint seed=CareerSimulationKernel.NewSeed();
+        _quickBusy=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
+        try{output=await Task.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
+        var done=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
+            _quickBusy=false;if(_quickSimulate!=null)_quickSimulate.Disabled=_mine==null||_opponent==null;
+            if(error!=null||output==null){_hint.Text="Не удалось рассчитать матч: "+error;done.TrySetResult(false);return;}
+            try{using var doc=JsonDocument.Parse(output.ToJsonString());_quickResult=new QuickSimulationResult(doc.RootElement.Clone());_quickResult.Closed+=CloseQuickResult;_scroll.Hide();AddChild(_quickResult);done.TrySetResult(true);}
+            catch(Exception e){_hint.Text="Не удалось показать результат: "+e.Message;_scroll.Show();done.TrySetResult(false);}
+        }).CallDeferred();return await done.Task;
+    }
+    private void CloseQuickResult()
+    {
+        if(_quickResult==null)return;RemoveChild(_quickResult);_quickResult.QueueFree();_quickResult=null;_scroll.Show();RefreshSelection();_quickSimulate?.GrabFocus();
+    }
+    internal async Task QuickFlowSmoke()
+    {
+        if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");
+        _quickSimulate.EmitSignal(Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_quickResult==null)throw new Exception("Quick simulation failed: "+_hint.Text);
+        if(_quickResult.FindChild("QuickResultScore",true,false) is not Label score||!score.Text.Contains(":")||_quickResult.FindChild("MatchLogToggle",true,false) is not Button log||_quickResult.FindChild("QuickResultBack",true,false) is not Button back)throw new Exception("Quick match result missing");
+        log.EmitSignal(Button.SignalName.Pressed);if(_quickResult.FindChild("MatchLogCount",true,false) is not Label count||count.Text.Contains("Событий: 0"))throw new Exception("Quick match events missing");
+        back.EmitSignal(Button.SignalName.Pressed);if(_quickResult!=null||!_scroll.Visible||_quickSimulate.Disabled)throw new Exception("Quick result back failed");
     }
     private void ResetKits() { _homeKit = "home"; _awayKit = "away"; }
     private void RefreshKits()
@@ -575,7 +610,7 @@ public partial class LeagueScreen : Control
         var home = _away ? _opponent : _mine;
         var away = _away ? _mine : _opponent;
         AddKitCard(cards, home, true); AddKitCard(cards, away, false);
-        body.AddChild(Label("Выбор сохраняется только на время подготовки; матч пока недоступен.", 11, Muted));
+        body.AddChild(Label("Выбор формы сохраняется только на время подготовки и не влияет на быструю симуляцию.", 11, Muted));
     }
     private void AddKitCard(HBoxContainer parent, LeagueCatalog.Team team, bool home)
     {
