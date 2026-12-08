@@ -13,7 +13,7 @@ foreach(var item in doc.RootElement.EnumerateArray())
  {
   var filtered=ShotMapData.Filter(parsed.Shots,team,period,danger,strength.GetString()??"");
   if(!filtered.Select(s=>s.Index).SequenceEqual(item.GetProperty("strengthIds").EnumerateArray().Select(v=>v.GetInt32())))throw new Exception("Situation filter mismatch case "+count);
-  foreach(var shot in parsed.Shots){var raw=item.GetProperty("shots")[shot.Index];string expected=raw.TryGetProperty("strength",out var rawStrength)&&rawStrength.ValueKind==JsonValueKind.String?rawStrength.GetString()??"":"";if(shot.Strength!=expected)throw new Exception("Shot strength was not preserved");}
+  foreach(var shot in parsed.Shots){var raw=item.GetProperty("shots")[shot.Index];string expected=raw.TryGetProperty("strength",out var rawStrength)&&rawStrength.ValueKind==JsonValueKind.String?rawStrength.GetString()??"":"";if(expected is not ("EV" or "4v4" or "PP" or "SH" or "EN" or "SO"))expected="";if(shot.Strength!=expected)throw new Exception("Shot strength was not preserved");}
  }
  var total=ShotMapData.Sum(parsed.Shots,period);var refTotal=item.GetProperty("totals");
  void D(double value,string k){if(Math.Abs(value-refTotal.GetProperty(k).GetDouble())>1e-10)throw new Exception("Total "+k+" case "+count);}

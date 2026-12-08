@@ -24,7 +24,8 @@ public static class ShotMapData
             int i=index++; if(i>=10000){invalid++;continue;}
             string zone=S(p,"zone"),outcome=S(p,"outcome");
             if(!Number(p,"t",out var team)||team is not (0 or 1)||!Number(p,"x",out var x)||x<0||x>100||!Number(p,"y",out var y)||y<0||y>100||!Number(p,"xg",out var xg)||xg<0||xg>1||!Number(p,"period",out var period)||period<1||period>100||period!=Math.Floor(period)||zone is not ("crease" or "slot" or "circles" or "point" or "perimeter")||outcome is not ("goal" or "save" or "miss")) {invalid++;continue;}
-            shots.Add(new Shot(i,(int)team,x,y,xg,zone,outcome,(int)period,S(p,"time"),S(p,"player"),S(p,"shotType"),S(p,"strength")));
+            string strength=S(p,"strength");if(strength is not ("EV" or "4v4" or "PP" or "SH" or "EN" or "SO"))strength="";
+            shots.Add(new Shot(i,(int)team,x,y,xg,zone,outcome,(int)period,S(p,"time"),S(p,"player"),S(p,"shotType"),strength));
         }
         return new Parsed(shots,invalid);
     }

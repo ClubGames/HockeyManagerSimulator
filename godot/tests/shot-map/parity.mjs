@@ -12,7 +12,7 @@ const heatCode=await transform(`export function originalHeat(mode,filtered) {${s
 const {originalHeat}=await import('data:text/javascript;base64,'+Buffer.from(heatCode.code).toString('base64'));
 const rad=new Function('s','return '+radius[1]);let seed=98765;const rand=n=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n,cases=[];
 for(let f=0;f<16;f++){
- const shots=Array.from({length:60},(_,i)=>({t:rand(2),x:rand(101),y:rand(101),xg:[0,.119,.12,.5,1][rand(5)],zone:['crease','slot','circles','point','perimeter'][rand(5)],outcome:['goal','save','miss'][rand(3)],period:1+rand(4),time:'12:00',player:'p'+i,strength:['EV','4v4','PP','SH','EN','SO',undefined][i%7]}));
+ const shots=Array.from({length:60},(_,i)=>({t:rand(2),x:rand(101),y:rand(101),xg:[0,.119,.12,.5,1][rand(5)],zone:['crease','slot','circles','point','perimeter'][rand(5)],outcome:['goal','save','miss'][rand(3)],period:1+rand(4),time:'12:00',player:'p'+i,strength:['EV','4v4','PP','SH','EN','SO',undefined,'unknown',null,123][i%10]}));
  const malformed=[{t:2,x:3,y:4,xg:.2,zone:'slot',outcome:'save',period:1},{...shots[0],x:-1},{...shots[0],xg:null},{...shots[0],outcome:'bogus'}];
  for(const team of [-1,0,1])for(const period of [0,1,2,3,4])for(const danger of [false,true]){
   const selected=filter(shots,team===-1?'all':team,period,danger);cases.push({shots:[...shots,...malformed],invalid:malformed.length,team,period,danger,ids:selected.map(x=>shots.indexOf(x)),totals:totals(shots,period),radii:selected.map(rad)});
@@ -28,7 +28,7 @@ const dir=mkdtempSync(join(tmpdir(),'hms-shotmap-'));try{
  // original period/team/danger filter followed by an independent exact strength predicate.
  for(let i=0;i<cases.length;i++){
   const c=cases[i],strength=['EV','4v4','PP','SH','EN','SO',''][i%7];
-  c.strength=strength;c.strengthIds=c.ids.filter(id=>(c.shots[id].strength??'')===strength);
+  c.strength=strength;const valid=new Set(['EV','4v4','PP','SH','EN','SO']);c.strengthIds=c.ids.filter(id=>(valid.has(c.shots[id].strength)?c.shots[id].strength:'')===strength);
  }
  // Select scattered combinations, including empty filters, corner shots and real saved games.
  for(let i=0;i<cases.length;i++)if(i%13===0||i>=cases.length-30){const c=cases[i],valid=c.shots.slice(0,c.shots.length-c.invalid),selected=filter(valid,c.team===-1?'all':c.team,c.period,c.danger);c.heat=originalHeat('heat',selected);}
