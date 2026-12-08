@@ -25,6 +25,7 @@ internal partial class InteractiveShootout : Control
     private Button pause = null!, touchToggle = null!, replayButton = null!;
     private HSlider replaySeek = null!;
     private AcceptDialog help = null!;
+    private ConfirmationDialog exitConfirm = null!;
     private Label charge = null!, attemptsLabel = null!, resultDetails = null!;
     private ScrollContainer resultScroll = null!;
     private Button restart = null!;
@@ -49,7 +50,7 @@ internal partial class InteractiveShootout : Control
         foreach(string s in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(s,8);
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
         var row=new HBoxContainer();body.AddChild(row);
-        var back=Button("← Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        var back=Button("← Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
         score=Label("",16,Ice,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(score);
         pause=Button("Пауза");pause.Name="InteractivePause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=PauseControl;
         touchToggle=Button("Сенсор");touchToggle.Name="InteractiveTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
@@ -62,6 +63,7 @@ internal partial class InteractiveShootout : Control
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
         help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",DialogText="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры последней попытки, только в памяти. В повторе пробел/A — пауза, стрелки — перемотка, Esc/Start — выход. Серия не сохраняется."};AddChild(help);
         helpButton.Pressed+=()=>{if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
+        exitConfirm=new ConfirmationDialog{Name="InteractiveExitConfirm",Title="Выйти из серии?",DialogText="Серия не сохраняется. Выйти и потерять текущий результат? После отмены игра останется на паузе."};AddChild(exitConfirm);exitConfirm.Confirmed+=()=>Closed?.Invoke();
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         replaySeek=new HSlider{Name="InteractiveReplaySeek",Visible=false,MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replaySeek);
         replaySeek.ValueChanged+=value=>{if(!replaying||updatingSeek)return;var frames=replay.Frames;replayTime=frames[0].Time+(frames[^1].Time-frames[0].Time)*value;ShowReplayFrame();};
@@ -90,6 +92,12 @@ internal partial class InteractiveShootout : Control
     private void TogglePause()
     {
         if(Ended||failed)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();
+    }
+    private void RequestExit()
+    {
+        if(Ended||failed){Closed?.Invoke();return;}
+        if(replaying)EndReplay();if(!paused)TogglePause();
+        exitConfirm.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));
     }
     private void PauseControl()
     {
@@ -171,7 +179,7 @@ internal partial class InteractiveShootout : Control
     }
     public override void _Input(InputEvent e)
     {
-        if(help.Visible)return;
+        if(help.Visible||exitConfirm.Visible)return;
         if(e is InputEventKey key && !key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None ? key.PhysicalKeycode : key.Keycode;
@@ -278,13 +286,18 @@ internal partial class InteractiveShootout : Control
         var own=(state["attempts"] as JsonArray)?.FirstOrDefault(x=>x?["side"]?.GetValue<int>()==1);
         if(!opponent||!moved||!shot||Str(own?["shooter"])!=expectedShooter||failed)throw new Exception("Away shootout control failed: "+status.Text);
         if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!exitConfirm.Visible||!paused)throw new Exception("Away exit confirmation missing");exitConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed);exitConfirm.Hide();
     }
     internal void Smoke(string expectedShooter, bool leaveOpen=false)
     {
         if(FindChild("InteractiveRink",true,false) is not LiveShootoutRink || pause.Disabled)throw new Exception("Interactive rink missing");
         if(FindChild("InteractiveHelp",true,false) is not Button helpButton)throw new Exception("Interactive help missing");
         helpButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!help.Visible||!paused)throw new Exception("Help did not pause the rink");help.Hide();TogglePause();
-        double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        if(FindChild("InteractiveBack",true,false) is not Button exitButton)throw new Exception("Interactive back missing");
+        double initial=state["tau"]!.GetValue<double>();exitButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        if(!exitConfirm.Visible||!paused||state["tau"]!.GetValue<double>()!=initial)throw new Exception("Exit confirmation did not pause");
+        _Input(new InputEventKey{Keycode=Key.P,Pressed=true});if(!paused)throw new Exception("Input escaped exit dialog");exitConfirm.Hide();if(!paused)throw new Exception("Cancelled exit resumed game");TogglePause();
+        pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Pause advanced the series");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         // A press and release between two physics ticks must not disappear.
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});
@@ -358,7 +371,7 @@ internal partial class InteractiveShootout : Control
         replayButton.EmitSignal(Godot.Button.SignalName.Pressed);if(replaying||paused||state["tau"]!.GetValue<double>()!=at||state.ToJsonString()!=displayBefore||game.Snapshot().ToJsonString()!=rinkBefore)throw new Exception("Replay changed the live rink or did not restore play");
         pause.EmitSignal(Godot.Button.SignalName.Pressed);replayButton.EmitSignal(Godot.Button.SignalName.Pressed);replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!paused||replaying)throw new Exception("Replay did not restore pause");
-        if(!leaveOpen){if(FindChild("InteractiveBack",true,false) is not Button back)throw new Exception("Interactive back missing");back.EmitSignal(Godot.Button.SignalName.Pressed);}
+        if(!leaveOpen){exitButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!exitConfirm.Visible)throw new Exception("Exit confirmation missing");exitConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed);exitConfirm.Hide();}
     }
 
 }

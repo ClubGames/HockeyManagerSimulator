@@ -687,6 +687,7 @@ public partial class LeagueScreen : Control
             if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Button restart)throw new Exception("Interactive series did not finish");
             restart.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive rematch failed");
             if(_interactive.FindChild("InteractiveBack",true,false) is not Button interactiveBack)throw new Exception("Interactive back missing");interactiveBack.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(_interactive.FindChild("InteractiveExitConfirm",true,false) is not ConfirmationDialog exitConfirm||!exitConfirm.Visible)throw new Exception("Interactive rematch exit confirmation missing");exitConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed);exitConfirm.Hide();
             if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
             _away=true;RefreshSelection();_quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Away interactive shootout failed");
