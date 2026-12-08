@@ -33,8 +33,8 @@ try {
    if(expected.kind!=='so'){const score=[...expected.before];for(const e of expected.events)if(e.type==='goal')score[e.team===game.home?0:1]++;assert.deepEqual(score,view.score);}
    const keys=['score','shots','xg','dangerShots','hits','pim','ppGoals','ppChances','periods','penUntil','box'];
    const visible=live=>Object.fromEntries(keys.map(k=>[k,structuredClone(live[k])]));
-   const original=foldEvents(previousEvents,game.home);assert.deepEqual(expected.liveBefore,visible(original));
-   for(let n=0;n<expected.events.length;n++){applyEvent(original,expected.events[n],game.home);assert.deepEqual(expected.liveAfter[n],visible(original));}
+   const original=foldEvents(previousEvents,game.home);assert.deepEqual(expected.liveBefore,visible(original));assert.deepEqual(expected.shotsBefore,original.shotMap);
+   for(let n=0;n<expected.events.length;n++){const count=original.shotMap.length;applyEvent(original,expected.events[n],game.home);assert.deepEqual(expected.liveAfter[n],visible(original));assert.deepEqual(expected.shotsAfter[n],original.shotMap.length>count?original.shotMap.at(-1):null);}
    previousEvents.push(...expected.events);assert.deepEqual(original.shots,view.shots);assert.deepEqual(original.score,view.score);
    let expectedAdvice=null;
    if(['playing','ot'].includes(view.status)){

@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Visualises a precomputed block. It is not an interactive live simulation.</summary>
 internal partial class CareerPeriodPlayback : VBoxContainer
 {
-    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
+    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
     private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed=4;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
@@ -25,6 +25,8 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         start=data.GetProperty("start").GetDouble();end=data.GetProperty("end").GetDouble();blockDuration=data.TryGetProperty("blockDuration",out var dur)?dur.GetDouble():Math.Max(0,end-start);clock=start;
         if(data.TryGetProperty("liveBefore",out var initial))live=initial;if(data.TryGetProperty("liveAfter",out var after))liveAfter=after;
         if(data.TryGetProperty("benchAfter",out var benchStates))benchAfter=benchStates;
+        if(data.TryGetProperty("shotsAfter",out var shotStates))shotsAfter=shotStates;
+        if(data.TryGetProperty("shotsBefore",out var shotHistory)&&shotHistory.ValueKind==JsonValueKind.Array)foreach(var shot in shotHistory.EnumerateArray())shownShots.Add(shot.Clone());
         if(data.TryGetProperty("benchBefore",out var initialBench)&&initialBench.ValueKind==JsonValueKind.Object)ReadBench(initialBench);
         if(data.TryGetProperty("manualEmpty",out manualEmptyData)&&manualEmptyData.ValueKind==JsonValueKind.Object)manualEmpty=manualEmptyData.GetProperty("before").GetBoolean();
         var before=data.GetProperty("before");score[0]=before[0].GetInt32();score[1]=before[1].GetInt32();events=data.GetProperty("events").EnumerateArray().Select(e=>e.Clone()).ToArray();
@@ -78,6 +80,12 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             ReplayStatus=Label("",11,Muted);ReplayStatus.Name="PeriodReplayStatus";replayArea.AddChild(ReplayStatus);
             ReplayHost=new VBoxContainer{Name="PeriodReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayArea.AddChild(ReplayHost);
         }
+        if(!shootout&&shotsAfter.ValueKind==JsonValueKind.Array)
+        {
+            var toggle=Button("Карта показанных бросков · xG");toggle.Name="PeriodShotMapToggle";AddChild(toggle);
+            shotHost=new VBoxContainer{Name="PeriodShotMapHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(shotHost);
+            toggle.Pressed+=()=>{if(shotHost.Visible){shotHost.Visible=false;return;}shotHost.Visible=true;SyncShotMap();};
+        }
         var controls=new HFlowContainer();AddChild(controls);play=Button(playing?"Пауза":"Продолжить просмотр");play.Name="PeriodPlay";controls.AddChild(play);play.Pressed+=()=>{playing=!playing;play.Text=playing?"Пауза":"Продолжить просмотр";};
         foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
         if(canCoach&&!shootout)
@@ -129,9 +137,17 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         int remaining=(int)Math.Floor(Math.Max(0,blockDuration-(clock-start)));string kind=data.GetProperty("kind").GetString()=="ot"?"Овертайм":events.Length>0&&events[0].TryGetProperty("period",out var p)?$"Период {p.GetInt32()}":"Период";
         return $"{kind} · осталось {remaining/60}:{remaining%60:00} · скорость {speed:0}×";
     }
+    private void SyncShotMap()
+    {
+        if(shotHost==null)return;
+        using var doc=JsonDocument.Parse("["+string.Join(",",shownShots.Select(shot=>shot.GetRawText()))+"]");
+        if(shotMap==null){shotMap=new CareerShotMap(doc.RootElement,players,home,away);shotMap.Name="PeriodShotMap";shotHost.AddChild(shotMap);}
+        else shotMap.UpdateShots(doc.RootElement);
+    }
     private void Apply(JsonElement e,int eventIndex)
     {
         if(liveAfter.ValueKind==JsonValueKind.Array&&eventIndex<liveAfter.GetArrayLength())live=liveAfter[eventIndex];
+        if(shotsAfter.ValueKind==JsonValueKind.Array&&eventIndex<shotsAfter.GetArrayLength()&&shotsAfter[eventIndex].ValueKind==JsonValueKind.Object){shownShots.Add(shotsAfter[eventIndex].Clone());if(shotHost?.Visible==true)SyncShotMap();}
         if(benchAfter.ValueKind==JsonValueKind.Array&&eventIndex<benchAfter.GetArrayLength()&&benchAfter[eventIndex].ValueKind==JsonValueKind.Object)ReadBench(benchAfter[eventIndex]);
         if(manualEmptyData.ValueKind==JsonValueKind.Object&&manualEmptyData.GetProperty("after") is var values&&values.ValueKind==JsonValueKind.Array&&eventIndex<values.GetArrayLength())manualEmpty=values[eventIndex].GetBoolean();
         string type=S(e,"type");
@@ -239,6 +255,21 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         using var ot=JsonDocument.Parse(json.RootElement.GetRawText().Replace("\"kind\":\"playing\"","\"kind\":\"ot\"").Replace("\"end\":1200","\"end\":300"));
         var overtime=new CareerPeriodPlayback(ot.RootElement.Clone(),"Хозяева","Гости","h","a",10);parent.AddChild(overtime);if(!overtime.manpowerLabel!.Text.Contains("3 на 3"))throw new Exception("Three-on-three overtime displayed regulation penalty numbers");
         foreach(var panel in new[]{p,before,at,overtime}){parent.RemoveChild(panel);panel.QueueFree();}
+    }
+    internal static void ShotRevealSmoke(Node parent)
+    {
+        using var json=JsonDocument.Parse("""{"kind":"playing","start":0,"end":1200,"before":[0,0],"timeline":[],"events":[{"sec":0,"type":"period_start"},{"sec":10,"type":"shot","text":"Бросок"},{"sec":10,"type":"goal","team":"h","player":"b","text":"Гол"},{"sec":20,"type":"shot","text":"Будущий"}],"shotsBefore":[{"t":0,"x":60,"y":40,"xg":0.1,"zone":"slot","outcome":"save","period":1,"time":"10:00","player":"a","shotType":"wrist"}],"shotsAfter":[null,{"t":1,"x":30,"y":40,"xg":0.2,"zone":"slot","outcome":"save","period":2,"time":"09:50","player":"b","shotType":"wrist"},{"t":0,"x":80,"y":40,"xg":0.3,"zone":"crease","outcome":"goal","period":2,"time":"09:50","player":"b","shotType":"wrist"},{"t":0,"x":70,"y":50,"xg":0.05,"zone":"point","outcome":"miss","period":4,"time":"09:40","player":"c","shotType":"wrist"}]}""");
+        using var roster=JsonDocument.Parse("""{"a":{"name":"Альфа"},"b":{"name":"Бета"},"c":{"name":"Будущий"}}""");
+        CareerPeriodPlayback Create(double? position=null)=>new(json.RootElement.Clone(),"Хозяева","Гости","h","a",position,players:roster.RootElement.Clone());
+        void Open(CareerPeriodPlayback p){if(p.FindChild("PeriodShotMapToggle",true,false) is not Button toggle)throw new Exception("Live shot map missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);}
+        var p=Create();parent.AddChild(p);Open(p);if(p.shotMap?.TotalShotCount!=1)throw new Exception("Future shots shown at start");
+        p.clock=10;p.Refresh();if(p.shotMap?.TotalShotCount!=3||p.shotMap.FindChild("ShotPeriod_4",true,false)!=null)throw new Exception("Simultaneous shots not revealed together");
+        if(p.shotMap.FindChild("ShotTeam_0",true,false) is not Button team||p.shotMap.FindChild("ShotCount",true,false) is not Label count)throw new Exception("Live shot filters unavailable");team.EmitSignal(Godot.Button.SignalName.Pressed);if(!count.Text.Contains("Показано 2"))throw new Exception("Live shot team filter is wrong");
+        Open(p);p.clock=20;p.Refresh();if(p.shotMap?.TotalShotCount!=3)throw new Exception("Hidden map updated before reopening");Open(p);
+        if(p.shotMap?.TotalShotCount!=4||p.shotMap.FindChild("ShotPeriod_4",true,false)==null||!count.Text.Contains("Показано 3"))throw new Exception("Reopened shot map missed a revealed shot or filter");
+        var before=Create(9);parent.AddChild(before);Open(before);if(before.shotMap?.TotalShotCount!=1)throw new Exception("Checkpoint exposed future shots");
+        var at=Create(10);parent.AddChild(at);Open(at);if(at.shotMap?.TotalShotCount!=3)throw new Exception("Checkpoint lost revealed shots");
+        foreach(var panel in new[]{p,before,at}){parent.RemoveChild(panel);panel.QueueFree();}
     }
     internal static void ShootoutSmoke(Node parent)
     {

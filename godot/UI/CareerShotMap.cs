@@ -13,14 +13,14 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Saved shot locations and xG, not a replay. Touch, mouse and sequential controls work without hover.</summary>
 internal partial class CareerShotMap : VBoxContainer
 {
-    private readonly ShotMapData.Parsed parsed;
+    private ShotMapData.Parsed parsed;
     private readonly JsonElement players;
     private readonly string home,away;
     private int team=-1,period=0,selected=-1;
     private bool danger,heat;
     private readonly Dictionary<bool,Button> modes=new();
     private readonly Dictionary<int,Button> teamButtons=new(),periodButtons=new();
-    private Button dangerButton=null!;private Label totals=null!,inspector=null!,count=null!;private ShotRink rink=null!;
+    private HFlowContainer periodsBar=null!;private Button dangerButton=null!;private Label totals=null!,inspector=null!,count=null!;private ShotRink rink=null!;
     private IReadOnlyList<ShotMapData.Shot> filtered=Array.Empty<ShotMapData.Shot>();
     internal CareerShotMap(JsonElement shots,JsonElement players,string home,string away)
     {parsed=ShotMapData.Read(shots);this.players=players;this.home=home;this.away=away;Name="CareerShotMap";SizeFlagsHorizontal=SizeFlags.ExpandFill;}
@@ -34,8 +34,7 @@ internal partial class CareerShotMap : VBoxContainer
         {var b=Button(title);b.Name=isHeat?"ShotMode_heat":"ShotMode_xg";modes[isHeat]=b;modeBar.AddChild(b);b.Pressed+=()=>{heat=isHeat;Refresh();};}
         var teams=new HFlowContainer();AddChild(teams);
         foreach(var (value,title) in new[]{(-1,"Обе команды"),(0,"Хозяева · "+home),(1,"Гости · "+away)}){var b=Button(title);b.Name="ShotTeam_"+value;teams.AddChild(b);teamButtons[value]=b;b.Pressed+=()=>{team=value;selected=-1;Refresh();};}
-        var periods=new HFlowContainer();AddChild(periods);var allPeriods=new[]{0,1,2,3}.Concat(parsed.Shots.Select(s=>s.Period).Where(p=>p>3).Distinct().OrderBy(p=>p)).ToArray();
-        foreach(var value in allPeriods){var b=Button(value==0?"Все периоды":value<=3?$"{value}П":value==4?"ОТ":$"П{value}");b.Name="ShotPeriod_"+value;periods.AddChild(b);periodButtons[value]=b;b.Pressed+=()=>{period=value;selected=-1;Refresh();};}
+        periodsBar=new HFlowContainer();AddChild(periodsBar);EnsurePeriodButtons();
         dangerButton=Button("Опасные xG ≥ 0.12");dangerButton.Name="ShotDanger";AddChild(dangerButton);dangerButton.Pressed+=()=>{danger=!danger;selected=-1;Refresh();};
         totals=Label("",12,Ice);totals.Name="ShotTotals";AddChild(totals);count=Label("",12,Muted);count.Name="ShotCount";AddChild(count);
         rink=new ShotRink();rink.Name="ShotRink";AddChild(rink);rink.Selected+=idx=>{selected=idx;RefreshSelection();};
@@ -43,6 +42,16 @@ internal partial class CareerShotMap : VBoxContainer
         var select=new HFlowContainer();AddChild(select);var prev=Button("← Предыдущий");prev.Name="ShotPrevious";select.AddChild(prev);var next=Button("Следующий →");next.Name="ShotNext";select.AddChild(next);
         prev.Pressed+=()=>Move(-1);next.Pressed+=()=>Move(1);
         AddChild(Label("Гол — золотая обводка · сейв — заполненный круг · мимо — контур. Размер точки зависит от xG. На тепловой карте голубой → жёлтый → красный показывает относительную плотность угроз.",11,Muted));Refresh();
+    }
+    internal int TotalShotCount=>parsed.Shots.Count;
+    internal void UpdateShots(JsonElement shots)
+    {
+        parsed=ShotMapData.Read(shots);if(IsInsideTree()){EnsurePeriodButtons();Refresh();}
+    }
+    private void EnsurePeriodButtons()
+    {
+        var allPeriods=new[]{0,1,2,3}.Concat(parsed.Shots.Select(s=>s.Period).Where(p=>p>3).Distinct().OrderBy(p=>p));
+        foreach(var value in allPeriods){if(periodButtons.ContainsKey(value))continue;var b=Button(value==0?"Все периоды":value<=3?$"{value}П":value==4?"ОТ":$"П{value}");b.Name="ShotPeriod_"+value;periodsBar.AddChild(b);periodButtons[value]=b;b.Pressed+=()=>{period=value;selected=-1;Refresh();};}
     }
     private void Move(int direction){if(filtered.Count==0)return;int index=selected<0?filtered.Count-1:selected;selected=Math.Clamp(index+direction,0,filtered.Count-1);RefreshSelection();}
     private static void Mark(Button b,bool active)=>b.AddThemeStyleboxOverride("normal",Box(active?new Color(Ice.R,Ice.G,Ice.B,.15f):Panel2,active?Ice:Line));

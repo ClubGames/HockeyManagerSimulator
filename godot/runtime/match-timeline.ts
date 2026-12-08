@@ -28,7 +28,7 @@ export function prepare(input: string, adviceOnly=false): string {
     const atEvent=new WeakMap<object,any>(), raw=sim as any, push=raw.push;
     const bench=()=>({lineup:cloneLineup(sim.team(side).lineup),backupAvailable:!!sim.team(side).lineup.backupG&&!!state.players[sim.team(side).lineup.backupG!]&&!isUnavailable(state.players[sim.team(side).lineup.backupG!],state.phase),goalie:sim.goalies[side],timeoutUsed:sim.timeoutUsed[side],forecheck:sim.tactics[side].forecheck,style:sim.tactics[side].style,shortBench:sim.shortBench[side]});
     if(!adviceOnly)raw.push=function(...args:any[]){const count=this.events.length;push.apply(this,args);if(this.events.length>count)atEvent.set(this.events[this.events.length-1],bench());};
-    let start=0,end=0,before=[0,0],events:any[]=[],kind='',liveBefore:any,liveAfter:any[]=[],benchBefore:any,benchAfter:any[]=[];
+    let start=0,end=0,before=[0,0],events:any[]=[],kind='',liveBefore:any,liveAfter:any[]=[],benchBefore:any,benchAfter:any[]=[],shotsBefore:any[]=[],shotsAfter:any[]=[];
     for(const step of j.steps){
       if(!step||typeof step!=='object'||sim.status==='done'||!['balanced','aggressive','trap'].includes(step.forecheck)||!['balanced','shoot','cycle'].includes(step.style)||!['normal','early','never'].includes(step.pullGoalie)||typeof step.shortBench!=='boolean'||typeof step.emptyNet!=='boolean'||typeof step.timeout!=='boolean'||typeof step.swapGoalie!=='boolean')throw new Error('Недопустимое решение на скамейке');
       start=sim.sec;before=[...sim.score];kind=sim.status;
@@ -39,12 +39,13 @@ export function prepare(input: string, adviceOnly=false): string {
       if(!adviceOnly)benchBefore=bench();
       const live=adviceOnly?null:foldEvents(sim.events,game.home);
       const visible=()=>JSON.parse(JSON.stringify({score:live!.score,shots:live!.shots,xg:live!.xg,dangerShots:live!.dangerShots,hits:live!.hits,pim:live!.pim,ppGoals:live!.ppGoals,ppChances:live!.ppChances,periods:live!.periods,penUntil:live!.penUntil,box:live!.box}));
-      if(!adviceOnly)liveBefore=visible();
+      if(!adviceOnly){liveBefore=visible();shotsBefore=[...live!.shotMap];}
       if(sim.status==='so'){const candidates=sim.shootoutCandidates(side),selected=step.shooters??[];if(!Array.isArray(selected)||selected.length>3||new Set(selected).size!==selected.length||selected.some((id:string)=>!candidates.includes(id)))throw new Error('Недопустимые исполнители буллитов');const order=[...selected];for(const id of candidates)if(order.length<3&&!order.includes(id))order.push(id);sim.soOrder[side]=order;events=sim.simShootout();}
       else if(sim.status==='ot')events=sim.simOT();else events=sim.simPeriod();
       events=(j.version>=4?applyLiveV4:j.version===3?applyLiveV3:applyLiveInterventions)(sim,step,state,game,events,start,kind);end=sim.sec;
       if(!adviceOnly){
-        liveAfter=events.map(e=>{applyEvent(live!,e,game.home);return visible();});
+        shotsAfter=[];
+        liveAfter=events.map(e=>{const count=live!.shotMap.length;applyEvent(live!,e,game.home);shotsAfter.push(live!.shotMap.length>count?live!.shotMap[live!.shotMap.length-1]:null);return visible();});
         let last=JSON.stringify(benchBefore);
         benchAfter=events.map(e=>{const b=atEvent.get(e);if(!b)throw new Error('Нет состояния скамейки для события');const key=JSON.stringify(b);if(key===last)return null;last=key;return b;});
       }
@@ -72,6 +73,6 @@ export function prepare(input: string, adviceOnly=false): string {
     const timeline=kind==='so'?[]:buildRinkTimeline(events,state.teams[game.home],state.teams[game.away],state.players,start,end);
     const blockDuration=kind==='so'?0:blockLen(kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg');
     const manualEmpty=j.version>=3?{before:!!j.steps[j.steps.length-1].emptyNet,after:manualEmptyStates(j.steps[j.steps.length-1],events,state,game)}:undefined;
-    return JSON.stringify({view,randomAfter,start,end,before,kind,events,timeline,liveBefore,liveAfter,benchBefore,benchAfter,blockDuration,...(manualEmpty?{manualEmpty}:{}),...(j.version>=4?{benchLineup:sim.team(side).lineup}:{})});
+    return JSON.stringify({view,randomAfter,start,end,before,kind,events,timeline,liveBefore,liveAfter,shotsBefore,shotsAfter,benchBefore,benchAfter,blockDuration,...(manualEmpty?{manualEmpty}:{}),...(j.version>=4?{benchLineup:sim.team(side).lineup}:{})});
   } finally {Math.random=random;Date.now=now;}
 }
