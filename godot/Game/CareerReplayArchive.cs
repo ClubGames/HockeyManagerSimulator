@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Nodes;
+using System.Text.Json;
 
 namespace HockeyManagerSimulator.Game;
 
 /// <summary>Optional Godot-only, bounded presentation data. Never changes the score, simulation or RNG.</summary>
 public static class CareerReplayArchive
 {
-    public const int MaxGames=12,MaxGoals=30;
+    public const int MaxGames=12,MaxGoals=30,MaxShootoutAttempts=30;
     private static string S(JsonNode? n)=>n is JsonValue v&&v.TryGetValue<string>(out var s)?s:"";
     private static bool Id(JsonNode? node,long wanted)=>node is JsonValue v&&((v.TryGetValue<long>(out long l)&&l==wanted)||(v.TryGetValue<int>(out int i)&&i==wanted));
     private static IEnumerable<JsonObject> Games(JsonObject state)
@@ -36,8 +37,22 @@ public static class CareerReplayArchive
                 if(clips.Count>0)target["godotGoalReplays"]=clips;
             }
             catch(Exception){/* presentation is optional and must not discard the match */}
+            // Shootout reconstruction is independent of the JS goal-replay bundle. Only the first
+            // bounded set is stored; the original result and the RNG remain untouched.
+            try
+            {
+                using var players=JsonDocument.Parse(before["players"]?.ToJsonString()??"null");var clips=new JsonArray();string home=S(source["home"]),away=S(source["away"]);
+                foreach(var node in events)
+                {
+                    if(clips.Count>=MaxShootoutAttempts)break;
+                    if(node is not JsonObject attempt||S(attempt["type"]) is not ("so_goal" or "so_miss"))continue;
+                    try{using var e=JsonDocument.Parse(attempt.ToJsonString());var clip=ShootoutReplay.Create(e.RootElement,players.RootElement,home,away);if(clip!=null)clips.Add(new JsonObject{["event"]=attempt.DeepClone(),["clip"]=clip});}catch(Exception){/* skip malformed attempt */}
+                }
+                if(clips.Count>0)target["godotShootoutReplays"]=clips;
+            }
+            catch(Exception){/* do not discard a valid match */}
         }
-        var archived=Games(snapshot).Where(g=>(S(g["home"])==user||S(g["away"])==user)&&g["godotGoalReplays"] is JsonArray).ToList();
-        foreach(var old in archived.Take(Math.Max(0,archived.Count-MaxGames)))old.Remove("godotGoalReplays");
+        var archived=Games(snapshot).Where(g=>(S(g["home"])==user||S(g["away"])==user)&&(g["godotGoalReplays"] is JsonArray||g["godotShootoutReplays"] is JsonArray)).ToList();
+        foreach(var old in archived.Take(Math.Max(0,archived.Count-MaxGames))){old.Remove("godotGoalReplays");old.Remove("godotShootoutReplays");}
     }
 }

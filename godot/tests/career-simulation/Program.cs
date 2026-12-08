@@ -94,11 +94,25 @@ foreach(var item in fixtures)
                 var loaded=repo.Load(complete.Id);var savedGame=loaded.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
                 if(!JsonNode.DeepEquals(savedGame["godotGoalReplays"],clips))throw new Exception("Goal replay archive did not survive reload");
             }
-            var comparison=(JsonObject)complete.State.DeepClone();var comparableGame=comparison["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!.AsObject();comparableGame.Remove("godotGoalReplays");
+            var rawAttempts=rawGame["result"]!["events"]!.AsArray().Where(e=>e?["type"]?.GetValue<string>() is "so_goal" or "so_miss").ToArray();
+            if(rawAttempts.Length>0)
+            {
+                var clips=actualGame["godotShootoutReplays"] as JsonArray??throw new Exception("Shootout replays were not archived");
+                if(clips.Count!=Math.Min(rawAttempts.Length,CareerReplayArchive.MaxShootoutAttempts))throw new Exception("Incorrect shootout replay count");
+                using var players=System.Text.Json.JsonDocument.Parse(beforeReplay["players"]!.ToJsonString());
+                for(int i=0;i<clips.Count;i++){
+                    var entry=clips[i]!.AsObject();if(!JsonNode.DeepEquals(entry["event"],rawAttempts[i]))throw new Exception("Archived attempt changed");
+                    using var attempt=System.Text.Json.JsonDocument.Parse(rawAttempts[i]!.ToJsonString());var expectedClip=ShootoutReplay.Create(attempt.RootElement,players.RootElement,rawGame["home"]!.GetValue<string>(),rawGame["away"]!.GetValue<string>());
+                    if(!JsonNode.DeepEquals(entry["clip"],expectedClip))throw new Exception("Archived attempt differs from reconstruction");
+                }
+                var loaded=repo.Load(complete.Id);var savedGame=loaded.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!;
+                if(!JsonNode.DeepEquals(savedGame["godotShootoutReplays"],clips))throw new Exception("Shootout archive did not survive reload");
+            }
+            var comparison=(JsonObject)complete.State.DeepClone();var comparableGame=comparison["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!.AsObject();comparableGame.Remove("godotGoalReplays");comparableGame.Remove("godotShootoutReplays");
             if(!JsonNode.DeepEquals(comparison,wanted))throw new Exception("Coach match commit differs: "+Diff(comparison,wanted,"$"));
-            var sampleGames=new JsonArray();for(int i=0;i<15;i++)sampleGames.Add(new JsonArray(new JsonObject{["id"]=i,["home"]="u",["away"]="v",["godotGoalReplays"]=new JsonArray(new JsonObject{["clip"]=new JsonObject()})}));
+            var sampleGames=new JsonArray();for(int i=0;i<15;i++){var game=new JsonObject{["id"]=i,["home"]="u",["away"]="v"};game[i%2==0?"godotGoalReplays":"godotShootoutReplays"]=new JsonArray(new JsonObject{["clip"]=new JsonObject()});sampleGames.Add(new JsonArray(game));}
             var sample=new JsonObject{["schedule"]=sampleGames};CareerReplayArchive.Attach(new JsonObject{["userTeamId"]="u"},new JsonObject(),sample,-1,"");
-            if(sampleGames.SelectMany(d=>d!.AsArray()).Count(g=>g!["godotGoalReplays"]!=null)!=12||sampleGames[0]![0]!["godotGoalReplays"]!=null||sampleGames[14]![0]!["godotGoalReplays"]==null)throw new Exception("Replay archive limit failed");
+            if(sampleGames.SelectMany(d=>d!.AsArray()).Count(g=>g!["godotGoalReplays"]!=null||g["godotShootoutReplays"]!=null)!=12||sampleGames[0]![0]!["godotGoalReplays"]!=null||sampleGames[1]![0]!["godotShootoutReplays"]!=null||sampleGames[14]![0]!["godotGoalReplays"]==null)throw new Exception("Replay archive limit failed");
             try { session.Commit(slot.Id,slot.Revision);throw new Exception("Duplicate commit accepted"); } catch(InvalidOperationException) {}
             var another=repo.Create(start);another=session.Start(another.Id,another.Revision,id,now);another=session.Advance(another.Id,another.Revision,c["args"]!["steps"]![0]!.AsObject());
             var legacy=repo.Create(start);legacy=session.Start(legacy.Id,legacy.Revision,id,now);legacy=session.Advance(legacy.Id,legacy.Revision,c["args"]!["steps"]![0]!.AsObject());legacy.State["godotMatch"]!.AsObject().Remove("revealPending");legacy=repo.Save(legacy.Id,legacy.Revision,legacy.State);
@@ -154,6 +168,22 @@ foreach(var item in fixtures)
         finally{if(Directory.Exists(dir))Directory.Delete(dir,true);}
     }
     count++;
+}
+// Bounded optional shootout presentation; malformed events and missing optional script
+// must not affect the simulated result, input, RNG, or the other club's games.
+{
+    var attempts=new JsonArray(new JsonObject{["type"]="so_goal",["team"]="u",["player"]="missing"});
+    for(int i=0;i<40;i++)attempts.Add(new JsonObject{["type"]=i%2==0?"so_goal":"so_miss",["team"]=i%2==0?"u":"v",["player"]=i%2==0?"u1":"v1",["goalie"]=i%2==0?"vg":"ug",["round"]=i/2+1});
+    var before=new JsonObject{["userTeamId"]="u",["godotSimulationRandom"]=123,["players"]=new JsonObject{["u1"]=new JsonObject(),["v1"]=new JsonObject(),["ug"]=new JsonObject(),["vg"]=new JsonObject()}};
+    var raw=new JsonObject{["schedule"]=new JsonArray(new JsonArray(new JsonObject{["id"]=42,["home"]="u",["away"]="v",["result"]=new JsonObject{["events"]=attempts}}))};
+    var snapshot=new JsonObject{["schedule"]=new JsonArray(new JsonArray(new JsonObject{["id"]=42,["home"]="u",["away"]="v",["result"]=new JsonObject{["homeScore"]=2,["awayScore"]=1}}))};
+    var beforeCopy=before.DeepClone();var rawCopy=raw.DeepClone();var unmodified=snapshot.DeepClone();string replay=File.ReadAllText("godot/assets/runtime/replay-kernel.js");
+    CareerReplayArchive.Attach(before,raw,snapshot,42,replay);var target=snapshot["schedule"]![0]![0]!.AsObject();
+    if(target["godotShootoutReplays"] is not JsonArray clips||clips.Count!=CareerReplayArchive.MaxShootoutAttempts||clips[0]!["event"]!["player"]!.GetValue<string>()!="u1")throw new Exception("Shootout archive did not skip invalid data or respect cap");
+    target.Remove("godotShootoutReplays");if(!JsonNode.DeepEquals(before,beforeCopy)||!JsonNode.DeepEquals(raw,rawCopy)||!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Archive changed simulation or inputs");
+    CareerReplayArchive.Attach(before,raw,snapshot,42,"");if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Disabled archive unexpectedly changed match");
+    var other=(JsonObject)before.DeepClone();other["userTeamId"]="other";CareerReplayArchive.Attach(other,raw,snapshot,42,replay);if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Non-user game received an archive");
+    Console.WriteLine("Shootout archive cap, invalid data, opt-out and immutability passed.");
 }
 Console.WriteLine($"Original match/day bridge: {count} seeded scenarios passed.");
 static string Diff(JsonNode? a,JsonNode? b,string path){

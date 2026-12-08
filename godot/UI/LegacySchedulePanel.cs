@@ -12,7 +12,7 @@ namespace HockeyManagerSimulator.UI;
 // Read-only subset of Schedule: monthly calendar and filtered game list.
 internal partial class LegacySchedulePanel : VBoxContainer
 {
-    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result, JsonElement Replays);
+    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result, JsonElement Replays, JsonElement ShootoutReplays);
     private readonly JsonElement _players;
     private readonly List<List<Game>> _days = new();
     private readonly Dictionary<string, string> _names = new(), _short = new();
@@ -45,7 +45,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                     if (game.ValueKind != JsonValueKind.Object || games.Count >= 500) continue;
                     var result = Member(game, "result"); string kind = GetText(game, "kind", "regular");
                     if (kind == "playoff" && firstPlayoff < 0) firstPlayoff = _days.Count;
-                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result,Member(game,"godotGoalReplays")));
+                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result,Member(game,"godotGoalReplays"),Member(game,"godotShootoutReplays")));
                 }
                 _days.Add(games);
             }
@@ -185,6 +185,22 @@ internal partial class LegacySchedulePanel : VBoxContainer
             }
             archive.AddChild(host);
         }
+        if(g.ShootoutReplays.ValueKind==JsonValueKind.Array&&g.ShootoutReplays.GetArrayLength()>0)
+        {
+            var archive=PanelBox(box,"Сохранённые повторы буллитов");archive.AddChild(Label("Первые 30 попыток тренерского матча. Траектория условна и не показывает причину незабитого броска. Старые матчи могут не содержать повторов.",11,Muted));
+            var host=new VBoxContainer{Name="ArchivedShootoutReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            foreach(var item in g.ShootoutReplays.EnumerateArray().Take(30))
+            {
+                var ev=Member(item,"event");var clip=Member(item,"clip");if(ev.ValueKind!=JsonValueKind.Object||clip.ValueKind!=JsonValueKind.Object)continue;
+                var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}");button.Name="ArchivedShootoutReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
+                button.Pressed+=()=>{
+                    foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
+                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}",true,shootout:true);host.AddChild(replay);var close=Button("Закрыть повтор");close.Name="ArchivedShootoutReplayClose";host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
+                    catch(Exception){host.AddChild(Label("Данные повтора повреждены или недоступны.",12,Accent));}
+                };
+            }
+            archive.AddChild(host);
+        }
         var shots=Member(g.Result,"shotMap");
         if(shots.ValueKind==JsonValueKind.Array && shots.GetArrayLength()>0){var toggle=Button("Карта бросков · xG");toggle.Name="ShotMapToggle";box.AddChild(toggle);var map=new VBoxContainer{Name="ShotMapContainer",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false};box.AddChild(map);toggle.Pressed+=()=>{if(map.Visible){map.Visible=false;return;}if(map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots,_players,ShortOf(g.Home),ShortOf(g.Away)));map.Visible=true;};}
         else box.AddChild(Label("Карта бросков не сохранена; подробные события могли быть сокращены при сохранении.",11,Muted));
@@ -212,6 +228,14 @@ internal partial class LegacySchedulePanel : VBoxContainer
         ShowGameForSmoke(game);if(FindChild("CalendarReport_"+game.Id,true,false) is not Button report)throw new Exception("Archived report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("ArchivedReplayButton",true,false) is not Button button)throw new Exception("Archived replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Archived replay failed to open");replay.Smoke();
+    }
+    internal void ShowArchivedShootoutReplayForSmoke()
+    {
+        var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Id.HasValue&&g.ShootoutReplays.ValueKind==JsonValueKind.Array&&g.ShootoutReplays.GetArrayLength()>0)??throw new Exception("No saved shootout replay");
+        ShowGameForSmoke(game);if(FindChild("CalendarReport_"+game.Id,true,false) is not Button report)throw new Exception("Archived shootout report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("ArchivedShootoutReplayButton",true,false) is not Button button)throw new Exception("Archived shootout replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("ArchivedShootoutReplayHost",true,false) is not VBoxContainer host||host.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Archived shootout replay failed to open");replay.Smoke();
+        if(host.FindChild("ArchivedShootoutReplayClose",true,false) is not Button close)throw new Exception("Archived shootout close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);if(host.GetChildCount()!=0)throw new Exception("Archived shootout replay did not close");
     }
     private void DrawList()
     {

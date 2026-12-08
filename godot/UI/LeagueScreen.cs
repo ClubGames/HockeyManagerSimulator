@@ -206,7 +206,20 @@ public partial class LeagueScreen : Control
             slot=session.Reveal(slot.Id,slot.Revision);
             for(int blocks=0;blocks<34&&slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done";blocks++){slot=session.Advance(slot.Id,slot.Revision,Decision());slot=session.Reveal(slot.Id,slot.Revision);}
             if(slot.State["godotMatch"]!["view"]!["status"]!.GetValue<string>()!="done")return false;
-            slot=session.Commit(slot.Id,slot.Revision);slot=_careers.Load(slot.Id);OpenCareer(slot.Id);if(_saveView==null)return false;_saveView.ShowArchivedReplayForSmoke();return true;
+            slot=session.Commit(slot.Id,slot.Revision);slot=_careers.Load(slot.Id);
+            var played=slot.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==id)!.AsObject();
+            if(played["godotShootoutReplays"] is not JsonArray)
+            {
+                // UI fixture only: an illustrative attempt on the existing clubs. Actual archival
+                // and reload of real shootouts are separately exercised by career parity.
+                string home=played["home"]!.GetValue<string>(),away=played["away"]!.GetValue<string>();
+                string shooter=slot.State["teams"]![home]!["lineup"]!["F"]![0]![0]!.GetValue<string>(),goalie=slot.State["teams"]![away]!["lineup"]!["starterG"]!.GetValue<string>();
+                var attempt=new JsonObject{["type"]="so_miss",["team"]=home,["player"]=shooter,["goalie"]=goalie,["time"]="1-й раунд",["text"]="Тестовый буллит: не забит"};
+                using var attemptDoc=JsonDocument.Parse(attempt.ToJsonString());using var playersDoc=JsonDocument.Parse(slot.State["players"]!.ToJsonString());
+                var clip=ShootoutReplay.Create(attemptDoc.RootElement,playersDoc.RootElement,home,away)??throw new Exception("Archived shootout fixture invalid");
+                played["godotShootoutReplays"]=new JsonArray(new JsonObject{["event"]=attempt,["clip"]=clip});slot=_careers.Save(slot.Id,slot.Revision,slot.State);slot=_careers.Load(slot.Id);
+            }
+            OpenCareer(slot.Id);if(_saveView==null)return false;_saveView.ShowArchivedShootoutReplayForSmoke();_saveView.ShowArchivedReplayForSmoke();return true;
         }
         finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }

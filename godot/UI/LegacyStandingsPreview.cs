@@ -249,6 +249,7 @@ public partial class LegacyStandingsPreview : Control
         if(target==null)throw new InvalidOperationException("Offseason capture target missing");_scroll.EnsureControlVisible(target);
     }
     internal void ShowArchivedReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedReplayForSmoke();}
+    internal void ShowArchivedShootoutReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedShootoutReplayForSmoke();}
     internal void ScrollControlForSmoke(string name){if(FindChild(name,true,false) is not Control target)throw new Exception("Capture target missing: "+name);_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodControlsForSmoke(){if(FindChild("PeriodCoachSwap",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodForSmoke(){if(FindChild("PeriodRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
