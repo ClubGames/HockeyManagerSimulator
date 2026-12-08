@@ -33,18 +33,20 @@ internal partial class CareerRevealedLog : VBoxContainer
     }
     internal static void Smoke(Node parent)
     {
-        using var data=JsonDocument.Parse("""[{"period":1,"time":"12:00","type":"goal","text":"Ранний гол"},{"period":2,"time":"08:00","type":"penalty","text":"Удаление"},{"period":5,"time":"1-й раунд","type":"so_goal","shootout":true,"text":"Буллит, первый раунд"}]""");
+        using var data=JsonDocument.Parse("""[{"period":1,"time":"12:00","type":"goal","text":"Ранний гол"},{"period":2,"time":"08:00","type":"penalty","text":"Удаление"},{"period":5,"time":"1-й раунд","type":"so_goal","shootout":true,"text":"Буллит, первый раунд"},{"period":5,"time":"1-й раунд","type":"so_miss","shootout":true,"text":"Буллит, промах"}]""");
         var log=new CareerRevealedLog(wholeMatch:true);parent.AddChild(log);foreach(var e in data.RootElement.EnumerateArray())log.Append(e);
         if(log.FindChild("MatchLogToggle",true,false) is not Button toggle||log.FindChild("MatchLogFilter_goals",true,false) is not Button goals)throw new Exception("Match log controls unavailable");
         toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(!log.DisplayText.Contains("1П 12:00 · Ранний гол")||!log.DisplayText.Contains("2П 08:00 · Удаление")||!log.DisplayText.Contains("Б · 1-й раунд · Буллит")||log.DisplayText.Contains("ОТ2"))throw new Exception("Match log period or shootout labels are wrong");
         goals.EmitSignal(Godot.Button.SignalName.Pressed);if(log.DisplayText.Contains("Удаление")||!log.DisplayText.Contains("Ранний гол")||!log.DisplayText.Contains("Буллит"))throw new Exception("Match log goal filter is wrong");
+        if(log.FindChild("MatchLogFilter_shots",true,false) is not Button shots||log.FindChild("MatchLogFilter_other",true,false) is not Button other)throw new Exception("Match shot filters unavailable");
+        shots.EmitSignal(Godot.Button.SignalName.Pressed);if(!log.DisplayText.Contains("Буллит, промах")||log.DisplayText.Contains("Удаление"))throw new Exception("Shootout attempts missing from shot filter");other.EmitSignal(Godot.Button.SignalName.Pressed);if(log.DisplayText.Contains("Буллит"))throw new Exception("Shootout attempts classified as other events");
         parent.RemoveChild(log);log.QueueFree();
     }
     internal void Append(JsonElement e){if(S(e,"text").Length==0)return;shown.Add(e.Clone());dirty=true;}
     internal void Flush()
     {
         if(!IsInsideTree()||!host.Visible||!dirty)return;dirty=false;
-        bool Select(JsonElement e){string type=S(e,"type");return filter switch {"goals"=>type is "goal" or "so_goal","penalties"=>type=="penalty","shots"=>type is "goal" or "shot" or "miss","other"=>type is not ("goal" or "so_goal" or "shot" or "miss" or "penalty"),_=>true};}
+        bool Select(JsonElement e){string type=S(e,"type");return filter switch {"goals"=>type is "goal" or "so_goal","penalties"=>type=="penalty","shots"=>type is "goal" or "shot" or "miss" or "so_goal" or "so_miss","other"=>type is not ("goal" or "so_goal" or "so_miss" or "shot" or "miss" or "penalty"),_=>true};}
         var filtered=shown.Where(Select).ToArray();const int size=20;int pages=Math.Max(1,(filtered.Length+size-1)/size);page=follow?pages-1:Math.Clamp(page,0,pages-1);if(page==pages-1)follow=true;
         count.Text=$"Событий: {filtered.Length} · страница {page+1}/{pages}";previous.Disabled=page==0;next.Disabled=page>=pages-1;
         var rows=filtered.Skip(page*size).Take(size).Select(e=>{

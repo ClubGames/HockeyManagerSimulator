@@ -205,6 +205,9 @@ public partial class LeagueScreen : Control
         }
         finally{_careers=previous;if(Directory.Exists(temp))Directory.Delete(temp,true);}
     }
+    internal async Task<bool> IntermissionForCapture()=>_saveView?.FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel&&await panel.AdviceReady();
+    internal void ToggleForCapture(string name){if(_saveView?.FindChild(name,true,false) is not Godot.Button button)throw new Exception("Capture toggle missing: "+name);button.EmitSignal(Godot.Button.SignalName.Pressed);}
+    internal void ScrollControlForSmoke(string name)=>_saveView?.ScrollControlForSmoke(name);
     internal void ScrollMatchForSmoke() => _saveView?.ScrollMatchForSmoke();
     internal void ScrollPeriodControlsForSmoke()=>_saveView?.ScrollPeriodControlsForSmoke();
     internal async Task<bool> ShowPeriodForCapture()

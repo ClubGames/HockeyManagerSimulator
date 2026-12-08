@@ -249,6 +249,7 @@ public partial class LegacyStandingsPreview : Control
         if(target==null)throw new InvalidOperationException("Offseason capture target missing");_scroll.EnsureControlVisible(target);
     }
     internal void ShowArchivedReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedReplayForSmoke();}
+    internal void ScrollControlForSmoke(string name){if(FindChild(name,true,false) is not Control target)throw new Exception("Capture target missing: "+name);_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodControlsForSmoke(){if(FindChild("PeriodCoachSwap",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodForSmoke(){if(FindChild("PeriodRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollReplayForSmoke(){if(FindChild("ReplayRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
@@ -261,7 +262,7 @@ public partial class LegacyStandingsPreview : Control
         if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarGameLine", "Label", true, false))
             if (node is Label line && (line.Size.X < 100 || line.GetVisibleLineCount() < line.GetLineCount())) return false;
         Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, "offseason" when _offseason != null => _offseason, "overview" when _overview != null => _overview, "leaders" => _leaders, _ => _standings };
-        foreach(string name in new[]{"PeriodCoachBench","PeriodCoachPull","PeriodCoachGoalie","PeriodCoachForecheck","PeriodCoachStyle","PeriodCoachLines","PeriodCoachSwap"})if(FindChild(name,true,false) is Control coach&&coach.Size.X>_scroll.Size.X+1)return false;
+        foreach(string name in new[]{"PeriodCoachBench","PeriodCoachPull","PeriodCoachGoalie","PeriodCoachForecheck","PeriodCoachStyle","PeriodCoachLines","PeriodCoachSwap","CareerBreakStats","PeriodLogToggle","MatchLogToggle","PeriodShotMapToggle"})if(FindChild(name,true,false) is Control coach&&coach.Size.X>_scroll.Size.X+1)return false;
         return (FindChild("CareerMatchAdvance",true,false) is not Control match || match.Size.X <= _scroll.Size.X + 1) && _scroll.Position.X >= 0 && _scroll.Position.Y >= 0 && _scroll.Size.X > 0 && _scroll.Size.Y > 0 && _scroll.Position.X + _scroll.Size.X <= Size.X + 1 && visible.Size.X <= _scroll.Size.X + 1;
     }
     internal void VerifyCareerFixture(JsonElement expected)
