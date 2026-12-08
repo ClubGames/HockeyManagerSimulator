@@ -653,7 +653,7 @@ public partial class LeagueScreen : Control
     internal async Task<bool> InteractiveForCapture()
     {
         if(_kind!=ScreenKind.Shootout)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=31;RefreshSelection();
-        bool ok=await RunInteractive();_quickSmokeSeed=null;return ok&&_interactive!=null;
+        bool ok=await RunInteractive();_quickSmokeSeed=null;if(ok&&_interactive!=null)_interactive.PrepareForSmoke();return ok&&_interactive!=null;
     }
     internal bool InteractiveLayoutForCapture()=>_interactive?.LayoutForCapture()==true;
     internal async Task QuickFlowSmoke()
@@ -680,7 +680,7 @@ public partial class LeagueScreen : Control
             if(_interactiveStart==null||_interactiveStart.Disabled)throw new Exception("Interactive shootout unavailable");
             _quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive shootout failed: "+_hint.Text);
-            await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0]);if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
+            _interactive.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0]);if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
         }
         _away=oldAway;RefreshSelection();
     }

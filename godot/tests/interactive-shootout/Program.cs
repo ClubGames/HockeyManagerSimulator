@@ -26,18 +26,38 @@ controls.SetAction(1,false);using (var p=JsonDocument.Parse(controls.NextPad()))
 controls.SetGamepadDirection(double.NaN,1);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Non-finite stick accepted");
 controls.Clear();
 
+// Only completed attempts become available; keep a bounded copy, never live/future frames.
+var recording = new InteractiveReplayBuffer();
+JsonObject ReplayState(double t, bool live, int attempts, double x)
+{
+    var a=new JsonArray();for(int i=0;i<attempts;i++)a.Add(new JsonObject{["side"]=i%2,["shooter"]="p"+i,["goal"]=false,["round"]=i+1});
+    return new JsonObject{["tau"]=t,["shootout"]=new JsonObject{["live"]=live?new JsonObject{["side"]=0}:null},["attempts"]=a,["frame"]=new JsonObject{["puck"]=new JsonObject{["x"]=x}}};
+}
+if(recording.Observe(ReplayState(0,false,0,1))||recording.Frames.Count!=0)throw new Exception("Premature replay");
+var first=ReplayState(1,true,0,10);recording.Observe(first);first["frame"]!["puck"]!["x"]=99;
+recording.Observe(ReplayState(1.02,true,0,11));recording.Observe(ReplayState(1.04,true,0,12));
+if(recording.Frames.Count!=0||!recording.Observe(ReplayState(1.05,false,1,13)))throw new Exception("Replay completion failed");
+if(recording.Frames.Count!=3||recording.Frames[0].Frame["puck"]!["x"]!.GetValue<double>()!=10||recording.Attempt?["shooter"]?.GetValue<string>()!="p0")throw new Exception("Replay not copied or sampled correctly");
+recording.Observe(ReplayState(2,true,1,20));if(recording.Frames[0].Frame["puck"]!["x"]!.GetValue<double>()!=10)throw new Exception("New attempt overwrote last completed replay");
+for(int i=1;i<=520;i++)recording.Observe(ReplayState(2+i*.04,true,1,20+i));
+if(!recording.Observe(ReplayState(24,false,2,999))||recording.Frames.Count!=InteractiveReplayBuffer.MaxFrames||!recording.Truncated||recording.Attempt?["shooter"]?.GetValue<string>()!="p1")throw new Exception("Replay bound or replacement failed");
+
 if (args.Length != 1) throw new ArgumentException("Fixture required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js"), roster = root["roster"]!.ToJsonString();
-int steps = 0, checkedFrames = 0;
+int steps = 0, checkedFrames = 0, liveRecordings = 0;
 var watch = Stopwatch.StartNew();
 foreach (var item in root["cases"]!.AsArray())
 {
     var game = new InteractiveShootoutKernel(source, roster, item!["request"]!.ToJsonString(), item["seed"]!.GetValue<uint>());
-    var pads = item["pads"]!.AsArray(); var samples = item["samples"]!.AsArray(); int n = 0;
+    var pads = item["pads"]!.AsArray(); var samples = item["samples"]!.AsArray(); var liveReplay=new InteractiveReplayBuffer(); int n = 0;
     for (int i = 0; i < pads.Count; i++)
     {
         var actual = game.Tick(pads[i]!.ToJsonString()); steps++;
+        if(liveReplay.Observe(actual)){
+            if(liveReplay.Frames.Count<2||liveReplay.Attempt==null||liveReplay.Frames[0].Time>=liveReplay.Frames[^1].Time||liveReplay.Frames[^1].Time!=actual["tau"]!.GetValue<double>())throw new Exception("Real PlayRink recording missing frames");
+            Compare(liveReplay.Frames[^1].Frame,actual["frame"],"recorded frame",0);liveRecordings++;
+        }
         if (n < samples.Count && samples[n]!["step"]!.GetValue<int>() == i)
         {
             Compare(actual, samples[n]!["expected"]!, "$", 1e-5); n++; checkedFrames++;
@@ -50,6 +70,7 @@ foreach (var item in root["cases"]!.AsArray())
     Compare(game.Snapshot(), before, "$", 0);
 }
 watch.Stop();
+if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Console.WriteLine($"::notice title=Interactive bridge timing::{steps} steps in {watch.Elapsed.TotalSeconds:F2}s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s); includes setup, JSON and comparisons; not Godot FPS or a device benchmark.");
 
