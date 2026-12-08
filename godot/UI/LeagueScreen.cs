@@ -592,11 +592,12 @@ public partial class LeagueScreen : Control
         if(_quickSimulate!=null)_quickSimulate.Disabled=_quickBusy||_mine==null||_opponent==null;
         if(_quickWatch!=null)_quickWatch.Disabled=_quickBusy||_mine==null||_opponent==null;
     }
-    private async Task<bool> RunInteractive()
+    private async Task<bool> RunInteractive(string? repeatRequest=null)
     {
         if(_quickBusy||_mine==null||_opponent==null||_kind!=ScreenKind.Shootout)return false;
-        var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);int side=_away?1:0;
-        var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=side,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters};
+        var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);
+        var request=repeatRequest==null?new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters}:JsonNode.Parse(repeatRequest)!.AsObject();
+        int side=request["side"]!.GetValue<int>();
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
@@ -605,7 +606,7 @@ public partial class LeagueScreen : Control
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
             if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить серию: "+error;done.TrySetResult(false);return;}
-            try{_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
+            try{_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_interactive.RestartRequested+=()=>{CloseInteractive();_quickTask=RunInteractive(text);};_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось открыть серию: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
@@ -657,6 +658,7 @@ public partial class LeagueScreen : Control
     }
     internal bool InteractiveLayoutForCapture()=>_interactive?.LayoutForCapture()==true;
     internal bool InteractiveReplayForCapture()=>_interactive?.ReplayForCapture()==true;
+    internal bool InteractiveFinishForCapture()=>_interactive?.FinishForSmoke()==true;
     internal async Task QuickFlowSmoke()
     {
         if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");
@@ -681,7 +683,11 @@ public partial class LeagueScreen : Control
             if(_interactiveStart==null||_interactiveStart.Disabled)throw new Exception("Interactive shootout unavailable");
             _quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive shootout failed: "+_hint.Text);
-            _interactive.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0]);if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
+            _interactive.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0],true);
+            if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Button restart)throw new Exception("Interactive series did not finish");
+            restart.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive rematch failed");
+            if(_interactive.FindChild("InteractiveBack",true,false) is not Button interactiveBack)throw new Exception("Interactive back missing");interactiveBack.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
         }
         _away=oldAway;RefreshSelection();
     }
