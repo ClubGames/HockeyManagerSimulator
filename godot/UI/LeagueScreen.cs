@@ -619,7 +619,13 @@ public partial class LeagueScreen : Control
         if(_quickWatch==null||_quickWatch.Disabled)throw new Exception("Quick watch unavailable");
         _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;if(_quickTask==null||!await _quickTask||_quickPlayback==null||_quickResult!=null)throw new Exception("Quick watch did not start");
         await _quickPlayback.Smoke();if(_quickPlayback!=null||_quickResult==null)throw new Exception("Quick playback did not open result");
-        CloseQuickResult();_away=oldAway;RefreshSelection();
+        CloseQuickResult();
+        if(_kind==ScreenKind.Friendly){
+            _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
+            if(_quickTask==null||!await _quickTask||_quickPlayback==null||_quickResult!=null)throw new Exception("Quick skip fixture did not start");
+            await _quickPlayback.SkipSmoke();if(_quickPlayback!=null||_quickResult==null)throw new Exception("Quick skip did not open result");CloseQuickResult();
+        }
+        _away=oldAway;RefreshSelection();
     }
     private void ResetKits() { _homeKit = "home"; _awayKit = "away"; }
     private void RefreshKits()

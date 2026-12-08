@@ -359,6 +359,14 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         double current=shootout?soClock:clock-start;
         if(playing||Math.Abs(current-expected)>0.00001)throw new Exception("Period checkpoint was not restored paused");
     }
+    internal void InitialQuickSmoke()
+    {
+        if(!standalone||finished||index<1||!continueButton.Disabled)throw new Exception("Quick playback initial state invalid");
+        int expected=shootout?1:events.TakeWhile(e=>e.GetProperty("sec").GetDouble()<=start).Count();
+        if(index!=expected)throw new Exception("Quick playback exposed a future event");
+        VerifyReplayButtons();
+        if(liveAfter.ValueKind==JsonValueKind.Array&&index>0){var snapshot=liveAfter[index-1];var shots=snapshot.GetProperty("shots");if(!liveLabel.Text.Contains($"Броски {shots[0].GetInt32()} : {shots[1].GetInt32()}"))throw new Exception("Quick playback exposed future stats");}
+    }
     internal void Smoke()
     {
         if(index<1||finished||continueButton.Disabled==false)throw new Exception("Playback initial state invalid");

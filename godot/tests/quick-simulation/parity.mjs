@@ -32,9 +32,9 @@ try{
   for(let index=0;index<ranges.length;index++){
    const block=ranges[index],got=JSON.parse(playbackContext.HockeyQuickPlayback.prepare(text,index));blocks.push(got);assert.equal(got.count,ranges.length);assert.deepEqual(got.events,block);assert.equal(got.start,block[0].sec);assert.equal(got.end,block.at(-1).sec);
    const kind=out.result.so&&block[0].period===out.result.periods?'so':block[0].period>3?'ot':'playing';assert.equal(got.kind,kind);if(kind==='so')observed.so=true;if(kind==='ot')observed.ot=true;
-   const live=foldEvents(prior,out.home.id);assert.deepEqual(got.before,live.score);assert.deepEqual(got.shotsBefore,live.shotMap);
+   const live=foldEvents(prior,out.home.id);const visible=()=>JSON.parse(JSON.stringify(Object.fromEntries(['score','shots','xg','dangerShots','hits','pim','ppGoals','ppChances','periods','goalies','penUntil','box'].map(k=>[k,live[k]]))));assert.deepEqual(got.before,live.score);assert.deepEqual(got.liveBefore,visible());assert.deepEqual(got.shotsBefore,live.shotMap);assert.equal(got.blockDuration,kind==='so'?0:kind==='ot'?300:1200);
    assert.deepEqual(got.timeline,kind==='so'?[]:JSON.parse(JSON.stringify(buildRinkTimeline(block,out.home,out.away,out.players,got.start,got.end))));
-   for(let i=0;i<block.length;i++){const n=live.shotMap.length;applyEvent(live,block[i],out.home.id);assert.deepEqual(got.liveAfter[i].score,live.score);assert.deepEqual(got.liveAfter[i].shots,live.shots);assert.deepEqual(got.shotsAfter[i],live.shotMap.length>n?live.shotMap.at(-1):null);}
+   for(let i=0;i<block.length;i++){const n=live.shotMap.length;applyEvent(live,block[i],out.home.id);assert.deepEqual(got.liveAfter[i],visible());assert.deepEqual(got.shotsAfter[i],live.shotMap.length>n?live.shotMap.at(-1):null);}
    prior.push(...block);
   }
   assert.deepEqual(prior,events);assert.deepEqual(blocks.at(-1).liveAfter.at(-1).score,[out.result.homeScore,out.result.awayScore]);assert.throws(()=>playbackContext.HockeyQuickPlayback.prepare(text,ranges.length));assert.equal(JSON.stringify(out),text);return blocks;

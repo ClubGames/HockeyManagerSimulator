@@ -28,7 +28,7 @@ internal partial class QuickPlayback : Control
         body.AddChild(Label("ПРОСМОТР БЫСТРОЙ СИМУЛЯЦИИ",20,Ice,true));
         body.AddChild(Label("Матч уже рассчитан. Площадка и движения — схематическая реконструкция событий, не интерактивная игра. Матч и позиция просмотра не сохраняются.",12,Muted));
         var skip=Button("Пропустить до результата");skip.Name="QuickPlaybackSkip";body.AddChild(skip);
-        var confirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="Все оставшиеся события и итог откроются сразу. Результат не изменится."};AddChild(confirm);skip.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>{request++;ResultRequested?.Invoke();};
+        var confirm=new ConfirmationDialog{Name="QuickPlaybackSkipConfirm",Title="Пропустить просмотр?",DialogText="Все оставшиеся события и итог откроются сразу. Результат не изменится."};AddChild(confirm);skip.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>{request++;ResultRequested?.Invoke();};
         status=Label("",12,Muted);body.AddChild(status);host=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(host);pending=LoadBlock(0);
     }
     private async Task<bool> LoadBlock(int next)
@@ -42,7 +42,7 @@ internal partial class QuickPlayback : Control
             try{
                 using var doc=JsonDocument.Parse(result.ToJsonString());var prepared=doc.RootElement.Clone();int count=prepared.GetProperty("count").GetInt32();block=next;
                 foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
-                var playback=new CareerPeriodPlayback(prepared,home,away,homeId,awayId,players:data.GetProperty("players"),standalone:true);host.AddChild(playback);
+                var playback=new CareerPeriodPlayback(prepared,home,away,homeId,awayId,position:0,players:data.GetProperty("players"),standalone:true);host.AddChild(playback);
                 playback.Completed+=()=>{if(block+1<count)pending=LoadBlock(block+1);else{request++;ResultRequested?.Invoke();}};
                 playback.ReplayRequested+=goal=>{replayPending=OpenReplay(playback,goal);};status.Text="";done.TrySetResult(true);
             }catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message;done.TrySetResult(false);}
@@ -63,11 +63,20 @@ internal partial class QuickPlayback : Control
             }catch(Exception e){playback.ReplayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
+    internal async Task SkipSmoke()
+    {
+        if(pending==null||!await pending)throw new Exception("Quick playback failed: "+status.Text);
+        if(FindChild("CareerPeriodPlayback",true,false) is not CareerPeriodPlayback p)throw new Exception("Quick block missing");p.InitialQuickSmoke();
+        if(FindChild("QuickPlaybackSkip",true,false) is not Button skip||FindChild("QuickPlaybackSkipConfirm",true,false) is not ConfirmationDialog confirm)throw new Exception("Quick skip confirmation missing");
+        skip.EmitSignal(Godot.Button.SignalName.Pressed);if(!confirm.Visible||!IsInsideTree())throw new Exception("Quick skip did not ask for confirmation");
+        confirm.EmitSignal(AcceptDialog.SignalName.Confirmed);
+    }
     internal async Task Smoke()
     {
         if(pending==null||!await pending)throw new Exception("Quick playback failed: "+status.Text);
         int visited=0;
         while(FindChild("CareerPeriodPlayback",true,false) is CareerPeriodPlayback p){
+            p.InitialQuickSmoke();
             if(p.FindChild("PeriodSave",true,false)!=null)throw new Exception("Unsaved quick playback offered a checkpoint");
             if(visited==0&&data.GetProperty("kind").GetString()=="match"&&p.RevealGoalForSmoke()){
                 if(p.FindChild("PeriodGoalReplayButton",true,false) is not Button replay)throw new Exception("Revealed quick goal missing");replay.EmitSignal(Godot.Button.SignalName.Pressed);
