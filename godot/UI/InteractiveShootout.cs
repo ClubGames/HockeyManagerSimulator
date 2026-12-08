@@ -263,6 +263,19 @@ internal partial class InteractiveShootout : Control
         if(touch.Visible)touch.ValidateRegions();
         return true;
     }
+    internal bool AimForCapture()
+    {
+        if(paused)TogglePause();
+        for(int i=0;i<4000&&!failed&&!Ended&&state["aim"]==null;i++)_Process(1.0/60+.00000001);
+        if(state["aim"]==null||!rink.HasAim||failed)return false;
+        TogglePause();return rink.HasAim && paused;
+    }
+    internal bool FinishedReplayForCapture()
+    {
+        if(!Ended||replay.History.Count<1)return false;
+        string before=game.Snapshot().ToJsonString();replayButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        return replaying&&replayNav.Visible&&!rink.HasAim&&game.Snapshot().ToJsonString()==before;
+    }
     internal bool ReplayForCapture()
     {
         if(paused)TogglePause();

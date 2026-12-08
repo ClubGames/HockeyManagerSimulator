@@ -402,8 +402,10 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Shootout);
                 if(_screen is not LeagueScreen interactive||!await interactive.InteractiveForCapture())throw new Exception("Interactive shootout capture fixture missing");
                 await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive shootout layout exceeds viewport");await Capture("interactive_shootout_"+suffix);
+                if(!interactive.InteractiveAimForCapture())throw new Exception("Interactive aim capture fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive aim layout exceeds viewport");await Capture("interactive_aim_"+suffix);
                 if(!interactive.InteractiveReplayForCapture())throw new Exception("Interactive replay capture fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive replay layout exceeds viewport");await Capture("interactive_replay_"+suffix);
-                if(!interactive.InteractiveFinishForCapture())throw new Exception("Interactive finished series fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive result layout exceeds viewport");await Capture("interactive_result_"+suffix);CloseScreen();
+                if(!interactive.InteractiveFinishForCapture())throw new Exception("Interactive finished series fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive result layout exceeds viewport");await Capture("interactive_result_"+suffix);
+                if(!interactive.InteractiveFinishedReplayForCapture())throw new Exception("Finished interactive replay fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Finished interactive replay layout exceeds viewport");await Capture("interactive_finished_replay_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen career) throw new Exception("Career missing");
                 await Capture("career_" + suffix);
