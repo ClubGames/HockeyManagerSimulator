@@ -25,6 +25,10 @@ using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetPropert
 controls.SetGamepadAction(1,true);controls.SetAction(1,true);controls.ClearGamepad();
 using (var p=JsonDocument.Parse(controls.NextPad())) if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Gamepad disconnect released another input");
 controls.SetAction(1,false);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("shoot").GetBoolean())throw new Exception("Keyboard release lost after disconnect");
+controls.Clear();controls.SetGamepadAction(1,true);controls.SetAction(2,true,true);controls.SetAction(2,false,true);controls.ClearGamepad();
+using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean()||!p.RootElement.GetProperty("deke").GetBoolean())throw new Exception("Disconnect retained stale shot or erased touch press");
+using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("deke").GetBoolean())throw new Exception("Touch release lost after disconnect");
+controls.SetKeyboardDirection(-1,0);
 controls.SetGamepadDirection(double.NaN,1);using (var p=JsonDocument.Parse(controls.NextPad())) if(p.RootElement.GetProperty("mx").GetDouble()!=-1)throw new Exception("Non-finite stick accepted");
 controls.Clear();controls.SetGamepadSkill(0,1);controls.SetGamepadSkill(0,0);controls.SetGamepadSkill(0,-1);controls.SetGamepadSkill(0,0);
 foreach(double expected in new[]{1.0,0.0,-1.0,0.0})using(var p=JsonDocument.Parse(controls.NextPad()))if(Math.Abs(p.RootElement.GetProperty("sy").GetDouble()-expected)>1e-9)throw new Exception("Skill-stick transition lost");

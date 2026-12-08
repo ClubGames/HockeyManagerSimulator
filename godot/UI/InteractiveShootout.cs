@@ -234,6 +234,7 @@ internal partial class InteractiveShootout : Control
             if(!c.Visible||(c is Label label&&label.Text.Length==0))continue;
             var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Interactive control {c.Name} exceeds viewport: {r} / {bounds}");
         }
+        if(touch.Visible)touch.ValidateRegions();
         return true;
     }
     internal bool ReplayForCapture()
@@ -395,6 +396,27 @@ internal partial class ShootoutTouch : Control
         var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(w*start+(region-1)*each+3,4,each-6,h-8);
         if(lefty)r.Position=new Vector2(w-r.End.X,r.Position.Y);
         return r;
+    }
+    // Test the actual, possibly scaled viewport geometry, including disabled skill and both hands.
+    internal void ValidateRegions()
+    {
+        bool oldLefty=lefty,oldSkill=skillEnabled;
+        try
+        {
+            foreach(bool enabled in new[]{false,true})foreach(bool left in new[]{false,true})
+            {
+                skillEnabled=enabled;lefty=left;int count=enabled?5:4;
+                for(int i=0;i<count;i++)
+                {
+                    Rect2 r=Area(i);
+                    if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<0||r.Position.Y<0||r.End.X>Size.X||r.End.Y>Size.Y)throw new Exception("Touch region out of bounds");
+                    for(int j=0;j<i;j++)if(r.Intersects(Area(j)))throw new Exception("Touch regions overlap");
+                    Vector2 center=GetGlobalTransformWithCanvas()*(r.Position+r.Size/2);
+                    if(Region(center)!=i)throw new Exception("Touch region not reachable");
+                }
+            }
+        }
+        finally {lefty=oldLefty;skillEnabled=oldSkill;}
     }
     internal Vector2 LocalPoint(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
     internal int Region(Vector2 global){var p=LocalPoint(global);for(int i=0;i<(skillEnabled?5:4);i++)if(Area(i).HasPoint(p))return i;return -1;}

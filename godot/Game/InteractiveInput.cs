@@ -7,8 +7,26 @@ namespace HockeyManagerSimulator.Game;
 /// <summary>Combines held keyboard, touch and gamepad controls. Button edges wait for a physics step.</summary>
 public sealed class InteractiveInput
 {
-    private readonly bool[] keyboard = new bool[3], touch = new bool[3], gamepad = new bool[3];
-    private readonly Queue<(bool Sprint, bool Shoot, bool Deke)> edges = new();
+    private readonly Buttons keyboard = new(), touch = new(), gamepad = new();
+
+    // Per-device queues make disconnect discard that device's unconsumed presses,
+    // without dropping a short tap from a different device.
+    private sealed class Buttons
+    {
+        private readonly bool[] held = new bool[3];
+        private readonly Queue<(bool Sprint, bool Shoot, bool Deke)> edges = new();
+        private (bool Sprint, bool Shoot, bool Deke) Current => (held[0],held[1],held[2]);
+        public void Set(int action, bool down)
+        {
+            if (action < 0 || action >= held.Length) throw new ArgumentOutOfRangeException(nameof(action));
+            if (held[action] == down) return;
+            held[action] = down;
+            if (edges.Count >= 120) { edges.Clear(); edges.Enqueue((false,false,false)); }
+            edges.Enqueue(Current);
+        }
+        public (bool Sprint, bool Shoot, bool Deke) Next() => edges.Count > 0 ? edges.Dequeue() : Current;
+        public void Clear() { Array.Clear(held); edges.Clear(); }
+    }
     private readonly SkillStick gamepadSkill = new(), touchSkill = new();
 
     // Queue direction/rest crossings independently per device. This preserves a short
@@ -36,19 +54,8 @@ public sealed class InteractiveInput
     }
     private double kx, ky, tx, ty, gx, gy;
     private bool touchMoving;
-    private (bool Sprint, bool Shoot, bool Deke) Current => (keyboard[0] || touch[0] || gamepad[0], keyboard[1] || touch[1] || gamepad[1], keyboard[2] || touch[2] || gamepad[2]);
-    public void SetAction(int action, bool down, bool fromTouch = false)
-    {
-        if (action < 0 || action >= 3) throw new ArgumentOutOfRangeException(nameof(action));
-        var before = Current; (fromTouch ? touch : keyboard)[action] = down; var after = Current;
-        if (before != after) edges.Enqueue(after);
-    }
-    public void SetGamepadAction(int action, bool down)
-    {
-        if (action < 0 || action >= 3) throw new ArgumentOutOfRangeException(nameof(action));
-        var before = Current; gamepad[action] = down; var after = Current;
-        if (before != after) edges.Enqueue(after);
-    }
+    public void SetAction(int action, bool down, bool fromTouch = false) => (fromTouch ? touch : keyboard).Set(action,down);
+    public void SetGamepadAction(int action, bool down) => gamepad.Set(action,down);
     /// <summary>Radial dead zone as used by the original playInput.ts.</summary>
     public void SetGamepadDirection(double x, double y)
     {
@@ -71,14 +78,14 @@ public sealed class InteractiveInput
     public void SetTouchSkill(double x, double y, bool active) => touchSkill.Set(x,y,active);
     public void ClearGamepad()
     {
-        var before = Current; Array.Clear(gamepad); gx = gy = 0; gamepadSkill.Clear();var after = Current;
-        if (before != after) edges.Enqueue(after);
+        gamepad.Clear(); gx = gy = 0; gamepadSkill.Clear();
     }
     public void SetKeyboardDirection(double x, double y) { kx = Math.Clamp(x, -1, 1); ky = Math.Clamp(y, -1, 1); }
     public void SetTouchDirection(double x, double y, bool active) { tx = Math.Clamp(x, -1, 1); ty = Math.Clamp(y, -1, 1); touchMoving = active; }
     public string NextPad()
     {
-        var (sprint, shoot, deke) = edges.Count > 0 ? edges.Dequeue() : Current;
+        var k = keyboard.Next(); var t = touch.Next(); var g = gamepad.Next();
+        bool sprint = k.Sprint || t.Sprint || g.Sprint, shoot = k.Shoot || t.Shoot || g.Shoot, deke = k.Deke || t.Deke || g.Deke;
         bool stick = gx != 0 || gy != 0;
         double x = touchMoving ? tx : stick ? gx : kx, y = touchMoving ? ty : stick ? gy : ky, length = Math.Sqrt(x*x + y*y);
         if (length > 1) { x /= length; y /= length; }
@@ -88,6 +95,6 @@ public sealed class InteractiveInput
     }
     public void Clear()
     {
-        Array.Clear(keyboard); Array.Clear(touch); Array.Clear(gamepad); edges.Clear();gamepadSkill.Clear();touchSkill.Clear();kx = ky = tx = ty = gx = gy = 0; touchMoving = false;
+        keyboard.Clear();touch.Clear();gamepad.Clear();gamepadSkill.Clear();touchSkill.Clear();kx = ky = tx = ty = gx = gy = 0; touchMoving = false;
     }
 }
