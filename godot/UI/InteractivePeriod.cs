@@ -136,6 +136,22 @@ internal partial class InteractivePeriod : Control
         else{input.SetAction(region==5?3:region-1,true,true);touch.SetActive(region,true);}
     }
     internal void PrepareForSmoke(){touch.SetSkillEnabled(true);SetTouchVisible(true);}
+    internal bool LiveForCapture()
+    {
+        for(int i=0;i<1800&&!failed&&!Ended&&Str(state["hud"]?["ctl"]).Length==0;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||Str(state["hud"]?["ctl"]).Length==0)return false;
+        TogglePause();return paused;
+    }
+    internal bool FinishForSmoke()
+    {
+        if(paused&&!Ended)TogglePause();ClearInput();
+        for(int i=0;i<40000&&!Ended&&!failed;i++)_Process(1.0/60+.00000001);
+        if(failed||!Ended||!pause.Disabled||touch.Visible||!status.Text.Contains("Период завершён"))return false;
+        var tally=state["score"] as JsonArray;int h=tally?[0]?.GetValue<int>()??-1,a=tally?[1]?.GetValue<int>()??-1;
+        double clock=state["clock"]?.GetValue<double>()??-1,length=state["length"]?.GetValue<double>()??1200;
+        string before=game.Snapshot().ToJsonString();_Process(.1);
+        return h>=0&&a>=0&&clock>=length&&score.Text.Contains($"{h}:{a}")&&score.Text.Contains("00:00")&&game.Snapshot().ToJsonString()==before;
+    }
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();

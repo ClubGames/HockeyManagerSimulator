@@ -674,7 +674,7 @@ public partial class LeagueScreen : Control
     internal async Task<bool> PeriodForCapture()
     {
         if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=31;RefreshSelection();
-        bool ok=await RunPeriod(true);_quickSmokeSeed=null;if(ok&&_period!=null)_period.PrepareForSmoke();return ok&&_period!=null;
+        bool ok=await RunPeriod(true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.LiveForCapture();
     }
     internal bool PeriodLayoutForCapture()=>_period?.LayoutForCapture()==true;
     internal async Task<bool> InteractiveForCapture()
@@ -711,6 +711,12 @@ public partial class LeagueScreen : Control
             if(_interactiveStart==null||_interactiveStart.Disabled)throw new Exception("Playable period unavailable");
             _interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Playable period did not start: "+_hint.Text);
+            _period.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_period.Smoke();
+            if(!_period.FinishForSmoke())throw new Exception("Playable period did not finish correctly");
+            if(_period.FindChild("PeriodBack",true,false) is not Button periodBack)throw new Exception("Period back missing");periodBack.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(_period!=null||!_scroll.Visible)throw new Exception("Completed period exit failed");
+            _away=true;RefreshSelection();_periodFixture=true;_quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
+            if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Away playable period did not start: "+_hint.Text);
             _period.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_period.Smoke();
             if(_period.FindChild("PeriodExitConfirm",true,false) is not ConfirmationDialog exitPeriod)throw new Exception("Period exit confirmation missing");
             exitPeriod.EmitSignal(AcceptDialog.SignalName.Confirmed);exitPeriod.Hide();if(_period!=null||!_scroll.Visible)throw new Exception("Period exit failed");

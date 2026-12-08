@@ -96,7 +96,7 @@ try {
   cases.push({request,seed,pads,samples});
  }
  // An independent regulation period: full per-tick parity and sampled Jint playback.
- let periodSteps=0,periodShots=0,periodFaces=0;
+ let periodSteps=0,periodShots=0,periodFaces=0,manualPasses=0,manualShots=0,goals=0;
  for(const side of [0,1])for(const opponent of [theirs,mine]) {
   const request={mine,theirs:opponent,side,difficulty:side?'star':'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=140+side;
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
@@ -104,7 +104,7 @@ try {
   const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed);
   const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),events}));
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players})));assert.deepEqual(JSON.parse(session.snapshot()),get());
-  const pads=[],samples=[];let carryAge=0,carryCount=0,controlled=0;
+  const pads=[],samples=[],tally=[0,0];let carryAge=0,carryCount=0,controlled=0,releaseCount=0;
   for(let i=0;i<40000&&!rink.ended;i++) {
    const hud=rink.hud();if(hud.ctl)controlled++;
    if(hud.context==='carry'){if(carryAge===0)carryCount++;carryAge++;}else carryAge=0;
@@ -112,16 +112,19 @@ try {
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain(),expected=get(events);
    assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`period mismatch ${side}/${opponent}/${i}`);
    periodShots+=events.filter(x=>x.type==='shot').length;periodFaces+=events.filter(x=>x.type==='faceoff').length;periodSteps++;
+   for(const event of events)if(event.type==='shot'&&event.outcome==='goal'){tally[event.side]++;goals++;}
+   for(const release of rink.releases.slice(releaseCount))if(release.id===hud.ctl&&release.side===side){if(release.kind==='pass'||release.kind==='saucer')manualPasses++;else manualShots++;}releaseCount=rink.releases.length;
    pads.push(pad);if(i%60===0||rink.ended)samples.push({step:i,expected});
   }
-  assert(rink.ended&&rink.clock>=rink.len&&controlled>0,'period did not finish with user control');
+  assert(rink.ended&&rink.clock>=rink.len&&controlled>0,'period did not finish with user control');assert.deepEqual(rink.score,tally,'score did not match original goal events');
   const finished=session.snapshot(),neutral={mx:0,my:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false};
   assert.equal(session.tick(JSON.stringify(neutral)),finished,'finished period advanced');
   assert(rink.releases.some(r=>r.side===side),'no release by user team');
   cases.push({mode:'period',request,seed,pads,samples});
  }
  assert(periodShots>0&&periodFaces>0,'period fixtures missed shots or faceoffs');
- console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs across both sides and same-team fixtures.`);
+ console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
+ assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
  for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},{mx:0,my:0,sx:2,sprint:false,shoot:false,deke:false},{mx:0,my:0,sy:null,sprint:false,shoot:false,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));
