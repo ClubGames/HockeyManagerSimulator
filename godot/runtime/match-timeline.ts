@@ -77,9 +77,15 @@ export function prepare(input: string, adviceOnly=false, statsOnly=false): strin
       const ppOptions={second:[...new Set(ppPairs.map(p=>p.a))],first:[...new Set(ppPairs.map(p=>p.b))]};
       const L=sim.team(side).lineup,skaters=[...L.F.flat(),...L.D.flat(),L.u20F,L.u20D].filter((id):id is string=>!!id);
       const swapOptions=j.version>=7?[...new Set(skaters.filter(a=>skaters.some(b=>validIntermissionSwap(sim,{a,b},state,side))))]:[];
+      // Labels describe the revealed match-local lineup, including changes from prior periods.
+      const swapPositions: Record<string,string>=Object.create(null);
+      L.F.forEach((line,i)=>line.forEach((id,k)=>{if(id&&swapOptions.includes(id))swapPositions[id]=`Звено ${i+1} · место ${k+1}`;}));
+      L.D.forEach((pair,i)=>pair.forEach((id,k)=>{if(id&&swapOptions.includes(id))swapPositions[id]=`Пара ${i+1} · место ${k+1}`;}));
+      if(L.u20F&&swapOptions.includes(L.u20F))swapPositions[L.u20F]='13-й нападающий U20';
+      if(L.u20D&&swapOptions.includes(L.u20D))swapPositions[L.u20D]='7-й защитник U20';
       const suggestion=advice.find(h=>h.action?.kind==='swap')?.action;
       const swapAvailable=j.version>=7&&suggestion?.kind==='swap'&&validIntermissionSwap(sim,{a:suggestion.a,b:suggestion.b},state,side);
-      return JSON.stringify({view,randomAfter,advice,backupAvailable,breakStats,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{}),...(j.version>=7?{swapAvailable:!!swapAvailable,swapOptions}:{})});
+      return JSON.stringify({view,randomAfter,advice,backupAvailable,breakStats,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{}),...(j.version>=7?{swapAvailable:!!swapAvailable,swapOptions,swapPositions}:{})});
     }
     const timeline=kind==='so'?[]:buildRinkTimeline(events,state.teams[game.home],state.teams[game.away],state.players,start,end);
     const blockDuration=kind==='so'?0:blockLen(kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg');

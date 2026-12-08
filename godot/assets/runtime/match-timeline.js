@@ -3641,9 +3641,18 @@ var HockeyMatchTimeline = (() => {
         const ppOptions = { second: [...new Set(ppPairs.map((p) => p.a))], first: [...new Set(ppPairs.map((p) => p.b))] };
         const L = sim.team(side).lineup, skaters = [...L.F.flat(), ...L.D.flat(), L.u20F, L.u20D].filter((id) => !!id);
         const swapOptions = j.version >= 7 ? [...new Set(skaters.filter((a) => skaters.some((b) => validIntermissionSwap(sim, { a, b }, state, side))))] : [];
+        const swapPositions = /* @__PURE__ */ Object.create(null);
+        L.F.forEach((line, i) => line.forEach((id, k) => {
+          if (id && swapOptions.includes(id)) swapPositions[id] = `\u0417\u0432\u0435\u043D\u043E ${i + 1} \xB7 \u043C\u0435\u0441\u0442\u043E ${k + 1}`;
+        }));
+        L.D.forEach((pair2, i) => pair2.forEach((id, k) => {
+          if (id && swapOptions.includes(id)) swapPositions[id] = `\u041F\u0430\u0440\u0430 ${i + 1} \xB7 \u043C\u0435\u0441\u0442\u043E ${k + 1}`;
+        }));
+        if (L.u20F && swapOptions.includes(L.u20F)) swapPositions[L.u20F] = "13-\u0439 \u043D\u0430\u043F\u0430\u0434\u0430\u044E\u0449\u0438\u0439 U20";
+        if (L.u20D && swapOptions.includes(L.u20D)) swapPositions[L.u20D] = "7-\u0439 \u0437\u0430\u0449\u0438\u0442\u043D\u0438\u043A U20";
         const suggestion = advice.find((h) => h.action?.kind === "swap")?.action;
         const swapAvailable = j.version >= 7 && suggestion?.kind === "swap" && validIntermissionSwap(sim, { a: suggestion.a, b: suggestion.b }, state, side);
-        return JSON.stringify({ view, randomAfter, advice, backupAvailable, breakStats, ...j.version >= 6 ? { ppAvailable: !!ppAvailable, ppOptions } : {}, ...j.version >= 7 ? { swapAvailable: !!swapAvailable, swapOptions } : {} });
+        return JSON.stringify({ view, randomAfter, advice, backupAvailable, breakStats, ...j.version >= 6 ? { ppAvailable: !!ppAvailable, ppOptions } : {}, ...j.version >= 7 ? { swapAvailable: !!swapAvailable, swapOptions, swapPositions } : {} });
       }
       const timeline = kind === "so" ? [] : buildRinkTimeline(events, state.teams[game.home], state.teams[game.away], state.players, start, end);
       const blockDuration = kind === "so" ? 0 : blockLen(kind === "ot" ? game.kind === "playoff" ? "ot5" : "ot3" : "reg");
