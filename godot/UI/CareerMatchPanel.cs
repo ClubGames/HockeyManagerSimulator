@@ -48,25 +48,9 @@ public partial class CareerMatchPanel : VBoxContainer
             var skip=Button("Пропустить просмотр");skip.Name="PeriodSkip";box.AddChild(skip);
             var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>skipConfirm.PopupCentered();skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
             double? cursor=journal.TryGetProperty("revealCursor",out var savedCursor)&&savedCursor.TryGetDouble(out double saved)&&double.IsFinite(saved)?saved:null;
-            int matchVersion=journal.TryGetProperty("version",out var ver)&&ver.TryGetInt32(out int v)?v:0;bool canCoach=matchVersion is 2 or 3 or 4 or 5;bool timeoutUsed=false,pressActive=false,protectActive=false,shortBenchActive=false;string activeFore="balanced",activeStyle="balanced";
+            int matchVersion=journal.TryGetProperty("version",out var ver)&&ver.TryGetInt32(out int v)?v:0;bool canCoach=matchVersion is 2 or 3 or 4 or 5;
             if(matchVersion is 2 or 3 or 4)box.AddChild(Label("Матч начат в прежней версии. Для совместимости пересчёт использует старый механизм, где состояние вратарей может восстанавливаться неточно.",11,Muted));
-            if(journal.TryGetProperty("steps",out var steps)&&steps.ValueKind==JsonValueKind.Array)
-            {
-                foreach(var step in steps.EnumerateArray())
-                {if(B(step,"timeout"))timeoutUsed=true;if(step.TryGetProperty("interventions",out var actions)&&actions.ValueKind==JsonValueKind.Array&&actions.EnumerateArray().Any(x=>S(x,"kind")=="timeout"))timeoutUsed=true;}
-                if(steps.GetArrayLength()>0)
-                {
-                    var current=steps[steps.GetArrayLength()-1];string fore=S(current,"forecheck"),style=S(current,"style");bool shortBench=B(current,"shortBench");
-                    if(current.TryGetProperty("interventions",out var actions)&&actions.ValueKind==JsonValueKind.Array)foreach(var action in actions.EnumerateArray())
-                    {
-                        string kind=S(action,"kind");if(kind=="press"){fore="aggressive";style="shoot";}else if(kind=="protect"){fore="trap";style="cycle";shortBench=true;}
-                        else if(kind.StartsWith("fore_",StringComparison.Ordinal))fore=kind[5..];else if(kind.StartsWith("style_",StringComparison.Ordinal))style=kind[6..];else if(kind=="bench_short")shortBench=true;else if(kind=="bench_full")shortBench=false;
-                    }
-                    activeFore=fore;activeStyle=style;shortBenchActive=shortBench;pressActive=fore=="aggressive"&&style=="shoot";protectActive=fore=="trap"&&style=="cycle"&&shortBench;
-                }
-            }
-            string pendingBackup=S(viewPending,"backup"),backupName=pendingBackup.Length>0&&state.GetProperty("players").TryGetProperty(pendingBackup,out var backupPlayer)?S(backupPlayer,"name",pendingBackup):"";
-            AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive,matchVersion>=3,matchVersion>=4,activeFore,activeStyle,shortBenchActive,backupName,homeKey==S(state,"userTeamId"));return;
+            AddCancel(box);periodPending=PreparePeriod(host,statusLabel,h,a,homeKey,awayKey,cursor,canCoach,matchVersion>=3,matchVersion>=4,homeKey==S(state,"userTeamId"));return;
         }
         var view=journal.GetProperty("view");string status=S(view,"status");var teams=state.GetProperty("teams");string home=S(view,"home"),away=S(view,"away");homeId=home;awayId=away;
         string Team(string id)=>teams.TryGetProperty(id,out var t)?S(t,"name",id):id;
@@ -130,7 +114,7 @@ public partial class CareerMatchPanel : VBoxContainer
         var cancel=Button("Отменить матч");cancel.Name="CareerMatchCancel";box.AddChild(cancel);
         var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
     }
-    private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor,bool canCoach,bool timeoutUsed,bool pressActive,bool protectActive,bool advanced,bool canSwapLines,string activeFore,string activeStyle,bool shortBench,string backupName,bool userHome)
+    private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor,bool canCoach,bool advanced,bool canSwapLines,bool userHome)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),live3Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),live4Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),live5Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source));}catch(Exception e){error=e.Message;}
@@ -139,7 +123,7 @@ public partial class CareerMatchPanel : VBoxContainer
             try
             {
                 if(error!=null||result==null){status.Text="Не удалось подготовить просмотр: "+error+". Можно пропустить его или отменить матч.";done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,timeoutUsed,pressActive,protectActive,advanced,activeFore,activeStyle,shortBench,backupName,userHome,canSwapLines,state.GetProperty("players"));host.AddChild(playback);if(playback.ReplayHost!=null){replayHost=playback.ReplayHost;replayStatus=playback.ReplayStatus;playback.ReplayRequested+=goal=>{replayPending=OpenReplay(goal);};}playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
+                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,advanced:advanced,userHome:userHome,canSwapLines:canSwapLines,players:state.GetProperty("players"));host.AddChild(playback);if(playback.ReplayHost!=null){replayHost=playback.ReplayHost;replayStatus=playback.ReplayStatus;playback.ReplayRequested+=goal=>{replayPending=OpenReplay(goal);};}playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
             }
             catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message+". Можно пропустить его или отменить матч.";done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;

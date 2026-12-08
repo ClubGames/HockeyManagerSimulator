@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Visualises a precomputed block. It is not an interactive live simulation.</summary>
 internal partial class CareerPeriodPlayback : VBoxContainer
 {
-    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,timeoutUsed,pressActive,protectActive,advanced,shortBench,userHome,canSwapLines;private readonly string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData;private bool manualEmpty;private Button? pullButton;private Label? goalieStatus;private readonly List<Button> coachButtons=new();
+    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
     private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed=4;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
@@ -24,12 +24,36 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         this.data=data;this.home=home;this.away=away;this.homeId=homeId;this.awayId=awayId;this.canCoach=canCoach;this.timeoutUsed=timeoutUsed;this.pressActive=pressActive;this.protectActive=protectActive;this.advanced=advanced;this.activeFore=activeFore;this.activeStyle=activeStyle;this.shortBench=shortBench;this.backupName=backupName;this.userHome=userHome;this.canSwapLines=canSwapLines;this.players=players;shootout=data.GetProperty("kind").GetString()=="so";
         start=data.GetProperty("start").GetDouble();end=data.GetProperty("end").GetDouble();blockDuration=data.TryGetProperty("blockDuration",out var dur)?dur.GetDouble():Math.Max(0,end-start);clock=start;
         if(data.TryGetProperty("liveBefore",out var initial))live=initial;if(data.TryGetProperty("liveAfter",out var after))liveAfter=after;
+        if(data.TryGetProperty("benchAfter",out var benchStates))benchAfter=benchStates;
+        if(data.TryGetProperty("benchBefore",out var initialBench)&&initialBench.ValueKind==JsonValueKind.Object)ReadBench(initialBench);
         if(data.TryGetProperty("manualEmpty",out manualEmptyData)&&manualEmptyData.ValueKind==JsonValueKind.Object)manualEmpty=manualEmptyData.GetProperty("before").GetBoolean();
         var before=data.GetProperty("before");score[0]=before[0].GetInt32();score[1]=before[1].GetInt32();events=data.GetProperty("events").EnumerateArray().Select(e=>e.Clone()).ToArray();
         if(position.HasValue){if(shootout)soClock=Math.Clamp(position.Value,0,Math.Max(0,events.Length-1));else clock=Math.Clamp(start+position.Value,start,end);playing=false;}timeline=new RinkTimeline(data.GetProperty("timeline"));
         Name="CareerPeriodPlayback";SizeFlagsHorizontal=SizeFlags.ExpandFill;
     }
-    private static string S(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
+    private static string S(JsonElement e,string key)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
+    private void ReadBench(JsonElement bench)
+    {
+        benchDirty=true;activeFore=S(bench,"forecheck");activeStyle=S(bench,"style");shortBench=bench.TryGetProperty("shortBench",out var shortValue)&&shortValue.ValueKind==JsonValueKind.True;
+        timeoutUsed=bench.TryGetProperty("timeoutUsed",out var used)&&used.ValueKind==JsonValueKind.True;
+        pressActive=activeFore=="aggressive"&&activeStyle=="shoot";protectActive=activeFore=="trap"&&activeStyle=="cycle"&&shortBench;
+        backupAvailable=!bench.TryGetProperty("backupAvailable",out var available)||available.ValueKind==JsonValueKind.True;
+        if(bench.TryGetProperty("lineup",out var lineup)&&lineup.ValueKind==JsonValueKind.Object){activeLineup=lineup;string id=S(lineup,"backupG");backupName=id.Length>0&&players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(id,out var player)?S(player,"name"):"";}
+    }
+    private void RefreshBench()
+    {
+        if(!benchDirty)return;benchDirty=false;
+        if(pressButton!=null)pressButton.Disabled=pressActive;if(protectButton!=null)protectButton.Disabled=protectActive;if(timeoutButton!=null)timeoutButton.Disabled=timeoutUsed;
+        if(benchButton!=null)benchButton.Text=shortBench?"Вернуть четвёртое звено":"Играть в три звена";
+        if(goalieButton!=null){goalieButton.Disabled=backupName.Length==0||!backupAvailable;goalieButton.Text=backupName.Length>0&&backupAvailable?"Сменить вратаря":"Запасной вратарь недоступен";}
+        if(backupLabel!=null)backupLabel.Text=backupName.Length>0?"Запасной вратарь: "+backupName+(backupAvailable?"":" · недоступен"):"Запасной вратарь недоступен";
+        void Select(OptionButton? picker,string key){if(picker==null)return;for(int i=0;i<picker.ItemCount;i++)if(picker.GetItemMetadata(i).AsString()==key){picker.Select(i);return;}}
+        Select(foreChoice,activeFore);Select(styleChoice,activeStyle);
+        string Players(JsonElement ids)=>string.Join(" · ",ids.EnumerateArray().Select(x=>{string id=x.ValueKind==JsonValueKind.String?x.GetString()??"":"";return id.Length>0&&players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(id,out var p)?S(p,"name"):"—";}));
+        if(activeLineup.ValueKind!=JsonValueKind.Object)return;
+        if(activeLineup.TryGetProperty("F",out var forwards)&&forwards.ValueKind==JsonValueKind.Array)for(int i=0;i<Math.Min(forwardLabels.Count,forwards.GetArrayLength());i++)forwardLabels[i].Text=$"Нападение {i+1}: {Players(forwards[i])}";
+        if(activeLineup.TryGetProperty("D",out var defence)&&defence.ValueKind==JsonValueKind.Array)for(int i=0;i<Math.Min(defenceLabels.Count,defence.GetArrayLength());i++)defenceLabels[i].Text=$"Защита {i+1}: {Players(defence[i])}";
+    }
     public override void _Ready()
     {
         AddThemeConstantOverride("separation",8);scoreLabel=Label("",20,Ice,true);scoreLabel.Name="PeriodScore";AddChild(scoreLabel);
@@ -59,7 +83,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             void Coach(string command){if(finished)return;playing=false;play.Text="Продолжить просмотр";CoachingRequested?.Invoke(Math.Max(0,clock-start),command);}
             foreach(var (command,title) in new[]{("press","Все вперёд"),("protect","Удержать счёт"),("timeout","Тайм-аут")})
             {
-                var b=Button(title);b.Name="PeriodCoach_"+command;b.Disabled=command=="timeout"&&timeoutUsed||command=="press"&&pressActive||command=="protect"&&protectActive;bench.AddChild(b);coachButtons.Add(b);
+                var b=Button(title);b.Name="PeriodCoach_"+command;b.Disabled=command=="timeout"&&timeoutUsed||command=="press"&&pressActive||command=="protect"&&protectActive;bench.AddChild(b);coachButtons.Add(b);if(command=="timeout")timeoutButton=b;else if(command=="press")pressButton=b;else protectButton=b;
                 b.Pressed+=()=>Coach(command);
             }
             if(advanced)
@@ -69,22 +93,21 @@ internal partial class CareerPeriodPlayback : VBoxContainer
                     AddChild(Label(label,11,Muted));var choice=new OptionButton{Name=name,SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};AddChild(choice);coachButtons.Add(choice);
                     for(int i=0;i<choices.Length;i++){choice.AddItem(choices[i].text);choice.SetItemMetadata(i,choices[i].key);if(choices[i].key==current)choice.Select(i);}return choice;
                 }
-                var fore=Choice("Форчек", "PeriodCoachForecheck",activeFore,("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));
+                var fore=foreChoice=Choice("Форчек", "PeriodCoachForecheck",activeFore,("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));
                 fore.ItemSelected+=i=>{string selected=fore.GetItemMetadata((int)i).AsString();if(selected!=activeFore)Coach("fore_"+selected);};
-                var style=Choice("Атака", "PeriodCoachStyle",activeStyle,("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
+                var style=styleChoice=Choice("Атака", "PeriodCoachStyle",activeStyle,("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
                 style.ItemSelected+=i=>{string selected=style.GetItemMetadata((int)i).AsString();if(selected!=activeStyle)Coach("style_"+selected);};
-                var lineup=new HFlowContainer();AddChild(lineup);var shortButton=Button(shortBench?"Вернуть четвёртое звено":"Играть в три звена");shortButton.Name="PeriodCoachBench";lineup.AddChild(shortButton);coachButtons.Add(shortButton);shortButton.Pressed+=()=>Coach(shortBench?"bench_full":"bench_short");
+                var lineup=new HFlowContainer();AddChild(lineup);var shortButton=benchButton=Button(shortBench?"Вернуть четвёртое звено":"Играть в три звена");shortButton.Name="PeriodCoachBench";lineup.AddChild(shortButton);coachButtons.Add(shortButton);shortButton.Pressed+=()=>Coach(shortBench?"bench_full":"bench_short");
                 pullButton=Button("");pullButton.Name="PeriodCoachPull";lineup.AddChild(pullButton);coachButtons.Add(pullButton);pullButton.Pressed+=()=>Coach(manualEmpty?"return":"pull");
-                var goalie=Button(backupName.Length>0?"Сменить вратаря":"Нет запасного вратаря");goalie.Name="PeriodCoachGoalie";goalie.Disabled=backupName.Length==0;lineup.AddChild(goalie);coachButtons.Add(goalie);goalie.Pressed+=()=>Coach("goalie");
-                if(backupName.Length>0)AddChild(Label("Запасной вратарь: "+backupName,11,Muted));
+                var goalie=goalieButton=Button(backupName.Length>0?"Сменить вратаря":"Нет запасного вратаря");goalie.Name="PeriodCoachGoalie";goalie.Disabled=backupName.Length==0;lineup.AddChild(goalie);coachButtons.Add(goalie);goalie.Pressed+=()=>Coach("goalie");
+                backupLabel=Label("",11,Muted);backupLabel.Name="PeriodBackup";AddChild(backupLabel);
                 goalieStatus=Label("",11,Ice);goalieStatus.Name="PeriodGoalieStatus";AddChild(goalieStatus);
-                if(canSwapLines&&data.TryGetProperty("benchLineup",out var activeLineup)&&activeLineup.ValueKind==JsonValueKind.Object)
+                if(canSwapLines&&activeLineup.ValueKind==JsonValueKind.Object)
                 {
-                    string Players(JsonElement ids)=>string.Join(" · ",ids.EnumerateArray().Select(x=>{string id=x.ValueKind==JsonValueKind.String?x.GetString()??"":"";return id.Length>0&&players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(id,out var p)?S(p,"name"):"—";}));
                     var forwards=activeLineup.GetProperty("F");var defence=activeLineup.GetProperty("D");
                     AddChild(Label("Звенья на скамейке (состав на этот момент)",12,Ice));
-                    for(int n=0;n<forwards.GetArrayLength();n++)AddChild(Label($"Нападение {n+1}: {Players(forwards[n])}",11,Muted));
-                    for(int n=0;n<defence.GetArrayLength();n++)AddChild(Label($"Защита {n+1}: {Players(defence[n])}",11,Muted));
+                    for(int n=0;n<forwards.GetArrayLength();n++){var line=Label("",11,Muted);line.Name="PeriodForward_"+n;AddChild(line);forwardLabels.Add(line);}
+                    for(int n=0;n<defence.GetArrayLength();n++){var line=Label("",11,Muted);line.Name="PeriodDefense_"+n;AddChild(line);defenceLabels.Add(line);}
                     var lines=Choice("Поменять местами звенья", "PeriodCoachLines", "12", ("12","1 ↔ 2"),("13","1 ↔ 3"),("14","1 ↔ 4"),("23","2 ↔ 3"),("24","2 ↔ 4"),("34","3 ↔ 4"));
                     var swap=Button("Поменять звенья");swap.Name="PeriodCoachSwap";AddChild(swap);coachButtons.Add(swap);swap.Pressed+=()=>Coach("swap_"+lines.GetItemMetadata(lines.Selected).AsString());
                     AddChild(Label("Меняются тройки нападения и соответствующие пары защиты; для четвёртого звена используется первая пара, как в оригинале.",11,Muted));
@@ -104,6 +127,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     private void Apply(JsonElement e,int eventIndex)
     {
         if(liveAfter.ValueKind==JsonValueKind.Array&&eventIndex<liveAfter.GetArrayLength())live=liveAfter[eventIndex];
+        if(benchAfter.ValueKind==JsonValueKind.Array&&eventIndex<benchAfter.GetArrayLength()&&benchAfter[eventIndex].ValueKind==JsonValueKind.Object)ReadBench(benchAfter[eventIndex]);
         if(manualEmptyData.ValueKind==JsonValueKind.Object&&manualEmptyData.GetProperty("after") is var values&&values.ValueKind==JsonValueKind.Array&&eventIndex<values.GetArrayLength())manualEmpty=values[eventIndex].GetBoolean();
         string type=S(e,"type");
         if(!shootout&&type=="goal"&&S(e,"player").Length>0)
@@ -127,11 +151,11 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             while(index<events.Length&&events[index].GetProperty("sec").GetDouble()<=clock){Apply(events[index],index);index++;}
             var frame=timeline.Sample(clock);if(frame!=null&&advanced&&manualEmpty)frame=frame with {Skaters=frame.Skaters.Where(p=>!p.Goalie||p.Side!=(userHome?0:1)).ToArray()};rink?.SetFrame(frame);
         }
-        scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";clockLabel.Text=ClockText();feed.Text=string.Join("\n",recent);UpdateStats();
+        scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";clockLabel.Text=ClockText();feed.Text=string.Join("\n",recent);UpdateStats();RefreshBench();
         if(pullButton!=null)pullButton.Text=manualEmpty?"Вернуть вратаря":"Снять вратаря";
         if(goalieStatus!=null)goalieStatus.Text=manualEmpty?"Ваш вратарь снят · пустые ворота":"";
         if(data.GetProperty("kind").GetString()=="ot"&&events.Take(index).Any(e=>S(e,"type")=="goal"))foreach(var b in coachButtons)b.Disabled=true;
-        if((shootout?index>=events.Length:clock>=end)) {while(index<events.Length){Apply(events[index],index);index++;}scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";feed.Text=string.Join("\n",recent);UpdateStats();finished=true;playing=false;play.Disabled=true;foreach(var b in coachButtons)b.Disabled=true;continueButton.Disabled=false;}
+        if((shootout?index>=events.Length:clock>=end)) {while(index<events.Length){Apply(events[index],index);index++;}scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";feed.Text=string.Join("\n",recent);UpdateStats();RefreshBench();finished=true;playing=false;play.Disabled=true;foreach(var b in coachButtons)b.Disabled=true;continueButton.Disabled=false;}
     }
     private void UpdateStats()
     {
@@ -168,6 +192,23 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         var resumed=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",10);parent.AddChild(resumed);resumed.VerifyReplayButtons();
         if(resumed.replayButtons.GetChildCount()!=2)throw new Exception("Revealed goals missing after checkpoint");parent.RemoveChild(resumed);resumed.QueueFree();
         parent.RemoveChild(playback);playback.QueueFree();
+    }
+    internal static void BenchRevealSmoke(Node parent)
+    {
+        using var json=JsonDocument.Parse("""{"kind":"playing","start":0,"end":1200,"before":[0,0],"timeline":[],"events":[{"sec":0,"type":"period_start","text":"Начало"},{"sec":10,"type":"info","text":"Замена"},{"sec":20,"type":"info","text":"Перестановка"},{"sec":1200,"type":"period_end"}],"benchBefore":{"forecheck":"balanced","style":"balanced","timeoutUsed":false,"shortBench":false,"lineup":{"backupG":"b","F":[["a"],["b"]],"D":[["a"]]}},"benchAfter":[null,{"forecheck":"aggressive","style":"shoot","timeoutUsed":true,"shortBench":true,"lineup":{"backupG":"a","F":[["a"],["b"]],"D":[["a"]]}},{"forecheck":"trap","style":"cycle","timeoutUsed":true,"shortBench":true,"lineup":{"backupG":"a","F":[["b"],["a"]],"D":[["a"]]}},null]}""");
+        using var roster=JsonDocument.Parse("""{"a":{"name":"Альфа"},"b":{"name":"Бета"}}""");
+        CareerPeriodPlayback Create(double? position=null)=>new(json.RootElement.Clone(),"Хозяева","Гости","h","a",position,true,false,false,false,true,"balanced","balanced",false,"",true,true,roster.RootElement.Clone());
+        void Check(CareerPeriodPlayback p,string backup,string forward,bool used,bool shortBench,string fore)
+        {
+            if(p.backupLabel?.Text!="Запасной вратарь: "+backup||!p.forwardLabels[0].Text.Contains(forward)||p.timeoutButton?.Disabled!=used||p.shortBench!=shortBench||p.activeFore!=fore)throw new Exception("Bench exposed a future decision or failed to restore a revealed one");
+        }
+        var playback=Create();parent.AddChild(playback);Check(playback,"Бета","Альфа",false,false,"balanced");
+        playback.clock=10;playback.Refresh();Check(playback,"Альфа","Альфа",true,true,"aggressive");
+        playback.clock=20;playback.Refresh();Check(playback,"Альфа","Бета",true,true,"trap");
+        var before=Create(9);parent.AddChild(before);Check(before,"Бета","Альфа",false,false,"balanced");
+        var at=Create(10);parent.AddChild(at);Check(at,"Альфа","Альфа",true,true,"aggressive");
+        playback.clock=1200;playback.Refresh();playback.Refresh();if(playback.coachButtons.Any(b=>!b.Disabled))throw new Exception("Finished period re-enabled coaching");
+        foreach(var p in new[]{playback,before,at}){parent.RemoveChild(p);p.QueueFree();}
     }
     internal static void ShootoutSmoke(Node parent)
     {

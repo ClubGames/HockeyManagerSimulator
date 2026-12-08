@@ -721,7 +721,7 @@ public partial class LeagueScreen : Control
             if(!_careerBusy)throw new Exception("Lineup edit did not start");while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
             var afterLineup=_careers.Load(active.Id);if(afterLineup.State["teams"]![afterLineup.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![0]![0]!.GetValue<string>()!=chosen || _saveView?.CurrentPage!="lineup")throw new Exception("Lineup edit not saved");
             CloseSaveView(); OpenCareer(active.Id);if(_careers.Load(active.Id).Revision!=afterLineup.Revision)throw new Exception("Decisions did not reopen");CloseSaveView();
-            CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);
+            CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);CareerPeriodPlayback.BenchRevealSmoke(this);
             // Play an actual user game through the period controls; reopen between blocks.
             var matchSlot=_careers.Load(active.Id);string user=matchSlot.State["userTeamId"]!.GetValue<string>();
             int matchDay=Enumerable.Range(matchSlot.State["day"]!.GetValue<int>(),matchSlot.State["schedule"]!.AsArray().Count-matchSlot.State["day"]!.GetValue<int>()).First(i=>matchSlot.State["schedule"]![i]!.AsArray().Any(g=>g!["played"]!.GetValue<bool>()==false&&(g["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)));

@@ -102,11 +102,31 @@ try{
   steps.push({...simple(),interventions:[{elapsed:50,kind:'fore_trap'},{elapsed:100,kind:'style_cycle'},{elapsed:150,kind:'bench_short'},{elapsed:200,kind:'bench_full'},{elapsed:250,kind:'pull'},{elapsed:300,kind:'return'},{elapsed:350,kind:'goalie'},{elapsed:400,kind:'goalie'},{elapsed:420,kind:'swap_12'},{elapsed:430,kind:'swap_14'},{elapsed:440,kind:'swap_23'},{elapsed:450,kind:'swap_34'},{elapsed:500,kind:'fore_aggressive'},{elapsed:600,kind:'style_shoot'},{elapsed:700,kind:'timeout'},{elapsed:800,kind:'protect'}]});
   preview=apply(liveVM,initial,steps,false,seed);assert.deepEqual(preview,reference(initial,steps,false,seed));
   const journal={version:5,gameId:id,seed,now,steps,view:preview.match,randomAfter:preview.randomState};const from=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...initial,godotMatch:journal})));assert.deepEqual(from.view,preview.match);assert.equal(from.randomAfter,preview.randomState);
+  const baselineSteps=[simple()],baseline=apply(liveVM,initial,baselineSteps,false,seed),baselineJournal={version:5,gameId:id,seed,now,steps:baselineSteps,view:baseline.match,randomAfter:baseline.randomState};
+  const before=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...initial,godotMatch:baselineJournal})));
+  assert.deepEqual(from.benchBefore,before.benchBefore,'Initial bench leaked a later intervention');
+  const firstAt=steps[0].interventions[0].elapsed;let shown=from.benchBefore,original=before.benchBefore;
+  for(let i=0;i<from.events.length&&from.events[i].sec<firstAt;i++){if(from.benchAfter[i])shown=from.benchAfter[i];if(before.benchAfter[i])original=before.benchAfter[i];assert.deepEqual(shown,original,'Bench diverged before the first intervention');}
+  const checkAt=(time,kind,check)=>{let b=from.benchBefore;for(let i=0;i<from.events.length;i++){if(from.benchAfter[i])b=from.benchAfter[i];if(from.events[i].sec===time&&from.events[i].type==='info'&&from.events[i].text.includes(kind)){check(b);return;}}throw Error('Missing bench event '+kind);};
+  checkAt(350,'Замена вратаря',b=>assert.notEqual(b.lineup.backupG,from.benchBefore.lineup.backupG));
+  checkAt(400,'Замена вратаря',b=>assert.equal(b.lineup.backupG,from.benchBefore.lineup.backupG));
+  checkAt(420,'звенья',b=>assert.deepEqual(b.lineup.F[0],from.benchBefore.lineup.F[1]));
+  checkAt(700,'ТАЙМ-АУТ',b=>assert.equal(b.timeoutUsed,true));
   for(let block=0;block<33&&preview.match.status!=='done';block++){steps.push(simple());preview=apply(liveVM,initial,steps,false,seed);}
   assert.equal(preview.match.status,'done');const output=apply(liveVM,initial,steps,true,seed);assert.deepEqual(output,reference(initial,steps,true,seed));cases.push({input:initial,seed,now,gameId:id,steps,expected:output});
   const bad=[{elapsed:-1,kind:'press'},{elapsed:1201,kind:'press'},{elapsed:20,kind:'invalid'}];for(const invalid of bad)assert.throws(()=>apply(liveVM,initial,[{...simple(),interventions:[invalid]}],false,seed));
   assert.throws(()=>apply(liveVM,initial,[{...simple(),interventions:[{elapsed:100,kind:'timeout'},{elapsed:200,kind:'timeout'}]}],false,seed));
   assert.throws(()=>apply(liveVM,initial,[{...simple(),interventions:[{elapsed:200,kind:'press'},{elapsed:100,kind:'protect'}]}],false,seed));
+ }
+ // Several decisions at the same second are revealed together, for either user side.
+ for(const home of [true,false]){
+  const base=structuredClone(initial),g=base.schedule[base.day].find(x=>x.id===id);base.userTeamId=home?g.home:g.away;
+  const steps=[{...simple(),interventions:[{elapsed:100,kind:'fore_trap'},{elapsed:100,kind:'style_cycle'},{elapsed:100,kind:'goalie'},{elapsed:100,kind:'swap_12'},{elapsed:100,kind:'timeout'}]}],seed=31;
+  const out=apply(liveVM,base,steps,false,seed),journal={version:5,gameId:id,seed,now,steps,view:out.match,randomAfter:out.randomState};
+  const frame=JSON.parse(timelineVM.HockeyMatchTimeline.prepare(JSON.stringify({...base,godotMatch:journal})));
+  const at=time=>{let b=frame.benchBefore;frame.events.forEach((e,i)=>{if(e.sec<=time&&frame.benchAfter[i])b=frame.benchAfter[i];});return b;};
+  const before=at(99.999),after=at(100);assert.equal(before.forecheck,'balanced');assert.equal(before.style,'balanced');assert.equal(before.timeoutUsed,false);
+  assert.equal(after.forecheck,'trap');assert.equal(after.style,'cycle');assert.equal(after.timeoutUsed,true);assert.equal(after.lineup.backupG,before.lineup.starterG);assert.deepEqual(after.lineup.F[0],before.lineup.F[1]);
  }
  // Original quick line exchange: all six combinations, both sides, exact lineup and persistence into the next block.
  for(const home of [true,false]){
