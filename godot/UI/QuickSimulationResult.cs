@@ -79,11 +79,16 @@ internal partial class QuickSimulationResult : Control
             }catch(Exception e){replayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
-    internal async Task ReplaySmoke(bool shootout=false)
+    internal bool ScrollReplayForCapture()
+    {
+        if(FindChild("QuickResultScroll",true,false) is not ScrollContainer scroll||FindChild("ReplayRink",true,false) is not Control rink)return false;
+        scroll.EnsureControlVisible(rink);return scroll.Size.X>0&&rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
+    }
+    internal async Task ReplaySmoke(bool shootout=false,bool leaveOpen=false)
     {
         if(FindChild(shootout?"QuickShootoutReplay_0":"QuickGoalReplay_0",true,false) is not Button button)throw new Exception("Quick goal replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
         if(replayPending==null||!await replayPending||FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Quick goal replay failed: "+replayStatus?.Text);
-        replay.Smoke();if(FindChild("QuickReplayClose",true,false) is not Button close)throw new Exception("Quick replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);if(replayHost?.GetChildCount()!=0)throw new Exception("Quick replay did not close");
+        replay.Smoke();if(FindChild("QuickReplayClose",true,false) is not Button close)throw new Exception("Quick replay close missing");if(!leaveOpen){close.EmitSignal(Godot.Button.SignalName.Pressed);if(replayHost?.GetChildCount()!=0)throw new Exception("Quick replay did not close");}
     }
 
 }

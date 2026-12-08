@@ -476,8 +476,8 @@ public partial class LeagueScreen : Control
     private void BuildQuick(VBoxContainer content)
     {
         content.AddChild(Label(_kind == ScreenKind.Shootout
-            ? "Серия буллитов вне карьеры. Сейчас доступны только автоматический расчёт и выбор исполнителей; управление на льду ещё не перенесено."
-            : "Товарищеский матч вне карьеры. Сейчас доступен только автоматический расчёт; управление хоккеистом и просмотр на льду ещё не перенесены.", 13, Muted));
+            ? "Серия буллитов вне карьеры: автоматический расчёт, выбор исполнителей и схематический просмотр. Управление на льду ещё не перенесено."
+            : "Товарищеский матч вне карьеры: автоматический расчёт и схематический просмотр. Управление хоккеистом и интерактивный матч ещё не перенесены.", 13, Muted));
         if (_kind == ScreenKind.Friendly)
         {
             content.AddChild(Label("Кто играет на льду · пока недоступно", 12, Muted)); var modes = new HBoxContainer(); content.AddChild(modes);
@@ -500,7 +500,7 @@ public partial class LeagueScreen : Control
         _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
         var start = Button(_kind == ScreenKind.Shootout ? "На лёд — к буллитам" : "На лёд"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
-        content.AddChild(Label("Управление игроком и просмотр матча на льду пока не перенесены.", 12, Ice));
+        content.AddChild(Label("Управление игроком и интерактивный матч на льду пока не перенесены.", 12, Ice));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
         _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
         _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
@@ -606,6 +606,13 @@ public partial class LeagueScreen : Control
     {
         if(_quickResult==null)return;RemoveChild(_quickResult);_quickResult.QueueFree();_quickResult=null;_scroll.Show();RefreshSelection();_quickSimulate?.GrabFocus();
     }
+    internal async Task<bool> ShootoutReplayForCapture()
+    {
+        if(_kind!=ScreenKind.Shootout)return false;_mine=_teams[0];_opponent=_teams[1];_quickSmokeSeed=31;RefreshSelection();
+        bool ok=await RunQuick(false);_quickSmokeSeed=null;if(!ok||_quickResult==null)return false;
+        await _quickResult.ReplaySmoke(true,true);return true;
+    }
+    internal bool ScrollQuickReplayForCapture()=>_quickResult?.ScrollReplayForCapture()==true;
     internal async Task QuickFlowSmoke()
     {
         if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");
