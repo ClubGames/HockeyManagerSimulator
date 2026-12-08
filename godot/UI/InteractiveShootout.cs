@@ -391,8 +391,8 @@ internal partial class ShootoutTouch : Control
     private Rect2 Area(int region)
     {
         float w=Size.X,h=Size.Y;
-        float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=(w-start)/3;
-        var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(start+(region-1)*each+3,4,each-6,h-8);
+        float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=w*(1-start)/3;
+        var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(w*start+(region-1)*each+3,4,each-6,h-8);
         if(lefty)r.Position=new Vector2(w-r.End.X,r.Position.Y);
         return r;
     }
