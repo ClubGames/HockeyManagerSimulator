@@ -2,17 +2,20 @@ import {build} from 'esbuild';import assert from 'node:assert/strict';import vm 
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join,resolve} from 'node:path';import {pathToFileURL} from 'node:url';import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-quick-'));
 try{
- const file=join(dir,'original.mjs');await build({stdin:{contents:`export {packTeam,matchTeam} from './src/net/teamPack'; export {GameSim} from './src/game/engine';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
- const {packTeam,matchTeam,GameSim}=await import(pathToFileURL(file));
+ const file=join(dir,'original.mjs');
+ // Extract the actual quickSim function, while avoiding bundling the unrelated React/3D UI.
+ const component=readFileSync('src/components/QuickPlay.tsx','utf8'),begin=component.indexOf('interface Built '),end=component.indexOf('export function QuickPlay(',begin);assert(begin>=0&&end>begin);
+ const quickSource=`import {GameSim} from '../../src/game/engine';import {matchTeam} from '../../src/net/teamPack';import type {TeamPack} from '../../src/net/wire';import type {Team,Player} from '../../src/types';type QuickKind='so'|'match';\n`+component.slice(begin,end);
+ await build({stdin:{contents:`export {packTeam,matchTeam} from './src/net/teamPack'; export {GameSim} from './src/game/engine';export {quickSim} from './godot/tests/quick-simulation/original-extracted';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'quick-original',setup(b){b.onResolve({filter:/original-extracted$/},()=>({path:'quick',namespace:'quick-original'}));b.onLoad({filter:/.*/,namespace:'quick-original'},()=>({contents:quickSource,loader:'ts',resolveDir:resolve('godot/tests')}));}}]});
+ const {packTeam,matchTeam,GameSim,quickSim}=await import(pathToFileURL(file));
  const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
  const rosterText=JSON.stringify(roster),source=readFileSync('godot/assets/runtime/quick-simulation.js','utf8'),context=vm.createContext({});vm.runInContext(source,context);
  const actual=(request,seed)=>JSON.parse(context.HockeyQuickSimulation.simulate(rosterText,JSON.stringify(request),seed));
  async function original(request,seed){
   const mine=await packTeam(roster,request.mine,null),theirs=await packTeam(roster,request.theirs,null),side=request.side;
-  const h=matchTeam(side===0?mine:theirs,0),a=matchTeam(side===0?theirs:mine,1),players={...h.players,...a.players};
-  const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);
+  const {sim,H,A,P}=quickSim(mine,theirs,side,request.kind,request.shooters);
   const before=Math.random;let rng=seed>>>0;Math.random=()=>{rng=(Math.imul(rng,1664525)+1013904223)>>>0;return rng/4294967296;};
-  try{let result;if(request.kind==='so'){sim.status='so';sim.period=4;if(request.shooters?.length)sim.soOrder[side]=request.shooters.map(id=>`${side}~${id}`);sim.simShootout();result=sim.result();}else result=sim.runAll();return JSON.parse(JSON.stringify({home:h.team,away:a.team,players,result,randomAfter:rng,kind:request.kind}));}
+  try{let result;if(request.kind==='so'){sim.simShootout();result=sim.result();}else result=sim.runAll();return JSON.parse(JSON.stringify({home:H,away:A,players:P,result,randomAfter:rng,kind:request.kind}));}
   finally{Math.random=before;}
  }
  const mine=roster.teams[0].id,theirs=roster.teams[1].id,pack=await packTeam(roster,mine,null),candidates=Object.values(matchTeam(pack,0).players).filter(p=>p.position!=='G').map(p=>p.id.slice(2));

@@ -11,6 +11,7 @@ namespace HockeyManagerSimulator.UI;
 internal partial class QuickSimulationResult : Control
 {
     private readonly JsonElement data;
+    internal JsonElement Data=>data;
     internal event Action? Closed;
     internal QuickSimulationResult(JsonElement data){this.data=data;Name="QuickSimulationResult";}
     private static string TextOf(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";

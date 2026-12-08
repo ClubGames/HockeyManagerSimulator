@@ -595,10 +595,12 @@ public partial class LeagueScreen : Control
     internal async Task QuickFlowSmoke()
     {
         if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");
-        _quickSimulate.EmitSignal(Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_quickResult==null)throw new Exception("Quick simulation failed: "+_hint.Text);
+        bool oldAway=_away;if(_kind==ScreenKind.Shootout){_away=true;RefreshSelection();}
+        _quickSimulate.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_quickResult==null)throw new Exception("Quick simulation failed: "+_hint.Text);
         if(_quickResult.FindChild("QuickResultScore",true,false) is not Label score||!score.Text.Contains(":")||_quickResult.FindChild("MatchLogToggle",true,false) is not Button log||_quickResult.FindChild("QuickResultBack",true,false) is not Button back)throw new Exception("Quick match result missing");
-        log.EmitSignal(Button.SignalName.Pressed);if(_quickResult.FindChild("MatchLogCount",true,false) is not Label count||count.Text.Contains("Событий: 0"))throw new Exception("Quick match events missing");
-        back.EmitSignal(Button.SignalName.Pressed);if(_quickResult!=null||!_scroll.Visible||_quickSimulate.Disabled)throw new Exception("Quick result back failed");
+        if(_kind==ScreenKind.Shootout){var attempts=_quickResult.Data.GetProperty("result").GetProperty("events").EnumerateArray();var first=attempts.FirstOrDefault(e=>e.TryGetProperty("team",out var team)&&team.GetString()=="1~"+_mine!.Id&&e.TryGetProperty("type",out var type)&&(type.GetString() is "so_goal" or "so_miss"));if(first.ValueKind!=JsonValueKind.Object||first.GetProperty("player").GetString()!="1~"+_shooters[0])throw new Exception("Selected away-side shooter was not used");}
+        log.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickResult.FindChild("MatchLogCount",true,false) is not Label count||count.Text.Contains("Событий: 0"))throw new Exception("Quick match events missing");
+        back.EmitSignal(Godot.Button.SignalName.Pressed);_away=oldAway;RefreshSelection();if(_quickResult!=null||!_scroll.Visible||_quickSimulate.Disabled)throw new Exception("Quick result back failed");
     }
     private void ResetKits() { _homeKit = "home"; _awayKit = "away"; }
     private void RefreshKits()
