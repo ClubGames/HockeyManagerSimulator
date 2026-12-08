@@ -48,7 +48,8 @@ try {
   const finished=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false})),finished,'finished series advanced or repeated events');
   cases.push({request,seed,pads,samples});
  }
- // A real PlayRink right-stick flick, independent of the shot button, for both sides.
+ // Real PlayRink right-stick shots and dekes for both sides.
+ let skillSteps=0;
  for(const side of [0,1]) for(const mode of ['wrist','slap','deke']) {
   const request={mine,theirs,side,difficulty:'pro',shooters},seed=92+side;
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
@@ -63,13 +64,14 @@ try {
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
    const expected=JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
    assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`skill-stick mismatch side ${side} step ${i}`);
-   pads.push(pad);if(i%60===0)samples.push({step:i,expected});
+   pads.push(pad);skillSteps++;if(i%60===0)samples.push({step:i,expected});
    if(mode==='deke'?rink.frameAt(rink.tau).skaters.some(s=>s.ctrl&&s.move==='side'):rink.releases.some(r=>r.side===side&&r.kind===mode))shot=true;
    if(shot&&rink.soAttempts.some(x=>x.side===side))break;
   }
   assert(shot&&rink.soAttempts.some(x=>x.side===side),`${mode} skill stick did not produce a real attempt`);
   cases.push({request,seed,pads,samples});
  }
+ console.log(`Skill-stick parity: ${skillSteps} steps across wrist shots, slap shots and dekes on both sides.`);
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
  for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},{mx:0,my:0,sx:2,sprint:false,shoot:false,deke:false},{mx:0,my:0,sy:null,sprint:false,shoot:false,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));
