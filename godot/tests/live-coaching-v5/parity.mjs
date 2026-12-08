@@ -46,6 +46,16 @@ try{
    return JSON.parse(JSON.stringify({state:game.store.get(),randomState:rng,userPlayed:commit,...(commit?{message:'Матч и игровой день сохранены.'}:{}),match:copied}));
   }finally{game.store.set(null);clearTradeCache();Math.random=old;Date.now=time;}
  }
+ // Merely starting a v5 journal must not change a match without mid-period decisions.
+ // Compare the preserved v4 bundle through every full block and the committed state/RNG.
+ {
+  const oldVM=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/live-career-v4.js','utf8'),oldVM);
+  for(const seed of [17,98,911]){
+   const steps=[];let out=apply(liveVM,initial,steps,false,seed);assert.deepEqual(out,apply(oldVM,initial,steps,false,seed));
+   while(out.match.status!=='done'&&steps.length<34){steps.push(simple());out=apply(liveVM,initial,steps,false,seed);assert.deepEqual(out,apply(oldVM,initial,steps,false,seed),'Unintervened block changed');}
+   assert.equal(out.match.status,'done');assert.deepEqual(apply(liveVM,initial,steps,true,seed),apply(oldVM,initial,steps,true,seed),'Unintervened committed match changed');
+  }
+ }
  // Adversarial restoration oracle: record actual live state at event emission independently
  // of the saved snapshots, introduce goalie changes, then poison the future before replanning.
  // This tests what is restored, not merely whether two copies of the same algorithm agree.
@@ -55,14 +65,14 @@ try{
   try{
    const sim=game.makeUserSim(state,g).sim;installLiveSnapshots(sim);const states=new Map();let pushes=0;
    const originalPush=sim.push;
-   const read=()=>JSON.parse(JSON.stringify({goalies:sim.goalies,gOn:sim.gOn,gMin:sim.gMin,teamOf:sim.teamOf,forceEmptyNet:sim.forceEmptyNet,tactics:sim.tactics,home:sim.home.lineup,away:sim.away.lineup}));
+   const read=()=>JSON.parse(JSON.stringify({status:sim.status,goalies:sim.goalies,gOn:sim.gOn,gMin:sim.gMin,teamOf:sim.teamOf,forceEmptyNet:sim.forceEmptyNet,tactics:sim.tactics,home:sim.home.lineup,away:sim.away.lineup}));
    sim.push=function(...args){originalPush.apply(this,args);const e=this.events[this.events.length-1];states.set(e,read());
     if(++pushes===4){for(const i of [0,1]){const L=edit.cloneLineup(this.team(i).lineup),prev=L.starterG;L.starterG=L.backupG;L.backupG=prev;this.setLineup(i,L);this.setGoalie(i,L.starterG);}this.forceEmptyNet[side]=true;this.setForecheck(side,'trap');}
    };
    const events=sim.simPeriod();assert(events.length>8,'Not enough events for snapshot regression');
    const chosen=events[late?Math.floor(events.length*.65):1],at=chosen.sec,revealed=events.filter(e=>e.sec<=at),last=revealed[revealed.length-1],expected=states.get(last);
    assert(expected);assert.equal(expected.gOn[side]>0,late,'Goalie change not present in selected historical state');
-   sim.goalies=['future-home','future-away'];sim.gOn=[9999,9999];sim.gMin={'future':999};sim.teamOf={future:1};sim.forceEmptyNet=[true,true];sim.setForecheck(side,'aggressive');
+   sim.status='done';sim.goalies=['future-home','future-away'];sim.gOn=[9999,9999];sim.gMin={'future':999};sim.teamOf={future:1};sim.forceEmptyNet=[true,true];sim.setForecheck(side,'aggressive');
    const future=edit.cloneLineup(sim.team(side).lineup);future.F[0][0]='future-player';sim.setLineup(side,future);
    let restored=false;const output=sim.replanLivePeriod(revealed,at,state.userTeamId,()=>{assert.deepEqual(read(),expected,'Replan leaked future goalie/lineup/tactics state');restored=true;return null;});
    assert(output&&restored);assert.deepEqual(output.slice(0,revealed.length),revealed);

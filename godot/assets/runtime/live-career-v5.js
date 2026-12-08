@@ -4477,13 +4477,14 @@ var HockeyCareerKernel = (() => {
     const capture = s.captureSnap, restore = s.restoreSnap;
     s.captureSnap = function() {
       const snap = capture.call(this);
-      snap.godotV5 = { goalies: [...this.goalies], gOn: [...this.gOn], gMin: { ...this.gMin }, teamOf: { ...this.teamOf }, forceEmptyNet: [...this.forceEmptyNet], home: cloneLineup(this.home.lineup), away: cloneLineup(this.away.lineup) };
+      snap.godotV5 = { status: this.status, goalies: [...this.goalies], gOn: [...this.gOn], gMin: { ...this.gMin }, teamOf: { ...this.teamOf }, forceEmptyNet: [...this.forceEmptyNet], home: cloneLineup(this.home.lineup), away: cloneLineup(this.away.lineup) };
       return snap;
     };
     s.restoreSnap = function(snap) {
       const extra = snap?.godotV5;
       if (!extra) throw new Error("\u0421\u043D\u0438\u043C\u043E\u043A \u0442\u0440\u0435\u043D\u0435\u0440\u0441\u043A\u043E\u0433\u043E \u043C\u0430\u0442\u0447\u0430 \u043D\u0435\u043F\u043E\u043B\u043E\u043D");
       restore.call(this, snap);
+      this.status = extra.status;
       this.goalies = [...extra.goalies];
       this.gOn = [...extra.gOn];
       this.gMin = { ...extra.gMin };

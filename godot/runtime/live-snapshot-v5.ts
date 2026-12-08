@@ -11,13 +11,13 @@ export function installLiveSnapshots(sim: GameSim): void {
   const capture=s.captureSnap,restore=s.restoreSnap;
   s.captureSnap=function(){
     const snap=capture.call(this);
-    snap.godotV5={goalies:[...this.goalies],gOn:[...this.gOn],gMin:{...this.gMin},teamOf:{...this.teamOf},forceEmptyNet:[...this.forceEmptyNet],home:cloneLineup(this.home.lineup),away:cloneLineup(this.away.lineup)};
+    snap.godotV5={status:this.status,goalies:[...this.goalies],gOn:[...this.gOn],gMin:{...this.gMin},teamOf:{...this.teamOf},forceEmptyNet:[...this.forceEmptyNet],home:cloneLineup(this.home.lineup),away:cloneLineup(this.away.lineup)};
     return snap;
   };
   s.restoreSnap=function(snap:any){
     const extra=snap?.godotV5;if(!extra)throw new Error('Снимок тренерского матча неполон');
     restore.call(this,snap);
-    this.goalies=[...extra.goalies];this.gOn=[...extra.gOn];this.gMin={...extra.gMin};this.teamOf={...extra.teamOf};this.forceEmptyNet=[...extra.forceEmptyNet];
+    this.status=extra.status;this.goalies=[...extra.goalies];this.gOn=[...extra.gOn];this.gMin={...extra.gMin};this.teamOf={...extra.teamOf};this.forceEmptyNet=[...extra.forceEmptyNet];
     // The original intentionally keeps current user tactics; in a precomputed block that would
     // instead retain future tactical changes. Every Godot v5 intervention is journalled.
     this.tactics=[{...snap.tactics[0]},{...snap.tactics[1]}];
