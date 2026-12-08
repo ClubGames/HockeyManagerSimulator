@@ -224,10 +224,12 @@ internal partial class InteractiveShootout : Control
     {
         if(!paused)TogglePause();
         var bounds=GetViewport().GetVisibleRect();
-        foreach(Control c in new Control[]{score,status,rink,touch,pause,replaySeek,resultScroll,restart})
+        var controls=new List<Control>{score,status,detail,attemptsLabel,charge,rink,touch,pause,touchToggle,replayButton,replaySeek,resultScroll,restart};
+        if(FindChild("InteractiveHelp",true,false) is Control helpButton)controls.Add(helpButton);
+        foreach(Control c in controls)
         {
-            if(!c.Visible)continue;
-            var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)return false;
+            if(!c.Visible||(c is Label label&&label.Text.Length==0))continue;
+            var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Interactive control {c.Name} exceeds viewport: {r} / {bounds}");
         }
         return true;
     }
