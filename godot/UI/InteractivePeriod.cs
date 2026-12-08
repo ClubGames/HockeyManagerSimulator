@@ -45,10 +45,11 @@ internal partial class InteractivePeriod : Control
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
         var row=new HBoxContainer();body.AddChild(row);
         var back=Button("← Выход");back.Name="PeriodBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
-        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(score);
+        var title=Label("1 ПЕРИОД · 2D",12,Ice,true);title.Name="PeriodTitle";title.ClipText=true;title.AutowrapMode=TextServer.AutowrapMode.Off;title.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(title);
         pause=Button("Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
         touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
         var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
+        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};AddChild(help);
         helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title="Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены период останется на паузе."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
@@ -157,7 +158,10 @@ internal partial class InteractivePeriod : Control
         var bounds=GetViewport().GetVisibleRect();
         foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle})
         {if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Period control {c.Name} exceeds viewport: {r}/{bounds}");}
-        if(touch.Visible)touch.ValidateRegions();return true;
+        if(touch.Visible)touch.ValidateRegions();
+        var font=score.GetThemeFont("font");int fontSize=score.GetThemeFontSize("font_size");
+        if(font!=null&&font.GetStringSize(score.Text,fontSize:fontSize).X>score.Size.X+1)throw new Exception("Period score text is clipped");
+        return true;
     }
     internal void Smoke()
     {

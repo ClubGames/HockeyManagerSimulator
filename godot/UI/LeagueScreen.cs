@@ -511,7 +511,7 @@ public partial class LeagueScreen : Control
         var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов · 2D" : "Играть один период · 2D"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
         _interactiveStart=start;
         start.Pressed+=()=>{if(!_quickBusy)_quickTask=_kind==ScreenKind.Shootout?RunInteractive():RunPeriod(_periodFixture);};
-        content.AddChild(Label(_kind==ScreenKind.Shootout?"Эксперимент: физика оригинала, вид сверху, серия не сохраняется. Форма на рисунок и расчёт не влияет.":"Эксперимент: один период с физикой оригинала. Перехода к следующему периоду и сохранения результата нет.", 12, Ice));
+        content.AddChild(Label(_kind==ScreenKind.Shootout?"Эксперимент: физика оригинала, вид сверху, серия не сохраняется. Форма на рисунок и расчёт не влияет.":"Эксперимент: один период с физикой оригинала. Длина, сложность, часы удалений и автосмена берутся из настроек. Перехода к следующему периоду и сохранения результата нет.", 12, Ice));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
         _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
         _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
