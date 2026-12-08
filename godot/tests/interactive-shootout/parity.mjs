@@ -44,7 +44,8 @@ try {
    total++;
   }
   assert(rink.ended,'series did not end');assert.equal(soNext(rink.soAttempts),null);assert(moved,'manual movement did not move a shooter');
-  assert(events.length>0);assert.equal(events.length,rink.soAttempts.length);seenAttempts+=events.length;
+  assert(events.length>0);assert.equal(events.length,rink.soAttempts.length);assert(rink.releases.some(r=>r.side===side&&r.kind!=='pass'&&r.kind!=='saucer'),'manual shot was not released');seenAttempts+=events.length;
+  const finished=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false})),finished,'finished series advanced or repeated events');
   cases.push({request,seed,pads,samples});
  }
  // Bad inputs must not move the session; multiple sessions must never share state.
