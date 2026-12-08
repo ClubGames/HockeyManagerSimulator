@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using HockeyManagerSimulator.Game;
 
+try
+{
 // Input edges are never lost when a complete tap arrives between simulation steps.
 var controls = new InteractiveInput();
 controls.SetKeyboardDirection(1, 1);
@@ -73,6 +75,15 @@ watch.Stop();
 if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Console.WriteLine($"::notice title=Interactive bridge timing::{steps} steps in {watch.Elapsed.TotalSeconds:F2}s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s); includes setup, JSON and comparisons; not Godot FPS or a device benchmark.");
+
+}
+catch(Exception e)
+{
+    Console.Error.WriteLine(e);
+    if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")
+        Console.WriteLine("::error title=Interactive parity failed::"+e.ToString().Replace("%","%25").Replace("\r","%0D").Replace("\n","%0A"));
+    Environment.ExitCode=1;
+}
 
 static void Compare(JsonNode? a, JsonNode? b, string path, double tolerance)
 {

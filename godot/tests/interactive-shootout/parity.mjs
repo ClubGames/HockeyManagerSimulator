@@ -40,7 +40,7 @@ try {
    rink.advance(1/60,{...NO_PAD,...pad});const out=rink.drain();events.push(...out.filter(x=>x.type==='soAttempt'));
    const got=JSON.parse(session.tick(JSON.stringify(pad))), expected=get(out);
    assert.deepEqual(got,expected,`original mismatch at ${side}/${opponent}/${i}`);
-   if(i<600){pads.push(pad);if(i%30===0||i===599)samples.push({step:i,expected});}
+   if(i<1800){pads.push(pad);if(i%60===0||i===1799)samples.push({step:i,expected});}
    total++;
   }
   assert(rink.ended,'series did not end');assert.equal(soNext(rink.soAttempts),null);assert(moved,'manual movement did not move a shooter');

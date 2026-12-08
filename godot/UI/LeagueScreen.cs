@@ -656,6 +656,7 @@ public partial class LeagueScreen : Control
         bool ok=await RunInteractive();_quickSmokeSeed=null;if(ok&&_interactive!=null)_interactive.PrepareForSmoke();return ok&&_interactive!=null;
     }
     internal bool InteractiveLayoutForCapture()=>_interactive?.LayoutForCapture()==true;
+    internal bool InteractiveReplayForCapture()=>_interactive?.ReplayForCapture()==true;
     internal async Task QuickFlowSmoke()
     {
         if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");

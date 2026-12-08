@@ -194,6 +194,14 @@ internal partial class InteractiveShootout : Control
         }
         return true;
     }
+    internal bool ReplayForCapture()
+    {
+        if(paused)TogglePause();
+        for(int i=0;i<1800 && replayButton.Disabled && !failed;i++)_Process(1.0/60+.00000001);
+        if(replayButton.Disabled)return false;
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        return replaying && status.Text.Contains("реальное движение");
+    }
     internal void Smoke(string expectedShooter)
     {
         if(FindChild("InteractiveRink",true,false) is not LiveShootoutRink || pause.Disabled)throw new Exception("Interactive rink missing");
