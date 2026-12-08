@@ -12,10 +12,13 @@ import { applyLiveInterventions as applyLiveV4 } from './live-coaching-v4';
 import { installLiveSnapshots } from './live-snapshot-v5';
 import { applyIntermissionPP, validIntermissionPP } from './intermission-pp-v6';
 
-export function prepare(input: string, adviceOnly=false): string {
+export function prepare(input: string, adviceOnly=false, statsOnly=false): string {
   const state=JSON.parse(input),j=state.godotMatch;
   if(!j||state.phase==='offseason'||!Array.isArray(j.steps)||j.steps.length<1||j.steps.length>34)throw new Error('Нет сыгранного периода');
   if(adviceOnly&&(j.revealPending||!['playing','ot'].includes(j.view?.status)))throw new Error('Советы доступны только после просмотра периода');
+  if(adviceOnly&&statsOnly)throw new Error('Несовместимые режимы просмотра');
+  if(statsOnly&&(j.revealPending||!['playing','ot','so','done'].includes(j.view?.status)))throw new Error('Статистика доступна только после просмотра отрезка');
+  const summary=adviceOnly||statsOnly;
   const game=(state.schedule[state.day]??[]).find((g:any)=>g.id===j.gameId&&!g.played&&(g.home===state.userTeamId||g.away===state.userTeamId));
   if(!game)throw new Error('Матч не найден');
   let rng=j.seed>>>0;const random=Math.random,now=Date.now;
@@ -27,7 +30,7 @@ export function prepare(input: string, adviceOnly=false): string {
     // Never use the precomputed end-of-period bench as the currently visible bench.
     const atEvent=new WeakMap<object,any>(), raw=sim as any, push=raw.push;
     const bench=()=>({lineup:cloneLineup(sim.team(side).lineup),backupAvailable:!!sim.team(side).lineup.backupG&&!!state.players[sim.team(side).lineup.backupG!]&&!isUnavailable(state.players[sim.team(side).lineup.backupG!],state.phase),goalie:sim.goalies[side],timeoutUsed:sim.timeoutUsed[side],forecheck:sim.tactics[side].forecheck,style:sim.tactics[side].style,shortBench:sim.shortBench[side]});
-    if(!adviceOnly)raw.push=function(...args:any[]){const count=this.events.length;push.apply(this,args);if(this.events.length>count)atEvent.set(this.events[this.events.length-1],bench());};
+    if(!summary)raw.push=function(...args:any[]){const count=this.events.length;push.apply(this,args);if(this.events.length>count)atEvent.set(this.events[this.events.length-1],bench());};
     let start=0,end=0,before=[0,0],events:any[]=[],kind='',liveBefore:any,liveAfter:any[]=[],benchBefore:any,benchAfter:any[]=[],shotsBefore:any[]=[],shotsAfter:any[]=[];
     for(const step of j.steps){
       if(!step||typeof step!=='object'||sim.status==='done'||!['balanced','aggressive','trap'].includes(step.forecheck)||!['balanced','shoot','cycle'].includes(step.style)||!['normal','early','never'].includes(step.pullGoalie)||typeof step.shortBench!=='boolean'||typeof step.emptyNet!=='boolean'||typeof step.timeout!=='boolean'||typeof step.swapGoalie!=='boolean')throw new Error('Недопустимое решение на скамейке');
@@ -37,13 +40,13 @@ export function prepare(input: string, adviceOnly=false): string {
       if(step.timeout&&!sim.useTeamTimeout(side,sim.sec))throw new Error('Тайм-аут уже использован');
       if(step.swapGoalie){const L=cloneLineup(sim.team(side).lineup);if(!L.backupG||!state.players[L.backupG]||isUnavailable(state.players[L.backupG],state.phase))throw new Error('Запасной вратарь недоступен');const old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
       if(!adviceOnly)benchBefore=bench();
-      const live=adviceOnly?null:foldEvents(sim.events,game.home);
+      const live=summary?null:foldEvents(sim.events,game.home);
       const visible=()=>JSON.parse(JSON.stringify({score:live!.score,shots:live!.shots,xg:live!.xg,dangerShots:live!.dangerShots,hits:live!.hits,pim:live!.pim,ppGoals:live!.ppGoals,ppChances:live!.ppChances,periods:live!.periods,goalies:live!.goalies,penUntil:live!.penUntil,box:live!.box}));
-      if(!adviceOnly){liveBefore=visible();shotsBefore=[...live!.shotMap];}
+      if(!summary){liveBefore=visible();shotsBefore=[...live!.shotMap];}
       if(sim.status==='so'){const candidates=sim.shootoutCandidates(side),selected=step.shooters??[];if(!Array.isArray(selected)||selected.length>3||new Set(selected).size!==selected.length||selected.some((id:string)=>!candidates.includes(id)))throw new Error('Недопустимые исполнители буллитов');const order=[...selected];for(const id of candidates)if(order.length<3&&!order.includes(id))order.push(id);sim.soOrder[side]=order;events=sim.simShootout();}
       else if(sim.status==='ot')events=sim.simOT();else events=sim.simPeriod();
       events=(j.version>=4?applyLiveV4:j.version===3?applyLiveV3:applyLiveInterventions)(sim,step,state,game,events,start,kind);end=sim.sec;
-      if(!adviceOnly){
+      if(!summary){
         shotsAfter=[];
         liveAfter=events.map(e=>{const count=live!.shotMap.length;applyEvent(live!,e,game.home);shotsAfter.push(live!.shotMap.length>count?live!.shotMap[live!.shotMap.length-1]:null);return visible();});
         let last=JSON.stringify(benchBefore);
@@ -52,7 +55,7 @@ export function prepare(input: string, adviceOnly=false): string {
     }
     const view={gameId:game.id,home:game.home,away:game.away,period:sim.period,status:sim.status,score:sim.score,shots:sim.shots,stats:sim.stats,periodScores:sim.periodScores,goalie:sim.goalies[side],backup:sim.team(side).lineup.backupG,timeoutUsed:sim.timeoutUsed[side],tactics:sim.tactics[side],shortBench:sim.shortBench[side],emptyNet:sim.forceEmptyNet[side],shootoutCandidates:sim.status==='so'?sim.shootoutCandidates(side):[],events:sim.events.filter(e=>['goal','penalty','so_goal','so_miss','period_start','period_end','info'].includes(e.type)).slice(-60)};
     const randomAfter=rng;
-    if(adviceOnly){
+    if(summary){
       // Rink-level faceoff tallies are not recorded by this presentation. A zero tally
       // intentionally suppresses faceoff advice rather than inventing statistics.
       const matchLive=foldEvents(sim.events,game.home),periodLive=foldEvents(events,game.home);
@@ -61,6 +64,7 @@ export function prepare(input: string, adviceOnly=false): string {
       const selectStats=(l:any)=>({score:l.score,shots:l.shots,xg:l.xg,dangerShots:l.dangerShots,ppGoals:l.ppGoals,ppChances:l.ppChances,pim:l.pim,hits:l.hits,goalies:l.goalies});
       const notable=(list:any[])=>list.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,players:e.players,strength:e.strength,pim:e.pim,text:e.text,score:e.score}));
       const breakStats={period:selectStats(periodLive),match:selectStats(matchLive),periodEvents:notable(events),matchEvents:notable(sim.events)};
+      if(statsOnly)return JSON.stringify({view,randomAfter,breakStats,kind});
       const advice=intermissionHints({live:matchLive,userIdx:side,faceoffs:[0,0],lineup:sim.team(side).lineup,P:state.players,tactics:sim.tactics[side],period:sim.period,goalieId:sim.goalies[side],shortBench:sim.shortBench[side]});
       const backup=sim.team(side).lineup.backupG;
       const backupAvailable=!!backup&&!!state.players[backup]&&!isUnavailable(state.players[backup],state.phase);

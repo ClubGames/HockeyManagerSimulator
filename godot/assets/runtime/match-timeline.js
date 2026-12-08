@@ -3510,10 +3510,13 @@ var HockeyMatchTimeline = (() => {
   }
 
   // godot/runtime/match-timeline.ts
-  function prepare(input, adviceOnly = false) {
+  function prepare(input, adviceOnly = false, statsOnly = false) {
     const state = JSON.parse(input), j = state.godotMatch;
     if (!j || state.phase === "offseason" || !Array.isArray(j.steps) || j.steps.length < 1 || j.steps.length > 34) throw new Error("\u041D\u0435\u0442 \u0441\u044B\u0433\u0440\u0430\u043D\u043D\u043E\u0433\u043E \u043F\u0435\u0440\u0438\u043E\u0434\u0430");
     if (adviceOnly && (j.revealPending || !["playing", "ot"].includes(j.view?.status))) throw new Error("\u0421\u043E\u0432\u0435\u0442\u044B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u043E\u0441\u043B\u0435 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043F\u0435\u0440\u0438\u043E\u0434\u0430");
+    if (adviceOnly && statsOnly) throw new Error("\u041D\u0435\u0441\u043E\u0432\u043C\u0435\u0441\u0442\u0438\u043C\u044B\u0435 \u0440\u0435\u0436\u0438\u043C\u044B \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430");
+    if (statsOnly && (j.revealPending || !["playing", "ot", "so", "done"].includes(j.view?.status))) throw new Error("\u0421\u0442\u0430\u0442\u0438\u0441\u0442\u0438\u043A\u0430 \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430 \u0442\u043E\u043B\u044C\u043A\u043E \u043F\u043E\u0441\u043B\u0435 \u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440\u0430 \u043E\u0442\u0440\u0435\u0437\u043A\u0430");
+    const summary = adviceOnly || statsOnly;
     const game = (state.schedule[state.day] ?? []).find((g) => g.id === j.gameId && !g.played && (g.home === state.userTeamId || g.away === state.userTeamId));
     if (!game) throw new Error("\u041C\u0430\u0442\u0447 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D");
     let rng = j.seed >>> 0;
@@ -3528,7 +3531,7 @@ var HockeyMatchTimeline = (() => {
       if (j.version >= 5) installLiveSnapshots(sim);
       const atEvent = /* @__PURE__ */ new WeakMap(), raw = sim, push = raw.push;
       const bench = () => ({ lineup: cloneLineup(sim.team(side).lineup), backupAvailable: !!sim.team(side).lineup.backupG && !!state.players[sim.team(side).lineup.backupG] && !isUnavailable(state.players[sim.team(side).lineup.backupG], state.phase), goalie: sim.goalies[side], timeoutUsed: sim.timeoutUsed[side], forecheck: sim.tactics[side].forecheck, style: sim.tactics[side].style, shortBench: sim.shortBench[side] });
-      if (!adviceOnly) raw.push = function(...args) {
+      if (!summary) raw.push = function(...args) {
         const count = this.events.length;
         push.apply(this, args);
         if (this.events.length > count) atEvent.set(this.events[this.events.length - 1], bench());
@@ -3554,9 +3557,9 @@ var HockeyMatchTimeline = (() => {
           sim.setGoalie(side, L.starterG);
         }
         if (!adviceOnly) benchBefore = bench();
-        const live = adviceOnly ? null : foldEvents(sim.events, game.home);
+        const live = summary ? null : foldEvents(sim.events, game.home);
         const visible = () => JSON.parse(JSON.stringify({ score: live.score, shots: live.shots, xg: live.xg, dangerShots: live.dangerShots, hits: live.hits, pim: live.pim, ppGoals: live.ppGoals, ppChances: live.ppChances, periods: live.periods, goalies: live.goalies, penUntil: live.penUntil, box: live.box }));
-        if (!adviceOnly) {
+        if (!summary) {
           liveBefore = visible();
           shotsBefore = [...live.shotMap];
         }
@@ -3571,7 +3574,7 @@ var HockeyMatchTimeline = (() => {
         else events = sim.simPeriod();
         events = (j.version >= 4 ? applyLiveInterventions3 : j.version === 3 ? applyLiveInterventions2 : applyLiveInterventions)(sim, step, state, game, events, start, kind);
         end = sim.sec;
-        if (!adviceOnly) {
+        if (!summary) {
           shotsAfter = [];
           liveAfter = events.map((e) => {
             const count = live.shotMap.length;
@@ -3592,12 +3595,13 @@ var HockeyMatchTimeline = (() => {
       }
       const view = { gameId: game.id, home: game.home, away: game.away, period: sim.period, status: sim.status, score: sim.score, shots: sim.shots, stats: sim.stats, periodScores: sim.periodScores, goalie: sim.goalies[side], backup: sim.team(side).lineup.backupG, timeoutUsed: sim.timeoutUsed[side], tactics: sim.tactics[side], shortBench: sim.shortBench[side], emptyNet: sim.forceEmptyNet[side], shootoutCandidates: sim.status === "so" ? sim.shootoutCandidates(side) : [], events: sim.events.filter((e) => ["goal", "penalty", "so_goal", "so_miss", "period_start", "period_end", "info"].includes(e.type)).slice(-60) };
       const randomAfter = rng;
-      if (adviceOnly) {
+      if (summary) {
         const matchLive = foldEvents(sim.events, game.home), periodLive = foldEvents(events, game.home);
         periodLive.score = [sim.score[0] - before[0], sim.score[1] - before[1]];
         const selectStats = (l) => ({ score: l.score, shots: l.shots, xg: l.xg, dangerShots: l.dangerShots, ppGoals: l.ppGoals, ppChances: l.ppChances, pim: l.pim, hits: l.hits, goalies: l.goalies });
         const notable = (list) => list.filter((e) => e.type === "goal" || e.type === "penalty").map((e) => ({ type: e.type, period: e.period, time: e.time, team: e.team, player: e.player, players: e.players, strength: e.strength, pim: e.pim, text: e.text, score: e.score }));
         const breakStats = { period: selectStats(periodLive), match: selectStats(matchLive), periodEvents: notable(events), matchEvents: notable(sim.events) };
+        if (statsOnly) return JSON.stringify({ view, randomAfter, breakStats, kind });
         const advice = intermissionHints({ live: matchLive, userIdx: side, faceoffs: [0, 0], lineup: sim.team(side).lineup, P: state.players, tactics: sim.tactics[side], period: sim.period, goalieId: sim.goalies[side], shortBench: sim.shortBench[side] });
         const backup = sim.team(side).lineup.backupG;
         const backupAvailable = !!backup && !!state.players[backup] && !isUnavailable(state.players[backup], state.phase);

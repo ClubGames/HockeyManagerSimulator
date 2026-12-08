@@ -735,7 +735,7 @@ public partial class LeagueScreen : Control
                 CloseSaveView();OpenCareer(matchSlot.Id);
                 if(matchSlot.State["godotMatch"]!["revealPending"]?.GetValue<bool>()==true)
                 {
-                    if(_saveView?.FindChild("CareerMatchCommit",true,false)!=null||_saveView?.FindChild("CareerMatchAdvance",true,false)!=null||_saveView?.FindChild("IntermissionStats",true,false)!=null)throw new Exception("Pending period leaked match controls or statistics");
+                    if(_saveView?.FindChild("CareerMatchCommit",true,false)!=null||_saveView?.FindChild("CareerMatchAdvance",true,false)!=null||_saveView?.FindChild("IntermissionStats",true,false)!=null||_saveView?.FindChild("FinalMatchStats",true,false)!=null)throw new Exception("Pending period leaked match controls or statistics");
                     if(block==2)
                     {
                         if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel ppPanel||!await ppPanel.PeriodReady())throw new Exception("Power-play period unavailable");
@@ -808,7 +808,16 @@ public partial class LeagueScreen : Control
                             if(clearPp.Disabled||_careers.Load(matchSlot.Id).Revision!=revision)throw new Exception("Power-play staging saved prematurely");clearPp.EmitSignal(Godot.Button.SignalName.Pressed);if(!clearPp.Disabled)throw new Exception("Power-play staging did not clear");selectPp.EmitSignal(Godot.Button.SignalName.Pressed);
                         }
                     }
-                    else if(_saveView?.FindChild("IntermissionAdvice",true,false)!=null)throw new Exception("Advice visible outside intermission");
+                    else
+                    {
+                        if(_saveView?.FindChild("IntermissionAdvice",true,false)!=null)throw new Exception("Advice visible outside intermission");
+                        if(stage is "so" or "done")
+                        {
+                            long revision=matchSlot.Revision;uint rng=matchSlot.State["godotSimulationRandom"]!.GetValue<uint>();
+                            if(_saveView?.FindChild("CareerMatchPanel",true,false) is not CareerMatchPanel statsPanel||!await statsPanel.StatsReady()||statsPanel.FindChild("FinalMatchStats",true,false)==null||statsPanel.FindChild("CareerBreakStats",true,false)==null)throw new Exception("Final match statistics unavailable");
+                            var unchanged=_careers.Load(matchSlot.Id);if(unchanged.Revision!=revision||unchanged.State["godotSimulationRandom"]!.GetValue<uint>()!=rng)throw new Exception("Final statistics changed save or RNG");
+                        }
+                    }
                 }
                 if(_saveView?.FindChild("CareerMatchCommit",true,false) is Godot.Button finish){finish.EmitSignal(Godot.Button.SignalName.Pressed);while(_careerBusy)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);break;}
                 if(_saveView?.FindChild("CareerMatchAdvance",true,false) is not Godot.Button next)throw new Exception("Period control missing");next.EmitSignal(Godot.Button.SignalName.Pressed);

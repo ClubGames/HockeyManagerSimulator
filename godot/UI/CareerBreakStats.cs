@@ -10,20 +10,21 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Statistics reconstructed from revealed events, never from a future period.</summary>
 internal partial class CareerBreakStats : VBoxContainer
 {
-    private readonly JsonElement data,players;private readonly string home,away;
+    private readonly JsonElement data,players;private readonly string home,away;private readonly bool onlyMatch;
     private bool full;private Label title=null!,stats=null!,goals=null!,penalties=null!,goalies=null!;
-    internal CareerBreakStats(JsonElement data,JsonElement players,string home,string away)
-    {this.data=data.Clone();this.players=players.ValueKind==JsonValueKind.Object?players.Clone():default;this.home=home;this.away=away;Name="CareerBreakStats";SizeFlagsHorizontal=SizeFlags.ExpandFill;}
+    internal CareerBreakStats(JsonElement data,JsonElement players,string home,string away,bool onlyMatch=false)
+    {this.onlyMatch=onlyMatch;full=onlyMatch;this.data=data.Clone();this.players=players.ValueKind==JsonValueKind.Object?players.Clone():default;this.home=home;this.away=away;Name="CareerBreakStats";SizeFlagsHorizontal=SizeFlags.ExpandFill;}
     private static string S(JsonElement e,string key)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
     public override void _Ready()
     {
-        var tabs=new HFlowContainer();AddChild(tabs);var period=Button("За период");period.Name="BreakStatsPeriod";tabs.AddChild(period);var match=Button("За матч");match.Name="BreakStatsMatch";tabs.AddChild(match);
+        var tabs=new HFlowContainer();AddChild(tabs);Button? period=null;if(!onlyMatch){period=Button("За период");period.Name="BreakStatsPeriod";tabs.AddChild(period);}var match=Button("За матч");match.Name="BreakStatsMatch";tabs.AddChild(match);
+        if(onlyMatch)AddChild(Label("Строка «Голы» — итоговый счёт с победой по буллитам; список голов и броски относятся только к игре, без попыток серии.",11,Muted));
         title=Label("",12,Ice,true);title.Name="BreakStatsTitle";AddChild(title);
         stats=Label("",12,Text);stats.Name="BreakStatsValues";AddChild(stats);
         goals=Label("",11,Muted);goals.Name="BreakStatsGoals";AddChild(goals);
         penalties=Label("",11,Muted);penalties.Name="BreakStatsPenalties";AddChild(penalties);
         goalies=Label("",11,Muted);goalies.Name="BreakStatsGoalies";AddChild(goalies);
-        period.Pressed+=()=>{full=false;Refresh();};match.Pressed+=()=>{full=true;Refresh();};Refresh();
+        if(period!=null)period.Pressed+=()=>{full=false;Refresh();};match.Pressed+=()=>{full=true;Refresh();};Refresh();
     }
     private void Refresh()
     {
@@ -58,6 +59,8 @@ internal partial class CareerBreakStats : VBoxContainer
         if(!panel.stats.Text.Contains("Голы 1 : 0")||panel.goals.Text.Contains("Ранний гол")||!panel.goalies.Text.Contains("Вратарь: 4/5"))throw new Exception("Period statistics disclose or omit events");
         if(panel.FindChild("BreakStatsMatch",true,false) is not Button match)throw new Exception("Match statistics tab missing");match.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!panel.stats.Text.Contains("Голы 3 : 2")||!panel.goals.Text.Contains("Ранний гол")||!panel.goals.Text.Contains("2П 12:00 · 3:2")||!panel.penalties.Text.Contains("Удаление")||!panel.goalies.Text.Contains("Вратарь: 16/18"))throw new Exception("Match statistics tab is wrong");
-        parent.RemoveChild(panel);panel.QueueFree();
+        var shootout=new CareerBreakStats(data.RootElement,roster.RootElement,"Хозяева","Гости",onlyMatch:true);parent.AddChild(shootout);
+        if(shootout.FindChild("BreakStatsPeriod",true,false)!=null||!shootout.stats.Text.Contains("Голы 3 : 2")||!shootout.title.Text.Contains("Весь матч"))throw new Exception("Shootout statistics should show match totals only");
+        parent.RemoveChild(shootout);shootout.QueueFree();parent.RemoveChild(panel);panel.QueueFree();
     }
 }

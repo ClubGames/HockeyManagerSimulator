@@ -14,7 +14,7 @@ public partial class CareerMatchPanel : VBoxContainer
 {
     private readonly JsonElement state;
     private VBoxContainer? replayHost;private Label? replayStatus;private string homeId="",awayId="";private int replayRequest;
-    private JsonElement goalEvents;private Task<bool>? replayPending;private Task<bool>? periodPending;private Task<bool>? advicePending;private JsonObject? pendingPp;
+    private JsonElement goalEvents;private Task<bool>? replayPending;private Task<bool>? periodPending;private Task<bool>? advicePending;private Task<bool>? statsPending;private JsonObject? pendingPp;
     public event Action<string,JsonObject>? ActionRequested;
     private static string S(JsonElement e,string key,string fallback="") => e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??fallback:fallback;
     private static bool B(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True;
@@ -80,6 +80,11 @@ public partial class CareerMatchPanel : VBoxContainer
             var replayBox=PanelBox(box,"Повторы голов");replayBox.AddChild(Label("Доступны голы из текущего журнала матча; повторы голов тренерского матча сохраняются после подтверждения результата.",11,Muted));
             foreach(var e in goals){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name="CareerGoalReplayButton";b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
             replayStatus=Label("",11,Muted);replayStatus.Name="ReplayStatus";replayBox.AddChild(replayStatus);replayHost=new VBoxContainer{Name="ReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayBox.AddChild(replayHost);
+        }
+        if((status is "so" or "done")&&view.GetProperty("period").GetInt32()>0)
+        {
+            var summary=PanelBox(box,status=="done"?"Статистика матча":"Статистика перед буллитами");summary.Name="FinalMatchStats";
+            var summaryStatus=Label("Подготовка статистики…",11,Muted);summary.AddChild(summaryStatus);statsPending=PrepareStats(summary,summaryStatus,Team(home),Team(away));
         }
         if(status!="done")
         {
@@ -178,6 +183,18 @@ public partial class CareerMatchPanel : VBoxContainer
             catch(Exception e){status.Text="Советы недоступны: "+e.Message;statsStatus.Text="Не удалось показать статистику: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
+    private async Task<bool> PrepareStats(VBoxContainer host,Label status,string homeName,string awayName)
+    {
+        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),live=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),v3=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),v4=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),v5=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),v6=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
+        try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,live,v3,v4,v5,live6Source:v6,statsOnly:true));}catch(Exception e){error=e.Message;}
+        var done=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)){done.TrySetResult(false);return;}
+            try{if(error!=null||result==null){status.Text="Статистика недоступна: "+error;done.TrySetResult(false);return;}
+                using var doc=JsonDocument.Parse(result.ToJsonString());host.AddChild(new CareerBreakStats(doc.RootElement.GetProperty("breakStats"),state.GetProperty("players"),homeName,awayName,onlyMatch:S(doc.RootElement,"kind")=="so"));status.Text="Только раскрытые события матча.";done.TrySetResult(true);}
+            catch(Exception e){status.Text="Не удалось показать статистику: "+e.Message;done.TrySetResult(false);}
+        }).CallDeferred();return await done.Task;
+    }
+    internal async Task<bool> StatsReady()=>statsPending!=null&&await statsPending;
     internal async Task<bool> AdviceReady()=>advicePending!=null&&await advicePending;
     internal static void AdviceSmoke(Node parent)
     {

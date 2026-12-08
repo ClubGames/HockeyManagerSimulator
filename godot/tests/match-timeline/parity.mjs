@@ -36,16 +36,21 @@ try {
    const original=foldEvents(previousEvents,game.home);assert.deepEqual(expected.liveBefore,visible(original));assert.deepEqual(expected.shotsBefore,original.shotMap);
    for(let n=0;n<expected.events.length;n++){const count=original.shotMap.length;applyEvent(original,expected.events[n],game.home);assert.deepEqual(expected.liveAfter[n],visible(original));assert.deepEqual(expected.shotsAfter[n],original.shotMap.length>count?original.shotMap.at(-1):null);}
    previousEvents.push(...expected.events);assert.deepEqual(original.shots,view.shots);assert.deepEqual(original.score,view.score);
+   const periodLive=foldEvents(expected.events,game.home);periodLive.score=[view.score[0]-expected.before[0],view.score[1]-expected.before[1]];
+   const statKeys=['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'];
+   const stats=l=>Object.fromEntries(statKeys.map(k=>[k,structuredClone(l[k])]));
+   const notable=es=>JSON.parse(JSON.stringify(es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,players:e.players,strength:e.strength,pim:e.pim,text:e.text,score:e.score}))));
+   const breakStats={period:stats(periodLive),match:stats(original),periodEvents:notable(expected.events),matchEvents:notable(previousEvents)};
+   if(expected.kind==='so'){assert.equal(breakStats.periodEvents.length,0,'Shootout attempts must not become regulation goals');assert(breakStats.matchEvents.every(e=>e.type==='goal'||e.type==='penalty'));assert.deepEqual(breakStats.match.score,view.score);}
+   const expectedStats={breakStats,kind:expected.kind},summary=JSON.parse(context.HockeyMatchTimeline.prepare(JSON.stringify(state),false,true));
+   assert.deepEqual({breakStats:summary.breakStats,kind:summary.kind},expectedStats,'Final statistics differ from original fold');assert.deepEqual(summary.view,view);assert.equal(summary.randomAfter,result.randomState);
+   const hidden=structuredClone(state);hidden.godotMatch.revealPending=true;assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(hidden),false,true));
+   assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(state),true,true));
    let expectedAdvice=null;
    if(['playing','ot'].includes(view.status)){
     const initialText=JSON.stringify(state),advice=JSON.parse(context.HockeyMatchTimeline.prepare(initialText,true));assert.equal(JSON.stringify(state),initialText);assert.deepEqual(advice.view,view);assert.equal(advice.randomAfter,result.randomState);
     let bench=expected.benchBefore;for(const changed of expected.benchAfter)if(changed)bench=changed;
     const reference=intermissionHints({live:original,userIdx:game.home===state.userTeamId?0:1,faceoffs:[0,0],lineup:bench.lineup,P:state.players,tactics:view.tactics,period:view.period,goalieId:view.goalie,shortBench:view.shortBench});
-    const periodLive=foldEvents(expected.events,game.home);periodLive.score=[view.score[0]-expected.before[0],view.score[1]-expected.before[1]];
-    const statKeys=['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'];
-    const stats=l=>Object.fromEntries(statKeys.map(k=>[k,structuredClone(l[k])]));
-    const notable=es=>JSON.parse(JSON.stringify(es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,players:e.players,strength:e.strength,pim:e.pim,text:e.text,score:e.score}))));
-    const breakStats={period:stats(periodLive),match:stats(original),periodEvents:notable(expected.events),matchEvents:notable(previousEvents)};
     assert.deepEqual(advice.breakStats,breakStats,'Intermission statistics differ from the original event fold');
     expectedAdvice={advice:advice.advice,backupAvailable:advice.backupAvailable,breakStats};assert.deepEqual(advice.advice,JSON.parse(JSON.stringify(reference)));assert.equal(advice.advice.some(x=>x.id==='fo'),false,'Unavailable faceoffs must not produce advice');
     const pending=structuredClone(state);pending.godotMatch.revealPending=true;assert.throws(()=>context.HockeyMatchTimeline.prepare(JSON.stringify(pending),true));
@@ -54,7 +59,7 @@ try {
    const frames=[];for(const seg of expected.timeline.slice(0,4))for(const t of [seg.start,(seg.start+seg.end)/2,seg.end])frames.push({sec:t,frame:timelineFrame(expected.timeline,t)});
    const advances=expected.timeline.length?[{sec:expected.start,dt:4.25,speed:2,expected:advanceRinkClock(expected.timeline,expected.start,4.25,2)}]:[];
    const category=playoff&&expected.kind==='ot'?'playoffOt':expected.kind;
-   if((!playoff||category==='playoffOt')&&selected[category]<(category==='playing'?4:category==='ot'?2:1)){cases.push({state:structuredClone(state),expected,expectedAdvice,frames,advances});selected[category]++;}
+   if((!playoff||category==='playoffOt')&&selected[category]<(category==='playing'?4:category==='ot'?2:1)){cases.push({state:structuredClone(state),expected,expectedAdvice,expectedStats,frames,advances});selected[category]++;}
    if(view.status==='done')break;
   }
  }

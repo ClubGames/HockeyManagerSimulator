@@ -9,7 +9,7 @@ namespace HockeyManagerSimulator.Game;
 /// <summary>Builds a read-only period presentation from a verified persisted journal.</summary>
 public static class CareerTimelineKernel
 {
-    public static JsonObject Prepare(string script,string careerSource,string input,string liveSource="",string live3Source="",string live4Source="",string live5Source="",bool adviceOnly=false,string live6Source="")
+    public static JsonObject Prepare(string script,string careerSource,string input,string liveSource="",string live3Source="",string live4Source="",string live5Source="",bool adviceOnly=false,string live6Source="",bool statsOnly=false)
     {
         var state=JsonNode.Parse(input) as JsonObject??throw new FormatException("Нет состояния карьеры.");
         var journal=state["godotMatch"] as JsonObject??throw new InvalidOperationException("Нет активного матча.");
@@ -18,9 +18,11 @@ public static class CareerTimelineKernel
         string liveHash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(liveSource))),live3Hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(live3Source))),live4Hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(live4Source))),live5Hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(live5Source))),live6Hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(live6Source)));
         if((version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6)||journal["engine"]?.GetValue<string>()!=hash||(version==2&&(string.IsNullOrWhiteSpace(liveSource)||journal["liveEngine"]?.GetValue<string>()!=liveHash))||(version==3&&(string.IsNullOrWhiteSpace(live3Source)||journal["liveEngine"]?.GetValue<string>()!=live3Hash))||(version==4&&(string.IsNullOrWhiteSpace(live4Source)||journal["liveEngine"]?.GetValue<string>()!=live4Hash))||(version==5&&(string.IsNullOrWhiteSpace(live5Source)||journal["liveEngine"]?.GetValue<string>()!=live5Hash))||(version==6&&(string.IsNullOrWhiteSpace(live6Source)||journal["liveEngine"]?.GetValue<string>()!=live6Hash)))throw new InvalidOperationException("Журнал создан другой версией движка; просмотр недоступен.");
         if(adviceOnly&&(journal["revealPending"]?.GetValue<bool>()==true||journal["view"]?["status"]?.GetValue<string>() is not ("playing" or "ot")))throw new InvalidOperationException("Советы доступны только после просмотра периода.");
+        if(statsOnly&&(journal["revealPending"]?.GetValue<bool>()==true||journal["view"]?["status"]?.GetValue<string>() is not ("playing" or "ot" or "so" or "done")))throw new InvalidOperationException("Статистика доступна только после просмотра отрезка.");
+        if(adviceOnly&&statsOnly)throw new ArgumentException("Несовместимые режимы просмотра.");
         if(string.IsNullOrWhiteSpace(script))throw new InvalidOperationException("Движок просмотра периода не найден.");
         var engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromMinutes(2)));engine.Execute(script);engine.SetValue("__state",input);
-        string result=engine.Evaluate(adviceOnly?"HockeyMatchTimeline.prepare(__state, true)":"HockeyMatchTimeline.prepare(__state)").AsString();var data=JsonNode.Parse(result) as JsonObject??throw new FormatException("Нет данных периода.");
+        string result=engine.Evaluate(statsOnly?"HockeyMatchTimeline.prepare(__state, false, true)":adviceOnly?"HockeyMatchTimeline.prepare(__state, true)":"HockeyMatchTimeline.prepare(__state)").AsString();var data=JsonNode.Parse(result) as JsonObject??throw new FormatException("Нет данных периода.");
         if(!JsonNode.DeepEquals(data["view"],journal["view"])||data["randomAfter"]?.GetValue<uint>()!=journal["randomAfter"]?.GetValue<uint>())throw new InvalidOperationException("Журнал не совпадает с исходной симуляцией. Просмотр заблокирован.");
         data.Remove("view");data.Remove("randomAfter");return data;
     }

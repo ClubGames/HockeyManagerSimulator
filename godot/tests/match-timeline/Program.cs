@@ -9,6 +9,8 @@ foreach(var item in root["cases"]!.AsArray())
  var state=item!["state"]!.AsObject();var before=state.ToJsonString();var data=CareerTimelineKernel.Prepare(script,career,before);
  if(state.ToJsonString()!=before)throw new Exception("Presentation changed state");
  if(!JsonNode.DeepEquals(data,item["expected"]))throw new Exception("Period data differs at "+count);
+ var summary=CareerTimelineKernel.Prepare(script,career,before,statsOnly:true);if(!JsonNode.DeepEquals(summary,item["expectedStats"])||state.ToJsonString()!=before)throw new Exception("Revealed statistics differ at "+count);
+ var hiddenStats=(JsonObject)state.DeepClone();hiddenStats["godotMatch"]!["revealPending"]=true;try{CareerTimelineKernel.Prepare(script,career,hiddenStats.ToJsonString(),statsOnly:true);throw new Exception("Unrevealed statistics accepted");}catch(InvalidOperationException){}
  if(item["expectedAdvice"] is JsonObject expectedAdvice)
  {
   var advice=CareerTimelineKernel.Prepare(script,career,before,adviceOnly:true);if(!JsonNode.DeepEquals(advice,expectedAdvice)||state.ToJsonString()!=before)throw new Exception("Intermission advice differs at "+count);
@@ -25,7 +27,7 @@ foreach(var item in root["cases"]!.AsArray())
  }
  foreach(var a in item["advances"]!.AsArray())if(Math.Abs(timeline.Advance(a!["sec"]!.GetValue<double>(),a["dt"]!.GetValue<double>(),a["speed"]!.GetValue<double>())-a["expected"]!.GetValue<double>())>1e-8)throw new Exception("Timeline clock differs");
  if(count==0){
-  void Reject(JsonObject copy){try{CareerTimelineKernel.Prepare(script,career,copy.ToJsonString());throw new Exception("Altered match accepted");}catch(InvalidOperationException){}}
+  void Reject(JsonObject copy){try{CareerTimelineKernel.Prepare(script,career,copy.ToJsonString());throw new Exception("Altered match accepted");}catch(InvalidOperationException){}try{CareerTimelineKernel.Prepare(script,career,copy.ToJsonString(),statsOnly:true);throw new Exception("Altered match statistics accepted");}catch(InvalidOperationException){}}
   var changed=(JsonObject)state.DeepClone();changed["godotMatch"]!["view"]!["score"]![0]=999;Reject(changed);
   changed=(JsonObject)state.DeepClone();changed["godotMatch"]!["randomAfter"]=0;Reject(changed);
   changed=(JsonObject)state.DeepClone();changed["godotMatch"]!["engine"]="wrong";Reject(changed);
