@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 internal partial class CareerRevealedLog : VBoxContainer
 {
     private readonly bool wholeMatch,shootout;private readonly string prefix,homeId,awayId,home,away;
-    private readonly List<JsonElement> shown=new();private string filter="all",teamFilter="*",periodFilter="*";private readonly HashSet<string> periodKeys=new();private OptionButton? periods;private int page;private bool follow=true,dirty=true;
+    private readonly List<JsonElement> shown=new();private readonly Dictionary<string,Button> filterButtons=new();private string filter="all",teamFilter="*",periodFilter="*";private readonly HashSet<string> periodKeys=new();private OptionButton? periods;private int page;private bool follow=true,dirty=true;
     private VBoxContainer host=null!;private Label count=null!,text=null!;private Button previous=null!,next=null!;
     internal string DisplayText=>text.Text;
     internal string CountText=>count.Text;
@@ -25,7 +25,11 @@ internal partial class CareerRevealedLog : VBoxContainer
         host.AddChild(Label(wholeMatch?"Только события уже просмотренных отрезков.":shootout?"Только показанные попытки этой серии.":"Только события показанной части текущего отрезка.",11,Muted));
         var filters=new HFlowContainer();host.AddChild(filters);
         foreach(var (key,title) in new[]{("all","Все"),("goals","Голы"),("penalties","Удаления"),("shots","Броски"),("other","Другие")})
-        {var b=Button(title);b.Name=prefix+"Filter_"+key;filters.AddChild(b);b.Pressed+=()=>{filter=key;follow=true;dirty=true;Flush();};}
+        {
+            var b=Button(title);b.Name=prefix+"Filter_"+key;b.ToggleMode=true;filterButtons[key]=b;filters.AddChild(b);
+            b.Pressed+=()=>{filter=key;MarkFilter();follow=true;dirty=true;Flush();};
+        }
+        MarkFilter();
         if(homeId.Length>0&&awayId.Length>0)
         {
             host.AddChild(Label("Команда (события без указанной команды видны во вкладке «Обе»)",11,Muted));var teams=new OptionButton{Name=prefix+"Team",SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};host.AddChild(teams);
@@ -42,17 +46,25 @@ internal partial class CareerRevealedLog : VBoxContainer
         previous.Pressed+=()=>{page=Math.Max(0,page-1);follow=false;dirty=true;Flush();};next.Pressed+=()=>{page++;dirty=true;Flush();};
         toggle.Pressed+=()=>{host.Visible=!host.Visible;if(host.Visible){dirty=true;Flush();}};
     }
+    private void MarkFilter()
+    {
+        foreach(var (key,button) in filterButtons)
+        {
+            bool selected=key==filter;button.SetPressedNoSignal(selected);var style=Box(selected?new Color(Ice.R,Ice.G,Ice.B,.15f):Panel2,selected?Ice:Line);
+            button.AddThemeStyleboxOverride("normal",style);button.AddThemeStyleboxOverride("pressed",style);
+        }
+    }
     internal static void Smoke(Node parent)
     {
         using var data=JsonDocument.Parse("""[{"period":1,"time":"12:00","type":"goal","team":"h","text":"Ранний гол"},{"period":2,"time":"08:00","type":"penalty","team":"a","text":"Удаление"},{"period":5,"time":"1-й раунд","type":"so_goal","team":"h","shootout":true,"text":"Буллит, первый раунд"},{"period":5,"time":"1-й раунд","type":"so_miss","team":"a","shootout":true,"text":"Буллит, промах"}]""");
         var log=new CareerRevealedLog(wholeMatch:true,homeId:"h",awayId:"a",home:"Хозяева",away:"Гости");parent.AddChild(log);foreach(var e in data.RootElement.EnumerateArray())log.Append(e);
         if(log.FindChild("MatchLogToggle",true,false) is not Button toggle||log.FindChild("MatchLogFilter_goals",true,false) is not Button goals)throw new Exception("Match log controls unavailable");
         toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(!log.DisplayText.Contains("1П 12:00 · Ранний гол")||!log.DisplayText.Contains("2П 08:00 · Удаление")||!log.DisplayText.Contains("Б · 1-й раунд · Буллит")||log.DisplayText.Contains("ОТ2"))throw new Exception("Match log period or shootout labels are wrong");
-        goals.EmitSignal(Godot.Button.SignalName.Pressed);if(log.DisplayText.Contains("Удаление")||!log.DisplayText.Contains("Ранний гол")||!log.DisplayText.Contains("Буллит"))throw new Exception("Match log goal filter is wrong");
+        goals.EmitSignal(Godot.Button.SignalName.Pressed);if(!goals.ButtonPressed||log.DisplayText.Contains("Удаление")||!log.DisplayText.Contains("Ранний гол")||!log.DisplayText.Contains("Буллит"))throw new Exception("Match log goal filter is wrong");
         if(log.FindChild("MatchLogFilter_shots",true,false) is not Button shots||log.FindChild("MatchLogFilter_other",true,false) is not Button other)throw new Exception("Match shot filters unavailable");
         shots.EmitSignal(Godot.Button.SignalName.Pressed);if(!log.DisplayText.Contains("Буллит, промах")||log.DisplayText.Contains("Удаление"))throw new Exception("Shootout attempts missing from shot filter");other.EmitSignal(Godot.Button.SignalName.Pressed);if(log.DisplayText.Contains("Буллит"))throw new Exception("Shootout attempts classified as other events");
         if(log.FindChild("MatchLogFilter_all",true,false) is not Button all||log.FindChild("MatchLogTeam",true,false) is not OptionButton teams||log.FindChild("MatchLogPeriod",true,false) is not OptionButton periods)throw new Exception("Match log team or period filter missing");
-        all.EmitSignal(Godot.Button.SignalName.Pressed);teams.Select(1);teams.EmitSignal(OptionButton.SignalName.ItemSelected,1L);if(!log.DisplayText.Contains("Ранний гол")||!log.DisplayText.Contains("первый раунд")||log.DisplayText.Contains("Удаление")||log.DisplayText.Contains("промах"))throw new Exception("Team filter mixed sides");
+        all.EmitSignal(Godot.Button.SignalName.Pressed);if(!all.ButtonPressed||goals.ButtonPressed)throw new Exception("Selected event filter is not marked");teams.Select(1);teams.EmitSignal(OptionButton.SignalName.ItemSelected,1L);if(!log.DisplayText.Contains("Ранний гол")||!log.DisplayText.Contains("первый раунд")||log.DisplayText.Contains("Удаление")||log.DisplayText.Contains("промах"))throw new Exception("Team filter mixed sides");
         int soIndex=-1;for(int i=0;i<periods.ItemCount;i++)if(periods.GetItemMetadata(i).AsString()=="so")soIndex=i;if(soIndex<0)throw new Exception("Shootout period missing");periods.Select(soIndex);periods.EmitSignal(OptionButton.SignalName.ItemSelected,(long)soIndex);if(log.DisplayText.Contains("Ранний гол")||!log.DisplayText.Contains("первый раунд"))throw new Exception("Shootout period filter is wrong");
         teams.Select(2);teams.EmitSignal(OptionButton.SignalName.ItemSelected,2L);if(!log.DisplayText.Contains("промах")||log.DisplayText.Contains("первый раунд"))throw new Exception("Combined period and team filter is wrong");
         parent.RemoveChild(log);log.QueueFree();
