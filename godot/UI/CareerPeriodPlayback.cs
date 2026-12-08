@@ -72,7 +72,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(shootout){homeAttempts=Label("",12,Text);homeAttempts.Name="ShootoutHome";AddChild(homeAttempts);awayAttempts=Label("",12,Text);awayAttempts.Name="ShootoutAway";AddChild(awayAttempts);}
 
         feed=Label("",12,Text);feed.Name="PeriodFeed";AddChild(feed);
-        eventLog=new CareerRevealedLog(shootout:shootout);AddChild(eventLog);
+        eventLog=new CareerRevealedLog(shootout:shootout,homeId:homeId,awayId:awayId,home:home,away:away);AddChild(eventLog);
         if(!shootout)
         {
             replayArea=new VBoxContainer{Name="PeriodReplayArea",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(replayArea);
