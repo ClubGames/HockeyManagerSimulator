@@ -227,7 +227,7 @@ try{
    if(!playoff&&r.match.status!=='so')continue;
    if(!playoff){decisions.push({...basic,shooters:r.match.shootoutCandidates.slice(0,3).reverse()});r=matchReference(decisions,false,seed,base);if(r.match.status!=='done')throw Error('Shootout did not finish');}
    cases.push({input:base,action:'coachMatch',args:{gameId:g.id,steps:decisions,commit:false},seed,now:1700000000000,expected:r});
-   if(!playoff)cases.push({input:base,action:'coachMatch',args:{gameId:g.id,steps:decisions,commit:true},seed,now:1700000000000,expected:matchReference(decisions,true,seed,base),matchSession:true});
+   if(!playoff)cases.push({input:base,action:'coachMatch',args:{gameId:g.id,steps:decisions,commit:true},seed,now:1700000000000,expected:matchReference(decisions,true,seed,base),matchSession:true,expectShootoutArchive:true});
    found=true;
   }
   if(!found)throw Error('Unable to construct overtime/shootout fixture');

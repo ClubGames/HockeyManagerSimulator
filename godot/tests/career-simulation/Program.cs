@@ -95,6 +95,7 @@ foreach(var item in fixtures)
                 if(!JsonNode.DeepEquals(savedGame["godotGoalReplays"],clips))throw new Exception("Goal replay archive did not survive reload");
             }
             var rawAttempts=rawGame["result"]!["events"]!.AsArray().Where(e=>e?["type"]?.GetValue<string>() is "so_goal" or "so_miss").ToArray();
+            if(c["expectShootoutArchive"]?.GetValue<bool>()==true&&rawAttempts.Length==0)throw new Exception("Shootout fixture contains no actual attempts");
             if(rawAttempts.Length>0)
             {
                 var clips=actualGame["godotShootoutReplays"] as JsonArray??throw new Exception("Shootout replays were not archived");
@@ -183,6 +184,9 @@ foreach(var item in fixtures)
     if(target["godotShootoutReplays"] is not JsonArray clips||clips.Count!=CareerReplayArchive.MaxShootoutAttempts||clips[0]!["event"]!["player"]!.GetValue<string>()!="u1"||clips[^1]!["event"]!["round"]!.GetValue<int>()!=20||clips[^1]!["event"]!["player"]!.GetValue<string>()!="v1")throw new Exception("Shootout archive did not skip invalid data, respect cap or preserve final attempt");
     target.Remove("godotShootoutReplays");if(!JsonNode.DeepEquals(before,beforeCopy)||!JsonNode.DeepEquals(raw,rawCopy)||!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Archive changed simulation or inputs");
     CareerReplayArchive.Attach(before,raw,snapshot,42,"");if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Disabled archive unexpectedly changed match");
+    CareerReplayArchive.Attach(before,raw,snapshot,42,"this is not valid javascript !!");
+    if(target["godotShootoutReplays"] is not JsonArray fallback||fallback.Count!=CareerReplayArchive.MaxShootoutAttempts)throw new Exception("Broken goal-replay engine blocked shootout archive");
+    target.Remove("godotShootoutReplays");if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Failed goal replay changed match");
     var other=(JsonObject)before.DeepClone();other["userTeamId"]="other";CareerReplayArchive.Attach(other,raw,snapshot,42,replay);if(!JsonNode.DeepEquals(snapshot,unmodified))throw new Exception("Non-user game received an archive");
     Console.WriteLine("Shootout archive cap, invalid data, opt-out and immutability passed.");
 }
