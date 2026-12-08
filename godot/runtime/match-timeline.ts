@@ -11,6 +11,7 @@ import { applyLiveInterventions as applyLiveV3, manualEmptyStates } from './live
 import { applyLiveInterventions as applyLiveV4 } from './live-coaching-v4';
 import { installLiveSnapshots } from './live-snapshot-v5';
 import { applyIntermissionPP, validIntermissionPP } from './intermission-pp-v6';
+import { applyIntermissionSwap, validIntermissionSwap } from './intermission-swap-v7';
 
 export function prepare(input: string, adviceOnly=false, statsOnly=false): string {
   const state=JSON.parse(input),j=state.godotMatch;
@@ -36,6 +37,7 @@ export function prepare(input: string, adviceOnly=false, statsOnly=false): strin
       if(!step||typeof step!=='object'||sim.status==='done'||!['balanced','aggressive','trap'].includes(step.forecheck)||!['balanced','shoot','cycle'].includes(step.style)||!['normal','early','never'].includes(step.pullGoalie)||typeof step.shortBench!=='boolean'||typeof step.emptyNet!=='boolean'||typeof step.timeout!=='boolean'||typeof step.swapGoalie!=='boolean')throw new Error('Недопустимое решение на скамейке');
       start=sim.sec;before=[...sim.score];kind=sim.status;
       if(j.version>=6)applyIntermissionPP(sim,step,state,side);
+      if(j.version>=7)applyIntermissionSwap(sim,step,state,side);
       sim.setTactics(side,{forecheck:step.forecheck,style:step.style,pullGoalie:step.pullGoalie});sim.setShortBench(side,step.shortBench);sim.setForceEmptyNet(side,step.emptyNet);
       if(step.timeout&&!sim.useTeamTimeout(side,sim.sec))throw new Error('Тайм-аут уже использован');
       if(step.swapGoalie){const L=cloneLineup(sim.team(side).lineup);if(!L.backupG||!state.players[L.backupG]||isUnavailable(state.players[L.backupG],state.phase))throw new Error('Запасной вратарь недоступен');const old=L.starterG;L.starterG=L.backupG;L.backupG=old;sim.setLineup(side,L);sim.setGoalie(side,L.starterG);}
@@ -73,7 +75,11 @@ export function prepare(input: string, adviceOnly=false, statsOnly=false): strin
       const ppAvailable=j.version>=6&&pp?.kind==='pp'&&validIntermissionPP(sim,{a:pp.a,b:pp.b},state,side);
       const ppPairs=j.version>=6?sim.team(side).lineup.pp2.flatMap(a=>sim.team(side).lineup.pp1.map(b=>({a,b})).filter(p=>validIntermissionPP(sim,p,state,side))):[];
       const ppOptions={second:[...new Set(ppPairs.map(p=>p.a))],first:[...new Set(ppPairs.map(p=>p.b))]};
-      return JSON.stringify({view,randomAfter,advice,backupAvailable,breakStats,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{})});
+      const L=sim.team(side).lineup,skaters=[...L.F.flat(),...L.D.flat(),L.u20F,L.u20D].filter((id):id is string=>!!id);
+      const swapOptions=j.version>=7?[...new Set(skaters.filter(a=>skaters.some(b=>validIntermissionSwap(sim,{a,b},state,side))))]:[];
+      const suggestion=advice.find(h=>h.action?.kind==='swap')?.action;
+      const swapAvailable=j.version>=7&&suggestion?.kind==='swap'&&validIntermissionSwap(sim,{a:suggestion.a,b:suggestion.b},state,side);
+      return JSON.stringify({view,randomAfter,advice,backupAvailable,breakStats,...(j.version>=6?{ppAvailable:!!ppAvailable,ppOptions}:{}),...(j.version>=7?{swapAvailable:!!swapAvailable,swapOptions}:{})});
     }
     const timeline=kind==='so'?[]:buildRinkTimeline(events,state.teams[game.home],state.teams[game.away],state.players,start,end);
     const blockDuration=kind==='so'?0:blockLen(kind==='ot'?(game.kind==='playoff'?'ot5':'ot3'):'reg');
