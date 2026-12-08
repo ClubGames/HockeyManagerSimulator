@@ -5,7 +5,7 @@ using Godot;
 
 namespace HockeyManagerSimulator.UI;
 
-// A separate preview-only file. These values cannot affect unported game systems.
+// A separate preview-only file. Only explicitly connected preview features consume these values.
 internal sealed class PreviewSettingsStore
 {
     internal sealed record Spec(string Default, (string Value, string Label)[] Options, bool Slider = false);
@@ -60,6 +60,8 @@ internal sealed class PreviewSettingsStore
     }
     internal string Default(string key) => key == "videoHeight" && _mobile ? "720" : Specs[key].Default;
     internal string Get(string key) => _values.TryGetValue(key, out var value) ? value : Default(key);
+    internal static PreviewSettingsStore Open() => new("user://preview-settings.cfg", OS.HasFeature("mobile"));
+    internal double PlaybackSpeed(string key) => key is "matchSpeed" or "replaySpeed" ? double.Parse(Get(key), System.Globalization.CultureInfo.InvariantCulture) : throw new ArgumentException("Not a playback speed");
     internal bool Changed(string key) => Get(key) != Default(key);
     internal void Set(string key, string value)
     {

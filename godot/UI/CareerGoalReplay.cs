@@ -13,9 +13,10 @@ namespace HockeyManagerSimulator.UI;
 internal partial class CareerGoalReplay : VBoxContainer
 {
     private readonly JsonElement clip;private readonly string description;private readonly bool archived;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!;
-    private double time,duration,speed=1;private bool playing,updating;
-    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false)
+    private double time,duration,speed;private bool playing,updating;
+    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null)
     {
+        speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("replaySpeed");
         var duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         var raw=clip.GetProperty("tracks");if(raw.ValueKind!=JsonValueKind.Array||raw.GetArrayLength()>32)throw new FormatException("Некорректные игроки повтора.");
         foreach(var track in raw.EnumerateArray()){int side=track.GetProperty("side").GetInt32();if(side is not (0 or 1))throw new FormatException("Некорректная команда.");ReplayPaths.Read(track.GetProperty("keys"));}ReplayPaths.Read(clip.GetProperty("puck"));
@@ -34,7 +35,7 @@ internal partial class CareerGoalReplay : VBoxContainer
         scrub.ValueChanged+=v=>{if(updating)return;time=v*duration;UpdateFrame();};
         var buttons=new HFlowContainer();AddChild(buttons);play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);play.Pressed+=()=>{playing=!playing;if(playing&&time>=duration)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame();};
         var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame();};
-        foreach(var (v,title) in new[]{(.5,"0.5×"),(1.0,"1×"),(2.0,"2×")}){var b=Button(title);b.Name="ReplaySpeed_"+v.ToString(System.Globalization.CultureInfo.InvariantCulture);buttons.AddChild(b);b.Pressed+=()=>{speed=v;};}
+        foreach(var (v,title) in new[]{(.25,"0.25×"),(.5,"0.5×"),(.75,"0.75×"),(1.0,"1×"),(1.5,"1.5×"),(2.0,"2×")}){var b=Button(title);b.Name="ReplaySpeed_"+v.ToString(System.Globalization.CultureInfo.InvariantCulture);buttons.AddChild(b);b.Pressed+=()=>{speed=v;UpdateFrame();};}
         playing=true;UpdateFrame();
     }
     public override void _Process(double delta)
@@ -43,10 +44,12 @@ internal partial class CareerGoalReplay : VBoxContainer
     }
     private void UpdateFrame()
     {
-        double progress=Math.Clamp(time/duration,0,1);rink.SetTime(progress);updating=true;scrub.Value=progress;updating=false;clock.Text=$"{time:0.0} / {duration:0.0} с";
+        double progress=Math.Clamp(time/duration,0,1);rink.SetTime(progress);updating=true;scrub.Value=progress;updating=false;clock.Text=FormattableString.Invariant($"{time:0.0} / {duration:0.0} с · {speed:0.##}×");
     }
     internal void Smoke()
     {
+        const string settingsPath="user://replay-speed-smoke.cfg";var settings=new PreviewSettingsStore(settingsPath,false);settings.Reset();settings.Set("replaySpeed",".75");settings=new PreviewSettingsStore(settingsPath,false);
+        var configured=new CareerGoalReplay(clip,description,archived,settings);GetParent().AddChild(configured);if(configured.speed!=.75||!configured.clock.Text.Contains("0.75×"))throw new Exception("Saved replay speed not applied");if(configured.FindChild("ReplaySpeed_1.5",true,false) is not Button selected)throw new Exception("Fractional replay speed missing");selected.EmitSignal(Godot.Button.SignalName.Pressed);if(configured.speed!=1.5)throw new Exception("Fractional replay speed failed");GetParent().RemoveChild(configured);configured.QueueFree();settings.Reset();DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(settingsPath));
         if(rink.TrackCount<1||!playing)throw new Exception("Replay did not start");play.EmitSignal(Godot.Button.SignalName.Pressed);if(playing)throw new Exception("Replay pause failed");
         scrub.Value=.5;if(Math.Abs(time-duration*.5)>.02)throw new Exception("Replay seek failed");
         if(FindChild("ReplayRestart",true,false) is not Button restart)throw new Exception("Replay restart missing");restart.EmitSignal(Godot.Button.SignalName.Pressed);if(!playing||time!=0)throw new Exception("Replay restart failed");

@@ -12,15 +12,16 @@ namespace HockeyManagerSimulator.UI;
 internal partial class CareerPeriodPlayback : VBoxContainer
 {
     private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private CareerRevealedLog eventLog=null!;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
-    private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed=4;private int index;private bool playing=true,finished;
+    private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
     internal event Action? Completed;
     internal event Action<double>? CheckpointRequested;
     internal event Action<double,string>? CoachingRequested;
     internal event Action<JsonElement>? ReplayRequested;
-    internal CareerPeriodPlayback(JsonElement data,string home,string away,string homeId,string awayId,double? position=null,bool canCoach=false,bool timeoutUsed=false,bool pressActive=false,bool protectActive=false,bool advanced=false,string activeFore="balanced",string activeStyle="balanced",bool shortBench=false,string backupName="",bool userHome=true,bool canSwapLines=false,JsonElement players=default)
+    internal CareerPeriodPlayback(JsonElement data,string home,string away,string homeId,string awayId,double? position=null,bool canCoach=false,bool timeoutUsed=false,bool pressActive=false,bool protectActive=false,bool advanced=false,string activeFore="balanced",string activeStyle="balanced",bool shortBench=false,string backupName="",bool userHome=true,bool canSwapLines=false,JsonElement players=default,PreviewSettingsStore? settings=null)
     {
+        speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("matchSpeed");
         this.data=data;this.home=home;this.away=away;this.homeId=homeId;this.awayId=awayId;this.canCoach=canCoach;this.timeoutUsed=timeoutUsed;this.pressActive=pressActive;this.protectActive=protectActive;this.advanced=advanced;this.activeFore=activeFore;this.activeStyle=activeStyle;this.shortBench=shortBench;this.backupName=backupName;this.userHome=userHome;this.canSwapLines=canSwapLines;this.players=players;shootout=data.GetProperty("kind").GetString()=="so";
         start=data.GetProperty("start").GetDouble();end=data.GetProperty("end").GetDouble();blockDuration=data.TryGetProperty("blockDuration",out var dur)?dur.GetDouble():Math.Max(0,end-start);clock=start;
         if(data.TryGetProperty("liveBefore",out var initial))live=initial;if(data.TryGetProperty("liveAfter",out var after))liveAfter=after;
@@ -224,7 +225,8 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     internal static void ReplayRevealSmoke(Node parent)
     {
         using var json=JsonDocument.Parse("""{"kind":"playing","start":0,"end":1200,"before":[0,0],"timeline":[],"events":[{"sec":0,"type":"period_start","text":"Начало"},{"sec":10,"type":"goal","player":"a","team":"h","text":"Первый","score":[1,0]},{"sec":10,"type":"goal","player":"b","team":"a","text":"Второй","score":[1,1]},{"sec":30,"type":"goal","player":"c","team":"h","text":"Будущий","score":[2,1]},{"sec":1200,"type":"period_end","score":[2,1]}]}""");
-        var playback=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a");parent.AddChild(playback);playback.VerifyReplayButtons();
+        const string settingsPath="user://playback-speed-smoke.cfg";var settings=new PreviewSettingsStore(settingsPath,false);settings.Reset();settings.Set("matchSpeed","4");settings=new PreviewSettingsStore(settingsPath,false);
+        var playback=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",settings:settings);parent.AddChild(playback);if(playback.speed!=4||!playback.clockLabel.Text.Contains("4×"))throw new Exception("Saved match speed not applied");if(playback.FindChild("PeriodSpeed_1",true,false) is not Button slower)throw new Exception("Speed control missing");slower.EmitSignal(Godot.Button.SignalName.Pressed);if(playback.speed!=1||new PreviewSettingsStore(settingsPath,false).Get("matchSpeed")!="4")throw new Exception("Manual speed changed saved default");playback.VerifyReplayButtons();
         if(playback.replayArea.Visible)throw new Exception("Replay area visible before a goal");
         playback.clock=10;playback.Refresh();playback.VerifyReplayButtons();if(playback.replayButtons.GetChildCount()!=2)throw new Exception("Simultaneous goals not revealed together");
         string selected="";playback.ReplayRequested+=goal=>selected=S(goal,"player");playback.replayButtons.GetChild<Button>(1).EmitSignal(Godot.Button.SignalName.Pressed);
@@ -233,7 +235,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(restored.replayArea.Visible)throw new Exception("Checkpoint exposed a future goal");parent.RemoveChild(restored);restored.QueueFree();
         var resumed=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",10);parent.AddChild(resumed);resumed.VerifyReplayButtons();
         if(resumed.replayButtons.GetChildCount()!=2)throw new Exception("Revealed goals missing after checkpoint");parent.RemoveChild(resumed);resumed.QueueFree();
-        parent.RemoveChild(playback);playback.QueueFree();
+        parent.RemoveChild(playback);playback.QueueFree();settings.Reset();DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(settingsPath));
     }
     internal static void BenchRevealSmoke(Node parent)
     {
@@ -316,7 +318,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(playback.FindChild("PeriodLogToggle",true,false) is not Button logToggle)throw new Exception("Shootout log unavailable");logToggle.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!playback.eventLog.DisplayText.Contains("Серия началась")||playback.eventLog.DisplayText.Contains("Первый буллит"))throw new Exception("Shootout log leaked attempts");
         if(playback.index!=1||playback.score[0]!=1||playback.score[1]!=1||playback.feed.Text.Contains("Победа")||playback.soLabel.Text!="Буллиты: 0 : 0"||!playback.homeAttempts.Text.Contains("1 ○")||!playback.awayAttempts.Text.Contains("1 ○"))throw new Exception("Shootout result disclosed early");
-        for(int i=0;i<4;i++)playback._Process(.25);
+        playback.speed=4;for(int i=0;i<4;i++)playback._Process(.25);
         if(!playback.eventLog.DisplayText.Contains("Первый буллит")||playback.eventLog.DisplayText.Contains("Второй буллит"))throw new Exception("Shootout log did not update by attempt");
         if(playback.index!=2||!playback.homeAttempts.Text.Contains("1 ●")||!playback.awayAttempts.Text.Contains("1 ○")||playback.feed.Text.Contains("Второй")||playback.score[0]!=1||playback.score[1]!=1)throw new Exception("Shootout attempts disclosed out of order");
         var restored=new CareerPeriodPlayback(json.RootElement.Clone(),"Хозяева","Гости","h","a",1.1);parent.AddChild(restored);restored.VerifyCheckpoint(1.1);

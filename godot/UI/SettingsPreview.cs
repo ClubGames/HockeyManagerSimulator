@@ -5,7 +5,7 @@ using Godot;
 
 namespace HockeyManagerSimulator.UI;
 
-// UI and preview-local values only; gameplay and sound consumers are not ported yet.
+// Preview-local settings; only the advertised playback speeds are connected.
 public partial class SettingsPreview : Control
 {
     private static readonly string[] Tabs = { "Матч", "Игра за хоккеиста", "Управление", "Повторы и видео", "Звук", "Прочее" };
@@ -46,7 +46,7 @@ public partial class SettingsPreview : Control
     }
     public override void _Ready()
     {
-        _settings = new PreviewSettingsStore("user://preview-settings.cfg", OS.HasFeature("mobile"));
+        _settings = PreviewSettingsStore.Open();
         _device = OS.HasFeature("mobile") ? "touch" : "keyboard";
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _backdrop = new ColorRect { Color = new Color(0, 0, 0, .7f) }; AddChild(_backdrop); _backdrop.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -57,7 +57,7 @@ public partial class SettingsPreview : Control
         var header = new HBoxContainer(); content.AddChild(header);
         header.AddChild(TextLabel("НАСТРОЙКИ", 20, Text));
         var closeX = StyledButton("×"); closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
-        var warning = TextLabel("ПРОТОТИП: значения сохраняются отдельно, но ещё не влияют на игру", 12, Ice); content.AddChild(warning);
+        var warning = TextLabel("ПРОТОТИП: работают скорости просмотра и повтора; остальные настройки пока не подключены", 12, Ice); content.AddChild(warning);
         _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
         _tabs = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddChild(_tabs);
