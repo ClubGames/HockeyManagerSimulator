@@ -6,11 +6,12 @@ try{
  // Extract the actual quickSim function, while avoiding bundling the unrelated React/3D UI.
  const component=readFileSync('src/components/QuickPlay.tsx','utf8'),begin=component.indexOf('interface Built '),end=component.indexOf('export function QuickPlay(',begin);assert(begin>=0&&end>begin);
  const quickSource=`import {GameSim} from '../../src/game/engine';import {matchTeam} from '../../src/net/teamPack';import type {TeamPack} from '../../src/net/wire';import type {Team,Player} from '../../src/types';type QuickKind='so'|'match';\n`+component.slice(begin,end);
- await build({stdin:{contents:`export {packTeam,matchTeam} from './src/net/teamPack'; export {GameSim} from './src/game/engine';export {quickSim} from './godot/tests/quick-simulation/original-extracted';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'quick-original',setup(b){b.onResolve({filter:/original-extracted$/},()=>({path:'quick',namespace:'quick-original'}));b.onLoad({filter:/.*/,namespace:'quick-original'},()=>({contents:quickSource,loader:'ts',resolveDir:resolve('godot/tests')}));}}]});
- const {packTeam,matchTeam,GameSim,quickSim}=await import(pathToFileURL(file));
+ await build({stdin:{contents:`export {packTeam,matchTeam} from './src/net/teamPack'; export {GameSim} from './src/game/engine';export {quickSim} from './godot/tests/quick-simulation/original-extracted';export {buildReplayClip} from './src/game/rinkPlayback';`,resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent',plugins:[{name:'quick-original',setup(b){b.onResolve({filter:/original-extracted$/},()=>({path:'quick',namespace:'quick-original'}));b.onLoad({filter:/.*/,namespace:'quick-original'},()=>({contents:quickSource,loader:'ts',resolveDir:resolve('godot/tests')}));}}]});
+ const {packTeam,matchTeam,GameSim,quickSim,buildReplayClip}=await import(pathToFileURL(file));
  const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
  const rosterText=JSON.stringify(roster),source=readFileSync('godot/assets/runtime/quick-simulation.js','utf8'),context=vm.createContext({});vm.runInContext(source,context);
  const actual=(request,seed)=>JSON.parse(context.HockeyQuickSimulation.simulate(rosterText,JSON.stringify(request),seed));
+ const replayContext=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/replay-kernel.js','utf8'),replayContext);
  async function original(request,seed){
   const mine=await packTeam(roster,request.mine,null),theirs=await packTeam(roster,request.theirs,null),side=request.side;
   const {sim,H,A,P}=quickSim(mine,theirs,side,request.kind,request.shooters);
@@ -25,8 +26,10 @@ try{
  const cases=[];let count=0;
  for(const opponent of [theirs,mine])for(const side of [0,1])for(const kind of ['match','so'])for(const seed of [31,451]){
   const request={mine,theirs:opponent,side,kind,...(kind==='so'?{shooters:[...shooters].reverse()}:{} )};
-  const expected=await original(request,seed),out=actual(request,seed);assert.deepEqual(out,expected);assert.deepEqual(actual(request,seed),out);assert.notEqual(out.home.id,out.away.id);assert(out.result.homeScore!==out.result.awayScore);assert.equal(out.result.so,kind==='so'?true:out.result.so);if(kind==='so')assert(out.result.events.some(e=>e.type==='so_goal'||e.type==='so_miss'));
-  if(seed===31)cases.push({request,seed,expected});count++;
+  const expected=await original(request,seed),out=actual(request,seed);assert.deepEqual(out,expected);assert.deepEqual(actual(request,seed),out);assert.notEqual(out.home.id,out.away.id);assert(out.result.homeScore!==out.result.awayScore);assert.equal(out.result.so,kind==='so'?true:out.result.so);if(kind==='so')assert(out.result.events.some(e=>e.type==='so_goal'||e.type==='so_miss'));if(seed===31&&opponent===mine&&side===0&&kind==='match')assert(out.result.events.some(e=>e.type==='goal'&&e.player),'Quick UI replay fixture has no goal');
+  const goal=out.result.events.find(e=>e.type==='goal'&&e.player);let clip=null;
+  if(goal){const state={teams:{[out.home.id]:out.home,[out.away.id]:out.away},players:out.players};clip=buildReplayClip(goal,out.home,out.away,out.players);assert(clip);assert.deepEqual(JSON.parse(replayContext.HockeyReplayKernel.create(JSON.stringify(state),JSON.stringify(goal),out.home.id,out.away.id)),clip);}
+  if(seed===31)cases.push({request,seed,expected,...(goal?{goal,clip}: {})});count++;
  }
  for(const request of [{mine:'missing',theirs,side:0,kind:'match'},{mine,theirs,side:2,kind:'so'},{mine,theirs,side:0,kind:'so',shooters:[shooters[0],shooters[0]]},{mine,theirs,side:0,kind:'so',shooters:['missing']},{mine,theirs,side:0,kind:'match',shooters:[shooters[0]]}])assert.throws(()=>actual(request,31));
  assert.equal(JSON.stringify(roster),rosterText,'Roster mutated');

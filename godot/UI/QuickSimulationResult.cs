@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using HockeyManagerSimulator.Game;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
 
@@ -11,6 +13,7 @@ namespace HockeyManagerSimulator.UI;
 internal partial class QuickSimulationResult : Control
 {
     private readonly JsonElement data;
+    private VBoxContainer? replayHost;private Label? replayStatus;private Task<bool>? replayPending;private int replayRequest;
     internal JsonElement Data=>data;
     internal event Action? Closed;
     internal QuickSimulationResult(JsonElement data){this.data=data;Name="QuickSimulationResult";}
@@ -34,6 +37,13 @@ internal partial class QuickSimulationResult : Control
             if(result.TryGetProperty("periodScores",out var periods)&&periods.ValueKind==JsonValueKind.Array)body.AddChild(Label("По отрезкам: "+string.Join(" · ",periods.EnumerateArray().Where(p=>p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2).Select(p=>$"{p[0].GetInt32()}:{p[1].GetInt32()}")),12,Muted));
             if(result.TryGetProperty("shotMap",out var shots)&&shots.ValueKind==JsonValueKind.Array){var toggle=Button("Карта бросков · xG");body.AddChild(toggle);var map=new VBoxContainer{Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(map);toggle.Pressed+=()=>{map.Visible=!map.Visible;if(map.Visible&&map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots.Clone(),players.Clone(),home,away));};}
         }
+        if(kind=="match"&&result.TryGetProperty("events",out var goalEvents)&&goalEvents.ValueKind==JsonValueKind.Array)
+        {
+            var goals=goalEvents.EnumerateArray().Where(e=>TextOf(e,"type")=="goal"&&TextOf(e,"player").Length>0).ToArray();
+            if(goals.Length>0){var goalBox=PanelBox(body,"Повторы голов · 2D");goalBox.AddChild(Label("Схематическая реконструкция события, а не запись движения игроков. Результат не сохраняется.",11,Muted));
+                for(int i=0;i<goals.Length;i++){var goal=goals[i].Clone();var button=Button("▶ "+TextOf(goal,"time")+" · "+TextOf(goal,"text"));button.Name="QuickGoalReplay_"+i;button.AutowrapMode=TextServer.AutowrapMode.WordSmart;goalBox.AddChild(button);button.Pressed+=()=>{replayPending=OpenReplay(goal,homeId,awayId);};}
+                replayStatus=Label("",11,Muted);goalBox.AddChild(replayStatus);replayHost=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};goalBox.AddChild(replayHost);}
+        }
         var log=new CareerRevealedLog(wholeMatch:true,homeId:homeId,awayId:awayId,home:home,away:away);body.AddChild(log);
         if(result.TryGetProperty("events",out var events)&&events.ValueKind==JsonValueKind.Array)
         {
@@ -46,4 +56,26 @@ internal partial class QuickSimulationResult : Control
         }
         back.GrabFocus();
     }
+    private async Task<bool> OpenReplay(JsonElement goal,string homeId,string awayId)
+    {
+        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
+        var teams=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())};
+        var state=new JsonObject{["teams"]=teams,["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};string stateText=state.ToJsonString(),eventText=goal.GetRawText();replayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
+        try{clip=await Task.Run(()=>CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        var done=new TaskCompletionSource<bool>();Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=replayRequest){done.TrySetResult(false);return;}
+            try{foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
+                if(clip==null){replayStatus.Text=error==null?"Недостаточно данных для повтора.":"Не удалось построить повтор: "+error;done.TrySetResult(false);return;}
+                using var doc=JsonDocument.Parse(clip.ToJsonString());replayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),TextOf(goal,"time")+" · "+TextOf(goal,"text")));replayStatus.Text="";
+                var close=Button("Закрыть повтор");close.Name="QuickReplayClose";replayHost.AddChild(close);close.Pressed+=()=>{replayRequest++;foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}};done.TrySetResult(true);
+            }catch(Exception e){replayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
+        }).CallDeferred();return await done.Task;
+    }
+    internal async Task ReplaySmoke()
+    {
+        if(FindChild("QuickGoalReplay_0",true,false) is not Button button)throw new Exception("Quick goal replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(replayPending==null||!await replayPending||FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Quick goal replay failed: "+replayStatus?.Text);
+        replay.Smoke();if(FindChild("QuickReplayClose",true,false) is not Button close)throw new Exception("Quick replay close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);if(replayHost?.GetChildCount()!=0)throw new Exception("Quick replay did not close");
+    }
+
 }
