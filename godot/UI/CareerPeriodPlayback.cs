@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Visualises a precomputed block. It is not an interactive live simulation.</summary>
 internal partial class CareerPeriodPlayback : VBoxContainer
 {
-    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
+    private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
     private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed=4;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
     private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
@@ -66,6 +66,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";AddChild(rink);AddChild(Label("Голубой — хозяева · красный — гости · белая точка — шайба",11,Muted));}
         liveLabel=Label("",12,Text);liveLabel.Name="PeriodLiveStats";AddChild(liveLabel);
         if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";AddChild(manpowerLabel);}
+        if(!shootout){liveGoalies=Label("",11,Muted);liveGoalies.Name="PeriodGoalieStats";AddChild(liveGoalies);}
         periodsLabel=Label("",11,Muted);periodsLabel.Name="PeriodScores";AddChild(periodsLabel);
         soLabel=Label(shootout?"Буллиты: 0 : 0":"",12,Ice);soLabel.Name="ShootoutTally";AddChild(soLabel);
         if(shootout){homeAttempts=Label("",12,Text);homeAttempts.Name="ShootoutHome";AddChild(homeAttempts);awayAttempts=Label("",12,Text);awayAttempts.Name="ShootoutAway";AddChild(awayAttempts);}
@@ -196,6 +197,14 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             double X(int side)=>live.GetProperty("xg")[side].GetDouble();
             liveLabel.Text=$"Броски {V("shots",0)} : {V("shots",1)} · xG {X(0):0.00} : {X(1):0.00} · опасные {V("dangerShots",0)} : {V("dangerShots",1)}\nБольшинство {V("ppGoals",0)}/{V("ppChances",0)} : {V("ppGoals",1)}/{V("ppChances",1)} · штраф {V("pim",0)} : {V("pim",1)} мин · силовые {V("hits",0)} : {V("hits",1)}";
             var periods=live.GetProperty("periods");periodsLabel.Text=periods.GetArrayLength()==0?"":"По отрезкам: "+string.Join(" · ",periods.EnumerateArray().Select(p=>$"{p[0].GetInt32()}:{p[1].GetInt32()}"));
+            if(liveGoalies!=null&&live.TryGetProperty("goalies",out var goalies)&&goalies.ValueKind==JsonValueKind.Object)
+            {
+                var rows=goalies.EnumerateObject().Select(g=>{
+                    string name=players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(g.Name,out var p)?S(p,"name"):g.Name;
+                    int saves=g.Value.GetProperty("saves").GetInt32(),shots=g.Value.GetProperty("shotsAgainst").GetInt32();
+                    return $"{(name.Length>0?name:g.Name)} {saves}/{shots} ({(shots>0?((double)saves/shots*100).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+"%":"—")})";
+                }).ToArray();liveGoalies.Text=rows.Length==0?"Вратари: пока нет учтённых бросков":"Вратари: "+string.Join(" · ",rows);
+            }
         }
         if(shootout)
         {
@@ -270,6 +279,16 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         var before=Create(9);parent.AddChild(before);Open(before);if(before.shotMap?.TotalShotCount!=1)throw new Exception("Checkpoint exposed future shots");
         var at=Create(10);parent.AddChild(at);Open(at);if(at.shotMap?.TotalShotCount!=3)throw new Exception("Checkpoint lost revealed shots");
         foreach(var panel in new[]{p,before,at}){parent.RemoveChild(panel);panel.QueueFree();}
+    }
+    internal static void GoalieRevealSmoke(Node parent)
+    {
+        using var data=JsonDocument.Parse("""{"kind":"playing","start":0,"end":1200,"before":[0,0],"timeline":[],"events":[{"sec":0,"type":"period_start"},{"sec":10,"type":"shot"},{"sec":20,"type":"goal"}],"liveBefore":{"score":[0,0],"shots":[0,0],"xg":[0,0],"dangerShots":[0,0],"hits":[0,0],"pim":[0,0],"ppGoals":[0,0],"ppChances":[0,0],"periods":[],"goalies":{}},"liveAfter":[{"score":[0,0],"shots":[0,0],"xg":[0,0],"dangerShots":[0,0],"hits":[0,0],"pim":[0,0],"ppGoals":[0,0],"ppChances":[0,0],"periods":[],"goalies":{}},{"score":[0,0],"shots":[1,0],"xg":[0.1,0],"dangerShots":[0,0],"hits":[0,0],"pim":[0,0],"ppGoals":[0,0],"ppChances":[0,0],"periods":[],"goalies":{"g":{"saves":1,"shotsAgainst":1,"goalsAgainst":0}}},{"score":[1,0],"shots":[2,0],"xg":[0.3,0],"dangerShots":[1,0],"hits":[0,0],"pim":[0,0],"ppGoals":[0,0],"ppChances":[0,0],"periods":[[1,0]],"goalies":{"g":{"saves":1,"shotsAgainst":2,"goalsAgainst":1}}}]}""");
+        using var roster=JsonDocument.Parse("""{"g":{"name":"Вратарь"}}""");
+        CareerPeriodPlayback Create(double? position=null)=>new(data.RootElement.Clone(),"Хозяева","Гости","h","a",position,players:roster.RootElement.Clone());
+        var p=Create();parent.AddChild(p);if(!p.liveGoalies!.Text.Contains("пока нет"))throw new Exception("Future goalie stats leaked");p.clock=10;p.Refresh();if(!p.liveGoalies.Text.Contains("Вратарь 1/1 (100.0%)"))throw new Exception("Save not revealed");
+        p.clock=20;p.Refresh();if(!p.liveGoalies.Text.Contains("Вратарь 1/2 (50.0%)"))throw new Exception("Goalie goal against not revealed");
+        var at=Create(10);parent.AddChild(at);if(!at.liveGoalies!.Text.Contains("Вратарь 1/1 (100.0%)"))throw new Exception("Checkpoint goalie stats wrong");
+        foreach(var panel in new[]{p,at}){parent.RemoveChild(panel);panel.QueueFree();}
     }
     internal static void ShootoutSmoke(Node parent)
     {

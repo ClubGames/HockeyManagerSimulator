@@ -35,7 +35,11 @@ internal partial class CareerBreakStats : VBoxContainer
         string EventList(string kind,string caption)
         {
             var selected=events.Where(e=>S(e,"type")==kind).ToArray();if(selected.Length==0)return caption+": не было";
-            var rows=selected.TakeLast(20).Select(e=>$"{S(e,"time")} · {S(e,"text")}");
+            var rows=selected.TakeLast(20).Select(e=>{
+                string period=e.TryGetProperty("period",out var p)&&p.ValueKind==JsonValueKind.Number?p.GetInt32() switch { <=3=>p.GetInt32()+"П",4=>"ОТ",_=>"ОТ"+(p.GetInt32()-3) }:"";
+                string score=e.TryGetProperty("score",out var s)&&s.ValueKind==JsonValueKind.Array&&s.GetArrayLength()==2?$" · {s[0].GetInt32()}:{s[1].GetInt32()}":"";
+                return $"{(period.Length>0?period+" ":"")}{S(e,"time")}{score} · {S(e,"text")}";
+            });
             return caption+(selected.Length>20?$" (последние 20 из {selected.Length})":"")+":\n"+string.Join("\n",rows);
         }
         goals.Text=EventList("goal","Голы");penalties.Text=EventList("penalty","Удаления");
@@ -49,11 +53,11 @@ internal partial class CareerBreakStats : VBoxContainer
     }
     internal static void Smoke(Node parent)
     {
-        using var data=JsonDocument.Parse("""{"period":{"score":[1,0],"shots":[4,5],"xg":[0.25,0.4],"dangerShots":[1,2],"ppGoals":[0,0],"ppChances":[1,0],"pim":[0,2],"hits":[2,1],"goalies":{"g":{"saves":4,"shotsAgainst":5,"goalsAgainst":1}}},"match":{"score":[3,2],"shots":[20,18],"xg":[1.5,1.2],"dangerShots":[5,4],"ppGoals":[1,0],"ppChances":[3,2],"pim":[4,6],"hits":[7,8],"goalies":{"g":{"saves":16,"shotsAgainst":18,"goalsAgainst":2}}},"periodEvents":[{"type":"goal","time":"12:00","text":"Гол в периоде"}],"matchEvents":[{"type":"goal","time":"03:00","text":"Ранний гол"},{"type":"goal","time":"12:00","text":"Гол в периоде"},{"type":"penalty","time":"09:00","text":"Удаление"}]}""");
+        using var data=JsonDocument.Parse("""{"period":{"score":[1,0],"shots":[4,5],"xg":[0.25,0.4],"dangerShots":[1,2],"ppGoals":[0,0],"ppChances":[1,0],"pim":[0,2],"hits":[2,1],"goalies":{"g":{"saves":4,"shotsAgainst":5,"goalsAgainst":1}}},"match":{"score":[3,2],"shots":[20,18],"xg":[1.5,1.2],"dangerShots":[5,4],"ppGoals":[1,0],"ppChances":[3,2],"pim":[4,6],"hits":[7,8],"goalies":{"g":{"saves":16,"shotsAgainst":18,"goalsAgainst":2}}},"periodEvents":[{"type":"goal","period":2,"time":"12:00","score":[3,2],"text":"Гол в периоде"}],"matchEvents":[{"type":"goal","time":"03:00","text":"Ранний гол"},{"type":"goal","period":2,"time":"12:00","score":[3,2],"text":"Гол в периоде"},{"type":"penalty","time":"09:00","text":"Удаление"}]}""");
         using var roster=JsonDocument.Parse("""{"g":{"name":"Вратарь"}}""");var panel=new CareerBreakStats(data.RootElement,roster.RootElement,"Хозяева","Гости");parent.AddChild(panel);
         if(!panel.stats.Text.Contains("Голы 1 : 0")||panel.goals.Text.Contains("Ранний гол")||!panel.goalies.Text.Contains("Вратарь: 4/5"))throw new Exception("Period statistics disclose or omit events");
         if(panel.FindChild("BreakStatsMatch",true,false) is not Button match)throw new Exception("Match statistics tab missing");match.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(!panel.stats.Text.Contains("Голы 3 : 2")||!panel.goals.Text.Contains("Ранний гол")||!panel.penalties.Text.Contains("Удаление")||!panel.goalies.Text.Contains("Вратарь: 16/18"))throw new Exception("Match statistics tab is wrong");
+        if(!panel.stats.Text.Contains("Голы 3 : 2")||!panel.goals.Text.Contains("Ранний гол")||!panel.goals.Text.Contains("2П 12:00 · 3:2")||!panel.penalties.Text.Contains("Удаление")||!panel.goalies.Text.Contains("Вратарь: 16/18"))throw new Exception("Match statistics tab is wrong");
         parent.RemoveChild(panel);panel.QueueFree();
     }
 }

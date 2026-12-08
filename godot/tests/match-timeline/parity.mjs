@@ -31,7 +31,7 @@ try {
    const output=JSON.parse(context.HockeyMatchTimeline.prepare(JSON.stringify(state)));assert.deepEqual(output.view,view);assert.equal(output.randomAfter,result.randomState);
    const {view:ignored,randomAfter,...expected}=output;kinds.add(playoff&&expected.kind==='ot'?'playoff-ot':expected.kind);tested++;assert.deepEqual(expected.before,previousScore);previousScore=[...view.score];
    if(expected.kind!=='so'){const score=[...expected.before];for(const e of expected.events)if(e.type==='goal')score[e.team===game.home?0:1]++;assert.deepEqual(score,view.score);}
-   const keys=['score','shots','xg','dangerShots','hits','pim','ppGoals','ppChances','periods','penUntil','box'];
+   const keys=['score','shots','xg','dangerShots','hits','pim','ppGoals','ppChances','periods','goalies','penUntil','box'];
    const visible=live=>Object.fromEntries(keys.map(k=>[k,structuredClone(live[k])]));
    const original=foldEvents(previousEvents,game.home);assert.deepEqual(expected.liveBefore,visible(original));assert.deepEqual(expected.shotsBefore,original.shotMap);
    for(let n=0;n<expected.events.length;n++){const count=original.shotMap.length;applyEvent(original,expected.events[n],game.home);assert.deepEqual(expected.liveAfter[n],visible(original));assert.deepEqual(expected.shotsAfter[n],original.shotMap.length>count?original.shotMap.at(-1):null);}
@@ -44,7 +44,7 @@ try {
     const periodLive=foldEvents(expected.events,game.home);periodLive.score=[view.score[0]-expected.before[0],view.score[1]-expected.before[1]];
     const statKeys=['score','shots','xg','dangerShots','ppGoals','ppChances','pim','hits','goalies'];
     const stats=l=>Object.fromEntries(statKeys.map(k=>[k,structuredClone(l[k])]));
-    const notable=es=>JSON.parse(JSON.stringify(es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,pim:e.pim,text:e.text,score:e.score}))));
+    const notable=es=>JSON.parse(JSON.stringify(es.filter(e=>e.type==='goal'||e.type==='penalty').map(e=>({type:e.type,period:e.period,time:e.time,team:e.team,player:e.player,players:e.players,strength:e.strength,pim:e.pim,text:e.text,score:e.score}))));
     const breakStats={period:stats(periodLive),match:stats(original),periodEvents:notable(expected.events),matchEvents:notable(previousEvents)};
     assert.deepEqual(advice.breakStats,breakStats,'Intermission statistics differ from the original event fold');
     expectedAdvice={advice:advice.advice,backupAvailable:advice.backupAvailable,breakStats};assert.deepEqual(advice.advice,JSON.parse(JSON.stringify(reference)));assert.equal(advice.advice.some(x=>x.id==='fo'),false,'Unavailable faceoffs must not produce advice');
