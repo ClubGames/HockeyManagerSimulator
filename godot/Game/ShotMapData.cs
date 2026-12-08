@@ -8,7 +8,7 @@ namespace HockeyManagerSimulator.Game;
 /// <summary>Read and aggregate saved shot maps using ShotMap.tsx semantics; invalid saved points are skipped.</summary>
 public static class ShotMapData
 {
-    public sealed record Shot(int Index, int Team, double X, double Y, double Xg, string Zone, string Outcome, int Period, string Time, string Player, string ShotType);
+    public sealed record Shot(int Index, int Team, double X, double Y, double Xg, string Zone, string Outcome, int Period, string Time, string Player, string ShotType, string Strength);
     public sealed record Parsed(IReadOnlyList<Shot> Shots, int Invalid);
     /// <summary>A visible 6.25×6.25 view-box cell from the original 32×16 Gaussian grid.</summary>
     public sealed record HeatCell(int Column, int Row, string Fill, double Opacity);
@@ -24,12 +24,12 @@ public static class ShotMapData
             int i=index++; if(i>=10000){invalid++;continue;}
             string zone=S(p,"zone"),outcome=S(p,"outcome");
             if(!Number(p,"t",out var team)||team is not (0 or 1)||!Number(p,"x",out var x)||x<0||x>100||!Number(p,"y",out var y)||y<0||y>100||!Number(p,"xg",out var xg)||xg<0||xg>1||!Number(p,"period",out var period)||period<1||period>100||period!=Math.Floor(period)||zone is not ("crease" or "slot" or "circles" or "point" or "perimeter")||outcome is not ("goal" or "save" or "miss")) {invalid++;continue;}
-            shots.Add(new Shot(i,(int)team,x,y,xg,zone,outcome,(int)period,S(p,"time"),S(p,"player"),S(p,"shotType")));
+            shots.Add(new Shot(i,(int)team,x,y,xg,zone,outcome,(int)period,S(p,"time"),S(p,"player"),S(p,"shotType"),S(p,"strength")));
         }
         return new Parsed(shots,invalid);
     }
     // team = -1 means both. Danger filter includes goals below the xG threshold, like the original.
-    public static IReadOnlyList<Shot> Filter(IReadOnlyList<Shot> shots,int team,int period,bool danger) => shots.Where(s=>(team==-1||s.Team==team)&&(period==0||s.Period==period)&&(!danger||s.Xg>=.12||s.Outcome=="goal")).ToArray();
+    public static IReadOnlyList<Shot> Filter(IReadOnlyList<Shot> shots,int team,int period,bool danger,string strength="*") => shots.Where(s=>(team==-1||s.Team==team)&&(period==0||s.Period==period)&&(!danger||s.Xg>=.12||s.Outcome=="goal")&&(strength=="*"||s.Strength==strength)).ToArray();
     // Like the original, totals depend on period only, not team or danger filters.
     public static Totals Sum(IReadOnlyList<Shot> shots,int period)
     {

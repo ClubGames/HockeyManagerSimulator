@@ -141,7 +141,7 @@ public partial class LeagueScreen : Control
     {
         var fixture=JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/career-views-smoke.json"))!.AsObject();
         var state=fixture["state"]!.AsObject();var first=state["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g?["played"]?.GetValue<bool>()==true&&g["result"] is JsonObject)!;
-        first["result"]!["shotMap"]=JsonNode.Parse("""[{"t":0,"x":80,"y":45,"xg":0.25,"zone":"slot","outcome":"save","period":1,"time":"12:30"},{"t":1,"x":20,"y":55,"xg":0.05,"zone":"circles","outcome":"goal","period":2,"time":"08:15"},{"t":0,"x":70,"y":40,"xg":0.12,"zone":"point","outcome":"miss","period":2,"time":"02:10"},{"t":3}]""");
+        first["result"]!["shotMap"]=JsonNode.Parse("""[{"t":0,"x":80,"y":45,"xg":0.25,"zone":"slot","outcome":"save","period":1,"time":"12:30","strength":"PP"},{"t":1,"x":20,"y":55,"xg":0.05,"zone":"circles","outcome":"goal","period":2,"time":"08:15","strength":"SH"},{"t":0,"x":70,"y":40,"xg":0.12,"zone":"point","outcome":"miss","period":2,"time":"02:10"},{"t":3}]""");
         if(!InspectText(fixture.ToJsonString())||_saveView==null)return false;_saveView.OpenShotMapForSmoke();return true;
     }
     internal void ScrollShotMapForSmoke()=>_saveView?.ScrollShotMapForSmoke();

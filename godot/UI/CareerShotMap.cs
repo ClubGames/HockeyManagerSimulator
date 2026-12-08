@@ -17,10 +17,10 @@ internal partial class CareerShotMap : VBoxContainer
     private readonly JsonElement players;
     private readonly string home,away;
     private int team=-1,period=0,selected=-1;
-    private bool danger,heat;
+    private bool danger,heat;private string strength="*";
     private readonly Dictionary<bool,Button> modes=new();
     private readonly Dictionary<int,Button> teamButtons=new(),periodButtons=new();
-    private HFlowContainer periodsBar=null!;private Button dangerButton=null!;private Label totals=null!,inspector=null!,count=null!;private ShotRink rink=null!;
+    private HFlowContainer periodsBar=null!;private OptionButton strengthChoice=null!;private Button dangerButton=null!;private Label totals=null!,inspector=null!,count=null!;private ShotRink rink=null!;
     private IReadOnlyList<ShotMapData.Shot> filtered=Array.Empty<ShotMapData.Shot>();
     internal CareerShotMap(JsonElement shots,JsonElement players,string home,string away)
     {parsed=ShotMapData.Read(shots);this.players=players;this.home=home;this.away=away;Name="CareerShotMap";SizeFlagsHorizontal=SizeFlags.ExpandFill;}
@@ -35,6 +35,9 @@ internal partial class CareerShotMap : VBoxContainer
         var teams=new HFlowContainer();AddChild(teams);
         foreach(var (value,title) in new[]{(-1,"Обе команды"),(0,"Хозяева · "+home),(1,"Гости · "+away)}){var b=Button(title);b.Name="ShotTeam_"+value;teams.AddChild(b);teamButtons[value]=b;b.Pressed+=()=>{team=value;selected=-1;Refresh();};}
         periodsBar=new HFlowContainer();AddChild(periodsBar);EnsurePeriodButtons();
+        AddChild(Label("Ситуация при броске",11,Muted));strengthChoice=new OptionButton{Name="ShotStrength",SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};AddChild(strengthChoice);
+        foreach(var (key,title) in new[]{("*","Любой состав"),("EV","Равные составы"),("4v4","Четыре на четыре"),("PP","Большинство"),("SH","Меньшинство"),("EN","Пустые ворота"),("SO","Буллит"),("","Не указан")}){strengthChoice.AddItem(title);strengthChoice.SetItemMetadata(strengthChoice.ItemCount-1,key);}
+        strengthChoice.ItemSelected+=i=>{strength=strengthChoice.GetItemMetadata((int)i).AsString();selected=-1;Refresh();};
         dangerButton=Button("Опасные xG ≥ 0.12");dangerButton.Name="ShotDanger";AddChild(dangerButton);dangerButton.Pressed+=()=>{danger=!danger;selected=-1;Refresh();};
         totals=Label("",12,Ice);totals.Name="ShotTotals";AddChild(totals);count=Label("",12,Muted);count.Name="ShotCount";AddChild(count);
         rink=new ShotRink();rink.Name="ShotRink";AddChild(rink);rink.Selected+=idx=>{selected=idx;RefreshSelection();};
@@ -58,10 +61,10 @@ internal partial class CareerShotMap : VBoxContainer
     private void Refresh()
     {
         foreach(var (id,b) in modes)Mark(b,id==heat);foreach(var (id,b) in teamButtons)Mark(b,id==team);foreach(var (id,b) in periodButtons)Mark(b,id==period);Mark(dangerButton,danger);
-        filtered=ShotMapData.Filter(parsed.Shots,team,period,danger);var t=ShotMapData.Sum(parsed.Shots,period);
+        filtered=ShotMapData.Filter(parsed.Shots,team,period,danger,strength);var t=ShotMapData.Sum(parsed.Shots,period);
         string F(double n)=>n.ToString("0.00",CultureInfo.InvariantCulture);
-        totals.Text=$"xG за период: {home} {F(t.HomeXg)} — {F(t.AwayXg)} {away} · опасные {t.HomeDanger}:{t.AwayDanger} · попытки {t.HomeShots}:{t.AwayShots}\nПятак/слот {t.SlotCrease[0]}:{t.SlotCrease[1]} · круги {t.Circles[0]}:{t.Circles[1]} · остальные зоны {t.Point[0]}:{t.Point[1]}";
-        count.Text=filtered.Count==0?"Бросков по выбранному фильтру нет.":$"Показано {filtered.Count}. Итоги выше учитывают обе команды и все попытки выбранного периода.";
+        totals.Text=$"{(period==0?"xG за все периоды":"xG за период")}: {home} {F(t.HomeXg)} — {F(t.AwayXg)} {away} · опасные {t.HomeDanger}:{t.AwayDanger} · попытки {t.HomeShots}:{t.AwayShots}\nПятак/слот {t.SlotCrease[0]}:{t.SlotCrease[1]} · круги {t.Circles[0]}:{t.Circles[1]} · остальные зоны {t.Point[0]}:{t.Point[1]}";
+        count.Text=filtered.Count==0?"Бросков по выбранному фильтру нет.":$"Показано {filtered.Count}. Итоги выше учитывают обе команды и все попытки выбранного периода, без остальных фильтров.";
         rink.SetHeat(heat,heat?ShotMapData.Heat(filtered):Array.Empty<ShotMapData.HeatCell>());
         rink.SetShots(filtered,selected);RefreshSelection();
     }
@@ -72,8 +75,9 @@ internal partial class CareerShotMap : VBoxContainer
         string name=s.Player.Length>0?GetText(Member(players,s.Player),"name",s.Player):"Бросок";
         string zone=s.Zone switch{"crease"=>"пятак","slot"=>"слот","circles"=>"круги вбрасывания","point"=>"синяя линия",_=>"периметр"};
         string kind=s.ShotType switch{"wrist"=>"кистевой","slap"=>"щелчок","snap"=>"сходу","backhand"=>"с неудобной","tip"=>"подправление","rebound"=>"добивание",_=>"бросок"};
+        string situation=s.Strength switch{"EV"=>"равные составы","4v4"=>"4 на 4","PP"=>"большинство","SH"=>"меньшинство","EN"=>"пустые ворота","SO"=>"буллит",""=>"состав не указан",_=>"ситуация: "+s.Strength};
         string result=s.Outcome switch{"goal"=>"ГОЛ","save"=>"сейв",_=>"мимо"};
-        inspector.Text=$"{i+1}/{filtered.Count} · {(s.Team==0?home:away)} · {(s.Period<=3?$"{s.Period}-й пер.":s.Period==4?"ОТ":$"период {s.Period}")} {s.Time} · {name}\n{zone} · {kind} · xG {s.Xg.ToString("0.00",CultureInfo.InvariantCulture)} · {result}";
+        inspector.Text=$"{i+1}/{filtered.Count} · {(s.Team==0?home:away)} · {(s.Period<=3?$"{s.Period}-й пер.":s.Period==4?"ОТ":$"период {s.Period}")} {s.Time} · {name}\n{zone} · {kind} · {situation} · xG {s.Xg.ToString("0.00",CultureInfo.InvariantCulture)} · {result}";
         rink.SetShots(filtered,selected);
     }
     internal void Smoke()
@@ -85,6 +89,7 @@ internal partial class CareerShotMap : VBoxContainer
         teamButtons[-1].EmitSignal(Godot.Button.SignalName.Pressed);periodButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);dangerButton.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("ShotPrevious",true,false) is not Button previous)throw new Exception("Shot navigation missing");previous.EmitSignal(Godot.Button.SignalName.Pressed);if(selected<0||!inspector.Text.Contains("xG"))throw new Exception("Shot inspector failed");
         rink.SmokeClick(0);if(selected!=0)throw new Exception("Shot map pointer selection failed");
+        strengthChoice.Select(3);strengthChoice.EmitSignal(OptionButton.SignalName.ItemSelected,3L);if(strength!="PP"||filtered.Count!=1||filtered.Any(s=>s.Strength!="PP")||!inspector.Text.Contains("большинство"))throw new Exception("Shot situation filter failed");strengthChoice.Select(0);strengthChoice.EmitSignal(OptionButton.SignalName.ItemSelected,0L);if(strength!="*")throw new Exception("Shot situation filter did not reset");
         modes[true].EmitSignal(Godot.Button.SignalName.Pressed);if(!heat||rink.HeatCellCount==0||!rink.HeatVisible)throw new Exception("Heat mode failed");
         teamButtons[1].EmitSignal(Godot.Button.SignalName.Pressed);if(!heat||filtered.Any(s=>s.Team!=1)||rink.HeatCellCount!=ShotMapData.Heat(filtered).Count)throw new Exception("Heat filter failed");
         teamButtons[-1].EmitSignal(Godot.Button.SignalName.Pressed);modes[false].EmitSignal(Godot.Button.SignalName.Pressed);if(heat||rink.HeatVisible)throw new Exception("Heat mode did not close");
