@@ -8672,7 +8672,7 @@ var HockeyInteractiveShootout = (() => {
     return JSON.stringify({ result: "queued" });
   }
   function benchState(rink, side) {
-    return { line: rink.lineOn(side), timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
+    return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
   }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);

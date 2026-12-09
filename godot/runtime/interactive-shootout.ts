@@ -81,7 +81,7 @@ function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
   return JSON.stringify({ result:'queued' });
 }
 function benchState(rink: PlayRink, side: 0 | 1) {
-  return { line:rink.lineOn(side), timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
+  return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
 }
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */

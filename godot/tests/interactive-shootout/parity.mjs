@@ -106,7 +106,7 @@ try {
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:request.difficulty,seed});
   const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed);
-  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
+  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));assert.deepEqual(JSON.parse(session.snapshot()),get());
   const pads=[],samples=[],tally=[0,0];let carryAge=0,carryCount=0,controlled=0,releaseCount=0;
   for(let i=0;i<40000&&!rink.ended;i++) {
@@ -144,7 +144,7 @@ try {
    else {if(kind==='ot3')matchOT++;sim.beginPlayed(kind);const start=sim.sec;const box=carry?.map(team=>team.map(([id,end,coin])=>coin?[id,end-start,true]:[id,end-start]));rink=new PlayRink({...options,kind,period:sim.period,flip:sim.period%2===0,box});}
    phase='playing';
   }
-  function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:kind==='so'?null:{line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},shootout:rink.shootout,attempts:rink.soAttempts,events}));}
+  function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:kind==='so'?null:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},shootout:rink.shootout,attempts:rink.soAttempts,events}));}
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));
   start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());assert.throws(()=>session.report());
   function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,shotMap:sim.shotMap,
@@ -273,19 +273,19 @@ try {
   const pad={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
   for(let i=0;i<800;i++){
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
-   const state=JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
+   const state=JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
    assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),state);pads.push(pad);if(i%60===0)samples.push({step:pads.length-1,expected:state});
   }
   cases.push({mode:'period',request,seed,pads,samples});
  }
  // Repeated bench commands mixed with live play, penalties and timeouts remain deterministic.
- let mixedSteps=0,mixedCommands=0;
+ let mixedSteps=0,mixedCommands=0,minEnergy=1,maxEnergy=0;
  for(const side of [0,1])for(const same of [false,true]) {
   const opponent=same?mine:theirs,request={mine,theirs:opponent,side,difficulty:'pro',periodMinutes:1,penaltyClock:same?'real':'period',autoSwitch:!same},seed=760+side;
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:request.penaltyClock,autoSwitch:request.autoSwitch,difficulty:'pro',seed});
   const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
-  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
+  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
   let age=0;
   for(let i=0;i<30000&&!rink.ended;i++) {
    if(i%300===80){
@@ -301,12 +301,14 @@ try {
    const pad={mx:side===0?1:-1,my:Math.sin(i/160)*.5,sprint:i%200<75,shoot:age>=12&&age<28,pass:age>=60&&age<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain(),expected=get(events);
    assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`mixed bench parity ${side}/${same}/${i}`);
+   assert(expected.bench.energy>=0&&expected.bench.energy<=1,'invalid on-ice energy');minEnergy=Math.min(minEnergy,expected.bench.energy);maxEnergy=Math.max(maxEnergy,expected.bench.energy);
    pads.push(pad);if(i%120===0||rink.ended)samples.push({step:pads.length-1,expected});mixedSteps++;
   }
   assert(rink.ended,'mixed bench fixture did not finish');const final=session.snapshot();assert.throws(()=>session.command('change'));assert.equal(session.snapshot(),final);
   cases.push({mode:'period',request,seed,pads,samples});
  }
- assert(mixedCommands>40);console.log(`Mixed bench parity: ${mixedSteps} ticks, ${mixedCommands} commands, identical clubs and both auto-switch settings.`);
+ assert(mixedCommands>40&&minEnergy<.99&&maxEnergy>.99,'fixtures missed commands or changing energy');
+ console.log(`Mixed bench parity: ${mixedSteps} ticks, ${mixedCommands} commands, on-ice energy ${(100*minEnergy).toFixed(1)}–${(100*maxEnergy).toFixed(1)}%, identical clubs and both auto-switch settings.`);
  // The original bench methods are invoked without advancing or dropping the timeout event.
  let benchSteps=0,benchTimeouts=0;
  for(const side of [0,1]) {
@@ -318,7 +320,7 @@ try {
   const pad={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
   function act(name, expected) {
    const time=rink.tau,got=JSON.parse(session.command(name));assert.deepEqual(got,{result:expected});assert.equal(rink.tau,time);assert.equal(JSON.parse(session.snapshot()).tau,time);
-   const bench=JSON.parse(session.snapshot()).bench;assert.deepEqual(bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
+   const bench=JSON.parse(session.snapshot()).bench;assert.deepEqual(bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
    pads.push({command:name});samples.push({step:pads.length-1,expected:got});
   }
   function tick() {
@@ -326,7 +328,7 @@ try {
    for(const o of events){if(['shot','penalty','hit','penaltyShot'].includes(o.type))sim.recordPlayed(rink.clock,o);else if(o.type==='timeout'){benchTimeouts++;sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:`Тайм-аут: ${(o.side?a:h).team.name}`});}}
    if(rink.ended)sim.endPlayed(rink.clock);
    const state=JSON.parse(session.tick(JSON.stringify(pad)));assert.deepEqual(state.events,JSON.parse(JSON.stringify(events)));
-   assert.deepEqual(state.bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
+   assert.deepEqual(state.bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
    assert.deepEqual(state.score,rink.score);pads.push(pad);if(pads.length%120===0||rink.ended)samples.push({step:pads.length-1,expected:state});benchSteps++;
   }
   // Test immediate time-out on faceoff for home and delayed time-out during live play for away.
@@ -361,7 +363,7 @@ try {
    }
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();timeouts+=events.filter(e=>e.type==='timeout'&&e.side===side).length;
    const state=JSON.parse(session.tick(JSON.stringify(pad)));assert.deepEqual(state.events,JSON.parse(JSON.stringify(events)));
-   assert.deepEqual(state.bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
+   assert.deepEqual(state.bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
    pads.push(pad);if(i%120===0||rink.ended)samples.push({step:pads.length-1,expected:state});
   }
   assert(asked&&rink.ended&&rink.timeoutLeft[side]&&timeouts===0,'final-horn request should be refunded');
