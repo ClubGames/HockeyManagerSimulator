@@ -4,6 +4,7 @@ import { emptyStats } from '../../src/game/defaults';
 import { GameSim } from '../../src/game/engine';
 import { PlayRink, NO_PAD, type PadState, type PlayOut } from '../../src/game/playRink';
 import { endsSwitched } from '../../src/game/rinkGeometry';
+import { EJECT_END } from '../../src/game/penalties';
 import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
@@ -163,6 +164,15 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   return {
     metadata: () => metadata,
     snapshot: () => state([]),
+    // Only already-played events. Reading never calls result(), consumes randomness, or changes the match.
+    report: () => {
+      if (phase === 'playing') throw new Error('Протокол доступен в перерыве или после матча');
+      return JSON.stringify({ phase, period:sim.period, score:sim.score, periodScores:sim.periodScores,
+        stats:sim.stats, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
+        carry:phase === 'break' ? sim.playedBox().map(team => team.map(([id,end,coin]) =>
+          ({ id, left:Math.max(0,end-sim.sec), fullStrength:!!coin, ejected:end>EJECT_END/10 }))) : [[],[]],
+        attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
+    },
     next: () => { if (phase !== 'break') throw new Error('Следующий отрезок пока недоступен'); start(); return state([]); },
     tick: (padText: string) => {
       const raw = JSON.parse(padText);

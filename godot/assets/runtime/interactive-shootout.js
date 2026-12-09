@@ -8797,6 +8797,21 @@ var HockeyInteractiveShootout = (() => {
     return {
       metadata: () => metadata,
       snapshot: () => state([]),
+      // Only already-played events. Reading never calls result(), consumes randomness, or changes the match.
+      report: () => {
+        if (phase === "playing") throw new Error("\u041F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u043F\u0435\u0440\u0435\u0440\u044B\u0432\u0435 \u0438\u043B\u0438 \u043F\u043E\u0441\u043B\u0435 \u043C\u0430\u0442\u0447\u0430");
+        return JSON.stringify({
+          phase,
+          period: sim.period,
+          score: sim.score,
+          periodScores: sim.periodScores,
+          stats: sim.stats,
+          events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty"),
+          carry: phase === "break" ? sim.playedBox().map((team) => team.map(([id, end, coin]) => ({ id, left: Math.max(0, end - sim.sec), fullStrength: !!coin, ejected: end > EJECT_END / 10 }))) : [[], []],
+          attempts: kind === "so" ? rink.soAttempts : [],
+          shootout: kind === "so" ? rink.shootout?.so ?? null : null
+        });
+      },
       next: () => {
         if (phase !== "break") throw new Error("\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043E\u0442\u0440\u0435\u0437\u043E\u043A \u043F\u043E\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
         start();

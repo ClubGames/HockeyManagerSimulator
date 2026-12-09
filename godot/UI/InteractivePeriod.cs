@@ -21,12 +21,14 @@ internal partial class InteractivePeriod : Control
     private readonly Dictionary<int,int> fingers = new();
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
-    private Button pause = null!, touchToggle = null!, next = null!;
+    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!;
+    private HBoxContainer reportActions = null!;
+    private PlayedMatchReport? report;
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private AcceptDialog help = null!;
     private ConfirmationDialog exit = null!;
-    private bool paused, failed;
+    private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
     private int gamepadDevice = -1;
     private float padX, padY, skillX, skillY;
@@ -58,7 +60,9 @@ internal partial class InteractivePeriod : Control
         AddChild(help);
         helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
-        next=Button("Следующий период →",true);next.Name="MatchNext";next.Visible=false;body.AddChild(next);next.Pressed+=NextBlock;
+        reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
+        next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
+        reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
         totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(totals);
@@ -77,15 +81,27 @@ internal partial class InteractivePeriod : Control
     private void RequestExit(){if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
-        if(paused||failed||Ended||Break)return;
+        if(paused||failed||Ended||Break||report!=null)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
+    private void OpenReport()
+    {
+        if(!match||failed||report!=null||(!Break&&!Ended))return;
+        try {
+            ClearInput();report=new PlayedMatchReport(game.Report(),metadata);report.Closed+=CloseReport;AddChild(report);
+        } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
+    }
+    private void CloseReport()
+    {
+        if(report==null)return;RemoveChild(report);report.QueueFree();report=null;
+        if(Break)next.GrabFocus();else if(Ended)reportButton.GrabFocus();
+    }
     private void NextBlock()
     {
-        if(!Break||failed)return;
+        if(!Break||failed||report!=null)return;
         try{ClearInput();accumulator=0;state=game.Next();UpdateState();}
         catch(Exception e){failed=true;ClearInput();next.Disabled=true;pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
@@ -95,7 +111,7 @@ internal partial class InteractivePeriod : Control
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
         title.Text=shootout?"БУЛЛИТЫ · 2D":kind=="ot3"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
-        next.Visible=Break;next.Text=period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        reportActions.Visible=match&&(Break||Ended);next.Visible=Break;next.Text=period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
@@ -108,7 +124,7 @@ internal partial class InteractivePeriod : Control
         string caption=Str(state["frame"]?["caption"]);detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:Hint;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
         totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
-        if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();}
+        if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();if(match&&!resultOpened){resultOpened=true;OpenReport();}}
     }
     private void UpdateKeyboard()
     {
@@ -119,6 +135,7 @@ internal partial class InteractivePeriod : Control
     }
     public override void _Input(InputEvent e)
     {
+        if(report!=null){if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){CloseReport();GetViewport().SetInputAsHandled();}return;}
         if(help.Visible||exit.Visible)return;
         if(e is InputEventKey key&&!key.Echo)
         {
@@ -179,13 +196,19 @@ internal partial class InteractivePeriod : Control
         {
             if(Break){
                 breaks++;string before=game.Snapshot().ToJsonString();_Process(.1);
-                if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled)return false;
+                if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled||!reportButton.Visible)return false;
+                reportButton.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(report==null||game.Snapshot().ToJsonString()!=before||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)==null)return false;
+                if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(report!=null||game.Snapshot().ToJsonString()!=before)return false;
                 int period=state["period"]!.GetValue<int>();var sc=state["score"]!.ToJsonString();next.EmitSignal(Godot.Button.SignalName.Pressed);
                 if(failed||Break||state["score"]!.ToJsonString()!=sc||state["period"]!.GetValue<int>()!=period+1)return false;
                 if(Str(state["kind"])!="so"&&state["flip"]!.GetValue<bool>()!=(state["period"]!.GetValue<int>()%2==0))return false;
             } else _Process(1.0/60+.00000001);
         }
         var tally=state["score"] as JsonArray;
+        if(!failed&&Ended){if(report==null||report.FindChild("PlayedReportGoals",true,false)==null||report.FindChild("PlayedReportPeriods",true,false)==null)return false;
+            if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;}
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }

@@ -141,15 +141,21 @@ try {
    phase='playing';
   }
   function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));}
-  start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());
+  start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());assert.throws(()=>session.report());
+  function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,
+   events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],
+   attempts:kind==='so'?rink.soAttempts:[],shootout:kind==='so'?rink.shootout?.so??null:null}));}
+  function checkReport(){const before=session.snapshot(),expected=getReport(),got=JSON.parse(session.report());assert.deepEqual(got,expected,'report differs from played books');
+   assert.equal(session.snapshot(),before,'report changed match');assert.deepEqual(JSON.parse(session.report()),expected,'report not stable');
+   pads.push({report:true});samples.push({step:pads.length-1,expected});}
   let currentPeriod=1,carryAge=0;
   for(let i=0;i<100000&&phase!=='done';i++) {
    if(phase==='break') {
-    const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
+    checkReport();const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
     const neutral={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
     assert.equal(session.tick(JSON.stringify(neutral)),before,'break advanced');
     start();const got=JSON.parse(session.next()),expected=get();assert.deepEqual(got,expected,'transition mismatch');
-    assert.deepEqual(rink.score,sim.score,'score lost on transition');
+    assert.throws(()=>session.report(),'report exposed during play');assert.deepEqual(rink.score,sim.score,'score lost on transition');
     assert.equal(sim.period,kind==='so'?currentPeriod:currentPeriod+1,'period sequence');if(kind!=='so')currentPeriod++;
     pads.push({next:true});samples.push({step:pads.length-1,expected});
    }
@@ -173,7 +179,7 @@ try {
    assert.deepEqual(got,expected,`match mismatch side ${side} step ${i}`);
    pads.push(pad);matchSteps++;if(i%120===0||phase!=='playing')samples.push({step:pads.length-1,expected});
   }
-  assert.equal(phase,'done','match did not finish');assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);assert.equal(JSON.parse(session.snapshot()).period,sim.period,'final period incorrect');
+  assert.equal(phase,'done','match did not finish');assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);assert.equal(JSON.parse(session.snapshot()).period,sim.period,'final period incorrect');checkReport();
   assert.throws(()=>session.next());const final=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false})),final);
   cases.push({mode:'match',request,seed,pads,samples});
  }
@@ -192,6 +198,10 @@ try {
   }
   assert(rink.ended);sim.endPlayed(rink.clock);const carry=sim.playedBox(),remaining=carry[1][0];
   assert(remaining&&remaining[1]>sim.sec,'fixture did not yield a late penalty');
+  const before=session.snapshot(),report=JSON.parse(session.report());assert.equal(session.snapshot(),before);
+  assert.equal(report.carry[1][0].id,remaining[0]);assert(Math.abs(report.carry[1][0].left-(remaining[1]-sim.sec))<1e-6);
+  assert.equal(report.carry[1][0].fullStrength,false);assert.equal(report.carry[1][0].ejected,false);
+  pads.push({report:true});samples.push({step:pads.length-1,expected:report});
   const next=JSON.parse(session.next());pads.push({next:true});samples.push({step:pads.length-1,expected:next});
   assert.equal(next.period,2);assert.equal(next.flip,true);assert.equal(next.boxed[1][0].id,remaining[0]);
   assert(Math.abs(next.boxed[1][0].left-(remaining[1]-sim.sec))<1e-6,'wrong penalty time carried');

@@ -90,7 +90,7 @@ foreach (var item in root["cases"]!.AsArray())
     var pads = item["pads"]!.AsArray(); var samples = item["samples"]!.AsArray(); var liveReplay=new InteractiveReplayBuffer(); int n = 0;
     for (int i = 0; i < pads.Count; i++)
     {
-        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : game.Tick(pads[i]!.ToJsonString()); steps++;
+        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : pads[i]?["report"]?.GetValue<bool>() == true ? game.Report() : game.Tick(pads[i]!.ToJsonString()); steps++;
         if(liveReplay.Observe(actual)){
             if(liveReplay.Frames.Count<2||liveReplay.Attempt==null||liveReplay.Frames[0].Time>=liveReplay.Frames[^1].Time||liveReplay.Frames[^1].Time!=actual["tau"]!.GetValue<double>())throw new Exception("Real PlayRink recording missing frames");
             Compare(liveReplay.Frames[^1].Frame,actual["frame"],"recorded frame",0);liveRecordings++;
