@@ -118,12 +118,16 @@ internal partial class InteractivePeriod : Control
         score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г"+(shootout?$" · Б {so?[0]}:{so?[1]}":$" · {remaining/60:00}:{remaining%60:00}");
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
         string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
-        if(shootout&&!Ended){var live=state["shootout"]?["live"];string shooter=Str(live?["shooter"]);action=shooter.Length>0?$"Раунд {live?["round"]} · {Player(shooter)}":"Подготовка буллита";}
+        if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
+            action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
         status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
         if(Break){ClearInput();next.GrabFocus();}
         string caption=Str(state["frame"]?["caption"]);detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:Hint;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
-        totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        if(shootout){var attempts=state["attempts"] as JsonArray;
+            string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
+            totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();if(match&&!resultOpened){resultOpened=true;OpenReport();}}
     }
     private void UpdateKeyboard()
@@ -212,6 +216,21 @@ internal partial class InteractivePeriod : Control
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }
+    internal bool MatchBreakForCapture()
+    {
+        if(!match)return false;
+        for(int i=0;i<40000&&!Break&&!Ended&&!failed;i++)_Process(1.0/60+.00000001);
+        if(!Break||failed)return false;OpenReport();return report!=null;
+    }
+    internal bool MatchFinishForCapture()
+    {
+        if(!match||!Break)return false;CloseReport();
+        for(int i=0;i<100000&&!Ended&&!failed;i++){
+            if(Break)NextBlock();else _Process(1.0/60+.00000001);
+        }
+        return Ended&&!failed&&report!=null;
+    }
+    internal bool ReportLayoutForCapture()=>report?.LayoutForCapture()==true;
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();

@@ -141,6 +141,7 @@ try {
    phase='playing';
   }
   function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));}
+  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));
   start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());assert.throws(()=>session.report());
   function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,
    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],

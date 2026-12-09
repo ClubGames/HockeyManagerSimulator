@@ -8733,7 +8733,7 @@ var HockeyInteractiveShootout = (() => {
     sim.userSide = side;
     let rink, kind = "reg", phase = "playing", block = 0;
     let carry, timeouts = [true, true];
-    const metadata = JSON.stringify({ home: h.team, away: a.team, players });
+    const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side });
     function start() {
       if (phase === "done") throw new Error("\u041C\u0430\u0442\u0447 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
       kind = sim.status === "so" ? "so" : sim.status === "ot" ? "ot3" : "reg";

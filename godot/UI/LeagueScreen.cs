@@ -679,6 +679,13 @@ public partial class LeagueScreen : Control
         bool ok=await RunPeriod(true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.LiveForCapture();
     }
     internal bool PeriodLayoutForCapture()=>_period?.LayoutForCapture()==true;
+    internal async Task<bool> MatchBreakForCapture()
+    {
+        if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=37;RefreshSelection();
+        bool ok=await RunPeriod(true,true);_quickSmokeSeed=null;return ok&&_period!=null&&_period.MatchBreakForCapture();
+    }
+    internal bool MatchFinishForCapture()=>_period?.MatchFinishForCapture()==true;
+    internal bool MatchReportLayoutForCapture()=>_period?.ReportLayoutForCapture()==true;
     internal async Task<bool> InteractiveForCapture()
     {
         if(_kind!=ScreenKind.Shootout)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=31;RefreshSelection();

@@ -127,7 +127,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   sim.userSide = side;
   let rink: PlayRink, kind: 'reg' | 'ot3' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
   let carry: ReturnType<GameSim['playedBox']> | undefined, timeouts: [boolean, boolean] = [true, true];
-  const metadata = JSON.stringify({ home:h.team, away:a.team, players });
+  const metadata = JSON.stringify({ home:h.team, away:a.team, players, userSide:side });
   function start() {
     if (phase === 'done') throw new Error('Матч уже завершён');
     kind = sim.status === 'so' ? 'so' : sim.status === 'ot' ? 'ot3' : 'reg';

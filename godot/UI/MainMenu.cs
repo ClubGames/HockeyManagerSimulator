@@ -398,6 +398,11 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix);
                 if(_screen is not LeagueScreen friendly||!await friendly.PeriodForCapture())throw new Exception("Interactive period capture fixture missing");
                 await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Friendly);
+                if(_screen is not LeagueScreen played||!await played.MatchBreakForCapture())throw new Exception("Played match break report fixture missing");
+                await Wait();if(!played.MatchReportLayoutForCapture())throw new Exception("Played match break report exceeds viewport");await Capture("played_report_break_"+suffix);
+                if(!played.MatchFinishForCapture())throw new Exception("Played match final report fixture missing");
+                await Wait();if(!played.MatchReportLayoutForCapture())throw new Exception("Played match final report exceeds viewport");await Capture("played_report_final_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Shootout);
                 if(_screen is not LeagueScreen shootout||!await shootout.ShootoutReplayForCapture())throw new Exception("Shootout replay capture fixture missing");
                 await Wait();if(!shootout.ScrollQuickReplayForCapture())throw new Exception("Shootout replay layout exceeds viewport");await Capture("shootout_replay_" + suffix);CloseScreen();
