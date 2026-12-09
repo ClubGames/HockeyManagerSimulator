@@ -400,6 +400,8 @@ void fragment() {
                 await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);
                 if(!friendly.BenchForCapture())throw new Exception("Bench capture fixture missing");await Wait();
                 if(!friendly.BenchLayoutForCapture())throw new Exception("Bench layout exceeds viewport or controls missing");await Capture("interactive_bench_"+suffix);
+                if(!friendly.TacticsForCapture())throw new Exception("Tactical controls failed");await Wait();if(!friendly.BenchLayoutForCapture())throw new Exception("Tactical layout exceeds viewport");await Capture("interactive_tactics_"+suffix);
+                if(!friendly.TacticsForCapture(true))throw new Exception("Tactical reset failed");
                 if(!friendly.HelpForCapture())throw new Exception("Interactive help capture fixture missing");await Wait();
                 if(!friendly.HelpLayoutForCapture())throw new Exception("Interactive help does not fit or scroll");await Capture("interactive_help_"+suffix);
                 if(!friendly.HelpScrollForCapture())throw new Exception("Interactive help cannot scroll to the end");await Capture("interactive_help_end_"+suffix);

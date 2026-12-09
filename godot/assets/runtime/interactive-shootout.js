@@ -8660,7 +8660,9 @@ var HockeyInteractiveShootout = (() => {
     };
   }
   function benchCommand(rink, side, name) {
-    if (!["change", "changeF", "changeD", "timeout", "pull"].includes(name)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438");
+    if (!["change", "changeF", "changeD", "timeout", "pull", "forecheck", "breakout"].includes(name)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438");
+    if (name === "forecheck") return JSON.stringify({ result: rink.cycleForecheck(side) });
+    if (name === "breakout") return JSON.stringify({ result: rink.cycleBreakout(side) });
     if (name === "pull") {
       const on = !rink.pulled[side];
       rink.setPulled(side, on);
@@ -8677,7 +8679,7 @@ var HockeyInteractiveShootout = (() => {
     return JSON.stringify({ result: "queued" });
   }
   function benchState(rink, side) {
-    return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
+    return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], forecheck: rink.forecheck[side], breakout: rink.breakout[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
   }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
@@ -8762,6 +8764,7 @@ var HockeyInteractiveShootout = (() => {
     sim.userSide = side;
     let rink, kind = "reg", phase = "playing", block = 0;
     let carry, timeouts = [true, true];
+    let customizedTactics = false, plannedBreakout = 0;
     const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side });
     function start() {
       if (phase === "done") throw new Error("\u041C\u0430\u0442\u0447 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
@@ -8788,6 +8791,12 @@ var HockeyInteractiveShootout = (() => {
         const start2 = sim.sec;
         const box = carry ? carry.map((team) => team.map(([id, end, coin]) => coin ? [id, end - start2, true] : [id, end - start2])) : void 0;
         rink = new PlayRink({ ...options, kind, period: sim.period, flip: endsSwitched(sim.period), box });
+        if (customizedTactics) {
+          const tactics = sim.tactics[side];
+          rink.forecheck[side] = tactics.forecheck === "aggressive" ? 1 : tactics.forecheck === "trap" ? -1 : 0;
+          rink.attackStyle[side] = tactics.style;
+          rink.breakout[side] = plannedBreakout;
+        }
       }
       phase = "playing";
     }
@@ -8864,9 +8873,17 @@ var HockeyInteractiveShootout = (() => {
       // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
       // Do not drain events here: a timeout at a faceoff may emit one synchronously.
       command: (name) => {
-        if (!["change", "changeF", "changeD", "timeout", "pull"].includes(name) || phase !== "playing" || kind === "so")
+        if (!["change", "changeF", "changeD", "timeout", "pull", "forecheck", "breakout"].includes(name) || phase !== "playing" || kind === "so")
           throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
-        return benchCommand(rink, side, name);
+        const result = benchCommand(rink, side, name);
+        if (name === "forecheck") {
+          customizedTactics = true;
+          sim.setForecheck(side, rink.forecheck[side] === 1 ? "aggressive" : rink.forecheck[side] === -1 ? "trap" : "balanced");
+        } else if (name === "breakout") {
+          customizedTactics = true;
+          plannedBreakout = rink.breakout[side];
+        }
+        return result;
       },
       tick: (padText) => {
         const raw = JSON.parse(padText);

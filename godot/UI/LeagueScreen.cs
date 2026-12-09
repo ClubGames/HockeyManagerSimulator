@@ -681,6 +681,7 @@ public partial class LeagueScreen : Control
     internal bool PeriodLayoutForCapture()=>_period?.LayoutForCapture()==true;
     internal bool BenchForCapture()=>_period?.BenchForCapture()==true;
     internal bool BenchLayoutForCapture()=>_period?.BenchLayoutForCapture()==true;
+    internal bool TacticsForCapture(bool restore=false)=>_period?.TacticsForCapture(restore)==true;
     internal bool HelpForCapture()=>_period?.HelpForCapture()==true;
     internal bool HelpLayoutForCapture()=>_period?.HelpLayoutForCapture()==true;
     internal bool HelpScrollForCapture()=>_period?.HelpScrollForCapture()==true;

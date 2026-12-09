@@ -72,7 +72,9 @@ export function create(rosterText: string, requestText: string, seed: number) {
 
 // Commands only request existing rink behaviour; they do not advance or drain its event queue.
 function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
-  if (!['change','changeF','changeD','timeout','pull'].includes(name)) throw new Error('Неизвестная команда скамейки');
+  if (!['change','changeF','changeD','timeout','pull','forecheck','breakout'].includes(name)) throw new Error('Неизвестная команда скамейки');
+  if (name === 'forecheck') return JSON.stringify({ result:rink.cycleForecheck(side) });
+  if (name === 'breakout') return JSON.stringify({ result:rink.cycleBreakout(side) });
   if (name === 'pull') {
     const on = !rink.pulled[side]; rink.setPulled(side, on);
     return JSON.stringify({ result:on ? 'pull' : 'return' });
@@ -85,7 +87,7 @@ function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
   return JSON.stringify({ result:'queued' });
 }
 function benchState(rink: PlayRink, side: 0 | 1) {
-  return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), pulled:rink.pulled[side], timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
+  return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), pulled:rink.pulled[side], forecheck:rink.forecheck[side], breakout:rink.breakout[side], timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
 }
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */
@@ -155,6 +157,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   sim.userSide = side;
   let rink: PlayRink, kind: 'reg' | 'ot3' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
   let carry: ReturnType<GameSim['playedBox']> | undefined, timeouts: [boolean, boolean] = [true, true];
+  let customizedTactics = false, plannedBreakout = 0;
   const metadata = JSON.stringify({ home:h.team, away:a.team, players, userSide:side });
   function start() {
     if (phase === 'done') throw new Error('Матч уже завершён');
@@ -171,6 +174,14 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       const start = sim.sec;
       const box = carry ? carry.map(team => team.map(([id,end,coin]) => coin ? [id,end-start,true] : [id,end-start])) as [[string,number,boolean?][],[string,number,boolean?][]] : undefined;
       rink = new PlayRink({ ...options, kind, period:sim.period, flip:endsSwitched(sim.period), box });
+      // PlayMatch carries individual bench calls into later periods after a
+      // manual cycle, without applying a coach plan or emitting an extra event.
+      if (customizedTactics) {
+        const tactics = sim.tactics[side];
+        rink.forecheck[side] = tactics.forecheck === 'aggressive' ? 1 : tactics.forecheck === 'trap' ? -1 : 0;
+        rink.attackStyle[side] = tactics.style;
+        rink.breakout[side] = plannedBreakout;
+      }
     }
     phase = 'playing';
   }
@@ -219,9 +230,14 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
     // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
     // Do not drain events here: a timeout at a faceoff may emit one synchronously.
     command: (name: string) => {
-      if (!['change','changeF','changeD','timeout','pull'].includes(name) || phase !== 'playing' || kind === 'so')
+      if (!['change','changeF','changeD','timeout','pull','forecheck','breakout'].includes(name) || phase !== 'playing' || kind === 'so')
         throw new Error('Команда скамейки сейчас недоступна');
-      return benchCommand(rink, side, name);
+      const result = benchCommand(rink, side, name);
+      if (name === 'forecheck') {
+        customizedTactics = true;
+        sim.setForecheck(side, rink.forecheck[side] === 1 ? 'aggressive' : rink.forecheck[side] === -1 ? 'trap' : 'balanced');
+      } else if (name === 'breakout') { customizedTactics = true; plannedBreakout = rink.breakout[side]; }
+      return result;
     },
     tick: (padText: string) => {
       const raw = JSON.parse(padText);
