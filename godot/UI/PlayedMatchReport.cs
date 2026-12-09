@@ -23,8 +23,8 @@ internal partial class PlayedMatchReport : Control
     private string Team(JsonNode? n)
     {
         string id=Str(n);
-        if(id==Str(metadata["home"]?["id"]))return Str(metadata["home"]?["short"],"Хозяева");
-        if(id==Str(metadata["away"]?["id"]))return Str(metadata["away"]?["short"],"Гости");
+        if(id==Str(metadata["home"]?["id"]))return "Х · "+Str(metadata["home"]?["short"],"Хозяева");
+        if(id==Str(metadata["away"]?["id"]))return "Г · "+Str(metadata["away"]?["short"],"Гости");
         return "—";
     }
     private static string Clock(double value)
@@ -46,7 +46,7 @@ internal partial class PlayedMatchReport : Control
         bool done=Str(data["phase"])=="done";
         body.AddChild(Label(done?"ИТОГ УПРАВЛЯЕМОГО МАТЧА":"ПРОТОКОЛ · ПЕРЕРЫВ",20,Ice,true));
         var score=data["score"] as JsonArray;string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
-        var scoreLabel=Label($"{home}  {Int(score?[0])} : {Int(score?[1])}  {away}",20,Text,true);scoreLabel.Name="PlayedReportScore";body.AddChild(scoreLabel);
+        var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",20,Text,true);scoreLabel.Name="PlayedReportScore";body.AddChild(scoreLabel);
         body.AddChild(Label("Только сыгранные события; время — до конца периода. Результат не сохраняется и не влияет на карьеру.",12,Muted));
         var periods=data["periodScores"] as JsonArray;bool shootout=data["shootout"] is JsonArray;
         if(periods!=null){var parts=periods.Select((p,i)=>$"{(shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ")} {Int(p?[0])}:{Int(p?[1])}");
@@ -76,13 +76,13 @@ internal partial class PlayedMatchReport : Control
             {
                 string name=Player(Str(entry?["id"]));bool ejected=entry?["ejected"]?.GetValue<bool>()==true,full=entry?["fullStrength"]?.GetValue<bool>()==true;
                 double left=entry?["left"]?.GetValue<double>()??0;
-                lines.Add($"{(side==0?home:away)} · {name} · {(ejected?"до конца матча":"до окончания: "+Clock(left)+" игрового времени")}{(full&&!ejected?" · без уменьшения состава":"")}");
+                lines.Add($"{(side==0?"Х":"Г")} · {(side==0?home:away)} · {name} · {(ejected?"до конца матча":"до окончания: "+Clock(left)+" игрового времени")}{(full&&!ejected?" · без уменьшения состава":"")}");
             }
             Section(body,"Перенос удалений",lines.Count==0?"Незаконченных удалений нет.":string.Join("\n",lines),"PlayedReportCarry");
         }
         if(data["attempts"] is JsonArray attempts&&attempts.Count>0)
         {
-            var lines=attempts.Select(x=>$"Раунд {Int(x?["round"])} · {(Int(x?["side"])==0?home:away)} · {Player(Str(x?["shooter"]))} — {(x?["goal"]?.GetValue<bool>()==true?"гол":"не забит")}");
+            var lines=attempts.Select(x=>$"Раунд {Int(x?["round"])} · {(Int(x?["side"])==0?"Х":"Г")} · {(Int(x?["side"])==0?home:away)} · {Player(Str(x?["shooter"]))} — {(x?["goal"]?.GetValue<bool>()==true?"гол":"не забит")}");
             Section(body,"Буллиты",string.Join("\n",lines),"PlayedReportAttempts");
         }
         back.GrabFocus();
@@ -102,6 +102,7 @@ internal partial class PlayedMatchReport : Control
     }
     internal void MapSmoke()
     {
+        if(!Team(metadata["home"]?["id"]).StartsWith("Х · ",StringComparison.Ordinal)||!Team(metadata["away"]?["id"]).StartsWith("Г · ",StringComparison.Ordinal))throw new Exception("Played report lost home/away identity");
         if(!ShowMapForCapture())throw new Exception("Played shot map did not open or lost shots");
         if(FindChild("CareerShotMap",true,false) is not CareerShotMap map)throw new Exception("Played shot map missing");map.PlayedMapSmoke();
         if(FindChild("PlayedShotMapToggle",true,false) is not Button toggle||FindChild("PlayedShotMapHost",true,false) is not VBoxContainer host)throw new Exception("Played shot map controls missing");

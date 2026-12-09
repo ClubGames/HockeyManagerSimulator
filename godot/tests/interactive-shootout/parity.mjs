@@ -130,9 +130,9 @@ try {
  console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
  assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
  // Full friendly transition prototype compared against the original PlayMatch orchestration.
- let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0;
- for(const side of [0,1]) {
-  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=200+side;
+ let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0;
+ for(const [side,seed,neutral] of [[0,200,false],[1,201,false],[0,39,true]]) {
+  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true};
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
   const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);sim.userSide=side;
   const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
@@ -165,7 +165,7 @@ try {
     pads.push({next:true});samples.push({step:pads.length-1,expected});
    }
    const hud=rink.hud();carryAge=hud.context==='carry'?carryAge+1:0;
-   const pad={mx:((side===0)!==(sim.period%2===0))?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28,pass:carryAge>=60&&carryAge<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
+   const pad=neutral?{mx:0,my:0,sx:0,sy:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false}:{mx:((side===0)!==(sim.period%2===0))?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28,pass:carryAge>=60&&carryAge<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
    if(kind!=='so') {
     for(const o of events) {
@@ -178,7 +178,7 @@ try {
    }
    if(rink.ended){
     if(kind==='so'){assert.equal(soNext(rink.soAttempts),null);sim.applyShootout(rink.soAttempts);phase='done';}
-    else {sim.endPlayed(rink.clock);carry=sim.playedBox();matchCarry+=carry[0].length+carry[1].length;timeouts=[...rink.timeoutLeft];phase=sim.status==='done'?'done':'break';}
+    else {if(kind==='ot3'&&rink.clock<rink.len)matchOTGoal++;sim.endPlayed(rink.clock);carry=sim.playedBox();matchCarry+=carry[0].length+carry[1].length;timeouts=[...rink.timeoutLeft];phase=sim.status==='done'?'done':'break';}
    }
    const expected=get(events),got=JSON.parse(session.tick(JSON.stringify(pad)));
    assert.deepEqual(got,expected,`match mismatch side ${side} step ${i}`);
@@ -192,8 +192,8 @@ try {
   if(kind==='so'){const tally=[0,0];for(const a of report.attempts)if(a.goal)tally[a.side]++;assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
   cases.push({mode:'match',request,seed,pads,samples});
  }
- assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchSO>0&&matchShotPoints>0,'match fixtures missed goals, penalties, shot map, overtime or shootout');
- console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchSO} shootouts.`);
+ assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0,'match fixtures missed goals, penalties, shot map, overtime or shootout');
+ console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts.`);
  // A real late penalty from PlayRink, carried from period one to period two.
  {
   const request={mine,theirs,side:0,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=37;
@@ -219,6 +219,25 @@ try {
   assert.deepEqual(next.score,sim.score);assert.equal(next.men[1],4,'penalised side did not start short');
   cases.push({mode:'match',request,seed,pads,samples});
   console.log(`Penalty carryover: ${remaining[0]}, ${next.boxed[1][0].left.toFixed(2)} game seconds remain.`);
+ }
+ // Identical clubs still have distinct home/away identities in reports and shot maps.
+ for(const side of [0,1]) {
+  const request={mine,theirs:mine,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=330+side;
+  const p=await packTeam(roster,mine,null),h=matchTeam(p,0),a=matchTeam(p,1),players={...h.players,...a.players};
+  const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players);sim.beginPlayed('reg');
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed});
+  const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),meta=JSON.parse(session.metadata()),pads=[],samples=[];
+  assert.notEqual(meta.home.id,meta.away.id);assert.equal(meta.home.short,meta.away.short);assert.equal(meta.userSide,side);
+  const pad={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
+  for(let i=0;i<25000&&!rink.ended;i++){
+   rink.advance(1/60,NO_PAD);for(const o of rink.drain())if(['shot','penalty','hit','penaltyShot'].includes(o.type))sim.recordPlayed(rink.clock,o);
+   const got=JSON.parse(session.tick(JSON.stringify(pad)));pads.push(pad);if(i%120===0||rink.ended)samples.push({step:i,expected:got});
+  }
+  assert(rink.ended);sim.endPlayed(rink.clock);const report=JSON.parse(session.report());
+  assert.deepEqual(report.score,sim.score);assert.deepEqual(report.stats,sim.stats);assert.deepEqual(report.shotMap,sim.shotMap);
+  assert(report.events.every(e=>e.team===h.team.id||e.team===a.team.id));
+  assert.deepEqual(report.events,JSON.parse(JSON.stringify(sim.events.filter(e=>e.type==='goal'||e.type==='penalty'))));
+  pads.push({report:true});samples.push({step:pads.length-1,expected:report});cases.push({mode:'match',request,seed,pads,samples});
  }
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
