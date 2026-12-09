@@ -184,13 +184,13 @@ try {
  assert(periodShots>0&&periodFaces>0,'period fixtures missed shots or faceoffs');
  console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
  assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
- // Two real goals within the same rink, including lazy reads of the older clip.
+ // Two real goals within the same rink in both modes, including lazy reads of the older clip.
  // A long period and neutral controls let PlayRink score both without test-only mutations.
- {
+ for(const mode of ['period','match']) {
   const request={mine,theirs,side:0,difficulty:'pro',periodMinutes:20,penaltyClock:'period',autoSwitch:true},seed=8;
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(m,0),a=matchTeam(t,1),players={...h.players,...a.players};
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:0,kind:'reg',period:1,periodMinutes:20,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed});
-  const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
+  const session=mode==='match'?ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed):ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
   const pad={mx:0,my:0,sx:0,sy:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false};
   let secondAt=-1,checks=0,earlyDuration=0;
   for(let i=0;i<20000&&!rink.ended;i++){
@@ -218,8 +218,8 @@ try {
    if(secondAt>=0&&i===secondAt+240)break;
   }
   assert.equal(checks,2,'same-period goals or expanding clip missing');
-  cases.push({mode:'period',request,seed,pads,samples});
-  console.log(`Same-period history: seed ${seed}, two real goals, early and extended second clip, ${pads.length} actions.`);
+  cases.push({mode,request,seed,pads,samples});
+  console.log(`Same-period history (${mode}): seed ${seed}, two real goals, early and extended second clip, ${pads.length} actions.`);
  }
  // Full friendly transition prototype compared against the original PlayMatch orchestration.
  let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0,otBench=0,otTactics=0,otTimeoutEvents=0,replayFull=0,replayShortEnd=0,replayCarried=0,liveMatchReads=0,historyMulti=0,selectedSides=new Set();
