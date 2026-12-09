@@ -130,7 +130,7 @@ try {
  console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
  assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
  // Full friendly transition prototype compared against the original PlayMatch orchestration.
- let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0,otBench=0,otTimeoutEvents=0,selectedSides=new Set();
+ let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0,otBench=0,otTactics=0,otTimeoutEvents=0,selectedSides=new Set();
  for(const [side,seed,neutral,opponent] of [[0,200,false,theirs],[1,201,false,theirs],[0,39,true,theirs],[1,39,true,mine],[0,30,true,theirs],[0,30,true,mine]]) {
   const request={mine,theirs:opponent,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true};
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
@@ -191,6 +191,10 @@ try {
     assert.equal(rink.callTimeout(side),'now');assert.deepEqual(JSON.parse(session.command('timeout')),{result:'now'});pads.push({command:'timeout'});samples.push({step:pads.length-1,expected:{result:'now'}});
     rink.endTimeout();assert.deepEqual(JSON.parse(session.command('timeout')),{result:'skip'});pads.push({command:'timeout'});samples.push({step:pads.length-1,expected:{result:'skip'}});otBench++;
    }
+   if(kind==='ot3'&&side===0&&seed===30&&opponent===mine&&rink.mode==='play'&&otTactics===0){
+    const fc=rink.cycleForecheck(side);sim.setForecheck(side,'aggressive');assert.deepEqual(JSON.parse(session.command('forecheck')),{result:fc});pads.push({command:'forecheck'});samples.push({step:pads.length-1,expected:{result:fc}});
+    const bo=rink.cycleBreakout(side);assert.deepEqual(JSON.parse(session.command('breakout')),{result:bo});pads.push({command:'breakout'});samples.push({step:pads.length-1,expected:{result:bo}});otTactics++;
+   }
    const hud=rink.hud();carryAge=hud.context==='carry'?carryAge+1:0;
    const pad=neutral?{mx:0,my:0,sx:0,sy:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false}:{mx:((side===0)!==(sim.period%2===0))?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28,pass:carryAge>=60&&carryAge<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
@@ -221,7 +225,7 @@ try {
   assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
   cases.push({mode:'match',request,seed,pads,samples});
  }
- assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench or shootout selections for both sides');
+ assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTactics===1&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench tactics or shootout selections for both sides');
  console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts; shooter choices for sides ${[...selectedSides]}.`);
  // A real late penalty from PlayRink, carried from period one to period two.
  {
