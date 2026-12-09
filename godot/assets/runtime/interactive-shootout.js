@@ -8810,6 +8810,7 @@ var HockeyInteractiveShootout = (() => {
           score: sim.score,
           periodScores: sim.periodScores,
           stats: sim.stats,
+          shotMap: sim.shotMap,
           events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty"),
           carry: phase === "break" ? playedCarryReport(sim.playedBox(), sim.sec) : [[], []],
           attempts: kind === "so" ? rink.soAttempts : [],

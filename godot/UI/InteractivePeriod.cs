@@ -220,6 +220,7 @@ internal partial class InteractivePeriod : Control
                 _Input(new InputEventKey{Keycode=Key.R,Pressed=true});if(report==null)return false;CloseReport();
                 reportButton.EmitSignal(Godot.Button.SignalName.Pressed);
                 if(report==null||game.Snapshot().ToJsonString()!=before||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)==null)return false;
+                report.MapSmoke();if(game.Snapshot().ToJsonString()!=before)return false;
                 if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);
                 if(report!=null||game.Snapshot().ToJsonString()!=before)return false;
                 int period=state["period"]!.GetValue<int>();var sc=state["score"]!.ToJsonString();next.EmitSignal(Godot.Button.SignalName.Pressed);
@@ -229,6 +230,7 @@ internal partial class InteractivePeriod : Control
         }
         var tally=state["score"] as JsonArray;
         if(!failed&&Ended){if(report==null||report.FindChild("PlayedReportGoals",true,false)==null||report.FindChild("PlayedReportPeriods",true,false)==null)return false;
+            var before=game.Snapshot().ToJsonString();report.MapSmoke();if(game.Snapshot().ToJsonString()!=before)return false;
             if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;}
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
@@ -257,6 +259,8 @@ internal partial class InteractivePeriod : Control
         return Ended&&!failed&&report!=null;
     }
     internal bool ReportLayoutForCapture()=>report?.LayoutForCapture()==true;
+    internal bool ReportMapForCapture()=>report?.ShowMapForCapture()==true;
+    internal bool ReportMapScrollForCapture()=>report?.ScrollMapForCapture()==true;
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();

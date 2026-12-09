@@ -174,7 +174,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
     report: () => {
       if (phase === 'playing') throw new Error('Протокол доступен в перерыве или после матча');
       return JSON.stringify({ phase, period:sim.period, score:sim.score, periodScores:sim.periodScores,
-        stats:sim.stats, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
+        stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
         carry:phase === 'break' ? playedCarryReport(sim.playedBox(),sim.sec) : [[],[]],
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
     },

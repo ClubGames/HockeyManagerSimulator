@@ -147,7 +147,7 @@ try {
   function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));}
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));
   start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());assert.throws(()=>session.report());
-  function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,
+  function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,shotMap:sim.shotMap,
    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],
    attempts:kind==='so'?rink.soAttempts:[],shootout:kind==='so'?rink.shootout?.so??null:null}));}
   function checkReport(){const before=session.snapshot(),expected=getReport(),got=JSON.parse(session.report());assert.deepEqual(got,expected,'report differs from played books');
@@ -198,13 +198,14 @@ try {
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(m,0),a=matchTeam(t,1),players={...h.players,...a.players};
   const sim=new GameSim({id:h.team.id,lineup:h.lineup},{id:a.team.id,lineup:a.lineup},players);sim.beginPlayed('reg');
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:0,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed});
-  const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
+  const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),pads=[],samples=[];let visiblePenaltyClock=false;
   const pad={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
   for(let i=0;i<25000&&!rink.ended;i++){
    rink.advance(1/60,NO_PAD);for(const o of rink.drain())if(['shot','penalty','hit','penaltyShot'].includes(o.type))sim.recordPlayed(rink.clock,o);
-   const got=JSON.parse(session.tick(JSON.stringify(pad)));pads.push(pad);if(i%120===0||rink.ended)samples.push({step:i,expected:got});
+   const got=JSON.parse(session.tick(JSON.stringify(pad)));if((got.boxed[0].length||got.boxed[1].length)&&!got.frame.caption&&!got.hud.move)visiblePenaltyClock=true;
+   pads.push(pad);if(i%120===0||rink.ended)samples.push({step:i,expected:got});
   }
-  assert(rink.ended);sim.endPlayed(rink.clock);const carry=sim.playedBox(),remaining=carry[1][0];
+  assert(rink.ended);assert(visiblePenaltyClock,'fixture did not expose a live penalty clock');sim.endPlayed(rink.clock);const carry=sim.playedBox(),remaining=carry[1][0];
   assert(remaining&&remaining[1]>sim.sec,'fixture did not yield a late penalty');
   const before=session.snapshot(),report=JSON.parse(session.report());assert.equal(session.snapshot(),before);
   assert.equal(report.carry[1][0].id,remaining[0]);assert(Math.abs(report.carry[1][0].left-(remaining[1]-sim.sec))<1e-6);

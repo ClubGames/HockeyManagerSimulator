@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.Linq;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Godot;
 using static HockeyManagerSimulator.UI.PreviewUi;
@@ -53,6 +54,16 @@ internal partial class PlayedMatchReport : Control
         if(shootout){var so=(JsonArray)data["shootout"]!;body.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])}. В итоговый счёт победителю добавлена одна шайба.",12,Muted));}
         var stats=data["stats"] as JsonArray;var h=stats?[0];var a=stats?[1];
         Section(body,"Статистика",$"Броски в створ: {Int(h?["shots"])} : {Int(a?["shots"])}\nСиловые приёмы: {Int(h?["hits"])} : {Int(a?["hits"])}\nШтрафные минуты: {Int(h?["pim"])} : {Int(a?["pim"])}\nБольшинство: {Int(h?["ppGoals"])} / {Int(h?["ppChances"])} : {Int(a?["ppGoals"])} / {Int(a?["ppChances"])}","PlayedReportStats");
+        if(data["shotMap"] is JsonArray shots)
+        {
+            var mapToggle=Button("Карта бросков · xG");mapToggle.Name="PlayedShotMapToggle";body.AddChild(mapToggle);
+            var host=new VBoxContainer{Name="PlayedShotMapHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(host);
+            mapToggle.Pressed+=()=>{
+                host.Visible=!host.Visible;
+                if(host.Visible&&host.GetChildCount()==0){using var shotDoc=JsonDocument.Parse(shots.ToJsonString());using var playerDoc=JsonDocument.Parse(metadata["players"]!.ToJsonString());
+                    host.AddChild(new CareerShotMap(shotDoc.RootElement.Clone(),playerDoc.RootElement.Clone(),home,away));}
+            };
+        }
         var events=data["events"] as JsonArray;
         var goals=events?.Where(e=>Str(e?["type"])=="goal").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         var penalties=events?.Where(e=>Str(e?["type"])=="penalty").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
@@ -77,6 +88,24 @@ internal partial class PlayedMatchReport : Control
         back.GrabFocus();
     }
     private static string Period(int p)=>p<=3?$"{p} период":"ОТ";
+    internal bool ShowMapForCapture()
+    {
+        if(FindChild("PlayedShotMapToggle",true,false) is not Button toggle)return false;
+        if(FindChild("PlayedShotMapHost",true,false) is not VBoxContainer host)return false;
+        if(!host.Visible)toggle.EmitSignal(Godot.Button.SignalName.Pressed);
+        return host.Visible&&FindChild("CareerShotMap",true,false) is CareerShotMap map&&map.TotalShotCount==(data["shotMap"] as JsonArray)?.Count;
+    }
+    internal bool ScrollMapForCapture()
+    {
+        if(FindChild("ShotRink",true,false) is not Control rink)return false;
+        scroll.EnsureControlVisible(rink);return rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
+    }
+    internal void MapSmoke()
+    {
+        if(!ShowMapForCapture())throw new Exception("Played shot map did not open or lost shots");
+        if(FindChild("PlayedShotMapToggle",true,false) is not Button toggle||FindChild("PlayedShotMapHost",true,false) is not VBoxContainer host)throw new Exception("Played shot map controls missing");
+        toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(host.Visible)throw new Exception("Played shot map did not close");
+    }
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();
