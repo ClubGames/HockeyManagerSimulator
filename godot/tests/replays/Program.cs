@@ -45,6 +45,10 @@ using(var invalid=JsonDocument.Parse("{\"scorer\":\"p\",\"attacking\":1,\"dir\":
 {
  var info=RecordedReplayAnnotations.Read(invalid.RootElement);if(info.Scorer!=null||info.Direction!=null||info.HasTouches||info.HasCelebrations)throw new Exception("Invalid metadata accepted");
 }
-foreach(string k in new[]{"cel1","cel2","cel3","cel4","celStick","celKnee","celPump","celStickPump","celKneePump"})if(RecordedReplayAnnotations.CelebrationName(k)==null)throw new Exception("Missing celebration name");
+foreach(var entry in root["celebrationNames"]!.AsObject())if(RecordedReplayAnnotations.CelebrationName(entry.Key)!=entry.Value!.GetValue<string>())throw new Exception("Recorded celebration name differs from PlayRink: "+entry.Key);
 if(RecordedReplayAnnotations.CelebrationName("future")!=null)throw new Exception("Unknown celebration was guessed");
+using(var goalkeeperGoal=JsonDocument.Parse("{\"scorer\":\"g\",\"attacking\":0,\"tracks\":[{\"id\":\"g\",\"side\":0,\"goalie\":true}],\"touches\":[{\"id\":\"g\",\"t0\":0,\"t1\":1}],\"celebrations\":[{\"id\":\"g\",\"kind\":\"cel1\",\"t0\":0.4,\"t1\":0.7}]}"))
+{
+ var info=RecordedReplayAnnotations.Read(goalkeeperGoal.RootElement);if(info.Scorer!="g"||info.Direction!=null||info.CarrierAt(.5)!=null||info.CelebrationAt(.5)!="cel1")throw new Exception("Goalie scorer or absent direction handled incorrectly");
+}
 Console.WriteLine($"Replay bridge: {count} original goal reconstructions, {samples} path samples, {annotations} recorded annotation fixtures and {annotationSamples} original interval comparisons passed.");
