@@ -309,6 +309,7 @@ internal partial class InteractivePeriod : Control
                 Key k=playbackKey.PhysicalKeycode!=Key.None?playbackKey.PhysicalKeycode:playbackKey.Keycode;
                 if(liveGoalReplay.PlaybackKey(k))GetViewport().SetInputAsHandled();
             }
+            else if(e is InputEventJoypadButton playbackButton&&playbackButton.Pressed&&liveGoalReplay.PlaybackButton(playbackButton.ButtonIndex))GetViewport().SetInputAsHandled();
             return;
         }
         if(help.Visible)
@@ -586,6 +587,13 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(!liveGoalReplay.PlaybackPlaying)return false;
         _Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
         if(liveGoalReplay.PlaybackPlaying||Math.Abs(liveGoalReplay.PlaybackTime-expected)>1e-9)return false;
+        for(int i=0;i<40;i++)_Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadLeft,Pressed=true});
+        if(liveGoalReplay.PlaybackTime!=0||liveGoalReplay.PlaybackPlaying)return false;
+        for(int i=0;i<40;i++)_Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadRight,Pressed=true});
+        if(liveGoalReplay.PlaybackTime!=liveGoalReplay.PlaybackDuration||liveGoalReplay.PlaybackPlaying)return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.A,Pressed=true});
+        if(!liveGoalReplay.PlaybackPlaying||liveGoalReplay.PlaybackTime!=0)return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.A,Pressed=true});if(liveGoalReplay.PlaybackPlaying)return false;
         _Process(.1);
         using(var cleared=JsonDocument.Parse(input.NextPad()))if(cleared.RootElement.GetProperty("mx").GetDouble()!=0||cleared.RootElement.GetProperty("shoot").GetBoolean()||cleared.RootElement.GetProperty("deke").GetBoolean())return false;
         if(game.Snapshot().ToJsonString()!=before)return false;

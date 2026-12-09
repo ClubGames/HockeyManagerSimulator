@@ -30,7 +30,7 @@ internal partial class LiveGoalReplay : Control
         body.AddChild(Label("ПОВТОР ПОСЛЕДНЕГО ГОЛА",20,Ice,true));
         string warning=shortStart&&shortEnd?"Начало и конец записи сокращены.":shortStart?"Начало записи сокращено.":shortEnd?"Конец записи сокращён; будущие кадры не показываются.":"";
         if(warning.Length>0){var label=Label(warning,12,Ice);label.Name="LiveGoalReplayWarning";body.AddChild(label);}
-        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Пробел — пауза повтора, стрелки влево/вправо — перемотка.",12,Muted));
+        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка, B/Start — закрыть.",12,Muted));
         playback=new CareerGoalReplay(clip,description,recorded:true);body.AddChild(playback);
         back.GrabFocus();
     }
@@ -38,6 +38,13 @@ internal partial class LiveGoalReplay : Control
     {
         if(key==Key.Space)playback.TogglePlayback();
         else if(key is Key.Left or Key.Right)playback.SeekBy(key==Key.Left?-2:2);
+        else return false;
+        return true;
+    }
+    internal bool PlaybackButton(JoyButton button)
+    {
+        if(button==JoyButton.A)playback.TogglePlayback();
+        else if(button is JoyButton.DpadLeft or JoyButton.DpadRight)playback.SeekBy(button==JoyButton.DpadLeft?-2:2);
         else return false;
         return true;
     }
