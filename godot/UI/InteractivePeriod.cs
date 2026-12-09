@@ -280,11 +280,18 @@ internal partial class InteractivePeriod : Control
     internal bool MatchForSmoke()
     {
         if(!match)return false;int breaks=0,steps=0;
+        // A timeout can start synchronously at a faceoff; its event must survive snapshots and a skip.
+        for(int i=0;i<1000&&!failed&&!Ended&&state["hud"]?["faceoff"]?.GetValue<bool>()!=true;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||state["hud"]?["faceoff"]?.GetValue<bool>()!=true)return false;
+        double beforeTimeout=state["tau"]!.GetValue<double>();
         benchButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!paused||!benchDialog.Visible)return false;
         benchTimeout.EmitSignal(Godot.Button.SignalName.Pressed);
         int user=metadata["userSide"]?.GetValue<int>()??0;
-        if(state["bench"]?["timeouts"]?[user]?.GetValue<bool>()!=false||!benchMessage.Text.Contains("Тайм-аут назначен"))return false;
-        benchDialog.Hide();TogglePause();
+        if(state["bench"]?["timeouts"]?[user]?.GetValue<bool>()!=false||state["bench"]?["timeout"] is not JsonObject||!benchMessage.Text.Contains("Тайм-аут назначен"))return false;
+        benchTimeout.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!benchMessage.Text.Contains("завершится")||state["tau"]!.GetValue<double>()!=beforeTimeout)return false;
+        benchDialog.Hide();TogglePause();_Process(1.0/60+.00000001);
+        if(state["bench"]?["timeout"]!=null||state["events"] is not JsonArray timeoutEvents||timeoutEvents.Count(e=>Str(e?["type"])=="timeout"&&e?["side"]?.GetValue<int>()==user)!=1)return false;
         while(!Ended&&!failed&&steps++<100000)
         {
             if(Break){
