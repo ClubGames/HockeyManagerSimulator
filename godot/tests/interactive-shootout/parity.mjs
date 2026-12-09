@@ -130,7 +130,7 @@ try {
  console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
  assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
  // Full friendly transition prototype compared against the original PlayMatch orchestration.
- let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0;
+ let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0,otBench=0,otTimeoutEvents=0;
  for(const [side,seed,neutral] of [[0,200,false],[1,201,false],[0,39,true]]) {
   const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true};
   const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
@@ -165,6 +165,12 @@ try {
     assert.equal(sim.period,kind==='so'?currentPeriod:currentPeriod+1,'period sequence');if(kind!=='so')currentPeriod++;
     pads.push({next:true});samples.push({step:pads.length-1,expected});
    }
+   if(kind==='ot3'&&seed!==39&&otBench===0&&rink.mode==='faceoff'){
+    // Request a 3-on-3 change and an immediate timeout; skipping must preserve its event.
+    rink.requestChange(side,'F');assert.deepEqual(JSON.parse(session.command('changeF')),{result:'queued'});pads.push({command:'changeF'});samples.push({step:pads.length-1,expected:{result:'queued'}});
+    assert.equal(rink.callTimeout(side),'now');assert.deepEqual(JSON.parse(session.command('timeout')),{result:'now'});pads.push({command:'timeout'});samples.push({step:pads.length-1,expected:{result:'now'}});
+    rink.endTimeout();assert.deepEqual(JSON.parse(session.command('timeout')),{result:'skip'});pads.push({command:'timeout'});samples.push({step:pads.length-1,expected:{result:'skip'}});otBench++;
+   }
    const hud=rink.hud();carryAge=hud.context==='carry'?carryAge+1:0;
    const pad=neutral?{mx:0,my:0,sx:0,sy:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false}:{mx:((side===0)!==(sim.period%2===0))?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28,pass:carryAge>=60&&carryAge<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
@@ -174,6 +180,7 @@ try {
      else if(o.type==='waived')sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:o.text});
      else if(o.type==='timeout')sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:`Тайм-аут: ${(o.side?a:h).team.name}`});
      if(o.type==='shot'&&o.outcome==='goal')matchGoals++;if(o.type==='penalty')matchPens++;
+     if(kind==='ot3'&&o.type==='timeout'&&o.side===side)otTimeoutEvents++;
     }
     assert.deepEqual(rink.score,sim.score,'books diverged');
    }
@@ -193,7 +200,7 @@ try {
   if(kind==='so'){const tally=[0,0];for(const a of report.attempts)if(a.goal)tally[a.side]++;assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
   cases.push({mode:'match',request,seed,pads,samples});
  }
- assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0,'match fixtures missed goals, penalties, shot map, overtime or shootout');
+ assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTimeoutEvents===1,'match fixtures missed goals, penalties, shot map, overtime, bench or shootout');
  console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts.`);
  // A real late penalty from PlayRink, carried from period one to period two.
  {
