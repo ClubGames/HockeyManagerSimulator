@@ -49,9 +49,9 @@ internal partial class LiveGoalReplay : Control
             int selected=i;var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);goalList.AddChild(row);
             var choose=Button($"Гол {i+1}");choose.Name=$"LiveGoalReplayChoose_{i}";row.AddChild(choose);goalButtons.Add(choose);
             var label=Label(describe(goals[i]!.AsObject()),12,Text);label.Name=$"LiveGoalReplaySummary_{i}";row.AddChild(label);
-            choose.Pressed+=()=>{ShowList(false);Select(selected);listToggle.GrabFocus();};
+            choose.Pressed+=()=>{ShowList(false);Select(selected);back.GrabFocus();};
         }
-        listToggle.Pressed+=()=>ShowList(!goalList.Visible);
+        listToggle.Pressed+=()=>{ShowList(!goalList.Visible);if(!goalList.Visible)back.GrabFocus();};
         if(omitted>0){var omittedLabel=Label($"Показаны последние {count} голов; ещё {omitted} за пределами списка.",11,Muted);omittedLabel.Name="LiveGoalReplayOmitted";body.AddChild(omittedLabel);}
         body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. G/Y открывает список; в фокусе списка крестовина перемещает фокус, A выбирает. B/Start — закрыть.",12,Muted));
         content=new VBoxContainer{Name="LiveGoalReplayContent",SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(content);
@@ -87,7 +87,7 @@ internal partial class LiveGoalReplay : Control
     {
         if(count<2)return;
         ShowList(!goalList.Visible);
-        Control target=goalList.Visible?goalButtons[index]:listToggle;target.GrabFocus();scroll.EnsureControlVisible(target);
+        Control target=goalList.Visible?goalButtons[index]:back;target.GrabFocus();scroll.EnsureControlVisible(target);
     }
     internal bool PlaybackKey(Key key)
     {
@@ -159,11 +159,14 @@ internal partial class LiveGoalReplay : Control
             mock.PlaybackButton(JoyButton.DpadUp);
             if(mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1]||mock.index!=2||calls!=8)throw new Exception("Gamepad list focus changed playback");
             mock.PlaybackButton(JoyButton.A);
-            if(mock.goalList.Visible||mock.index!=1||calls!=9||mock.playback!=null||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle)throw new Exception("Gamepad goal list selection failed");
+            if(mock.goalList.Visible||mock.index!=1||calls!=9||mock.playback!=null||mock.GetViewport().GuiGetFocusOwner()!=mock.back)throw new Exception("Gamepad goal list selection failed");
             mock.PlaybackKey(Key.G);if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1])throw new Exception("Keyboard could not open goal list");
-            mock.PlaybackKey(Key.G);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle||calls!=9)throw new Exception("Keyboard could not close goal list");
-            mock.PlaybackButton(JoyButton.A);if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1])throw new Exception("Focused list button did not open");
-            mock.PlaybackButton(JoyButton.Y);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle||calls!=9)throw new Exception("Gamepad could not close goal list");
+            mock.PlaybackKey(Key.G);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.back||calls!=9)throw new Exception("Keyboard could not close goal list");
+            mock.listToggle.GrabFocus();mock.PlaybackButton(JoyButton.A);if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1])throw new Exception("Focused list button did not open");
+            mock.PlaybackButton(JoyButton.Y);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.back||calls!=9)throw new Exception("Gamepad could not close goal list");
+            mock.PlaybackButton(JoyButton.Y);mock.PlaybackButton(JoyButton.DpadDown);mock.PlaybackButton(JoyButton.A);
+            if(mock.index!=2||mock.playback==null||!mock.playback.Playing||mock.GetViewport().GuiGetFocusOwner()!=mock.back||calls!=10)throw new Exception("Gamepad playable goal selection failed");
+            mock.PlaybackButton(JoyButton.A);if(mock.playback.Playing)throw new Exception("Gamepad A did not return to playback control");
         } finally {parent.RemoveChild(mock);mock.QueueFree();}
         var manyGoals=new JsonArray();for(int i=0;i<20;i++)manyGoals.Add(mockGoals[i%3]!.DeepClone());int manyCalls=0;
         var many=new LiveGoalReplay(manyGoals,80,_=>{manyCalls++;return good.DeepClone().AsObject();},describe,finished);parent.AddChild(many);
