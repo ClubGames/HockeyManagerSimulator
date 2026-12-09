@@ -21,7 +21,7 @@ for(const [side,seed,same] of [[0,1,false],[1,39,false],[0,30,false],[1,30,true]
  assert.equal(a.snapshot(),b.snapshot());let state=JSON.parse(a.snapshot());
  for(let i=0;i<100000&&state.phase!=='done';i++) {
   if(state.phase==='break') {
-   assert.throws(()=>a.liveGoalCount());assert.throws(()=>a.liveGoalReplay(0));
+   assert.throws(()=>a.liveGoalCount());assert.throws(()=>a.liveGoalList());assert.throws(()=>a.liveGoalReplay(0));
    assert.equal(a.report(),b.report());assert.equal(a.goalReplays(),b.goalReplays());
    const x=a.next(),y=b.next();assert.equal(x,y);state=JSON.parse(x);breaks++;if(state.kind==='so')shootouts++;
   } else {
@@ -30,18 +30,21 @@ for(const [side,seed,same] of [[0,1,false],[1,39,false],[0,30,false],[1,30,true]
   if(state.phase==='playing'&&state.kind!=='so'&&(i%97===0||state.events.some(e=>e.type==='shot'&&e.outcome==='goal'))) {
    const before=a.snapshot(),w=JSON.parse(a.liveGoalCount());
    assert(w.count>=0&&w.count<=20&&w.omitted>=0);assert.equal(a.liveGoalCount(),JSON.stringify(w));
+   const list=JSON.parse(a.liveGoalList());assert.equal(a.liveGoalList(),JSON.stringify(list));assert.equal(list.omitted,w.omitted);assert.equal(list.goals.length,w.count);
+   for(const goal of list.goals)assert.deepEqual(Object.keys(goal).sort(),['clockRemaining','period','scorer','side']);
    if(w.count>1)multi++;
    for(const n of new Set(w.count?[0,w.count-1]:[])) {
     const x=a.liveGoalReplay(n);assert.equal(a.liveGoalReplay(n),x);const goal=JSON.parse(x).goal;
+    assert.deepEqual(list.goals[n],{period:goal.period,scorer:goal.scorer,side:goal.side,clockRemaining:goal.clockRemaining});
     if(goal?.available){assert(goal.clip&&goal.period>=1);clips++;}
     if(n===w.count-1)assert.equal(x,a.lastGoalReplay(),'latest history entry differs from last replay');
    }
    assert.throws(()=>a.liveGoalReplay(-1));assert.throws(()=>a.liveGoalReplay(w.count));assert.equal(a.snapshot(),before,'history advanced the match');reads++;
   }
-  if(state.phase==='playing'&&state.kind==='so') {assert.throws(()=>a.liveGoalCount());assert.throws(()=>a.liveGoalReplay(0));}
+  if(state.phase==='playing'&&state.kind==='so') {assert.throws(()=>a.liveGoalCount());assert.throws(()=>a.liveGoalList());assert.throws(()=>a.liveGoalReplay(0));}
  }
  assert.equal(state.phase,'done',`match did not finish: ${side}/${seed}`);assert.equal(a.snapshot(),b.snapshot());
- assert.throws(()=>a.liveGoalCount());assert.throws(()=>a.liveGoalReplay(0));finished++;
+ assert.throws(()=>a.liveGoalCount());assert.throws(()=>a.liveGoalList());assert.throws(()=>a.liveGoalReplay(0));finished++;
 }
 assert(finished===4&&reads>0&&clips>0&&multi>0&&shootouts>0,'fixture missed live history, multiple goals or shootouts');
 console.log(`History stress: ${finished} matches, ${ticks} identical ticks, ${breaks} breaks, ${shootouts} shootouts, ${reads} history reads, ${clips} clips, ${multi} multi-goal views; no state divergence.`);

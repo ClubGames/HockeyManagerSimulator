@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Godot;
@@ -10,20 +11,24 @@ namespace HockeyManagerSimulator.UI;
 internal partial class LiveGoalReplay : Control
 {
     private readonly int count, omitted;
+    private readonly JsonArray goals;
     private readonly Func<int,JsonObject> load;
     private readonly Func<JsonObject,string> describe;
     private readonly bool finished;
     private ScrollContainer scroll=null!;
-    private Button back=null!,previous=null!,next=null!;
+    private Button back=null!,previous=null!,next=null!,listToggle=null!;
     private Label position=null!;
-    private VBoxContainer content=null!;
+    private VBoxContainer content=null!,goalList=null!;
+    private readonly List<Button> goalButtons=new();
     private CareerGoalReplay? playback;
     private int index;
+    private bool loaded;
     internal event Action? Closed;
-    internal LiveGoalReplay(int count,int omitted,Func<int,JsonObject> load,Func<JsonObject,string> describe,bool finished)
+    internal LiveGoalReplay(JsonArray goals,int omitted,Func<int,JsonObject> load,Func<JsonObject,string> describe,bool finished)
     {
-        if(count<1||count>20||omitted<0)throw new ArgumentOutOfRangeException(nameof(count));
-        this.count=count;this.omitted=omitted;this.load=load;this.describe=describe;this.finished=finished;index=count-1;
+        if(goals.Count<1||goals.Count>20||omitted<0)throw new ArgumentOutOfRangeException(nameof(goals));
+        foreach(var goal in goals)if(goal is not JsonObject)throw new FormatException("Некорректные сведения о голе.");
+        this.goals=goals;count=goals.Count;this.omitted=omitted;this.load=load;this.describe=describe;this.finished=finished;index=count-1;
         Name="LiveGoalReplay";
     }
     public override void _Ready()
@@ -38,15 +43,29 @@ internal partial class LiveGoalReplay : Control
         previous=Button("← Ранее");previous.Name="LiveGoalReplayPrevious";nav.AddChild(previous);previous.Pressed+=()=>Select(index-1);
         position=Label("",12,Ice);position.Name="LiveGoalReplayPosition";position.SizeFlagsHorizontal=SizeFlags.ExpandFill;position.HorizontalAlignment=HorizontalAlignment.Center;position.AutowrapMode=TextServer.AutowrapMode.Off;position.ClipText=true;nav.AddChild(position);
         next=Button("Позже →");next.Name="LiveGoalReplayNext";nav.AddChild(next);next.Pressed+=()=>Select(index+1);
+        listToggle=Button("Список голов ↓");listToggle.Name="LiveGoalReplayListToggle";listToggle.Visible=count>1;body.AddChild(listToggle);
+        goalList=new VBoxContainer{Name="LiveGoalReplayList",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};goalList.AddThemeConstantOverride("separation",4);body.AddChild(goalList);
+        for(int i=0;i<count;i++){
+            int selected=i;var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);goalList.AddChild(row);
+            var choose=Button($"Гол {i+1}");choose.Name=$"LiveGoalReplayChoose_{i}";row.AddChild(choose);goalButtons.Add(choose);
+            var label=Label(describe(goals[i]!.AsObject()),12,Text);label.Name=$"LiveGoalReplaySummary_{i}";row.AddChild(label);
+            choose.Pressed+=()=>{ShowList(false);Select(selected);listToggle.GrabFocus();};
+        }
+        listToggle.Pressed+=()=>ShowList(!goalList.Visible);
         if(omitted>0)body.AddChild(Label($"Показаны последние {count} голов; ещё {omitted} за пределами списка.",11,Muted));
-        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. B/Start — закрыть.",12,Muted));
+        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. G/Y открывает список; в фокусе списка крестовина перемещает фокус, A выбирает. B/Start — закрыть.",12,Muted));
         content=new VBoxContainer{Name="LiveGoalReplayContent",SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(content);
         Select(index);back.GrabFocus();
     }
+    private void ShowList(bool visible)
+    {
+        goalList.Visible=visible;listToggle.Text=visible?"Скрыть список ↑":"Список голов ↓";
+    }
     private void Select(int selected)
     {
-        if(selected<0||selected>=count)return;
-        index=selected;previous.Disabled=index==0;next.Disabled=index==count-1;position.Text=$"Гол {index+1} / {count}";
+        if(selected<0||selected>=count||(loaded&&selected==index&&playback!=null))return;
+        index=selected;loaded=true;previous.Disabled=index==0;next.Disabled=index==count-1;position.Text=$"Гол {index+1} / {count}";
+        for(int i=0;i<goalButtons.Count;i++)goalButtons[i].Text=$"Гол {i+1}"+(i==index?" ✓":"");
         foreach(Node child in content.GetChildren()){content.RemoveChild(child);child.QueueFree();}playback=null;
         try {
             var result=load(index);
@@ -64,8 +83,15 @@ internal partial class LiveGoalReplay : Control
             var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="LiveGoalReplayUnavailable";content.AddChild(error);
         }
     }
+    private void ToggleListWithFocus()
+    {
+        if(count<2)return;
+        ShowList(!goalList.Visible);
+        Control target=goalList.Visible?goalButtons[index]:listToggle;target.GrabFocus();scroll.EnsureControlVisible(target);
+    }
     internal bool PlaybackKey(Key key)
     {
+        if(key==Key.G){ToggleListWithFocus();return true;}
         if(key is Key.I or Key.O){Select(index+(key==Key.I?-1:1));return true;}
         if(key==Key.Space){playback?.TogglePlayback();return true;}
         if(key is Key.Left or Key.Right){playback?.SeekBy(key==Key.Left?-2:2);return true;}
@@ -73,6 +99,18 @@ internal partial class LiveGoalReplay : Control
     }
     internal bool PlaybackButton(JoyButton button)
     {
+        var focus=GetViewport().GuiGetFocusOwner();int listFocus=focus is Button focused?goalButtons.IndexOf(focused):-1;
+        if(button==JoyButton.Y){ToggleListWithFocus();return true;}
+        if(button==JoyButton.A&&focus==listToggle&&listToggle.IsVisibleInTree()){
+            listToggle.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(goalList.Visible){goalButtons[index].GrabFocus();scroll.EnsureControlVisible(goalButtons[index]);}
+            return true;
+        }
+        if(button==JoyButton.A&&goalList.Visible&&listFocus>=0){goalButtons[listFocus].EmitSignal(Godot.Button.SignalName.Pressed);return true;}
+        if(goalList.Visible&&(button is JoyButton.DpadUp or JoyButton.DpadDown)&&(listFocus>=0||focus==listToggle)){
+            int target=focus==listToggle?0:listFocus+(button==JoyButton.DpadUp?-1:1);
+            Control nextFocus=target<0?listToggle:goalButtons[Math.Min(target,count-1)];nextFocus.GrabFocus();scroll.EnsureControlVisible(nextFocus);return true;
+        }
         if(button is JoyButton.DpadUp or JoyButton.DpadDown){Select(index+(button==JoyButton.DpadUp?-1:1));return true;}
         if(button==JoyButton.A){playback?.TogglePlayback();return true;}
         if(button is JoyButton.DpadLeft or JoyButton.DpadRight){playback?.SeekBy(button==JoyButton.DpadLeft?-2:2);return true;}
@@ -95,7 +133,8 @@ internal partial class LiveGoalReplay : Control
     {
         var good=load(index);int calls=0;
         JsonObject Fixture(int i){calls++;if(i==0)throw new Exception("test unavailable");var result=good.DeepClone().AsObject();if(i==1){result["goal"]!["available"]=false;result["goal"]!["clip"]=null;}return result;}
-        var mock=new LiveGoalReplay(3,2,Fixture,describe,finished);var parent=GetParent();parent.AddChild(mock);
+        var mockGoals=new JsonArray();for(int i=0;i<3;i++)mockGoals.Add(new JsonObject{["period"]=i+1,["scorer"]=good["goal"]?["scorer"]?.DeepClone(),["side"]=good["goal"]?["side"]?.DeepClone(),["clockRemaining"]=good["goal"]?["clockRemaining"]?.DeepClone()});
+        var mock=new LiveGoalReplay(mockGoals,2,Fixture,describe,finished);var parent=GetParent();parent.AddChild(mock);
         try {
             if(calls!=1||mock.index!=2||!mock.next.Disabled||mock.previous.Disabled||mock.playback==null)throw new Exception("Goal navigator eagerly loaded or opened wrong goal");
             mock.PlaybackKey(Key.I);
@@ -105,12 +144,32 @@ internal partial class LiveGoalReplay : Control
             if(calls!=3||mock.index!=0||!mock.previous.Disabled||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null)throw new Exception("Goal navigator failed at lower bound or error");
             mock.next.EmitSignal(Godot.Button.SignalName.Pressed);mock.PlaybackKey(Key.O);mock.PlaybackKey(Key.O);
             if(calls!=5||mock.index!=2||!mock.next.Disabled||mock.playback==null)throw new Exception("Goal navigator failed to return to latest");
+            mock.listToggle.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!mock.goalList.Visible||calls!=5||mock.goalButtons.Count!=3||!mock.goalButtons[2].Text.Contains("✓")||mock.FindChild("LiveGoalReplaySummary_0",true,false) is not Label first||first.Text!=describe(mockGoals[0]!.AsObject()))throw new Exception("Goal list missing metadata or loaded clips eagerly");
+            mock.goalButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);
+            if(mock.goalList.Visible||mock.index!=0||calls!=6||mock.playback!=null||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null)throw new Exception("Direct selection did not preserve an error");
+            mock.listToggle.EmitSignal(Godot.Button.SignalName.Pressed);mock.goalButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);
+            if(mock.goalList.Visible||calls!=7)throw new Exception("Failed selection could not be retried");
+            mock.listToggle.EmitSignal(Godot.Button.SignalName.Pressed);mock.goalButtons[2].EmitSignal(Godot.Button.SignalName.Pressed);
+            if(mock.goalList.Visible||mock.index!=2||calls!=8||mock.playback==null)throw new Exception("Direct selection could not recover from an error");
+            mock.listToggle.EmitSignal(Godot.Button.SignalName.Pressed);mock.goalButtons[2].EmitSignal(Godot.Button.SignalName.Pressed);
+            if(mock.goalList.Visible||calls!=8)throw new Exception("Selecting the active playback reloaded it");
+            mock.back.GrabFocus();mock.PlaybackButton(JoyButton.Y);
+            if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[2]||calls!=8)throw new Exception("Gamepad could not open the goal list");
+            mock.PlaybackButton(JoyButton.DpadUp);
+            if(mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1]||mock.index!=2||calls!=8)throw new Exception("Gamepad list focus changed playback");
+            mock.PlaybackButton(JoyButton.A);
+            if(mock.goalList.Visible||mock.index!=1||calls!=9||mock.playback!=null||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle)throw new Exception("Gamepad goal list selection failed");
+            mock.PlaybackKey(Key.G);if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1])throw new Exception("Keyboard could not open goal list");
+            mock.PlaybackKey(Key.G);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle||calls!=9)throw new Exception("Keyboard could not close goal list");
+            mock.PlaybackButton(JoyButton.A);if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1])throw new Exception("Focused list button did not open");
+            mock.PlaybackButton(JoyButton.Y);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle||calls!=9)throw new Exception("Gamepad could not close goal list");
         } finally {parent.RemoveChild(mock);mock.QueueFree();}
     }
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();
-        foreach(Control c in new Control[]{scroll,back,previous,next}){var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Live goal replay control {c.Name} exceeds viewport");}
+        foreach(Control c in new Control[]{scroll,back,previous,next,listToggle}){if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Live goal replay control {c.Name} exceeds viewport");}
         if(FindChild("ReplayRink",true,false) is not Control rink)return false;
         scroll.EnsureControlVisible(rink);return rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
     }

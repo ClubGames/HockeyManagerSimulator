@@ -8587,6 +8587,10 @@ var HockeyInteractiveShootout = (() => {
     };
   }
   var GOAL_REPLAY_LIMIT = 20;
+  function goalReplayList(goals) {
+    const { omitted } = goalReplayWindow(goals.length);
+    return { omitted, goals: goals.slice(omitted).map(({ period, scorer, side, clockRemaining }) => ({ period, scorer, side, clockRemaining })) };
+  }
   function goalReplayWindow(total) {
     if (!Number.isInteger(total) || total < 0) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0447\u0438\u0441\u043B\u043E \u0433\u043E\u043B\u043E\u0432");
     const omitted = Math.max(0, total - GOAL_REPLAY_LIMIT);
@@ -8790,6 +8794,12 @@ var HockeyInteractiveShootout = (() => {
       // The standalone period keeps its rink after the horn, unlike a full match.
       lastGoalReplay: () => JSON.stringify({ goal: currentGoalReplay(rink, 1) }),
       liveGoalCount: () => JSON.stringify(goalReplayWindow(rink.goalsFor.length)),
+      liveGoalList: () => JSON.stringify(goalReplayList(rink.goalsFor.map((goal) => ({
+        period: 1,
+        scorer: goal.id,
+        side: goal.side,
+        clockRemaining: Math.max(0, rink.len - goal.clock)
+      })))),
       liveGoalReplay: (index) => JSON.stringify({ goal: rinkGoalReplay(rink, 1, rink.goalsFor[goalReplayIndex(index, rink.goalsFor.length)]) }),
       command: (name) => {
         if (rink.ended) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
@@ -8949,6 +8959,10 @@ var HockeyInteractiveShootout = (() => {
       liveGoalCount: () => {
         if (phase !== "playing" || kind === "so") throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
         return JSON.stringify(goalReplayWindow(replays.length));
+      },
+      liveGoalList: () => {
+        if (phase !== "playing" || kind === "so") throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        return JSON.stringify(goalReplayList(replays));
       },
       liveGoalReplay: (index) => {
         if (phase !== "playing" || kind === "so") throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");

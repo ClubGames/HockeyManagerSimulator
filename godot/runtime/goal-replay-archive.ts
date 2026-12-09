@@ -12,6 +12,14 @@ export function archivedGoalReplay(goal: RecordedGoal) {
     clockRemaining:goal.clockRemaining, clip:goal.clip, shortStart:goal.shortStart, shortEnd:goal.shortEnd };
 }
 export const GOAL_REPLAY_LIMIT = 20;
+export type GoalSummary = Pick<RecordedGoal, 'period' | 'scorer' | 'side' | 'clockRemaining'>;
+
+/** Only already-scored metadata, never clips or private rink state, in the same bounded order. */
+export function goalReplayList(goals: readonly GoalSummary[]) {
+  const { omitted } = goalReplayWindow(goals.length);
+  return { omitted, goals:goals.slice(omitted).map(({period,scorer,side,clockRemaining}) =>
+    ({period,scorer,side,clockRemaining})) };
+}
 
 /** Bounded chronological view; indexes in the UI refer to this window, not the full match. */
 export function goalReplayWindow(total: number) {

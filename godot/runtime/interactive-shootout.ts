@@ -9,7 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
-import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
+import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayList, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -131,6 +131,8 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
     // The standalone period keeps its rink after the horn, unlike a full match.
     lastGoalReplay: () => JSON.stringify({ goal:currentGoalReplay(rink, 1) }),
     liveGoalCount: () => JSON.stringify(goalReplayWindow(rink.goalsFor.length)),
+    liveGoalList: () => JSON.stringify(goalReplayList(rink.goalsFor.map(goal => ({ period:1, scorer:goal.id,
+      side:goal.side, clockRemaining:Math.max(0, rink.len - goal.clock) })))),
     liveGoalReplay: (index: number) => JSON.stringify({ goal:rinkGoalReplay(rink, 1, rink.goalsFor[goalReplayIndex(index, rink.goalsFor.length)]) }),
     command: (name: string) => {
       if (rink.ended) throw new Error('Команда скамейки сейчас недоступна');
@@ -253,6 +255,10 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
     liveGoalCount: () => {
       if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');
       return JSON.stringify(goalReplayWindow(replays.length));
+    },
+    liveGoalList: () => {
+      if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');
+      return JSON.stringify(goalReplayList(replays));
     },
     liveGoalReplay: (index: number) => {
       if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');

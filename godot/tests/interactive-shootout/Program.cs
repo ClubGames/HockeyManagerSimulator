@@ -97,6 +97,7 @@ foreach (var item in root["cases"]!.AsArray())
     if(item["mode"]?.GetValue<string>() is "period" or "match"){
         Compare(game.LastGoalReplay(),JsonNode.Parse("{\"goal\":null}"),"premature live goal",0);
         Compare(game.LiveGoalCount(),JsonNode.Parse("{\"count\":0,\"omitted\":0}"),"premature live history",0);
+        Compare(game.LiveGoalList(),JsonNode.Parse("{\"omitted\":0,\"goals\":[]}"),"premature live goal list",0);
         try{game.LiveGoalReplay(0);throw new Exception("Empty history accepted");}catch(Jint.Runtime.JavaScriptException){}
     }
     if(item["mode"]?.GetValue<string>()=="match")
@@ -126,13 +127,14 @@ foreach (var item in root["cases"]!.AsArray())
                 try { game.Command(forbidden); throw new Exception("Bench command accepted at intermission"); } catch(Jint.Runtime.JavaScriptException) { }
             try{game.LastGoalReplay();throw new Exception("Live replay accepted at break");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalCount();throw new Exception("Live history accepted at break");}catch(Jint.Runtime.JavaScriptException){}
+            try{game.LiveGoalList();throw new Exception("Live goal list accepted at break");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalReplay(0);throw new Exception("Live history clip accepted at break");}catch(Jint.Runtime.JavaScriptException){}
             Compare(game.Snapshot(),atBreak,"bench changed break state",0);
         }
         bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true, shootersAction=pads[i]?["shooters"]?.GetValue<bool>()==true, setShootersAction=pads[i]?["setShooters"] is JsonArray;
         bool replayListAction=pads[i]?["goalReplays"]?.GetValue<bool>()==true, replayAction=pads[i]?["goalReplay"] is JsonValue, liveGoalAction=pads[i]?["lastGoalReplay"]?.GetValue<bool>()==true;
-        bool historyCountAction=pads[i]?["liveGoalCount"]?.GetValue<bool>()==true, historyClipAction=pads[i]?["liveGoalReplay"] is JsonValue;
-        var beforeReport=reportAction||shootersAction||setShootersAction||replayListAction||replayAction||liveGoalAction||historyCountAction||historyClipAction?game.Snapshot():null;
+        bool historyListAction=pads[i]?["liveGoalList"]?.GetValue<bool>()==true, historyCountAction=pads[i]?["liveGoalCount"]?.GetValue<bool>()==true, historyClipAction=pads[i]?["liveGoalReplay"] is JsonValue;
+        var beforeReport=reportAction||shootersAction||setShootersAction||replayListAction||replayAction||liveGoalAction||historyListAction||historyCountAction||historyClipAction?game.Snapshot():null;
         if(shootersAction){
             var beforeSelection=game.Shooters();
             foreach(string invalid in new[]{"null","{}","[1]","[\"missing\"]","{"}){
@@ -140,14 +142,15 @@ foreach (var item in root["cases"]!.AsArray())
             }
             Compare(game.Shooters(),beforeSelection,"invalid selection changed order",0);
         }
-        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : replayListAction ? game.GoalReplays() : replayAction ? game.GoalReplay(pads[i]!["goalReplay"]!.GetValue<int>()) : liveGoalAction ? game.LastGoalReplay() : historyCountAction ? game.LiveGoalCount() : historyClipAction ? game.LiveGoalReplay(pads[i]!["liveGoalReplay"]!.GetValue<int>()) : shootersAction ? game.Shooters() : setShootersAction ? game.SetShooters(pads[i]!["setShooters"]!.ToJsonString()) : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
-        if(reportAction||shootersAction||setShootersAction||replayListAction||replayAction||liveGoalAction||historyCountAction||historyClipAction)Compare(game.Snapshot(),beforeReport,"read or selection changed rink",0);
+        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : replayListAction ? game.GoalReplays() : replayAction ? game.GoalReplay(pads[i]!["goalReplay"]!.GetValue<int>()) : liveGoalAction ? game.LastGoalReplay() : historyListAction ? game.LiveGoalList() : historyCountAction ? game.LiveGoalCount() : historyClipAction ? game.LiveGoalReplay(pads[i]!["liveGoalReplay"]!.GetValue<int>()) : shootersAction ? game.Shooters() : setShootersAction ? game.SetShooters(pads[i]!["setShooters"]!.ToJsonString()) : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
+        if(reportAction||shootersAction||setShootersAction||replayListAction||replayAction||liveGoalAction||historyListAction||historyCountAction||historyClipAction)Compare(game.Snapshot(),beforeReport,"read or selection changed rink",0);
         if(liveGoalAction)Compare(game.LastGoalReplay(),actual,"live goal replay not stable",0);
         if(historyCountAction){
             try{game.LiveGoalReplay(-1);throw new Exception("Negative live goal accepted");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalReplay(actual["count"]!.GetValue<int>());throw new Exception("Out-of-range live goal accepted");}catch(Jint.Runtime.JavaScriptException){}
             Compare(game.LiveGoalCount(),actual,"live history count not stable",0);
         }
+        if(historyListAction)Compare(game.LiveGoalList(),actual,"live goal list not stable",0);
         if(historyClipAction)Compare(game.LiveGoalReplay(pads[i]!["liveGoalReplay"]!.GetValue<int>()),actual,"live history clip not stable",0);
         if(replayListAction){
             try{game.GoalReplay(-1);throw new Exception("Negative replay index accepted");}catch(Jint.Runtime.JavaScriptException){}
@@ -163,6 +166,7 @@ foreach (var item in root["cases"]!.AsArray())
                 try { game.Command(forbidden); throw new Exception("Bench command accepted during shootout"); } catch(Jint.Runtime.JavaScriptException) { }
             try{game.LastGoalReplay();throw new Exception("Live goal replay accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalCount();throw new Exception("Live history accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
+            try{game.LiveGoalList();throw new Exception("Live goal list accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalReplay(0);throw new Exception("Live history clip accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
             Compare(game.Snapshot(),beforeSo,"bench changed shootout state",0);checkedShootoutBench=true;
         }
@@ -189,9 +193,10 @@ foreach (var item in root["cases"]!.AsArray())
         if(item["mode"]?.GetValue<string>()=="match"){
             try{game.LastGoalReplay();throw new Exception("Live replay accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalCount();throw new Exception("Live history accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
+            try{game.LiveGoalList();throw new Exception("Live goal list accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalReplay(0);throw new Exception("Live history clip accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
         }
-        if(item["mode"]?.GetValue<string>()=="period"){var finalReplay=game.LastGoalReplay();Compare(game.LastGoalReplay(),finalReplay,"finished period replay not stable",0);var count=game.LiveGoalCount();Compare(game.LiveGoalCount(),count,"finished history not stable",0);}
+        if(item["mode"]?.GetValue<string>()=="period"){var finalReplay=game.LastGoalReplay();Compare(game.LastGoalReplay(),finalReplay,"finished period replay not stable",0);var count=game.LiveGoalCount();Compare(game.LiveGoalCount(),count,"finished history not stable",0);var list=game.LiveGoalList();Compare(game.LiveGoalList(),list,"finished goal list not stable",0);}
         Compare(game.Snapshot(),before,"bench changed finished state",0);
     }
     try { game.Tick("{\"mx\":2,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false}"); throw new Exception("Invalid pad accepted"); }

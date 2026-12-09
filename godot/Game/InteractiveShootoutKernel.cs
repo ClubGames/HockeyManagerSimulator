@@ -27,6 +27,8 @@ public sealed class InteractiveShootoutKernel
     public JsonObject LastGoalReplay() => Read("__rinkSession.lastGoalReplay()");
     /// <summary>A bounded count and one lazy clip for already-played goals in a live rink.</summary>
     public JsonObject LiveGoalCount() => Read("__rinkSession.liveGoalCount()");
+    /// <summary>At most twenty already-played goal descriptions, without transferring clips.</summary>
+    public JsonObject LiveGoalList() => Read("__rinkSession.liveGoalList()");
     public JsonObject LiveGoalReplay(int index)
     {
         _engine.SetValue("__liveGoalReplayIndex", index);
