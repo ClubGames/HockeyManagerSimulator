@@ -25,7 +25,8 @@ var HockeyInteractiveShootout = (() => {
   __export(interactive_shootout_exports, {
     create: () => create,
     createMatch: () => createMatch,
-    createPeriod: () => createPeriod
+    createPeriod: () => createPeriod,
+    playedCarryReport: () => playedCarryReport
   });
 
   // src/game/ratings.ts
@@ -8723,6 +8724,9 @@ var HockeyInteractiveShootout = (() => {
       }
     };
   }
+  function playedCarryReport(box, sec) {
+    return box.map((team) => team.map(([id, end, coin]) => ({ id, left: Math.max(0, end - sec), fullStrength: !!coin, ejected: end > EJECT_END / 10 })));
+  }
   function createMatch(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
     if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
@@ -8807,7 +8811,7 @@ var HockeyInteractiveShootout = (() => {
           periodScores: sim.periodScores,
           stats: sim.stats,
           events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty"),
-          carry: phase === "break" ? sim.playedBox().map((team) => team.map(([id, end, coin]) => ({ id, left: Math.max(0, end - sim.sec), fullStrength: !!coin, ejected: end > EJECT_END / 10 }))) : [[], []],
+          carry: phase === "break" ? playedCarryReport(sim.playedBox(), sim.sec) : [[], []],
           attempts: kind === "so" ? rink.soAttempts : [],
           shootout: kind === "so" ? rink.shootout?.so ?? null : null
         });

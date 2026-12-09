@@ -82,6 +82,10 @@ if(history.Attempt?["shooter"]?.GetValue<string>()!=previous)throw new Exception
 if (args.Length != 1) throw new ArgumentException("Fixture required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js"), roster = root["roster"]!.ToJsonString();
+// Minor, coincidental, misconduct and ejection display preserve original absolute box times.
+var carryEngine=new Jint.Engine();carryEngine.Execute(source);
+var carry=JsonNode.Parse(carryEngine.Evaluate("JSON.stringify(HockeyInteractiveShootout.playedCarryReport([[['minor',1250],['coincidental',1300,true]],[['misconduct',1600,true],['ejected',10000000,true]]],1200))").AsString());
+Compare(carry,JsonNode.Parse("[[{\"id\":\"minor\",\"left\":50,\"fullStrength\":false,\"ejected\":false},{\"id\":\"coincidental\",\"left\":100,\"fullStrength\":true,\"ejected\":false}],[{\"id\":\"misconduct\",\"left\":400,\"fullStrength\":true,\"ejected\":false},{\"id\":\"ejected\",\"left\":9998800,\"fullStrength\":true,\"ejected\":true}]]"),"penalty carry report",0);
 int steps = 0, checkedFrames = 0, liveRecordings = 0;
 var watch = Stopwatch.StartNew();
 foreach (var item in root["cases"]!.AsArray())
@@ -90,10 +94,10 @@ foreach (var item in root["cases"]!.AsArray())
     var pads = item["pads"]!.AsArray(); var samples = item["samples"]!.AsArray(); var liveReplay=new InteractiveReplayBuffer(); int n = 0;
     if(item["mode"]?.GetValue<string>()=="match")
     {
-        var before=game.Snapshot();
+        var initialMatch=game.Snapshot();
         try { game.Report(); throw new Exception("Live match report accepted"); } catch(Jint.Runtime.JavaScriptException) { }
         try { game.Next(); throw new Exception("Premature match transition accepted"); } catch(Jint.Runtime.JavaScriptException) { }
-        Compare(game.Snapshot(),before,"initial match state",0);
+        Compare(game.Snapshot(),initialMatch,"initial match state",0);
     }
     for (int i = 0; i < pads.Count; i++)
     {

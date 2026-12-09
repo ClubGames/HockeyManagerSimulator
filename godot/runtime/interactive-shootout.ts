@@ -112,6 +112,12 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
 }
 
 
+/** Convert the original playedBox absolute end times without changing the simulator. */
+export function playedCarryReport(box: ReturnType<GameSim['playedBox']>, sec: number) {
+  return box.map(team => team.map(([id,end,coin]) =>
+    ({ id, left:Math.max(0,end-sec), fullStrength:!!coin, ejected:end>EJECT_END/10 })));
+}
+
 /** Unsaved friendly match. PlayRink controls the ice; GameSim keeps the original books. */
 export function createMatch(rosterText: string, requestText: string, seed: number) {
   const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
@@ -169,8 +175,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       if (phase === 'playing') throw new Error('Протокол доступен в перерыве или после матча');
       return JSON.stringify({ phase, period:sim.period, score:sim.score, periodScores:sim.periodScores,
         stats:sim.stats, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
-        carry:phase === 'break' ? sim.playedBox().map(team => team.map(([id,end,coin]) =>
-          ({ id, left:Math.max(0,end-sim.sec), fullStrength:!!coin, ejected:end>EJECT_END/10 }))) : [[],[]],
+        carry:phase === 'break' ? playedCarryReport(sim.playedBox(),sim.sec) : [[],[]],
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
     },
     next: () => { if (phase !== 'break') throw new Error('Следующий отрезок пока недоступен'); start(); return state([]); },

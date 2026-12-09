@@ -65,7 +65,7 @@ internal partial class PlayedMatchReport : Control
             {
                 string name=Player(Str(entry?["id"]));bool ejected=entry?["ejected"]?.GetValue<bool>()==true,full=entry?["fullStrength"]?.GetValue<bool>()==true;
                 double left=entry?["left"]?.GetValue<double>()??0;
-                lines.Add($"{(side==0?home:away)} · {name} · {(ejected?"до конца матча":Clock(left)+" игрового времени")}{(full&&!ejected?" · без уменьшения состава":"")}");
+                lines.Add($"{(side==0?home:away)} · {name} · {(ejected?"до конца матча":"до окончания: "+Clock(left)+" игрового времени")}{(full&&!ejected?" · без уменьшения состава":"")}");
             }
             Section(body,"Перенос удалений",lines.Count==0?"Незаконченных удалений нет.":string.Join("\n",lines),"PlayedReportCarry");
         }

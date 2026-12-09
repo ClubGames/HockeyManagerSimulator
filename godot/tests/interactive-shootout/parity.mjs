@@ -15,6 +15,10 @@ try {
  roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
  const rosterText=JSON.stringify(roster), ctx=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/interactive-shootout.js','utf8'),ctx);
  const mine=roster.teams[0].id,theirs=roster.teams[1].id;
+ const sampleBox=[[['minor',1250],['coincidental',1300,true]],[['misconduct',1600,true],['ejected',10000000,true]]];
+ const sampleCopy=JSON.stringify(sampleBox),sampleCarry=JSON.parse(JSON.stringify(ctx.HockeyInteractiveShootout.playedCarryReport(sampleBox,1200)));
+ assert.deepEqual(sampleCarry,[[{id:'minor',left:50,fullStrength:false,ejected:false},{id:'coincidental',left:100,fullStrength:true,ejected:false}],[{id:'misconduct',left:400,fullStrength:true,ejected:false},{id:'ejected',left:9998800,fullStrength:true,ejected:true}]]);
+ assert.equal(JSON.stringify(sampleBox),sampleCopy,'carry report mutated the books');
  const pack=await packTeam(roster,mine,null), candidateTeam=matchTeam(pack,0);
  const probe=new GameSim({id:candidateTeam.team.id,lineup:candidateTeam.lineup},{id:candidateTeam.team.id,lineup:candidateTeam.lineup},candidateTeam.players,false,null);
  const shooters=probe.shootoutCandidates(0).slice(0,3).map(id=>id.slice(2)).reverse();assert.equal(shooters.length,3);
