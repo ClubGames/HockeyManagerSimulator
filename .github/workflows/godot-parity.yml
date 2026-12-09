@@ -41,6 +41,12 @@ jobs:
       - run: node godot/tests/inbox/parity.mjs
       - run: node godot/runtime/build-replay-kernel.mjs
       - run: node godot/tests/replays/parity.mjs
+      - name: Check original replay paths and reception presentation
+        run: |
+          ./node_modules/.bin/esbuild scripts/rink-test.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/rink-test.mjs"
+          node "$RUNNER_TEMP/rink-test.mjs"
+          ./node_modules/.bin/esbuild scripts/stick-reception-test.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/stick-reception-test.mjs"
+          node "$RUNNER_TEMP/stick-reception-test.mjs"
       - run: dotnet run --project godot/tests/shootout-replay/ShootoutReplay.csproj
       - run: node godot/runtime/build-live-career-kernel.mjs
       - run: node godot/runtime/build-live-career-v3.mjs
