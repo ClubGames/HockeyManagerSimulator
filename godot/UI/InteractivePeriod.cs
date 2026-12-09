@@ -233,9 +233,18 @@ internal partial class InteractivePeriod : Control
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }
-    internal bool MatchBreakForCapture()
+    internal bool MatchPenaltyForCapture()
     {
         if(!match)return false;
+        for(int i=0;i<40000&&!Break&&!Ended&&!failed;i++){
+            _Process(1.0/60+.00000001);
+            if(detail.Text.StartsWith("Удаления · ",StringComparison.Ordinal)){TogglePause();return paused;}
+        }
+        return false;
+    }
+    internal bool MatchBreakForCapture()
+    {
+        if(!match)return false;if(paused)TogglePause();
         for(int i=0;i<40000&&!Break&&!Ended&&!failed;i++)_Process(1.0/60+.00000001);
         if(!Break||failed)return false;OpenReport();return report!=null;
     }
