@@ -23,7 +23,7 @@ internal partial class InteractivePeriod : Control
     private ShootoutTouch touch = null!;
     private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!;
     private AcceptDialog benchDialog = null!;
-    private Label benchStatus = null!, benchMessage = null!;
+    private Label benchStatus = null!, benchClock = null!, benchMessage = null!;
     private Button benchTimeout = null!;
     private HBoxContainer reportActions = null!;
     private PlayedMatchReport? report;
@@ -86,8 +86,9 @@ internal partial class InteractivePeriod : Control
         benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
-        benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.WordSmart;benchBody.AddChild(benchStatus);
-        benchMessage=Label("Игра на паузе. После закрытия продолжите матч.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.WordSmart;benchBody.AddChild(benchMessage);
+        benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
+        benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
+        benchMessage=Label("Пауза. Закройте и продолжите.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
         foreach(var (caption,command) in new[]{("Сменить всех","change"),("Сменить нападающих","changeF"),("Сменить защитников","changeD"),("Тайм-аут","timeout")})
         {
             var button=Button(caption);button.Name="Bench_"+command;benchBody.AddChild(button);button.Pressed+=()=>BenchCommand(command);
@@ -136,7 +137,7 @@ internal partial class InteractivePeriod : Control
     {
         if(failed||Ended||Break||report!=null||state["bench"] is not JsonObject)return;
         if(!paused)TogglePause();
-        benchMessage.Text="Игра на паузе. После закрытия продолжите игру.";UpdateBench();
+        benchMessage.Text="Пауза. Закройте и продолжите.";UpdateBench();
         benchDialog.PopupCentered(new Vector2I((int)Math.Min(480,Math.Max(260,Size.X-32)),(int)Math.Min(360,Math.Max(220,Size.Y-32))));
         if(benchDialog.FindChild("Bench_change",true,false) is Button first)first.GrabFocus();
     }
@@ -146,7 +147,8 @@ internal partial class InteractivePeriod : Control
         bool left=data?["timeouts"]?[side]?.GetValue<bool>()==true;
         var timeout=data?["timeout"];
         string ongoing=timeout==null?"":$" · идёт {(timeout["side"]?.GetValue<int>()==side?"ваш":"соперника")} {Math.Ceiling(timeout["left"]?.GetValue<double>()??0):0} с";
-        benchStatus.Text=$"На льду: {Str(data?["line"],"—")} · тайм-аут: {(left?"есть":"нет")}{ongoing}";
+        benchStatus.Text=$"На льду: {Str(data?["line"],"—")}";
+        benchClock.Text=$"Тайм-аут: {(left?"есть":"нет")}{ongoing}";
         benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить тайм-аут";
     }
     private void BenchCommand(string command)
@@ -155,7 +157,7 @@ internal partial class InteractivePeriod : Control
         try {
             var result=game.Command(command);state=game.Snapshot();
             string r=Str(result["result"]);
-            benchMessage.Text=command!="timeout"?"Смена запрошена. Движок выполнит её при возможности.":r=="now"?"Тайм-аут назначен на остановке.":r=="next"?"Тайм-аут назначен на ближайшем свистке.":r=="skip"?"Оставшееся время тайм-аута пропущено после продолжения игры.":"Тайм-аут недоступен или уже назначен.";
+            benchMessage.Text=command!="timeout"?"Смена запрошена: при возможности.":r=="now"?"Тайм-аут назначен.":r=="next"?"Тайм-аут назначен: при свистке.":r=="skip"?"Тайм-аут завершится после паузы.":"Тайм-аут недоступен или назначен.";
             UpdateBench();UpdateState();
         } catch(Exception e) { benchMessage.Text="Команда не выполнена: "+e.Message; }
     }
@@ -255,6 +257,11 @@ internal partial class InteractivePeriod : Control
         {
             if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Missing bench button "+command);
             if(!button.IsVisibleInTree()||button.Size.X<=0||button.Size.Y<=0)throw new Exception($"Bench button {command}: visible={button.IsVisibleInTree()}, size={button.Size}, parent={button.GetParent()?.Name}, dialog={benchDialog.Size}");
+        }
+        foreach(var label in new[]{benchStatus,benchClock,benchMessage})
+        {
+            var font=label.GetThemeFont("font");int fontSize=label.GetThemeFontSize("font_size");
+            if(font!=null&&font.GetStringSize(label.Text,fontSize:fontSize).X>label.Size.X+1)throw new Exception($"Bench label {label.Name} is clipped: {label.Text}/{label.Size}");
         }
         var viewport=GetViewport().GetVisibleRect().Size;
         if(benchDialog.Size.X>viewport.X||benchDialog.Size.Y>viewport.Y)throw new Exception($"Bench dialog size {benchDialog.Size} exceeds viewport {viewport}");

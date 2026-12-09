@@ -278,6 +278,35 @@ try {
   }
   cases.push({mode:'period',request,seed,pads,samples});
  }
+ // Repeated bench commands mixed with live play, penalties and timeouts remain deterministic.
+ let mixedSteps=0,mixedCommands=0;
+ for(const side of [0,1])for(const same of [false,true]) {
+  const opponent=same?mine:theirs,request={mine,theirs:opponent,side,difficulty:'pro',periodMinutes:1,penaltyClock:same?'real':'period',autoSwitch:!same},seed=760+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:request.penaltyClock,autoSwitch:request.autoSwitch,difficulty:'pro',seed});
+  const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
+  const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
+  let age=0;
+  for(let i=0;i<30000&&!rink.ended;i++) {
+   if(i%300===80){
+    const command=['changeF','changeD','change'][Math.floor(i/300)%3];rink.requestChange(side,command==='changeF'?'F':command==='changeD'?'D':'all');
+    const expected={result:'queued'},before=rink.tau;assert.deepEqual(JSON.parse(session.command(command)),expected);assert.equal(JSON.parse(session.snapshot()).tau,before);
+    pads.push({command});samples.push({step:pads.length-1,expected});mixedCommands++;
+   }
+   if(i%450===200){
+    let result;if(rink.timeoutNow()){rink.endTimeout();result='skip';}else result=rink.callTimeout(side);
+    const expected={result};assert.deepEqual(JSON.parse(session.command('timeout')),expected);pads.push({command:'timeout'});samples.push({step:pads.length-1,expected});mixedCommands++;
+   }
+   const hud=rink.hud();age=hud.context==='carry'?age+1:0;
+   const pad={mx:side===0?1:-1,my:Math.sin(i/160)*.5,sprint:i%200<75,shoot:age>=12&&age<28,pass:age>=60&&age<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain(),expected=get(events);
+   assert.deepEqual(JSON.parse(session.tick(JSON.stringify(pad))),expected,`mixed bench parity ${side}/${same}/${i}`);
+   pads.push(pad);if(i%120===0||rink.ended)samples.push({step:pads.length-1,expected});mixedSteps++;
+  }
+  assert(rink.ended,'mixed bench fixture did not finish');const final=session.snapshot();assert.throws(()=>session.command('change'));assert.equal(session.snapshot(),final);
+  cases.push({mode:'period',request,seed,pads,samples});
+ }
+ assert(mixedCommands>40);console.log(`Mixed bench parity: ${mixedSteps} ticks, ${mixedCommands} commands, identical clubs and both auto-switch settings.`);
  // The original bench methods are invoked without advancing or dropping the timeout event.
  let benchSteps=0,benchTimeouts=0;
  for(const side of [0,1]) {
