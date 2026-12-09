@@ -196,7 +196,7 @@ foreach (var item in root["cases"]!.AsArray())
             try{game.LiveGoalList();throw new Exception("Live goal list accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalReplay(0);throw new Exception("Live history clip accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
         }
-        if(item["mode"]?.GetValue<string>()=="period"){var finalReplay=game.LastGoalReplay();Compare(game.LastGoalReplay(),finalReplay,"finished period replay not stable",0);var count=game.LiveGoalCount();Compare(game.LiveGoalCount(),count,"finished history not stable",0);var list=game.LiveGoalList();Compare(game.LiveGoalList(),list,"finished goal list not stable",0);}
+        if(item["mode"]?.GetValue<string>()=="period"){var finalReplay=game.LastGoalReplay();Compare(game.LastGoalReplay(),finalReplay,"finished period replay not stable",0);var count=game.LiveGoalCount();Compare(game.LiveGoalCount(),count,"finished history not stable",0);var finalGoalList=game.LiveGoalList();Compare(game.LiveGoalList(),finalGoalList,"finished goal list not stable",0);}
         Compare(game.Snapshot(),before,"bench changed finished state",0);
     }
     try { game.Tick("{\"mx\":2,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false}"); throw new Exception("Invalid pad accepted"); }

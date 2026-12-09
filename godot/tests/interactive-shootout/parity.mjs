@@ -15,6 +15,8 @@ try {
  const fake=(period,tau)=>({period,tau,scorer:'0~player',side:0,clockRemaining:60-tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});
  const missing=fake(1,3);assert.deepEqual(archivedGoalReplay(missing),{available:false,period:1,scorer:'0~player',side:0,clockRemaining:57,clip:null,shortStart:false,shortEnd:false});
  const missingBefore=JSON.stringify(missing);archivedGoalReplay(missing);assert.equal(JSON.stringify(missing),missingBefore,'metadata read mutated archive');
+ const noClipRead=fake(1,1);Object.defineProperty(noClipRead,'clip',{get(){throw new Error('list touched a recording');}});
+ assert.deepEqual(goalReplayList([noClipRead]),{omitted:0,goals:[{period:1,scorer:'0~player',side:0,clockRemaining:59}]});
  const full={duration:10.4,goal:7/10.4},early={duration:6,goal:2/6},late={duration:8,goal:7/8};
  assert.deepEqual(goalClipBounds(null),{shortStart:false,shortEnd:false});
  assert.deepEqual(goalClipBounds(full),{shortStart:false,shortEnd:false});

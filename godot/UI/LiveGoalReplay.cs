@@ -52,7 +52,7 @@ internal partial class LiveGoalReplay : Control
             choose.Pressed+=()=>{ShowList(false);Select(selected);listToggle.GrabFocus();};
         }
         listToggle.Pressed+=()=>ShowList(!goalList.Visible);
-        if(omitted>0)body.AddChild(Label($"Показаны последние {count} голов; ещё {omitted} за пределами списка.",11,Muted));
+        if(omitted>0){var omittedLabel=Label($"Показаны последние {count} голов; ещё {omitted} за пределами списка.",11,Muted);omittedLabel.Name="LiveGoalReplayOmitted";body.AddChild(omittedLabel);}
         body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. G/Y открывает список; в фокусе списка крестовина перемещает фокус, A выбирает. B/Start — закрыть.",12,Muted));
         content=new VBoxContainer{Name="LiveGoalReplayContent",SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(content);
         Select(index);back.GrabFocus();
@@ -165,6 +165,15 @@ internal partial class LiveGoalReplay : Control
             mock.PlaybackButton(JoyButton.A);if(!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[1])throw new Exception("Focused list button did not open");
             mock.PlaybackButton(JoyButton.Y);if(mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.listToggle||calls!=9)throw new Exception("Gamepad could not close goal list");
         } finally {parent.RemoveChild(mock);mock.QueueFree();}
+        var manyGoals=new JsonArray();for(int i=0;i<20;i++)manyGoals.Add(mockGoals[i%3]!.DeepClone());int manyCalls=0;
+        var many=new LiveGoalReplay(manyGoals,80,_=>{manyCalls++;return good.DeepClone().AsObject();},describe,finished);parent.AddChild(many);
+        try {
+            if(manyCalls!=1||many.index!=19||many.goalButtons.Count!=20||many.FindChild("LiveGoalReplayOmitted",true,false) is not Label omittedText||!omittedText.Text.Contains("80"))throw new Exception("Bounded goal list or omission notice failed");
+            many.listToggle.EmitSignal(Godot.Button.SignalName.Pressed);if(!many.goalList.Visible||manyCalls!=1)throw new Exception("Long list eagerly loaded clips");
+            many.goalButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);if(many.index!=0||manyCalls!=2||!many.previous.Disabled)throw new Exception("Could not jump to oldest visible goal");
+            many.listToggle.EmitSignal(Godot.Button.SignalName.Pressed);many.goalButtons[19].EmitSignal(Godot.Button.SignalName.Pressed);
+            if(many.index!=19||manyCalls!=3||!many.next.Disabled)throw new Exception("Could not jump to newest goal");
+        } finally {parent.RemoveChild(many);many.QueueFree();}
     }
     internal bool LayoutForCapture()
     {
