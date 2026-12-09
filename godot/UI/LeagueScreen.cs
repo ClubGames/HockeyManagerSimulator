@@ -679,6 +679,8 @@ public partial class LeagueScreen : Control
         bool ok=await RunPeriod(true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.LiveForCapture();
     }
     internal bool PeriodLayoutForCapture()=>_period?.LayoutForCapture()==true;
+    internal bool BenchForCapture()=>_period?.BenchForCapture()==true;
+    internal bool BenchLayoutForCapture()=>_period?.BenchLayoutForCapture()==true;
     internal async Task<bool> MatchPenaltyForCapture()
     {
         if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=37;RefreshSelection();

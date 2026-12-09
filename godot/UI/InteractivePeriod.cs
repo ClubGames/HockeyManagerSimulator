@@ -243,6 +243,17 @@ internal partial class InteractivePeriod : Control
         if(failed||Ended||Str(state["hud"]?["ctl"]).Length==0)return false;
         TogglePause();return paused;
     }
+    internal bool BenchForCapture()
+    {
+        OpenBench();return paused&&benchDialog.Visible&&benchStatus.Text.Length>0;
+    }
+    internal bool BenchLayoutForCapture()
+    {
+        if(!benchDialog.Visible)return false;
+        foreach(string command in new[]{"change","changeF","changeD","timeout"})
+            if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button||!button.IsVisibleInTree()||button.Size.X<=0||button.Size.Y<=0)return false;
+        return benchDialog.Size.X<=GetViewport().GetVisibleRect().Size.X&&benchDialog.Size.Y<=GetViewport().GetVisibleRect().Size.Y;
+    }
     internal bool FinishForSmoke()
     {
         if(paused&&!Ended)TogglePause();ClearInput();

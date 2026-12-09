@@ -240,6 +240,24 @@ try {
   assert.deepEqual(report.events,JSON.parse(JSON.stringify(sim.events.filter(e=>e.type==='goal'||e.type==='penalty'))));
   pads.push({report:true});samples.push({step:pads.length-1,expected:report});cases.push({mode:'match',request,seed,pads,samples});
  }
+ // Independently verify what each change request actually rotates at the first faceoff.
+ for(const side of [0,1])for(const [command,who] of [['changeF','F'],['changeD','D'],['change','all']]){
+  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=700+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed});
+  const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
+  const initialLine=rink.lineIdx[side],initialPair=rink.pairIdx[side];rink.requestChange(side,who);
+  assert.deepEqual(JSON.parse(session.command(command)),{result:'queued'});pads.push({command});samples.push({step:0,expected:{result:'queued'}});
+  const pad={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
+  for(let i=0;i<1000&&rink.mode!=='faceoff';i++){
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();const state=JSON.parse(session.tick(JSON.stringify(pad)));
+   assert.deepEqual(state.events,JSON.parse(JSON.stringify(events)));assert.equal(state.bench.line,rink.lineOn(side));
+   pads.push(pad);if(i%30===0||rink.mode==='faceoff')samples.push({step:pads.length-1,expected:state});
+  }
+  assert.equal(rink.mode,'faceoff');assert.equal(rink.lineIdx[side]!==initialLine,who!=='D',`forward rotation: ${side}/${who}`);
+  assert.equal(rink.pairIdx[side]!==initialPair,who!=='F',`defence rotation: ${side}/${who}`);
+  cases.push({mode:'period',request,seed,pads,samples});
+ }
  // Single-period adapter uses the same bench contract, including terminal guards.
  for(const side of [0,1]) {
   const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=520+side;

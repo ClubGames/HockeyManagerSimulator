@@ -397,7 +397,9 @@ void fragment() {
                 OpenSettings(); await Capture("settings_" + suffix); CloseSettings();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix);
                 if(_screen is not LeagueScreen friendly||!await friendly.PeriodForCapture())throw new Exception("Interactive period capture fixture missing");
-                await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);CloseScreen();
+                await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);
+                if(!friendly.BenchForCapture())throw new Exception("Bench capture fixture missing");await Wait();
+                if(!friendly.BenchLayoutForCapture())throw new Exception("Bench layout exceeds viewport or controls missing");await Capture("interactive_bench_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen played||!await played.MatchPenaltyForCapture())throw new Exception("Played match penalty clock fixture missing");
                 await Wait();if(!played.PeriodLayoutForCapture())throw new Exception("Played penalty clock layout exceeds viewport");await Capture("played_penalty_clock_"+suffix);
