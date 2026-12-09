@@ -174,14 +174,19 @@ internal partial class PlayedMatchReport : Control
         var sample=new JsonObject{["phase"]="break",["score"]=new JsonArray(4,0),["stats"]=new JsonArray(new JsonObject(),new JsonObject()),["events"]=events};
         var teams=new JsonObject{["home"]=new JsonObject{["id"]="home",["short"]="Х"},["away"]=new JsonObject{["id"]="away",["short"]="Г"},["players"]=new JsonObject()};
         var infos=JsonNode.Parse("{\"goals\":[{\"available\":true,\"shortStart\":true,\"shortEnd\":true,\"reason\":null},{\"available\":false,\"shortStart\":false,\"shortEnd\":false,\"reason\":\"limit\"},{\"available\":false,\"shortStart\":false,\"shortEnd\":false,\"reason\":\"unavailable\"},{\"available\":true,\"shortStart\":false,\"shortEnd\":false,\"reason\":null}]}")!.AsObject();
-        var clip=JsonNode.Parse("{\"duration\":4,\"release\":0.25,\"goal\":0.5,\"label\":\"Бросок\",\"tracks\":[{\"id\":\"p\",\"side\":0,\"keys\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":20,\"y\":50,\"h\":0}]}],\"puck\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":30,\"y\":50,\"h\":0}]}")!.AsObject();
+        var clip=JsonNode.Parse("{\"duration\":4,\"release\":0.25,\"goal\":0.5,\"label\":\"Бросок\",\"scorer\":\"p\",\"attacking\":0,\"dir\":-1,\"touches\":[{\"id\":\"p\",\"t0\":0,\"t1\":0.5}],\"celebrations\":[{\"id\":\"p\",\"kind\":\"celKnee\",\"t0\":0.5,\"t1\":0.75,\"start\":0.5}],\"tracks\":[{\"id\":\"p\",\"side\":0,\"keys\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":20,\"y\":50,\"h\":0}]}],\"puck\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":30,\"y\":50,\"h\":0}]}")!.AsObject();
         int loads=0;var mock=new PlayedMatchReport(sample,teams,infos,index=>{loads++;return new JsonObject{["clip"]=index==0?clip.DeepClone():null};});
         var parent=GetParent();parent.AddChild(mock);
         try{
             if(mock.FindChild("PlayedGoalReplay_1",true,false) is not Button limit||!limit.Disabled||mock.FindChild("PlayedGoalReplay_2",true,false) is not Button missing||!missing.Disabled||loads!=0)throw new Exception("Unavailable replay was enabled or eagerly loaded");
             if(mock.FindChild("PlayedGoalReplayNote_0",true,false) is not Label shortened||!shortened.Text.Contains("Начало и конец")||mock.FindChild("PlayedGoalReplayNote_1",true,false) is not Label removed||!removed.Text.Contains("лимит")||mock.FindChild("PlayedGoalReplayNote_2",true,false) is not Label absent||!absent.Text.Contains("недоступна"))throw new Exception("Replay status warning missing");
             if(mock.FindChild("PlayedGoalReplay_0",true,false) is not Button open)throw new Exception("Replay fixture missing");open.EmitSignal(Godot.Button.SignalName.Pressed);
-            if(loads!=1||mock.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay||!mock.CloseReplay())throw new Exception("Short replay fixture failed");
+            if(loads!=1||mock.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay playback)throw new Exception("Short replay fixture failed");
+            if(playback.FindChild("ReplayLegend",true,false) is not Label legend||!legend.Text.Contains("автор гола")||!legend.Text.Contains("записанное владение")||playback.FindChild("ReplayAnnotation",true,false) is not Label annotation||!annotation.Text.Contains("Атака ←")||annotation.Text.Contains("празднование"))throw new Exception("Recorded replay annotations missing or premature");
+            if(playback.FindChild("ReplaySeek",true,false) is not HSlider seek)throw new Exception("Replay seek missing");seek.Value=.5;
+            if(!annotation.Text.Contains("на одном колене")||!annotation.Text.Contains("без анимации"))throw new Exception("Recorded celebration missing on seek");
+            seek.Value=.75;if(annotation.Text.Contains("празднование"))throw new Exception("Recorded celebration outlived its interval");
+            if(!mock.CloseReplay())throw new Exception("Short replay did not close");
             if(mock.FindChild("PlayedGoalReplay_3",true,false) is not Button broken)throw new Exception("Broken replay fixture missing");broken.EmitSignal(Godot.Button.SignalName.Pressed);
             if(loads!=2||mock.FindChild("PlayedGoalReplayError",true,false) is not Godot.Label||!mock.CloseReplay())throw new Exception("Unavailable replay error could not close");
         }finally{parent.RemoveChild(mock);mock.QueueFree();}

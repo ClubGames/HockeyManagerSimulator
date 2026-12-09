@@ -23,4 +23,28 @@ foreach(var c in root["cases"]!.AsArray())
 }
 if(CareerReplayKernel.Create(script,state,"{\"type\":\"shot\"}",home,away)!=null)throw new Exception("Non-goal accepted");
 using(var empty=JsonDocument.Parse("[]")){var p=ReplayPaths.Sample(ReplayPaths.Read(empty.RootElement),.5);if(p.X!=50||p.Y!=50||p.H!=0)throw new Exception("Empty path fallback");}
-Console.WriteLine($"Replay bridge: {count} original goal reconstructions and {samples} path samples passed.");
+int annotations=0, annotationSamples=0;
+foreach(var fixture in root["annotations"]!.AsArray())
+{
+ using var document=JsonDocument.Parse(fixture!["clip"]!.ToJsonString());var clip=document.RootElement;
+ string before=clip.GetRawText();var info=RecordedReplayAnnotations.Read(clip);
+ if(info.Scorer!=clip.GetProperty("scorer").GetString()||info.Attacking!=clip.GetProperty("attacking").GetInt32()||info.Direction!=clip.GetProperty("dir").GetInt32())throw new Exception("Recorded replay identity incorrect");
+ foreach(var sample in fixture["samples"]!.AsArray())
+ {
+  double time=sample!["time"]!.GetValue<double>();string? carrier=sample["carrier"]?.GetValue<string>(),celebration=sample["celebration"]?.GetValue<string>();
+  if(info.CarrierAt(time)!=carrier||info.CelebrationAt(time)!=celebration)throw new Exception($"Recorded annotations differ: fixture {annotations} time {time:R}, carrier {info.CarrierAt(time)}/{carrier}, celebration {info.CelebrationAt(time)}/{celebration}");annotationSamples++;
+ }
+ if(clip.GetRawText()!=before||info.CarrierAt(double.NaN)!=null||info.CelebrationAt(double.NaN)!=null)throw new Exception("Recorded annotations mutated clip or accepted NaN");
+ annotations++;
+}
+using(var missing=JsonDocument.Parse("{\"scorer\":\"ghost\",\"attacking\":0,\"dir\":1,\"tracks\":[],\"touches\":[{\"id\":\"ghost\",\"t0\":0,\"t1\":1}],\"celebrations\":[{\"id\":\"ghost\",\"kind\":\"cel1\",\"t0\":0,\"t1\":1}]}"))
+{
+ var info=RecordedReplayAnnotations.Read(missing.RootElement);if(info.Scorer!=null||info.Attacking!=0||info.Direction!=1||info.HasTouches||info.HasCelebrations||info.CarrierAt(.5)!=null||info.CelebrationAt(.5)!=null)throw new Exception("Missing tracked player was fabricated or recorded direction lost");
+}
+using(var invalid=JsonDocument.Parse("{\"scorer\":\"p\",\"attacking\":1,\"dir\":0,\"tracks\":[{\"id\":\"p\",\"side\":0}],\"touches\":[{\"id\":\"p\",\"t0\":-1,\"t1\":1},{\"id\":\"p\",\"t0\":0.8,\"t1\":0.1}],\"celebrations\":\"broken\"}"))
+{
+ var info=RecordedReplayAnnotations.Read(invalid.RootElement);if(info.Scorer!=null||info.Direction!=null||info.HasTouches||info.HasCelebrations)throw new Exception("Invalid metadata accepted");
+}
+foreach(string k in new[]{"cel1","cel2","cel3","cel4","celStick","celKnee","celPump","celStickPump","celKneePump"})if(RecordedReplayAnnotations.CelebrationName(k)==null)throw new Exception("Missing celebration name");
+if(RecordedReplayAnnotations.CelebrationName("future")!=null)throw new Exception("Unknown celebration was guessed");
+Console.WriteLine($"Replay bridge: {count} original goal reconstructions, {samples} path samples, {annotations} recorded annotation fixtures and {annotationSamples} original interval comparisons passed.");
