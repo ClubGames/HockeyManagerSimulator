@@ -8575,6 +8575,12 @@ var HockeyInteractiveShootout = (() => {
 
   // godot/runtime/goal-replay-archive.ts
   var GOAL_REPLAY_LIMIT = 20;
+  function goalClipBounds(clip) {
+    return {
+      shortStart: !!clip && clip.duration * clip.goal < 7 - 1e-6,
+      shortEnd: !!clip && clip.duration * (1 - clip.goal) < 3.4 - 1e-6
+    };
+  }
   function keepGoalClips(goals, period, goalClip) {
     const first = Math.max(0, goals.length - GOAL_REPLAY_LIMIT);
     for (let i = 0; i < goals.length; i++) {
@@ -8587,8 +8593,7 @@ var HockeyInteractiveShootout = (() => {
       if (entry.period !== period) continue;
       entry.clip = goalClip(entry.tau);
       entry.reason = entry.clip ? null : "unavailable";
-      entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
-      entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
+      Object.assign(entry, goalClipBounds(entry.clip));
     }
   }
 
@@ -8704,15 +8709,7 @@ var HockeyInteractiveShootout = (() => {
     const goal = rink.goalsFor[rink.goalsFor.length - 1];
     if (!goal) return null;
     const clip = rink.goalClip(goal.tau);
-    return {
-      available: !!clip,
-      period,
-      scorer: goal.id,
-      side: goal.side,
-      clip,
-      shortStart: !!clip && clip.duration * clip.goal < 7 - 1e-6,
-      shortEnd: !!clip && clip.duration * (1 - clip.goal) < 3.4 - 1e-6
-    };
+    return { available: !!clip, period, scorer: goal.id, side: goal.side, clip, ...goalClipBounds(clip) };
   }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);

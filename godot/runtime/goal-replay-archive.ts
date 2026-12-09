@@ -7,6 +7,12 @@ export type RecordedGoal = {
 };
 export const GOAL_REPLAY_LIMIT = 20;
 
+/** The original window is up to seven seconds before and at least 3.4 after the goal. */
+export function goalClipBounds(clip: ReplayClip | null) {
+  return { shortStart:!!clip && clip.duration * clip.goal < 7 - 1e-6,
+    shortEnd:!!clip && clip.duration * (1 - clip.goal) < 3.4 - 1e-6 };
+}
+
 /** Called once before discarding a completed regulation/overtime rink, never during play. */
 export function keepGoalClips(goals: RecordedGoal[], period: number, goalClip: (tau:number) => ReplayClip | null) {
   const first = Math.max(0, goals.length - GOAL_REPLAY_LIMIT);
@@ -16,9 +22,7 @@ export function keepGoalClips(goals: RecordedGoal[], period: number, goalClip: (
     if (entry.period !== period) continue;
     entry.clip = goalClip(entry.tau);
     entry.reason = entry.clip ? null : 'unavailable';
-    // The original clip normally has seven seconds before the goal and at
-    // least 3.4 after it. Derive warnings from actual bounds, not the clock.
-    entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
-    entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
+    // Derive warnings from the actual clip bounds, not the clock.
+    Object.assign(entry, goalClipBounds(entry.clip));
   }
 }

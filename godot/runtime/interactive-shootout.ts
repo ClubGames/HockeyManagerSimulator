@@ -9,7 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
-import { keepGoalClips, type RecordedGoal } from './goal-replay-archive';
+import { goalClipBounds, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -97,9 +97,7 @@ function currentGoalReplay(rink: PlayRink, period: number) {
   const goal = rink.goalsFor[rink.goalsFor.length - 1];
   if (!goal) return null;
   const clip = rink.goalClip(goal.tau);
-  return { available:!!clip, period, scorer:goal.id, side:goal.side, clip,
-    shortStart:!!clip && clip.duration * clip.goal < 7 - 1e-6,
-    shortEnd:!!clip && clip.duration * (1 - clip.goal) < 3.4 - 1e-6 };
+  return { available:!!clip, period, scorer:goal.id, side:goal.side, clip, ...goalClipBounds(clip) };
 }
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */
