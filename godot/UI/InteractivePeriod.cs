@@ -41,6 +41,18 @@ internal partial class InteractivePeriod : Control
     private bool Break => match && Str(state["phase"])=="break";
     private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
     private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
+    private static string PenaltySummary(JsonNode? box)
+    {
+        if(box is not JsonArray sides||sides.Count<2)return "";
+        var parts=new List<string>();
+        for(int side=0;side<2;side++)if(sides[side] is JsonArray entries&&entries.Count>0)
+        {
+            double left=entries[0]?["left"]?.GetValue<double>()??0;
+            int seconds=(int)Math.Ceiling(Math.Clamp(left,0,100000));
+            parts.Add($"{(side==0?"Х":"Г")} {seconds/60:00}:{seconds%60:00}"+(entries.Count>1?$" +{entries.Count-1}":""));
+        }
+        return parts.Count==0?"":"Удаления · "+string.Join(" · ",parts)+" · игровое время";
+    }
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -122,7 +134,8 @@ internal partial class InteractivePeriod : Control
             action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
         status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
         if(Break){ClearInput();next.GrabFocus();}
-        string caption=Str(state["frame"]?["caption"]);detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:Hint;
+        string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
+        detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:Hint;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
         if(shootout){var attempts=state["attempts"] as JsonArray;
             string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
@@ -247,6 +260,8 @@ internal partial class InteractivePeriod : Control
     }
     internal void Smoke()
     {
+        var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
+        if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");
         double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Period pause advanced");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
