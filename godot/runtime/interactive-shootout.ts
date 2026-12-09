@@ -2,7 +2,9 @@
 import { autoLineup } from '../../src/game/ai';
 import { emptyStats } from '../../src/game/defaults';
 import { GameSim } from '../../src/game/engine';
-import { PlayRink, NO_PAD, type PadState } from '../../src/game/playRink';
+import { PlayRink, NO_PAD, type PadState, type PlayOut } from '../../src/game/playRink';
+import { endsSwitched } from '../../src/game/rinkGeometry';
+import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
@@ -104,6 +106,90 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
         sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke, pass: raw.pass, swap: raw.swap, faceoff: raw.faceoff };
       if (!rink.ended) rink.advance(1 / 60, pad);
       return state(rink.drain());
+    },
+  };
+}
+
+
+/** Unsaved friendly match. PlayRink controls the ice; GameSim keeps the original books. */
+export function createMatch(rosterText: string, requestText: string, seed: number) {
+  const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
+  if (!roster || !Array.isArray(roster.teams) || !roster.players || !request ||
+      typeof request.mine !== 'string' || typeof request.theirs !== 'string' ||
+      ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
+      !['rookie', 'pro', 'star'].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) ||
+      !['period', 'real', 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== 'boolean')
+    throw new Error('Недопустимые параметры матча');
+  const side = request.side as 0 | 1, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs);
+  const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
+  const sim = new GameSim({ id:h.team.id, lineup:h.lineup, name:h.team.name }, { id:a.team.id, lineup:a.lineup, name:a.team.name }, players, false, null);
+  sim.userSide = side;
+  let rink: PlayRink, kind: 'reg' | 'ot3' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
+  let carry: ReturnType<GameSim['playedBox']> | undefined, timeouts: [boolean, boolean] = [true, true];
+  const metadata = JSON.stringify({ home:h.team, away:a.team, players });
+  function start() {
+    if (phase === 'done') throw new Error('Матч уже завершён');
+    kind = sim.status === 'so' ? 'so' : sim.status === 'ot' ? 'ot3' : 'reg';
+    const options = { home:h.team, away:a.team, players, lineups:[h.lineup, a.lineup] as [typeof h.lineup, typeof a.lineup],
+      userSide:side, periodMinutes:request.periodMinutes, penaltyClock:request.penaltyClock, autoSwitch:request.autoSwitch,
+      difficulty:request.difficulty, seed:(seed + block++) >>> 0,
+      goalies:[sim.goalies[0] ?? h.lineup.starterG, sim.goalies[1] ?? a.lineup.starterG] as [string | null, string | null],
+      score:[sim.score[0], sim.score[1]] as [number, number], timeouts };
+    if (kind === 'so') {
+      rink = new PlayRink({ ...options, kind:'so', period:sim.period+1, so:{ order:sim.soOrders() }, timeouts:[false,false] });
+    } else {
+      sim.beginPlayed(kind);
+      const start = sim.sec;
+      const box = carry ? carry.map(team => team.map(([id,end,coin]) => coin ? [id,end-start,true] : [id,end-start])) as [[string,number,boolean?][],[string,number,boolean?][]] : undefined;
+      rink = new PlayRink({ ...options, kind, period:sim.period, flip:endsSwitched(sim.period), box });
+    }
+    phase = 'playing';
+  }
+  function book(events: PlayOut[]) {
+    for (const o of events) {
+      if (o.type === 'shot' || o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') sim.recordPlayed(rink.clock, o);
+      else if (o.type === 'waived') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:o.text });
+      else if (o.type === 'timeout') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:`Тайм-аут: ${(o.side ? a : h).team.name}` });
+    }
+  }
+  function state(events: PlayOut[]) {
+    return JSON.stringify({ phase, kind, period:kind === 'so' ? sim.period+1 : sim.period, flip:kind !== 'so' && endsSwitched(sim.period),
+      tau:rink.tau, clock:rink.clock, length:rink.len, ended:phase === 'done', score:phase === 'done' ? sim.score : rink.score,
+      shots:sim.shots, hits:[sim.stats[0].hits, sim.stats[1].hits], periodScores:sim.periodScores,
+      men:rink.men(), boxed:rink.boxed(), frame:rink.frameAt(rink.tau), hud:rink.hud(), aim:rink.aimMarker(),
+      shootout:rink.shootout, attempts:rink.soAttempts, events });
+  }
+  start();
+  return {
+    metadata: () => metadata,
+    snapshot: () => state([]),
+    next: () => { if (phase !== 'break') throw new Error('Следующий отрезок пока недоступен'); start(); return state([]); },
+    tick: (padText: string) => {
+      const raw = JSON.parse(padText);
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
+          !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx)>1 || Math.abs(raw.my)>1 ||
+          (raw.sx !== undefined && (!Number.isFinite(raw.sx) || Math.abs(raw.sx)>1)) ||
+          (raw.sy !== undefined && (!Number.isFinite(raw.sy) || Math.abs(raw.sy)>1)) ||
+          ['sprint','shoot','deke','pass','swap','faceoff'].some(k => typeof raw[k] !== 'boolean')) throw new Error('Недопустимое управление');
+      if (phase !== 'playing') return state([]);
+      const pad: PadState = { ...NO_PAD, mx:raw.mx, my:raw.my, sx:raw.sx ?? 0, sy:raw.sy ?? 0,
+        sprint:raw.sprint, shoot:raw.shoot, deke:raw.deke, pass:raw.pass, swap:raw.swap, faceoff:raw.faceoff };
+      rink.advance(1/60,pad);
+      const events = rink.drain();
+      if (kind !== 'so') {
+        book(events);
+        if (rink.score[0] !== sim.score[0] || rink.score[1] !== sim.score[1]) throw new Error('Счёт льда и протокола не совпал');
+      }
+      if (rink.ended) {
+        if (kind === 'so') {
+          if (soNext(rink.soAttempts)) throw new Error('Серия буллитов не завершена');
+          sim.applyShootout(rink.soAttempts); phase = 'done';
+        } else {
+          sim.endPlayed(rink.clock); carry = sim.playedBox(); timeouts = [rink.timeoutLeft[0],rink.timeoutLeft[1]];
+          phase = sim.status === 'done' ? 'done' : 'break';
+        }
+      }
+      return state(events);
     },
   };
 }

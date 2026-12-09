@@ -125,6 +125,59 @@ try {
  assert(periodShots>0&&periodFaces>0,'period fixtures missed shots or faceoffs');
  console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
  assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
+ // Full friendly transition prototype compared against the original PlayMatch orchestration.
+ let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0;
+ for(const side of [0,1]) {
+  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=200+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);sim.userSide=side;
+  const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
+  let carry, timeouts=[true,true], block=0, kind, rink, phase='playing';
+  function start() {
+   kind=sim.status==='so'?'so':sim.status==='ot'?'ot3':'reg';
+   const options={home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,periodMinutes:request.periodMinutes,penaltyClock:request.penaltyClock,autoSwitch:request.autoSwitch,difficulty:request.difficulty,seed:(seed+block++)>>>0,goalies:[sim.goalies[0]??h.lineup.starterG,sim.goalies[1]??a.lineup.starterG],score:[...sim.score],timeouts};
+   if(kind==='so'){matchSO++;rink=new PlayRink({...options,kind,period:sim.period+1,so:{order:sim.soOrders()},timeouts:[false,false]});}
+   else {if(kind==='ot3')matchOT++;sim.beginPlayed(kind);const start=sim.sec;const box=carry?.map(team=>team.map(([id,end,coin])=>coin?[id,end-start,true]:[id,end-start]));rink=new PlayRink({...options,kind,period:sim.period,flip:sim.period%2===0,box});}
+   phase='playing';
+  }
+  function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));}
+  start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());
+  let currentPeriod=1,carryAge=0;
+  for(let i=0;i<100000&&phase!=='done';i++) {
+   if(phase==='break') {
+    const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
+    const neutral={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
+    assert.equal(session.tick(JSON.stringify(neutral)),before,'break advanced');
+    start();const got=JSON.parse(session.next()),expected=get();assert.deepEqual(got,expected,'transition mismatch');
+    assert.deepEqual(rink.score,sim.score,'score lost on transition');
+    assert.equal(sim.period,kind==='so'?currentPeriod:currentPeriod+1,'period sequence');if(kind!=='so')currentPeriod++;
+    pads.push({next:true});samples.push({step:pads.length-1,expected});
+   }
+   const hud=rink.hud();carryAge=hud.context==='carry'?carryAge+1:0;
+   const pad={mx:((side===0)!==(sim.period%2===0))?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28,pass:carryAge>=60&&carryAge<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
+   if(kind!=='so') {
+    for(const o of events) {
+     if(o.type==='shot'||o.type==='penalty'||o.type==='hit'||o.type==='penaltyShot')sim.recordPlayed(rink.clock,o);
+     else if(o.type==='waived')sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:o.text});
+     else if(o.type==='timeout')sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:`Тайм-аут: ${(o.side?a:h).team.name}`});
+     if(o.type==='shot'&&o.outcome==='goal')matchGoals++;if(o.type==='penalty')matchPens++;
+    }
+    assert.deepEqual(rink.score,sim.score,'books diverged');
+   }
+   if(rink.ended){
+    if(kind==='so'){assert.equal(soNext(rink.soAttempts),null);sim.applyShootout(rink.soAttempts);phase='done';}
+    else {sim.endPlayed(rink.clock);carry=sim.playedBox();timeouts=[...rink.timeoutLeft];phase=sim.status==='done'?'done':'break';}
+   }
+   const expected=get(events),got=JSON.parse(session.tick(JSON.stringify(pad)));
+   assert.deepEqual(got,expected,`match mismatch side ${side} step ${i}`);
+   pads.push(pad);matchSteps++;if(i%120===0||phase!=='playing')samples.push({step:pads.length-1,expected});
+  }
+  assert.equal(phase,'done','match did not finish');assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);
+  assert.throws(()=>session.next());const final=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false})),final);
+  cases.push({mode:'match',request,seed,pads,samples});
+ }
+ console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchOT} overtimes, ${matchSO} shootouts.`);
  // Bad inputs must not move the session; multiple sessions must never share state.
  const request={mine,theirs,side:0,difficulty:'pro'}, x=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), y=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),12), before=x.snapshot();
  for(const pad of [{mx:2,my:0,sprint:false,shoot:false,deke:false},{mx:0,my:0,sprint:false,shoot:1,deke:false},{mx:0,my:0,sx:2,sprint:false,shoot:false,deke:false},{mx:0,my:0,sy:null,sprint:false,shoot:false,deke:false},null])assert.throws(()=>x.tick(JSON.stringify(pad)));

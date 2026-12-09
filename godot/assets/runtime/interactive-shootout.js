@@ -24,6 +24,7 @@ var HockeyInteractiveShootout = (() => {
   var interactive_shootout_exports = {};
   __export(interactive_shootout_exports, {
     create: () => create,
+    createMatch: () => createMatch,
     createPeriod: () => createPeriod
   });
 
@@ -2328,6 +2329,7 @@ var HockeyInteractiveShootout = (() => {
     end: [RINK.endDot, RINK.length - RINK.endDot].flatMap((x) => [RINK.width / 2 - RINK.dotOffset, RINK.width / 2 + RINK.dotOffset].map((y) => ({ x, y }))),
     neutral: [RINK.neutralDot, RINK.length - RINK.neutralDot].flatMap((x) => [RINK.width / 2 - RINK.dotOffset, RINK.width / 2 + RINK.dotOffset].map((y) => ({ x, y })))
   };
+  var endsSwitched = (period) => period % 2 === 0;
   var BOARDS_H = 1.07;
   var BENCH_FRONT = [1.5, 10.5];
   var smoothstep = (e0, e1, v) => {
@@ -8718,6 +8720,124 @@ var HockeyInteractiveShootout = (() => {
         };
         if (!rink.ended) rink.advance(1 / 60, pad);
         return state(rink.drain());
+      }
+    };
+  }
+  function createMatch(rosterText, requestText, seed) {
+    const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
+    if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
+      throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u0430\u0442\u0447\u0430");
+    const side = request.side, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs);
+    const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
+    const sim = new GameSim({ id: h.team.id, lineup: h.lineup, name: h.team.name }, { id: a.team.id, lineup: a.lineup, name: a.team.name }, players, false, null);
+    sim.userSide = side;
+    let rink, kind = "reg", phase = "playing", block = 0;
+    let carry, timeouts = [true, true];
+    const metadata = JSON.stringify({ home: h.team, away: a.team, players });
+    function start() {
+      if (phase === "done") throw new Error("\u041C\u0430\u0442\u0447 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
+      kind = sim.status === "so" ? "so" : sim.status === "ot" ? "ot3" : "reg";
+      const options = {
+        home: h.team,
+        away: a.team,
+        players,
+        lineups: [h.lineup, a.lineup],
+        userSide: side,
+        periodMinutes: request.periodMinutes,
+        penaltyClock: request.penaltyClock,
+        autoSwitch: request.autoSwitch,
+        difficulty: request.difficulty,
+        seed: seed + block++ >>> 0,
+        goalies: [sim.goalies[0] ?? h.lineup.starterG, sim.goalies[1] ?? a.lineup.starterG],
+        score: [sim.score[0], sim.score[1]],
+        timeouts
+      };
+      if (kind === "so") {
+        rink = new PlayRink({ ...options, kind: "so", period: sim.period + 1, so: { order: sim.soOrders() }, timeouts: [false, false] });
+      } else {
+        sim.beginPlayed(kind);
+        const start2 = sim.sec;
+        const box = carry ? carry.map((team) => team.map(([id, end, coin]) => coin ? [id, end - start2, true] : [id, end - start2])) : void 0;
+        rink = new PlayRink({ ...options, kind, period: sim.period, flip: endsSwitched(sim.period), box });
+      }
+      phase = "playing";
+    }
+    function book(events) {
+      for (const o of events) {
+        if (o.type === "shot" || o.type === "penalty" || o.type === "hit" || o.type === "penaltyShot") sim.recordPlayed(rink.clock, o);
+        else if (o.type === "waived") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: o.text });
+        else if (o.type === "timeout") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: `\u0422\u0430\u0439\u043C-\u0430\u0443\u0442: ${(o.side ? a : h).team.name}` });
+      }
+    }
+    function state(events) {
+      return JSON.stringify({
+        phase,
+        kind,
+        period: kind === "so" ? sim.period + 1 : sim.period,
+        flip: kind !== "so" && endsSwitched(sim.period),
+        tau: rink.tau,
+        clock: rink.clock,
+        length: rink.len,
+        ended: phase === "done",
+        score: phase === "done" ? sim.score : rink.score,
+        shots: sim.shots,
+        hits: [sim.stats[0].hits, sim.stats[1].hits],
+        periodScores: sim.periodScores,
+        men: rink.men(),
+        boxed: rink.boxed(),
+        frame: rink.frameAt(rink.tau),
+        hud: rink.hud(),
+        aim: rink.aimMarker(),
+        shootout: rink.shootout,
+        attempts: rink.soAttempts,
+        events
+      });
+    }
+    start();
+    return {
+      metadata: () => metadata,
+      snapshot: () => state([]),
+      next: () => {
+        if (phase !== "break") throw new Error("\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043E\u0442\u0440\u0435\u0437\u043E\u043A \u043F\u043E\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        start();
+        return state([]);
+      },
+      tick: (padText) => {
+        const raw = JSON.parse(padText);
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || ["sprint", "shoot", "deke", "pass", "swap", "faceoff"].some((k) => typeof raw[k] !== "boolean")) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
+        if (phase !== "playing") return state([]);
+        const pad = {
+          ...NO_PAD,
+          mx: raw.mx,
+          my: raw.my,
+          sx: raw.sx ?? 0,
+          sy: raw.sy ?? 0,
+          sprint: raw.sprint,
+          shoot: raw.shoot,
+          deke: raw.deke,
+          pass: raw.pass,
+          swap: raw.swap,
+          faceoff: raw.faceoff
+        };
+        rink.advance(1 / 60, pad);
+        const events = rink.drain();
+        if (kind !== "so") {
+          book(events);
+          if (rink.score[0] !== sim.score[0] || rink.score[1] !== sim.score[1]) throw new Error("\u0421\u0447\u0451\u0442 \u043B\u044C\u0434\u0430 \u0438 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B\u0430 \u043D\u0435 \u0441\u043E\u0432\u043F\u0430\u043B");
+        }
+        if (rink.ended) {
+          if (kind === "so") {
+            if (soNext(rink.soAttempts)) throw new Error("\u0421\u0435\u0440\u0438\u044F \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432 \u043D\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430");
+            sim.applyShootout(rink.soAttempts);
+            phase = "done";
+          } else {
+            sim.endPlayed(rink.clock);
+            carry = sim.playedBox();
+            timeouts = [rink.timeoutLeft[0], rink.timeoutLeft[1]];
+            phase = sim.status === "done" ? "done" : "break";
+          }
+        }
+        return state(events);
       }
     };
   }
