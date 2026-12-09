@@ -9,7 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
-import { goalClipBounds, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
+import { goalClipBounds, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -93,11 +93,18 @@ function benchState(rink: PlayRink, side: 0 | 1) {
 
 // Preview only frames already recorded. PlayRink itself decides when a clip may
 // be cached, so an early preview does not freeze the later celebration/tail.
-function currentGoalReplay(rink: PlayRink, period: number) {
-  const goal = rink.goalsFor[rink.goalsFor.length - 1];
+function rinkGoalReplay(rink: PlayRink, period: number, goal: PlayRink['goalsFor'][number] | undefined) {
   if (!goal) return null;
   const clip = rink.goalClip(goal.tau);
   return { available:!!clip, period, scorer:goal.id, side:goal.side, clip, ...goalClipBounds(clip) };
+}
+function currentGoalReplay(rink: PlayRink, period: number) {
+  return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
+}
+function windowIndex(index: number, total: number) {
+  const window = goalReplayWindow(total);
+  if (!Number.isInteger(index) || index < 0 || index >= window.count) throw new Error('Недопустимый номер гола');
+  return window.omitted + index;
 }
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */
@@ -127,6 +134,8 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
     snapshot: () => state([]),
     // The standalone period keeps its rink after the horn, unlike a full match.
     lastGoalReplay: () => JSON.stringify({ goal:currentGoalReplay(rink, 1) }),
+    liveGoalCount: () => JSON.stringify(goalReplayWindow(rink.goalsFor.length)),
+    liveGoalReplay: (index: number) => JSON.stringify({ goal:rinkGoalReplay(rink, 1, rink.goalsFor[windowIndex(index, rink.goalsFor.length)]) }),
     command: (name: string) => {
       if (rink.ended) throw new Error('Команда скамейки сейчас недоступна');
       return benchCommand(rink, side, name);
@@ -243,6 +252,23 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       return JSON.stringify({ goal:prior ? { available:!!prior.clip, period:prior.period,
         scorer:prior.clip?.scorer ?? null, side:prior.clip?.attacking ?? null,
         clip:prior.clip, shortStart:prior.shortStart, shortEnd:prior.shortEnd } : null });
+    },
+    // Live history is a bounded view of already-booked goals, with clips loaded lazily.
+    // Current-rink clips may grow after an early read; earlier blocks use their archive.
+    liveGoalCount: () => {
+      if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');
+      return JSON.stringify(goalReplayWindow(replays.length));
+    },
+    liveGoalReplay: (index: number) => {
+      if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');
+      const entry = replays[windowIndex(index, replays.length)];
+      if (entry.period === sim.period) {
+        const goal = rink.goalsFor.find(g => Math.abs(g.tau - entry.tau) < 1e-6);
+        const live = rinkGoalReplay(rink, entry.period, goal);
+        return JSON.stringify({ goal:live ?? { available:false, period:entry.period, scorer:null, side:null, clip:null, shortStart:false, shortEnd:false } });
+      }
+      return JSON.stringify({ goal:{ available:!!entry.clip, period:entry.period, scorer:entry.clip?.scorer ?? null,
+        side:entry.clip?.attacking ?? null, clip:entry.clip, shortStart:entry.shortStart, shortEnd:entry.shortEnd } });
     },
     // Metadata and clips are kept separate so opening the protocol never transfers
     // all recorded trajectories through Jint at once. Neither method advances play.

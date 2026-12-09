@@ -77,7 +77,7 @@ internal partial class InteractivePeriod : Control
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
-        helpCopy+="\n\nПовтор последнего гола: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        helpCopy+="\n\nПовторы голов: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
@@ -142,15 +142,14 @@ internal partial class InteractivePeriod : Control
         if(failed||(Ended&&match)||Break||report!=null||liveGoalReplay!=null||replayButton.Disabled||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible)return;
         if(!paused&&!Ended)TogglePause();else ClearInput();
         try {
-            var result=game.LastGoalReplay();
-            if(result["goal"] is not JsonObject goal||goal["available"]?.GetValue<bool>()!=true||goal["clip"] is not JsonObject clip){
-                status.Text=Ended?"Запись недоступна · период завершён":"Запись пока недоступна · игра на паузе";return;
+            var window=game.LiveGoalCount();int count=window["count"]?.GetValue<int>()??0,omitted=window["omitted"]?.GetValue<int>()??0;
+            if(count==0){status.Text=Ended?"Голов не было · период завершён":"Голов пока нет · игра на паузе";return;}
+            string Description(JsonObject goal){
+                int period=goal["period"]?.GetValue<int>()??1,side=goal["side"]?.GetValue<int>()??0;
+                string scorer=Player(Str(goal["scorer"])),team=Str(metadata[side==0?"home":"away"]?["short"]);
+                return $"{(period<=3?$"{period} период":"ОТ")} · {(side==0?"Х":"Г")} {team} · {scorer}";
             }
-            int period=goal["period"]?.GetValue<int>()??1,side=goal["side"]?.GetValue<int>()??0;
-            string scorer=Player(Str(goal["scorer"])),team=Str(metadata[side==0?"home":"away"]?["short"]);
-            string description=$"{(period<=3?$"{period} период":"ОТ")} · {(side==0?"Х":"Г")} {team} · {scorer}";
-            using var doc=JsonDocument.Parse(clip.ToJsonString());
-            liveGoalReplay=new LiveGoalReplay(doc.RootElement.Clone(),description,goal["shortStart"]?.GetValue<bool>()==true,goal["shortEnd"]?.GetValue<bool>()==true,Ended);
+            liveGoalReplay=new LiveGoalReplay(count,omitted,game.LiveGoalReplay,Description,Ended);
             liveGoalReplay.Closed+=CloseLiveGoalReplay;AddChild(liveGoalReplay);
         }catch(Exception ex){if(liveGoalReplay!=null){liveGoalReplay.QueueFree();liveGoalReplay=null;}status.Text="Не удалось открыть запись: "+ex.Message;}
     }
@@ -582,7 +581,7 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.D,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
         input.SetTouchDirection(1,0,true);input.SetGamepadAction(2,true);
         _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
-        if(liveGoalReplay==null||!paused)return false;liveGoalReplay.Smoke();
+        if(liveGoalReplay==null||!paused)return false;liveGoalReplay.Smoke();liveGoalReplay.NavigationSmoke();
         double at=liveGoalReplay.PlaybackTime,expected=Math.Min(liveGoalReplay.PlaybackDuration,at+2);
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(!liveGoalReplay.PlaybackPlaying)return false;
         _Input(new InputEventKey{Keycode=Key.Right,Pressed=true});

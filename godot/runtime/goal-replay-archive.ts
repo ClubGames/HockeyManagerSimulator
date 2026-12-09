@@ -7,6 +7,13 @@ export type RecordedGoal = {
 };
 export const GOAL_REPLAY_LIMIT = 20;
 
+/** Bounded chronological view; indexes in the UI refer to this window, not the full match. */
+export function goalReplayWindow(total: number) {
+  if (!Number.isInteger(total) || total < 0) throw new Error('Недопустимое число голов');
+  const omitted = Math.max(0, total - GOAL_REPLAY_LIMIT);
+  return { count:total - omitted, omitted };
+}
+
 /** The original window is up to seven seconds before and at least 3.4 after the goal. */
 export function goalClipBounds(clip: ReplayClip | null) {
   return { shortStart:!!clip && clip.duration * clip.goal < 7 - 1e-6,
