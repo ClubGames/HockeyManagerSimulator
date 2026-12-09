@@ -109,7 +109,8 @@ foreach (var item in root["cases"]!.AsArray())
     {
         if(pads[i]?["next"]?.GetValue<bool>()==true){
             var atBreak=game.Snapshot();
-            try { game.Command("timeout"); throw new Exception("Bench command accepted at intermission"); } catch(Jint.Runtime.JavaScriptException) { }
+            foreach(string command in new[]{"timeout","pull"})
+                try { game.Command(command); throw new Exception("Bench command accepted at intermission"); } catch(Jint.Runtime.JavaScriptException) { }
             Compare(game.Snapshot(),atBreak,"bench changed break state",0);
         }
         bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true, shootersAction=pads[i]?["shooters"]?.GetValue<bool>()==true, setShootersAction=pads[i]?["setShooters"] is JsonArray;
@@ -127,7 +128,8 @@ foreach (var item in root["cases"]!.AsArray())
         if(i%600==0){var stable=game.Snapshot();for(int read=0;read<5;read++)Compare(game.Snapshot(),stable,"snapshot changed state",0);}
         if(!checkedShootoutBench&&actual["kind"]?.GetValue<string>()=="so"&&actual["phase"]?.GetValue<string>()=="playing"){
             var beforeSo=game.Snapshot();
-            try { game.Command("change"); throw new Exception("Bench command accepted during shootout"); } catch(Jint.Runtime.JavaScriptException) { }
+            foreach(string command in new[]{"change","pull"})
+                try { game.Command(command); throw new Exception("Bench command accepted during shootout"); } catch(Jint.Runtime.JavaScriptException) { }
             Compare(game.Snapshot(),beforeSo,"bench changed shootout state",0);checkedShootoutBench=true;
         }
         if(liveReplay.Observe(actual)){
@@ -142,7 +144,8 @@ foreach (var item in root["cases"]!.AsArray())
     if (n != samples.Count) throw new Exception("Missing sampled frames");
     var before = game.Snapshot();
     if(before["ended"]?.GetValue<bool>()==true){
-        try { game.Command("timeout"); throw new Exception("Bench command accepted after finish"); } catch(Jint.Runtime.JavaScriptException) { }
+        foreach(string command in new[]{"timeout","pull"})
+            try { game.Command(command); throw new Exception("Bench command accepted after finish"); } catch(Jint.Runtime.JavaScriptException) { }
         Compare(game.Snapshot(),before,"bench changed finished state",0);
     }
     try { game.Tick("{\"mx\":2,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false}"); throw new Exception("Invalid pad accepted"); }

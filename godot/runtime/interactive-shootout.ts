@@ -72,7 +72,11 @@ export function create(rosterText: string, requestText: string, seed: number) {
 
 // Commands only request existing rink behaviour; they do not advance or drain its event queue.
 function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
-  if (!['change','changeF','changeD','timeout'].includes(name)) throw new Error('Неизвестная команда скамейки');
+  if (!['change','changeF','changeD','timeout','pull'].includes(name)) throw new Error('Неизвестная команда скамейки');
+  if (name === 'pull') {
+    const on = !rink.pulled[side]; rink.setPulled(side, on);
+    return JSON.stringify({ result:on ? 'pull' : 'return' });
+  }
   if (name === 'timeout') {
     if (rink.timeoutNow()) { rink.endTimeout(); return JSON.stringify({ result:'skip' }); }
     return JSON.stringify({ result:rink.callTimeout(side) });
@@ -81,7 +85,7 @@ function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
   return JSON.stringify({ result:'queued' });
 }
 function benchState(rink: PlayRink, side: 0 | 1) {
-  return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
+  return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), pulled:rink.pulled[side], timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
 }
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */
@@ -215,7 +219,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
     // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
     // Do not drain events here: a timeout at a faceoff may emit one synchronously.
     command: (name: string) => {
-      if (!['change','changeF','changeD','timeout'].includes(name) || phase !== 'playing' || kind === 'so')
+      if (!['change','changeF','changeD','timeout','pull'].includes(name) || phase !== 'playing' || kind === 'so')
         throw new Error('Команда скамейки сейчас недоступна');
       return benchCommand(rink, side, name);
     },

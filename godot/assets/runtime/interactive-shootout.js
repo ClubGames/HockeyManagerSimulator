@@ -8660,7 +8660,12 @@ var HockeyInteractiveShootout = (() => {
     };
   }
   function benchCommand(rink, side, name) {
-    if (!["change", "changeF", "changeD", "timeout"].includes(name)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438");
+    if (!["change", "changeF", "changeD", "timeout", "pull"].includes(name)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438");
+    if (name === "pull") {
+      const on = !rink.pulled[side];
+      rink.setPulled(side, on);
+      return JSON.stringify({ result: on ? "pull" : "return" });
+    }
     if (name === "timeout") {
       if (rink.timeoutNow()) {
         rink.endTimeout();
@@ -8672,7 +8677,7 @@ var HockeyInteractiveShootout = (() => {
     return JSON.stringify({ result: "queued" });
   }
   function benchState(rink, side) {
-    return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
+    return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
   }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
@@ -8859,7 +8864,7 @@ var HockeyInteractiveShootout = (() => {
       // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
       // Do not drain events here: a timeout at a faceoff may emit one synchronously.
       command: (name) => {
-        if (!["change", "changeF", "changeD", "timeout"].includes(name) || phase !== "playing" || kind === "so")
+        if (!["change", "changeF", "changeD", "timeout", "pull"].includes(name) || phase !== "playing" || kind === "so")
           throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
         return benchCommand(rink, side, name);
       },

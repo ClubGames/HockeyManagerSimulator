@@ -27,7 +27,7 @@ internal partial class InteractivePeriod : Control
     private readonly List<string> shooterCandidates = new(), shooterSelection = new();
     private AcceptDialog benchDialog = null!;
     private Label benchStatus = null!, benchEnergy = null!, benchClock = null!, benchMessage = null!;
-    private Button benchTimeout = null!;
+    private Button benchTimeout = null!, benchPull = null!;
     private HBoxContainer reportActions = null!;
     private PlayedMatchReport? report;
     private Label title = null!;
@@ -76,7 +76,7 @@ internal partial class InteractivePeriod : Control
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
-        helpCopy+="\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников и тайм-аут (во время игры — на ближайшем свистке). Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        helpCopy+="\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
@@ -108,11 +108,13 @@ internal partial class InteractivePeriod : Control
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
         benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
         benchMessage=Label("Пауза. Закройте и продолжите.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
-        foreach(var (caption,command) in new[]{("Сменить всех","change"),("Сменить нападающих","changeF"),("Сменить защитников","changeD"),("Тайм-аут","timeout")})
+        foreach(var (caption,command) in new[]{("Сменить всех","change"),("Сменить нападающих","changeF"),("Сменить защитников","changeD")})
         {
             var button=Button(caption);button.Name="Bench_"+command;benchBody.AddChild(button);button.Pressed+=()=>BenchCommand(command);
-            if(command=="timeout")benchTimeout=button;
         }
+        var benchActions=new HBoxContainer();benchActions.AddThemeConstantOverride("separation",4);benchBody.AddChild(benchActions);
+        benchTimeout=Button("Тайм-аут");benchTimeout.Name="Bench_timeout";benchTimeout.SizeFlagsHorizontal=SizeFlags.ExpandFill;benchActions.AddChild(benchTimeout);benchTimeout.Pressed+=()=>BenchCommand("timeout");
+        benchPull=Button("Снять вратаря");benchPull.Name="Bench_pull";benchPull.SizeFlagsHorizontal=SizeFlags.ExpandFill;benchActions.AddChild(benchPull);benchPull.Pressed+=()=>BenchCommand("pull");
         rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);
         touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
         var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");
@@ -212,7 +214,8 @@ internal partial class InteractivePeriod : Control
         double energy=Math.Clamp(data?["energy"]?.GetValue<double>()??0,0,1);
         benchEnergy.Text=$"Энергия полевых: {Math.Round(energy*100):0}%";
         benchClock.Text=$"Тайм-аут: {(left?"есть":"нет")}{ongoing}";
-        benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить тайм-аут";
+        benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить ТО";
+        benchPull.Text=data?["pulled"]?.GetValue<bool>()==true?"Вернуть вратаря":"Снять вратаря";
     }
     private void BenchCommand(string command)
     {
@@ -220,9 +223,17 @@ internal partial class InteractivePeriod : Control
         try {
             var result=game.Command(command);state=game.Snapshot();
             string r=Str(result["result"]);
-            benchMessage.Text=command!="timeout"?"Смена запрошена: при возможности.":r=="now"?"Тайм-аут назначен.":r=="next"?"Тайм-аут назначен: при свистке.":r=="skip"?"Тайм-аут завершится после паузы.":"Тайм-аут недоступен или назначен.";
+            benchMessage.Text=command=="pull"?(r=="pull"?"Снятие вратаря запрошено.":"Возврат вратаря запрошен."):command!="timeout"?"Смена запрошена: при возможности.":r=="now"?"Тайм-аут назначен.":r=="next"?"Тайм-аут назначен: при свистке.":r=="skip"?"Тайм-аут завершится после паузы.":"Тайм-аут недоступен или назначен.";
             UpdateBench();UpdateState();
         } catch(Exception e) { benchMessage.Text="Команда не выполнена: "+e.Message; }
+    }
+    private string GoalieStatus()
+    {
+        if(state["bench"] is not JsonObject bench||state["frame"]?["skaters"] is not JsonArray skaters)return "";
+        int side=metadata["userSide"]?.GetValue<int>()??0;
+        bool onIce=skaters.Any(p=>p?["side"]?.GetValue<int>()==side&&p?["goalie"]?.GetValue<bool>()==true&&p?["box"]?.GetValue<bool>()!=true);
+        bool pulled=bench["pulled"]?.GetValue<bool>()==true;
+        return pulled?(onIce?"Вратарь уходит":"Без вратаря"):(onIce?"":"Вратарь возвращается");
     }
     private void UpdateState()
     {
@@ -243,6 +254,7 @@ internal partial class InteractivePeriod : Control
         status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
         if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
             status.Text=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
+        else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)status.Text=paused?"Пауза · "+goalie:goalie;
         if(Break){ClearInput();next.GrabFocus();}
         string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
         detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:Hint;
@@ -339,7 +351,7 @@ internal partial class InteractivePeriod : Control
     internal bool BenchLayoutForCapture()
     {
         if(!benchDialog.Visible)throw new Exception("Bench dialog closed before capture");
-        foreach(string command in new[]{"change","changeF","changeD","timeout"})
+        foreach(string command in new[]{"change","changeF","changeD","timeout","pull"})
         {
             if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Missing bench button "+command);
             if(!button.IsVisibleInTree()||button.Size.X<=0||button.Size.Y<=0)throw new Exception($"Bench button {command}: visible={button.IsVisibleInTree()}, size={button.Size}, parent={button.GetParent()?.Name}, dialog={benchDialog.Size}");
@@ -363,6 +375,13 @@ internal partial class InteractivePeriod : Control
         if(!help.Visible||help.Size.X>viewport.X||help.Size.Y>viewport.Y||helpText.Size.X<=0||helpText.Size.Y<=0||helpText.GetContentHeight()<=0||(viewport.Y<=400&&bar.MaxValue<=bar.Page))
             throw new Exception($"Help layout: visible={help.Visible}, dialog={help.Size}, viewport={viewport}, text={helpText.Size}, content={helpText.GetContentHeight()}, scroll={bar.Value}/{bar.MaxValue}/{bar.Page}");
         return true;
+    }
+    internal bool GoalieForCapture()
+    {
+        help.Hide();OpenBench();if(!benchDialog.Visible)return false;
+        benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
+        for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus()!="Без вратаря";i++)_Process(1.0/60+.00000001);
+        if(GoalieStatus()!="Без вратаря")return false;TogglePause();return paused&&status.Text.Contains("Без вратаря");
     }
     internal bool HelpScrollForCapture()
     {
@@ -533,6 +552,10 @@ internal partial class InteractivePeriod : Control
             button.EmitSignal(Godot.Button.SignalName.Pressed);
             if(!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Bench change rejected");
         }
+        benchPull.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(state["bench"]?["pulled"]?.GetValue<bool>()!=true||!benchPull.Text.Contains("Вернуть")||!benchMessage.Text.Contains("Снятие"))throw new Exception("Pull goalie request missing");
+        benchPull.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(state["bench"]?["pulled"]?.GetValue<bool>()!=false||!benchPull.Text.Contains("Снять")||!benchMessage.Text.Contains("Возврат"))throw new Exception("Return goalie request missing");
         _Process(.1);if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench advanced simulation");
         benchDialog.Hide();TogglePause();
         _Input(new InputEventKey{Keycode=Key.B,Pressed=true});
@@ -547,6 +570,12 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.F1,Pressed=true});if(!help.Visible||!paused)throw new Exception("Keyboard help shortcut failed");help.Hide();TogglePause();
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=true});if(!help.Visible||!paused)throw new Exception("Gamepad help shortcut failed");help.Hide();TogglePause();
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Help advanced simulation");
+        OpenBench();benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
+        for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus()!="Без вратаря";i++)_Process(1.0/60+.00000001);
+        if(GoalieStatus()!="Без вратаря"||!status.Text.Contains("Без вратаря"))throw new Exception("Goalie did not leave in UI smoke");
+        OpenBench();benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
+        for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus().Length>0;i++)_Process(1.0/60+.00000001);
+        if(GoalieStatus().Length>0||state["bench"]?["pulled"]?.GetValue<bool>()!=false)throw new Exception("Goalie did not return in UI smoke");
         double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");exit.Hide();
     }
 }
