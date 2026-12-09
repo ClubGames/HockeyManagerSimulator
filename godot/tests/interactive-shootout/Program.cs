@@ -115,6 +115,7 @@ foreach (var item in root["cases"]!.AsArray())
         bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true;var beforeReport=reportAction?game.Snapshot():null;
         var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
         if(reportAction){Compare(game.Snapshot(),beforeReport,"report changed state",0);Compare(game.Report(),actual,"report not stable",0);}
+        if(i%600==0){var stable=game.Snapshot();for(int read=0;read<5;read++)Compare(game.Snapshot(),stable,"snapshot changed state",0);}
         if(!checkedShootoutBench&&actual["kind"]?.GetValue<string>()=="so"&&actual["phase"]?.GetValue<string>()=="playing"){
             var beforeSo=game.Snapshot();
             try { game.Command("change"); throw new Exception("Bench command accepted during shootout"); } catch(Jint.Runtime.JavaScriptException) { }

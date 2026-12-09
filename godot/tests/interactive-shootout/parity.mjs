@@ -380,6 +380,13 @@ try {
  for(const bad of [{...req,periodMinutes:0},{...req,penaltyClock:9},{...req,autoSwitch:null},{...req,side:2}])assert.throws(()=>ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(bad),11));
  for(const bad of [{mx:0,my:0,sprint:false,shoot:false,deke:false,pass:true,swap:false},{mx:0,my:0,sprint:false,shoot:false,deke:false,pass:2,swap:false,faceoff:false}])assert.throws(()=>period.tick(JSON.stringify(bad)));
  assert.equal(period.snapshot(),periodBefore);
+ // Reading line, energy and timeout repeatedly must neither drain events nor change future RNG.
+ const peer=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(req),11),neutralPad=JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false});
+ for(let i=0;i<1200;i++){
+  if(i===80||i===260){const command=i===80?'changeF':'timeout';assert.equal(period.command(command),peer.command(command));}
+  if(i%17===0){const stable=period.snapshot();for(let n=0;n<8;n++)assert.equal(period.snapshot(),stable);}
+  assert.equal(period.tick(neutralPad),peer.tick(neutralPad),`bench read changed the rink at ${i}`);
+ }
  for(const bad of [{...request,difficulty:'allstar'},{...request,side:2},{...request,shooters:['missing']},{...request,shooters:[shooters[0],shooters[0]]}])assert.throws(()=>ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(bad),1));
  assert.equal(JSON.stringify(roster),rosterText);
  const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({roster,cases}));
