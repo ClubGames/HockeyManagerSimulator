@@ -112,9 +112,18 @@ foreach (var item in root["cases"]!.AsArray())
             try { game.Command("timeout"); throw new Exception("Bench command accepted at intermission"); } catch(Jint.Runtime.JavaScriptException) { }
             Compare(game.Snapshot(),atBreak,"bench changed break state",0);
         }
-        bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true;var beforeReport=reportAction?game.Snapshot():null;
-        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
-        if(reportAction){Compare(game.Snapshot(),beforeReport,"report changed state",0);Compare(game.Report(),actual,"report not stable",0);}
+        bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true, shootersAction=pads[i]?["shooters"]?.GetValue<bool>()==true, setShootersAction=pads[i]?["setShooters"] is JsonArray;
+        var beforeReport=reportAction||shootersAction||setShootersAction?game.Snapshot():null;
+        if(shootersAction){
+            var beforeSelection=game.Shooters();
+            foreach(string invalid in new[]{"null","{}","[1]","[\"missing\"]","{"}){
+                try{game.SetShooters(invalid);throw new Exception("Invalid shooter selection accepted");}catch(Jint.Runtime.JavaScriptException){}
+            }
+            Compare(game.Shooters(),beforeSelection,"invalid selection changed order",0);
+        }
+        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : shootersAction ? game.Shooters() : setShootersAction ? game.SetShooters(pads[i]!["setShooters"]!.ToJsonString()) : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
+        if(reportAction||shootersAction||setShootersAction)Compare(game.Snapshot(),beforeReport,"read or selection changed rink",0);
+        if(reportAction)Compare(game.Report(),actual,"report not stable",0);
         if(i%600==0){var stable=game.Snapshot();for(int read=0;read<5;read++)Compare(game.Snapshot(),stable,"snapshot changed state",0);}
         if(!checkedShootoutBench&&actual["kind"]?.GetValue<string>()=="so"&&actual["phase"]?.GetValue<string>()=="playing"){
             var beforeSo=game.Snapshot();

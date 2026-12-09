@@ -21,7 +21,10 @@ internal partial class InteractivePeriod : Control
     private readonly Dictionary<int,int> fingers = new();
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
-    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!;
+    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!;
+    private ConfirmationDialog shootersDialog = null!;
+    private readonly List<OptionButton> shooterChoices = new();
+    private readonly List<string> shooterCandidates = new(), shooterSelection = new();
     private AcceptDialog benchDialog = null!;
     private Label benchStatus = null!, benchEnergy = null!, benchClock = null!, benchMessage = null!;
     private Button benchTimeout = null!;
@@ -72,7 +75,7 @@ internal partial class InteractivePeriod : Control
         var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
-        if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         helpCopy+="\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников и тайм-аут (во время игры — на ближайшем свистке). Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
@@ -82,6 +85,18 @@ internal partial class InteractivePeriod : Control
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
         next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
         reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
+        shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
+        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);
+        var shooterBody=new VBoxContainer();shooterBody.AddThemeConstantOverride("separation",4);shootersDialog.AddChild(shooterBody);
+        var shooterInfo=Label("Первые три броска · разные игроки",12,Muted);shooterInfo.AutowrapMode=TextServer.AutowrapMode.Off;shooterInfo.ClipText=true;shooterBody.AddChild(shooterInfo);
+        for(int slot=0;slot<3;slot++){
+            int index=slot;var rowChoice=new HBoxContainer();rowChoice.AddChild(Label($"{slot+1}.",12,Ice));
+            var choice=new OptionButton{Name="MatchShooter"+slot,SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};
+            rowChoice.AddChild(choice);shooterBody.AddChild(rowChoice);shooterChoices.Add(choice);
+            choice.ItemSelected+=i=>ChooseShooter(index,(int)i);
+        }
+        var defaults=Button("Лучшие по умолчанию");defaults.Name="MatchShootersDefault";shooterBody.AddChild(defaults);defaults.Pressed+=()=>{shooterSelection.Clear();shooterSelection.AddRange(shooterCandidates.Take(3));RefreshShooterChoices();};
+        shootersDialog.Confirmed+=ApplyShooters;
         status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
         var statsRow=new HBoxContainer();statsRow.AddThemeConstantOverride("separation",4);body.AddChild(statsRow);
@@ -133,9 +148,44 @@ internal partial class InteractivePeriod : Control
     }
     private void NextBlock()
     {
-        if(!Break||failed||report!=null)return;
+        if(!Break||failed||report!=null||shootersDialog.Visible)return;
         try{ClearInput();accumulator=0;state=game.Next();UpdateState();}
         catch(Exception e){failed=true;ClearInput();next.Disabled=true;pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private void OpenShooters()
+    {
+        if(!Break||failed||report!=null||!shootersButton.Visible)return;
+        try {
+            var data=game.Shooters();if(data["available"]?.GetValue<bool>()!=true)return;
+            shooterCandidates.Clear();shooterSelection.Clear();
+            foreach(var id in data["candidates"]!.AsArray())shooterCandidates.Add(Str(id));
+            foreach(var id in data["selected"]!.AsArray())shooterSelection.Add(Str(id));
+            RefreshShooterChoices();
+            shootersDialog.PopupCentered(new Vector2I((int)Math.Min(480,Math.Max(260,Size.X-32)),(int)Math.Min(330,Math.Max(220,Size.Y-32))));
+            if(shooterSelection.Count>0)shooterChoices[0].GrabFocus();
+        } catch(Exception e) { status.Text="Не удалось выбрать исполнителей: "+e.Message; }
+    }
+    private void RefreshShooterChoices()
+    {
+        for(int i=0;i<shooterChoices.Count;i++){
+            var choice=shooterChoices[i];choice.Clear();
+            foreach(string id in shooterCandidates)choice.AddItem(Player(id));
+            choice.Disabled=i>=shooterSelection.Count;
+            if(!choice.Disabled)choice.Select(shooterCandidates.IndexOf(shooterSelection[i]));
+        }
+    }
+    private void ChooseShooter(int slot,int index)
+    {
+        if(slot<0||slot>=shooterSelection.Count||index<0||index>=shooterCandidates.Count)return;
+        string id=shooterCandidates[index];int other=shooterSelection.IndexOf(id);
+        if(other>=0&&other!=slot)shooterSelection[other]=shooterSelection[slot];
+        shooterSelection[slot]=id;RefreshShooterChoices();
+    }
+    private void ApplyShooters()
+    {
+        if(!Break||failed)return;
+        try { var ids=new JsonArray();foreach(string id in shooterSelection)ids.Add(id);game.SetShooters(ids.ToJsonString());status.Text="Исполнители выбраны · можно начинать серию";next.GrabFocus(); }
+        catch(Exception e) { status.Text="Не удалось сохранить выбор: "+e.Message; }
     }
     private void OpenHelp()
     {
@@ -180,7 +230,8 @@ internal partial class InteractivePeriod : Control
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
         title.Text=shootout?"БУЛЛИТЫ · 2D":kind=="ot3"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
-        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended);next.Visible=Break;next.Text=period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
+        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended);next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
@@ -219,6 +270,15 @@ internal partial class InteractivePeriod : Control
                 if(nav.ButtonIndex==JoyButton.B)help.Hide();
                 else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
                 else return;
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+        if(shootersDialog.Visible)
+        {
+            if(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B){
+                var popup=shooterChoices.Select(c=>c.GetPopup()).FirstOrDefault(p=>p.Visible);
+                if(popup!=null)popup.Hide();else shootersDialog.Hide();
                 GetViewport().SetInputAsHandled();
             }
             return;
@@ -362,6 +422,45 @@ internal partial class InteractivePeriod : Control
             if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;}
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
+    }
+    // The fixture is a real neutral-input match seeded to reach the post-OT break.
+    internal bool MatchShootersForCapture()
+    {
+        if(!match)return false;
+        for(int i=0;i<100000&&!Ended&&!failed;i++){
+            if(Break){if(shootersButton.Visible){OpenShooters();return shootersDialog.Visible;}NextBlock();}
+            else _Process(1.0/60+.00000001);
+        }
+        return false;
+    }
+    internal bool ShootersLayoutForCapture()
+    {
+        var viewport=GetViewport().GetVisibleRect().Size;
+        if(!shootersDialog.Visible||shootersDialog.Size.X>viewport.X||shootersDialog.Size.Y>viewport.Y||shooterSelection.Count!=3)
+            throw new Exception($"Shooters layout: visible={shootersDialog.Visible}, dialog={shootersDialog.Size}, viewport={viewport}, selected={shooterSelection.Count}");
+        foreach(var choice in shooterChoices)if(!choice.IsVisibleInTree()||choice.Size.X<=0||choice.Size.Y<=0)throw new Exception($"Shooter choice missing or clipped: {choice.Name} {choice.Size}");
+        return true;
+    }
+    internal bool ShootersSmoke()
+    {
+        if(!shootersDialog.Visible||shooterCandidates.Count<4||shooterSelection.Count!=3)return false;
+        string rinkBefore=game.Snapshot().ToJsonString(), initial=game.Shooters().ToJsonString();
+        string oldFirst=shooterSelection[0],oldSecond=shooterSelection[1];
+        shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,(long)shooterCandidates.IndexOf(oldSecond));
+        if(shooterSelection[0]!=oldSecond||shooterSelection[1]!=oldFirst)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(shootersDialog.Visible||game.Shooters().ToJsonString()!=initial||game.Snapshot().ToJsonString()!=rinkBefore)return false;
+        shootersButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!shootersDialog.Visible)return false;
+        shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,3L);
+        if(shooterSelection[0]!=shooterCandidates[3])return false;
+        if(shootersDialog.FindChild("MatchShootersDefault",true,false) is not Button defaults)return false;
+        defaults.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!shooterSelection.SequenceEqual(shooterCandidates.Take(3)))return false;
+        shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,3L);string selected=shooterSelection[0];
+        shootersDialog.EmitSignal(AcceptDialog.SignalName.Confirmed);shootersDialog.Hide();
+        if(Str(game.Shooters()["selected"]?[0])!=selected||game.Snapshot().ToJsonString()!=rinkBefore)return false;
+        next.EmitSignal(Godot.Button.SignalName.Pressed);
+        return !failed&&!Break&&Str(state["kind"])=="so"&&Str(state["shootout"]?["next"]?["shooter"])==selected&&!shootersButton.Visible;
     }
     internal bool MatchPenaltyForCapture()
     {

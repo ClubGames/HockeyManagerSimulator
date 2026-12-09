@@ -689,6 +689,12 @@ public partial class LeagueScreen : Control
         if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=37;RefreshSelection();
         bool ok=await RunPeriod(true,true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.MatchPenaltyForCapture();
     }
+    internal async Task<bool> MatchShootersForCapture()
+    {
+        if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=30;RefreshSelection();
+        bool ok=await RunPeriod(true,true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.MatchShootersForCapture();
+    }
+    internal bool ShootersLayoutForCapture()=>_period?.ShootersLayoutForCapture()==true;
     internal bool MatchBreakForCapture()=>_period?.MatchBreakForCapture()==true;
     internal bool MatchFinishForCapture()=>_period?.MatchFinishForCapture()==true;
     internal bool MatchReportLayoutForCapture()=>_period?.ReportLayoutForCapture()==true;
@@ -742,6 +748,8 @@ public partial class LeagueScreen : Control
             _matchStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Played match did not start: "+_hint.Text);
             if(!_period.MatchForSmoke())throw new Exception("Played match transition failed");
+            ClosePeriod();
+            if(!await MatchShootersForCapture()||_period==null||!_period.ShootersSmoke())throw new Exception("Played match shooter selection failed");
             ClosePeriod();
         }
         if(_kind==ScreenKind.Shootout){

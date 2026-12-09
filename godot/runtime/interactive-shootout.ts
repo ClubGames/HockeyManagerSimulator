@@ -198,6 +198,20 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
     },
     next: () => { if (phase !== 'break') throw new Error('Следующий отрезок пока недоступен'); start(); return state([]); },
+    // The original GameSim supplies both candidates and fallback order. Selection is
+    // possible only after overtime has ended and before the shootout rink is created.
+    shooters: () => {
+      if (phase !== 'break' || sim.status !== 'so') return JSON.stringify({ available:false });
+      return JSON.stringify({ available:true, candidates:sim.shootoutCandidates(side), selected:sim.soOrders()[side].slice(0,3) });
+    },
+    setShooters: (text: string) => {
+      if (phase !== 'break' || sim.status !== 'so') throw new Error('Выбор исполнителей сейчас недоступен');
+      const ids: unknown = JSON.parse(text), candidates = sim.shootoutCandidates(side);
+      if (!Array.isArray(ids) || ids.length > 3 || new Set(ids).size !== ids.length ||
+          ids.some(id => typeof id !== 'string' || !candidates.includes(id))) throw new Error('Недопустимые исполнители буллитов');
+      sim.soOrder[side] = ids.length ? ids : null;
+      return JSON.stringify({ available:true, candidates, selected:sim.soOrders()[side].slice(0,3) });
+    },
     // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
     // Do not drain events here: a timeout at a faceoff may emit one synchronously.
     command: (name: string) => {

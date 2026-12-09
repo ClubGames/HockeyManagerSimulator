@@ -412,6 +412,9 @@ void fragment() {
                 if(!played.MatchReportMapScrollForCapture())throw new Exception("Played shot map exceeds viewport");await Capture("played_report_map_"+suffix);
                 if(!played.MatchFinishForCapture())throw new Exception("Played match final report fixture missing");
                 await Wait();if(!played.MatchReportLayoutForCapture())throw new Exception("Played match final report exceeds viewport");await Capture("played_report_final_"+suffix);CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Friendly);
+                if(_screen is not LeagueScreen selection||!await selection.MatchShootersForCapture())throw new Exception("Played match shooter picker fixture missing");
+                await Wait();if(!selection.ShootersLayoutForCapture())throw new Exception("Played match shooter picker exceeds viewport");await Capture("played_shooters_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Shootout);
                 if(_screen is not LeagueScreen shootout||!await shootout.ShootoutReplayForCapture())throw new Exception("Shootout replay capture fixture missing");
                 await Wait();if(!shootout.ScrollQuickReplayForCapture())throw new Exception("Shootout replay layout exceeds viewport");await Capture("shootout_replay_" + suffix);CloseScreen();

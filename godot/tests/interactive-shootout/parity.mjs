@@ -130,10 +130,10 @@ try {
  console.log(`Regulation period parity: ${periodSteps} steps, ${periodShots} shots, ${periodFaces} faceoffs, ${goals} goals, ${manualPasses} controlled passes, ${manualShots} controlled shots across both sides and same-team fixtures.`);
  assert(manualPasses>0&&manualShots>0,'fixtures did not exercise controlled passes and shots');
  // Full friendly transition prototype compared against the original PlayMatch orchestration.
- let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0,otBench=0,otTimeoutEvents=0;
- for(const [side,seed,neutral] of [[0,200,false],[1,201,false],[0,39,true]]) {
-  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true};
-  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+ let matchSteps=0,matchGoals=0,matchPens=0,matchOT=0,matchSO=0,matchCarry=0,matchShotPoints=0,matchOTGoal=0,otBench=0,otTimeoutEvents=0,selectedSides=new Set();
+ for(const [side,seed,neutral,opponent] of [[0,200,false,theirs],[1,201,false,theirs],[0,39,true,theirs],[1,39,true,mine],[0,30,true,theirs],[0,30,true,mine]]) {
+  const request={mine,theirs:opponent,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true};
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
   const sim=new GameSim({id:h.team.id,lineup:h.lineup,name:h.team.name},{id:a.team.id,lineup:a.lineup,name:a.team.name},players,false,null);sim.userSide=side;
   const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
   let carry, timeouts=[true,true], block=0, kind, rink, phase='playing';
@@ -147,6 +147,7 @@ try {
   function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:kind==='so'?null:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},shootout:rink.shootout,attempts:rink.soAttempts,events}));}
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));
   start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());assert.throws(()=>session.report());
+  assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
   function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,shotMap:sim.shotMap,
    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],
    attempts:kind==='so'?rink.soAttempts:[],shootout:kind==='so'?rink.shootout?.so??null:null}));}
@@ -159,6 +160,23 @@ try {
     checkReport();const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
     const neutral={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
     assert.equal(session.tick(JSON.stringify(neutral)),before,'break advanced');
+    if(sim.status==='so'){
+     const candidates=sim.shootoutCandidates(side),initial={available:true,candidates,selected:sim.soOrders()[side].slice(0,3)};
+     assert(candidates.length>=4);assert.deepEqual(JSON.parse(session.shooters()),initial);assert.equal(session.snapshot(),before,'reading selection advanced match');
+     pads.push({shooters:true});samples.push({step:pads.length-1,expected:initial});
+     for(const invalid of ['null','{}','[1]',JSON.stringify([candidates[0],candidates[0]]),JSON.stringify(candidates.slice(0,4)),JSON.stringify([`${1-side}~${candidates[0].slice(2)}`]),'{'])assert.throws(()=>session.setShooters(invalid));
+     assert.deepEqual(JSON.parse(session.shooters()),initial,'invalid selection changed order');assert.equal(session.snapshot(),before);
+     // Partial picks are filled by the original ranking; an empty list restores it.
+     sim.soOrder[side]=[candidates[3]];let expectedPick={available:true,candidates,selected:sim.soOrders()[side].slice(0,3)};
+     assert.deepEqual(JSON.parse(session.setShooters(JSON.stringify([candidates[3]]))),expectedPick);
+     pads.push({setShooters:[candidates[3]]});samples.push({step:pads.length-1,expected:expectedPick});
+     sim.soOrder[side]=null;assert.deepEqual(JSON.parse(session.setShooters('[]')),initial);
+     pads.push({setShooters:[]});samples.push({step:pads.length-1,expected:initial});
+     const picked=[candidates[3],candidates[1],candidates[0]];
+     sim.soOrder[side]=picked;expectedPick={available:true,candidates,selected:sim.soOrders()[side].slice(0,3)};
+     assert.deepEqual(JSON.parse(session.setShooters(JSON.stringify(picked))),expectedPick);assert.equal(session.snapshot(),before,'selection changed rink');
+     pads.push({setShooters:picked});samples.push({step:pads.length-1,expected:expectedPick});selectedSides.add(side);
+    }else {assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));}
     start();const got=JSON.parse(session.next()),expected=get();assert.deepEqual(got,expected,'transition mismatch');
     if(kind==='so'){const beforeSo=session.snapshot();assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));assert.equal(session.snapshot(),beforeSo);}
     assert.throws(()=>session.report(),'report exposed during play');assert.deepEqual(rink.score,sim.score,'score lost on transition');
@@ -197,11 +215,12 @@ try {
   const report=JSON.parse(session.report());assert.equal(report.events.filter(e=>e.type==='goal').length,sim.scorers.length,'goals missing from report');
   assert.equal(report.shotMap.filter(x=>x.outcome==='goal').length,sim.scorers.length,'map lost an on-ice goal');matchShotPoints+=report.shotMap.length;
   for(const shot of report.shotMap)assert([0,1].includes(shot.t)&&shot.x>=0&&shot.x<=100&&shot.y>=0&&shot.y<=100&&shot.xg>=0&&shot.xg<=1&&['goal','save','miss'].includes(shot.outcome),'invalid shot map point');
-  if(kind==='so'){const tally=[0,0];for(const a of report.attempts)if(a.goal)tally[a.side]++;assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
+  if(kind==='so'){const tally=[0,0];for(const a of report.attempts){if(a.goal)tally[a.side]++;if(a.side===side&&a.round<=3)assert.equal(a.shooter,sim.soOrder[side][a.round-1],'selected shooter not used');}assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
+  assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
   cases.push({mode:'match',request,seed,pads,samples});
  }
- assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTimeoutEvents===1,'match fixtures missed goals, penalties, shot map, overtime, bench or shootout');
- console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts.`);
+ assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench or shootout selections for both sides');
+ console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts; shooter choices for sides ${[...selectedSides]}.`);
  // A real late penalty from PlayRink, carried from period one to period two.
  {
   const request={mine,theirs,side:0,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=37;

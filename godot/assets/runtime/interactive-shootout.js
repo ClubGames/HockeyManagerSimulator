@@ -8843,6 +8843,19 @@ var HockeyInteractiveShootout = (() => {
         start();
         return state([]);
       },
+      // The original GameSim supplies both candidates and fallback order. Selection is
+      // possible only after overtime has ended and before the shootout rink is created.
+      shooters: () => {
+        if (phase !== "break" || sim.status !== "so") return JSON.stringify({ available: false });
+        return JSON.stringify({ available: true, candidates: sim.shootoutCandidates(side), selected: sim.soOrders()[side].slice(0, 3) });
+      },
+      setShooters: (text) => {
+        if (phase !== "break" || sim.status !== "so") throw new Error("\u0412\u044B\u0431\u043E\u0440 \u0438\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u0435\u0439 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        const ids = JSON.parse(text), candidates = sim.shootoutCandidates(side);
+        if (!Array.isArray(ids) || ids.length > 3 || new Set(ids).size !== ids.length || ids.some((id) => typeof id !== "string" || !candidates.includes(id))) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u0438\u0441\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u0438 \u0431\u0443\u043B\u043B\u0438\u0442\u043E\u0432");
+        sim.soOrder[side] = ids.length ? ids : null;
+        return JSON.stringify({ available: true, candidates, selected: sim.soOrders()[side].slice(0, 3) });
+      },
       // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
       // Do not drain events here: a timeout at a faceoff may emit one synchronously.
       command: (name) => {

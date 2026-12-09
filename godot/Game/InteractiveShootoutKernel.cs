@@ -23,6 +23,13 @@ public sealed class InteractiveShootoutKernel
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
     public JsonObject Report() => Read("__rinkSession.report()");
+    /// <summary>Match-only, read-only shootout selection at the post-overtime break.</summary>
+    public JsonObject Shooters() => Read("__rinkSession.shooters()");
+    public JsonObject SetShooters(string idsJson)
+    {
+        _engine.SetValue("__shooters", idsJson);
+        return Read("__rinkSession.setShooters(__shooters)");
+    }
     public JsonObject Command(string name)
     {
         _engine.SetValue("__command",name);
