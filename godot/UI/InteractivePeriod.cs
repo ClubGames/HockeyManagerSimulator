@@ -581,7 +581,11 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.D,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
         input.SetTouchDirection(1,0,true);input.SetGamepadAction(2,true);
         _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
-        if(liveGoalReplay==null||!paused)return false;liveGoalReplay.Smoke();liveGoalReplay.NavigationSmoke();
+        if(liveGoalReplay==null||!paused||game.LiveGoalCount()["count"]?.GetValue<int>()!=1)return false;
+        _Input(new InputEventKey{Keycode=Key.I,Pressed=true});_Input(new InputEventKey{Keycode=Key.O,Pressed=true});
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadUp,Pressed=true});_Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(liveGoalReplay.SelectedIndex!=0||game.Snapshot().ToJsonString()!=before)return false;
+        liveGoalReplay.Smoke();liveGoalReplay.NavigationSmoke();
         double at=liveGoalReplay.PlaybackTime,expected=Math.Min(liveGoalReplay.PlaybackDuration,at+2);
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(!liveGoalReplay.PlaybackPlaying)return false;
         _Input(new InputEventKey{Keycode=Key.Right,Pressed=true});

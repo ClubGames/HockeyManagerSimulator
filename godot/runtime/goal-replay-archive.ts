@@ -13,6 +13,12 @@ export function goalReplayWindow(total: number) {
   const omitted = Math.max(0, total - GOAL_REPLAY_LIMIT);
   return { count:total - omitted, omitted };
 }
+/** Translate a window-relative index without ever exposing an omitted entry. */
+export function goalReplayIndex(index: number, total: number) {
+  const window = goalReplayWindow(total);
+  if (!Number.isInteger(index) || index < 0 || index >= window.count) throw new Error('Недопустимый номер гола');
+  return window.omitted + index;
+}
 
 /** The original window is up to seven seconds before and at least 3.4 after the goal. */
 export function goalClipBounds(clip: ReplayClip | null) {

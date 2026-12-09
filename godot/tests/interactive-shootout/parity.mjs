@@ -9,8 +9,8 @@ import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-interactive-'));
 try {
  const file=join(dir,'original.mjs');
- await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';export {goalClipBounds,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
- const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,goalClipBounds,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT}=await import(pathToFileURL(file));
+ await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';export {goalClipBounds,goalReplayIndex,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,goalClipBounds,goalReplayIndex,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT}=await import(pathToFileURL(file));
  // Exercise the retention boundary and missing/short recordings without changing the rink.
  const fake=(period,tau)=>({period,tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});
  const full={duration:10.4,goal:7/10.4},early={duration:6,goal:2/6},late={duration:8,goal:7/8};
@@ -26,6 +26,11 @@ try {
  assert.equal(GOAL_REPLAY_LIMIT,20);assert.deepEqual(fetched,[18,19,20,21,22,23,24]);
  for(const [total,count,omitted] of [[0,0,0],[1,1,0],[19,19,0],[20,20,0],[21,20,1],[1000,20,980]])assert.deepEqual(goalReplayWindow(total),{count,omitted});
  for(const bad of [-1,.5,NaN,Infinity])assert.throws(()=>goalReplayWindow(bad));
+ for(const total of [0,1,19,20,21,25,100]){
+  const entries=Array.from({length:total},(_,i)=>i),window=goalReplayWindow(total);
+  assert.deepEqual(Array.from({length:window.count},(_,i)=>entries[goalReplayIndex(i,total)]),entries.slice(window.omitted));
+  for(const bad of [-1,window.count,.5,NaN,Infinity,'0'])assert.throws(()=>goalReplayIndex(bad,total));
+ }
  assert(archive.slice(0,5).every(x=>x.clip===null&&x.reason==='limit'));
  assert(archive.slice(5).every(x=>x.clip===full&&x.reason===null));
  assert.equal(archive.filter(x=>x.clip).length,20);

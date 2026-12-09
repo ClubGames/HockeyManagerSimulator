@@ -8580,6 +8580,11 @@ var HockeyInteractiveShootout = (() => {
     const omitted = Math.max(0, total - GOAL_REPLAY_LIMIT);
     return { count: total - omitted, omitted };
   }
+  function goalReplayIndex(index, total) {
+    const window = goalReplayWindow(total);
+    if (!Number.isInteger(index) || index < 0 || index >= window.count) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u043D\u043E\u043C\u0435\u0440 \u0433\u043E\u043B\u0430");
+    return window.omitted + index;
+  }
   function goalClipBounds(clip) {
     return {
       shortStart: !!clip && clip.duration * clip.goal < 7 - 1e-6,
@@ -8718,11 +8723,6 @@ var HockeyInteractiveShootout = (() => {
   function currentGoalReplay(rink, period) {
     return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
   }
-  function windowIndex(index, total) {
-    const window = goalReplayWindow(total);
-    if (!Number.isInteger(index) || index < 0 || index >= window.count) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u043D\u043E\u043C\u0435\u0440 \u0433\u043E\u043B\u0430");
-    return window.omitted + index;
-  }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
     if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
@@ -8770,7 +8770,7 @@ var HockeyInteractiveShootout = (() => {
       // The standalone period keeps its rink after the horn, unlike a full match.
       lastGoalReplay: () => JSON.stringify({ goal: currentGoalReplay(rink, 1) }),
       liveGoalCount: () => JSON.stringify(goalReplayWindow(rink.goalsFor.length)),
-      liveGoalReplay: (index) => JSON.stringify({ goal: rinkGoalReplay(rink, 1, rink.goalsFor[windowIndex(index, rink.goalsFor.length)]) }),
+      liveGoalReplay: (index) => JSON.stringify({ goal: rinkGoalReplay(rink, 1, rink.goalsFor[goalReplayIndex(index, rink.goalsFor.length)]) }),
       command: (name) => {
         if (rink.ended) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
         return benchCommand(rink, side, name);
@@ -8930,7 +8930,7 @@ var HockeyInteractiveShootout = (() => {
       },
       liveGoalReplay: (index) => {
         if (phase !== "playing" || kind === "so") throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
-        const entry = replays[windowIndex(index, replays.length)];
+        const entry = replays[goalReplayIndex(index, replays.length)];
         if (entry.period === sim.period) {
           const goal = rink.goalsFor.find((g) => Math.abs(g.tau - entry.tau) < 1e-6);
           const live = rinkGoalReplay(rink, entry.period, goal);

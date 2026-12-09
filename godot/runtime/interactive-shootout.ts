@@ -9,7 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
-import { goalClipBounds, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
+import { goalClipBounds, goalReplayIndex, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -101,11 +101,6 @@ function rinkGoalReplay(rink: PlayRink, period: number, goal: PlayRink['goalsFor
 function currentGoalReplay(rink: PlayRink, period: number) {
   return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
 }
-function windowIndex(index: number, total: number) {
-  const window = goalReplayWindow(total);
-  if (!Number.isInteger(index) || index < 0 || index >= window.count) throw new Error('Недопустимый номер гола');
-  return window.omitted + index;
-}
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */
 export function createPeriod(rosterText: string, requestText: string, seed: number) {
@@ -135,7 +130,7 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
     // The standalone period keeps its rink after the horn, unlike a full match.
     lastGoalReplay: () => JSON.stringify({ goal:currentGoalReplay(rink, 1) }),
     liveGoalCount: () => JSON.stringify(goalReplayWindow(rink.goalsFor.length)),
-    liveGoalReplay: (index: number) => JSON.stringify({ goal:rinkGoalReplay(rink, 1, rink.goalsFor[windowIndex(index, rink.goalsFor.length)]) }),
+    liveGoalReplay: (index: number) => JSON.stringify({ goal:rinkGoalReplay(rink, 1, rink.goalsFor[goalReplayIndex(index, rink.goalsFor.length)]) }),
     command: (name: string) => {
       if (rink.ended) throw new Error('Команда скамейки сейчас недоступна');
       return benchCommand(rink, side, name);
@@ -261,7 +256,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
     },
     liveGoalReplay: (index: number) => {
       if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');
-      const entry = replays[windowIndex(index, replays.length)];
+      const entry = replays[goalReplayIndex(index, replays.length)];
       if (entry.period === sim.period) {
         const goal = rink.goalsFor.find(g => Math.abs(g.tau - entry.tau) < 1e-6);
         const live = rinkGoalReplay(rink, entry.period, goal);
