@@ -127,10 +127,8 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
   return {
     metadata: () => metadata,
     snapshot: () => state([]),
-    lastGoalReplay: () => {
-      if (rink.ended) throw new Error('Быстрый повтор доступен только во время периода');
-      return JSON.stringify({ goal:currentGoalReplay(rink, 1) });
-    },
+    // The standalone period keeps its rink after the horn, unlike a full match.
+    lastGoalReplay: () => JSON.stringify({ goal:currentGoalReplay(rink, 1) }),
     command: (name: string) => {
       if (rink.ended) throw new Error('Команда скамейки сейчас недоступна');
       return benchCommand(rink, side, name);

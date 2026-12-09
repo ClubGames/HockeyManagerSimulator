@@ -147,7 +147,9 @@ try {
   }
   assert(rink.ended&&rink.clock>=rink.len&&controlled>0,'period did not finish with user control');assert.deepEqual(rink.score,tally,'score did not match original goal events');
   const finished=session.snapshot(),neutral={mx:0,my:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false};
-  assert.equal(session.tick(JSON.stringify(neutral)),finished,'finished period advanced');assert.throws(()=>session.command('timeout'));assert.throws(()=>session.lastGoalReplay());assert.equal(session.snapshot(),finished);
+  assert.equal(session.tick(JSON.stringify(neutral)),finished,'finished period advanced');assert.throws(()=>session.command('timeout'));
+  const finalReplay=directLiveGoal(rink,1);assert.deepEqual(JSON.parse(session.lastGoalReplay()),finalReplay);assert.equal(session.snapshot(),finished);
+  pads.push({lastGoalReplay:true});samples.push({step:pads.length-1,expected:finalReplay});
   assert(rink.releases.some(r=>r.side===side),'no release by user team');
   cases.push({mode:'period',request,seed,pads,samples});
  }

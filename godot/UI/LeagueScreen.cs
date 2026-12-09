@@ -710,6 +710,7 @@ public partial class LeagueScreen : Control
     }
     internal bool LiveGoalLayoutForCapture()=>_period?.LiveGoalLayoutForCapture()==true;
     internal bool LiveGoalResumeSmoke()=>_period?.LiveGoalResumeSmoke()==true;
+    internal bool FinishedPeriodGoalSmoke()=>_period?.FinishedPeriodGoalSmoke()==true;
     internal async Task<bool> MatchReplayForCapture()
     {
         if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=1;RefreshSelection();
@@ -768,6 +769,7 @@ public partial class LeagueScreen : Control
             ClosePeriod();
             foreach(bool fullMatch in new[]{false,true}){
                 if(!await LiveGoalForCapture(fullMatch)||!LiveGoalResumeSmoke())throw new Exception("Live goal replay did not pause, close or extend");
+                if(!fullMatch&&!FinishedPeriodGoalSmoke())throw new Exception("Finished period goal replay failed");
                 ClosePeriod();
             }
             if(!await MatchReplayForCapture())throw new Exception("Played match recorded goal replay failed");

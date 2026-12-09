@@ -8758,10 +8758,8 @@ var HockeyInteractiveShootout = (() => {
     return {
       metadata: () => metadata,
       snapshot: () => state([]),
-      lastGoalReplay: () => {
-        if (rink.ended) throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0442\u043E\u043B\u044C\u043A\u043E \u0432\u043E \u0432\u0440\u0435\u043C\u044F \u043F\u0435\u0440\u0438\u043E\u0434\u0430");
-        return JSON.stringify({ goal: currentGoalReplay(rink, 1) });
-      },
+      // The standalone period keeps its rink after the horn, unlike a full match.
+      lastGoalReplay: () => JSON.stringify({ goal: currentGoalReplay(rink, 1) }),
       command: (name) => {
         if (rink.ended) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
         return benchCommand(rink, side, name);

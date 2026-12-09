@@ -10,13 +10,13 @@ internal partial class LiveGoalReplay : Control
 {
     private readonly JsonElement clip;
     private readonly string description;
-    private readonly bool shortStart, shortEnd;
+    private readonly bool shortStart, shortEnd, finished;
     private ScrollContainer scroll=null!;
     private Button back=null!;
     internal event Action? Closed;
-    internal LiveGoalReplay(JsonElement clip,string description,bool shortStart,bool shortEnd)
+    internal LiveGoalReplay(JsonElement clip,string description,bool shortStart,bool shortEnd,bool finished)
     {
-        this.clip=clip;this.description=description;this.shortStart=shortStart;this.shortEnd=shortEnd;
+        this.clip=clip;this.description=description;this.shortStart=shortStart;this.shortEnd=shortEnd;this.finished=finished;
         Name="LiveGoalReplay";
     }
     public override void _Ready()
@@ -25,11 +25,11 @@ internal partial class LiveGoalReplay : Control
         scroll=new ScrollContainer{Name="LiveGoalReplayScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         scroll.OffsetLeft=12;scroll.OffsetTop=8;scroll.OffsetRight=-12;scroll.OffsetBottom=-8;
         var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",8);scroll.AddChild(body);
-        back=Button("← К игре · пауза",true);back.Name="LiveGoalReplayBack";body.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        back=Button(finished?"← К итогу периода":"← К игре · пауза",true);back.Name="LiveGoalReplayBack";body.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
         body.AddChild(Label("ПОВТОР ПОСЛЕДНЕГО ГОЛА",20,Ice,true));
         string warning=shortStart&&shortEnd?"Начало и конец записи сокращены.":shortStart?"Начало записи сокращено.":shortEnd?"Конец записи сокращён; будущие кадры не показываются.":"";
         if(warning.Length>0){var label=Label(warning,12,Ice);label.Name="LiveGoalReplayWarning";body.AddChild(label);}
-        body.AddChild(Label("Игра остановлена. После закрытия нажмите «Продолжить».",12,Muted));
+        body.AddChild(Label(finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».",12,Muted));
         var playback=new CareerGoalReplay(clip,description,recorded:true);body.AddChild(playback);
         back.GrabFocus();
     }

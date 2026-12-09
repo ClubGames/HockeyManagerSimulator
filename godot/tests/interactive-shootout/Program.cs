@@ -171,8 +171,9 @@ foreach (var item in root["cases"]!.AsArray())
         }
         foreach(string command in new[]{"timeout","pull","forecheck","breakout"})
             try { game.Command(command); throw new Exception("Bench command accepted after finish"); } catch(Jint.Runtime.JavaScriptException) { }
-        if(item["mode"]?.GetValue<string>() is "period" or "match")
-            try{game.LastGoalReplay();throw new Exception("Live replay accepted after finish");}catch(Jint.Runtime.JavaScriptException){}
+        if(item["mode"]?.GetValue<string>()=="match")
+            try{game.LastGoalReplay();throw new Exception("Live replay accepted after match finish");}catch(Jint.Runtime.JavaScriptException){}
+        if(item["mode"]?.GetValue<string>()=="period"){var finalReplay=game.LastGoalReplay();Compare(game.LastGoalReplay(),finalReplay,"finished period replay not stable",0);}
         Compare(game.Snapshot(),before,"bench changed finished state",0);
     }
     try { game.Tick("{\"mx\":2,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false}"); throw new Exception("Invalid pad accepted"); }
