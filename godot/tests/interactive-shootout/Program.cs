@@ -100,11 +100,26 @@ foreach (var item in root["cases"]!.AsArray())
         try { game.Next(); throw new Exception("Premature match transition accepted"); } catch(Jint.Runtime.JavaScriptException) { }
         Compare(game.Snapshot(),initialMatch,"initial match state",0);
     }
+    // Invalid or phase-inappropriate commands must not mutate a session, including under Jint.
+    var invalidBefore=game.Snapshot();
+    try { game.Command("unknown"); throw new Exception("Unknown bench command accepted"); } catch(Jint.Runtime.JavaScriptException) { }
+    Compare(game.Snapshot(),invalidBefore,"invalid bench command changed state",0);
+    bool checkedShootoutBench=false;
     for (int i = 0; i < pads.Count; i++)
     {
+        if(pads[i]?["next"]?.GetValue<bool>()==true){
+            var atBreak=game.Snapshot();
+            try { game.Command("timeout"); throw new Exception("Bench command accepted at intermission"); } catch(Jint.Runtime.JavaScriptException) { }
+            Compare(game.Snapshot(),atBreak,"bench changed break state",0);
+        }
         bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true;var beforeReport=reportAction?game.Snapshot():null;
         var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
         if(reportAction){Compare(game.Snapshot(),beforeReport,"report changed state",0);Compare(game.Report(),actual,"report not stable",0);}
+        if(!checkedShootoutBench&&actual["kind"]?.GetValue<string>()=="so"&&actual["phase"]?.GetValue<string>()=="playing"){
+            var beforeSo=game.Snapshot();
+            try { game.Command("change"); throw new Exception("Bench command accepted during shootout"); } catch(Jint.Runtime.JavaScriptException) { }
+            Compare(game.Snapshot(),beforeSo,"bench changed shootout state",0);checkedShootoutBench=true;
+        }
         if(liveReplay.Observe(actual)){
             if(liveReplay.Frames.Count<2||liveReplay.Attempt==null||liveReplay.Frames[0].Time>=liveReplay.Frames[^1].Time||liveReplay.Frames[^1].Time!=actual["tau"]!.GetValue<double>())throw new Exception("Real PlayRink recording missing frames");
             Compare(liveReplay.Frames[^1].Frame,actual["frame"],"recorded frame",0);liveRecordings++;
@@ -116,6 +131,10 @@ foreach (var item in root["cases"]!.AsArray())
     }
     if (n != samples.Count) throw new Exception("Missing sampled frames");
     var before = game.Snapshot();
+    if(before["ended"]?.GetValue<bool>()==true){
+        try { game.Command("timeout"); throw new Exception("Bench command accepted after finish"); } catch(Jint.Runtime.JavaScriptException) { }
+        Compare(game.Snapshot(),before,"bench changed finished state",0);
+    }
     try { game.Tick("{\"mx\":2,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false}"); throw new Exception("Invalid pad accepted"); }
     catch (Jint.Runtime.JavaScriptException) { }
     Compare(game.Snapshot(), before, "$", 0);

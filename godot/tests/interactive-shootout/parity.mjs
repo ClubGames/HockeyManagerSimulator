@@ -241,10 +241,10 @@ try {
   pads.push({report:true});samples.push({step:pads.length-1,expected:report});cases.push({mode:'match',request,seed,pads,samples});
  }
  // Independently verify what each change request actually rotates at the first faceoff.
- for(const side of [0,1])for(const [command,who] of [['changeF','F'],['changeD','D'],['change','all']]){
-  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=700+side;
-  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
-  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed});
+ for(const side of [0,1])for(const same of [false,true])for(const [command,who] of [['changeF','F'],['changeD','D'],['change','all']]){
+  const opponent=same?mine:theirs,request={mine,theirs:opponent,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:!same},seed=700+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,opponent,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:request.autoSwitch,difficulty:'pro',seed});
   const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
   const initialLine=rink.lineIdx[side],initialPair=rink.pairIdx[side];rink.requestChange(side,who);
   assert.deepEqual(JSON.parse(session.command(command)),{result:'queued'});pads.push({command});samples.push({step:0,expected:{result:'queued'}});
