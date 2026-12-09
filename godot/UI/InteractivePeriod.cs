@@ -104,7 +104,7 @@ internal partial class InteractivePeriod : Control
         string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
         if(shootout&&!Ended){var live=state["shootout"]?["live"];string shooter=Str(live?["shooter"]);action=shooter.Length>0?$"Раунд {live?["round"]} · {Player(shooter)}":"Подготовка буллита";}
         status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
-        if(Break)ClearInput();
+        if(Break){ClearInput();next.GrabFocus();}
         string caption=Str(state["frame"]?["caption"]);detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:Hint;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
         totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
