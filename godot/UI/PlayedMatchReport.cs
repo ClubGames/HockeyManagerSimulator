@@ -84,16 +84,18 @@ internal partial class PlayedMatchReport : Control
                 if(available)
                 {
                     bool shortStart=entry?["shortStart"]?.GetValue<bool>()==true,shortEnd=entry?["shortEnd"]?.GetValue<bool>()==true;
-                    note=shortStart&&shortEnd?"Начало и конец записи сокращены границами отрезка.":shortStart?"Начало записи сокращено границей отрезка.":shortEnd?"Конец записи сокращён границей отрезка.":"";
+                    note=shortStart&&shortEnd?"Начало и конец записи сокращены.":shortStart?"Начало записи сокращено.":shortEnd?"Конец записи сокращён.":"";
                     open.Pressed+=()=>{
                         foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
                         try {
                             var result=loadReplay(index);if(result["clip"] is not JsonObject clip)throw new FormatException("Запись недоступна.");
                             using var doc=JsonDocument.Parse(clip.ToJsonString());
-                            host.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true));
+                            if(note.Length>0)host.AddChild(Label(note,12,Ice));
+                            var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true);host.AddChild(playback);
+                            if(playback.FindChild("ReplayPlay",true,false) is Button play)play.GrabFocus();
                             var close=Button("Закрыть запись");close.Name="PlayedGoalReplayClose";host.AddChild(close);
                             close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}open.GrabFocus();};
-                            Callable.From(()=>{if(IsInsideTree()&&host.IsInsideTree())scroll.EnsureControlVisible(host);}).CallDeferred();
+                            Callable.From(()=>{if(GodotObject.IsInstanceValid(this)&&GodotObject.IsInstanceValid(host)&&IsInsideTree()&&host.IsInsideTree())scroll.EnsureControlVisible(host);}).CallDeferred();
                         } catch(Exception ex) {host.AddChild(Label("Не удалось открыть запись: "+ex.Message,12,Muted));}
                     };
                 }

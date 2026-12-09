@@ -8573,6 +8573,25 @@ var HockeyInteractiveShootout = (() => {
     return { team, players, lineup };
   }
 
+  // godot/runtime/goal-replay-archive.ts
+  var GOAL_REPLAY_LIMIT = 20;
+  function keepGoalClips(goals, period, goalClip) {
+    const first = Math.max(0, goals.length - GOAL_REPLAY_LIMIT);
+    for (let i = 0; i < goals.length; i++) {
+      const entry = goals[i];
+      if (i < first) {
+        entry.clip = null;
+        entry.reason = "limit";
+        continue;
+      }
+      if (entry.period !== period) continue;
+      entry.clip = goalClip(entry.tau);
+      entry.reason = entry.clip ? null : "unavailable";
+      entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
+      entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
+    }
+  }
+
   // godot/runtime/interactive-shootout.ts
   function pack(roster, id) {
     const t = roster.teams.find((x) => x.id === id);
@@ -8814,22 +8833,6 @@ var HockeyInteractiveShootout = (() => {
         else if (o.type === "timeout") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: `\u0422\u0430\u0439\u043C-\u0430\u0443\u0442: ${(o.side ? a : h).team.name}` });
       }
     }
-    function keepReplays() {
-      const first = Math.max(0, replays.length - 20);
-      for (let i = 0; i < replays.length; i++) {
-        const entry = replays[i];
-        if (i < first) {
-          entry.clip = null;
-          entry.reason = "limit";
-          continue;
-        }
-        if (entry.period !== sim.period) continue;
-        entry.clip = rink.goalClip(entry.tau);
-        entry.reason = entry.clip ? null : "unavailable";
-        entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
-        entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
-      }
-    }
     function state(events) {
       return JSON.stringify({
         phase,
@@ -8948,7 +8951,7 @@ var HockeyInteractiveShootout = (() => {
             sim.applyShootout(rink.soAttempts);
             phase = "done";
           } else {
-            keepReplays();
+            keepGoalClips(replays, sim.period, (tau) => rink.goalClip(tau));
             sim.endPlayed(rink.clock);
             carry = sim.playedBox();
             timeouts = [rink.timeoutLeft[0], rink.timeoutLeft[1]];

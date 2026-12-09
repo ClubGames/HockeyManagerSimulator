@@ -152,7 +152,9 @@ foreach (var item in root["cases"]!.AsArray())
         }
         if (n < samples.Count && samples[n]!["step"]!.GetValue<int>() == i)
         {
-            Compare(actual, samples[n]!["expected"]!, "$", 1e-5); n++; checkedFrames++;
+            try{Compare(actual, samples[n]!["expected"]!, "$", 1e-5);}
+            catch(Exception e){throw new Exception($"Fixture mode={item["mode"]} seed={item["seed"]} step={i} action={pads[i]}: {e.Message}",e);}
+            n++; checkedFrames++;
         }
     }
     if (n != samples.Count) throw new Exception("Missing sampled frames");

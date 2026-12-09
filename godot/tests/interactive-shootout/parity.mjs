@@ -9,8 +9,20 @@ import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-interactive-'));
 try {
  const file=join(dir,'original.mjs');
- await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
- const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext}=await import(pathToFileURL(file));
+ await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';export {keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,keepGoalClips,GOAL_REPLAY_LIMIT}=await import(pathToFileURL(file));
+ // Exercise the retention boundary and missing/short recordings without changing the rink.
+ const fake=(period,tau)=>({period,tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});
+ const full={duration:10.4,goal:7/10.4},early={duration:6,goal:2/6},late={duration:8,goal:7/8};
+ const archive=Array.from({length:18},(_,i)=>fake(1,i));
+ keepGoalClips(archive,1,t=>t===0?early:t===1?late:t===2?null:full);
+ assert(archive[0].shortStart&&!archive[0].shortEnd);assert(!archive[1].shortStart&&archive[1].shortEnd);assert.equal(archive[2].reason,'unavailable');
+ for(let i=18;i<25;i++)archive.push(fake(2,i));
+ const fetched=[];keepGoalClips(archive,2,t=>{fetched.push(t);return full;});
+ assert.equal(GOAL_REPLAY_LIMIT,20);assert.deepEqual(fetched,[18,19,20,21,22,23,24]);
+ assert(archive.slice(0,5).every(x=>x.clip===null&&x.reason==='limit'));
+ assert(archive.slice(5).every(x=>x.clip===full&&x.reason===null));
+ assert.equal(archive.filter(x=>x.clip).length,20);
  const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
  roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
  const rosterText=JSON.stringify(roster), ctx=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/interactive-shootout.js','utf8'),ctx);

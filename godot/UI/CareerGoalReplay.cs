@@ -9,15 +9,19 @@ using static HockeyManagerSimulator.UI.PreviewUi;
 
 namespace HockeyManagerSimulator.UI;
 
-/// <summary>2D playback of the original event-based reconstruction, not recorded tracking or 3D gameplay.</summary>
+/// <summary>2D playback of event-based reconstructions or explicitly labelled PlayRink recordings; not 3D gameplay.</summary>
 internal partial class CareerGoalReplay : VBoxContainer
 {
     private readonly JsonElement clip;private readonly string description;private readonly bool archived,shootout,recorded;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!;
-    private double time,duration,speed;private bool playing,updating;
+    private double time,duration,speed,releaseAt,goalAt;private bool playing,updating;
     internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null,bool shootout=false,bool recorded=false)
     {
         speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("replaySpeed");
         var duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
+        if(recorded){
+            releaseAt=clip.GetProperty("release").GetDouble();goalAt=clip.GetProperty("goal").GetDouble();
+            if(!double.IsFinite(releaseAt)||!double.IsFinite(goalAt)||releaseAt<0||releaseAt>1||goalAt<0||goalAt>1)throw new FormatException("Некорректные отметки записи.");
+        }
         var raw=clip.GetProperty("tracks");if(raw.ValueKind!=JsonValueKind.Array||raw.GetArrayLength()>32)throw new FormatException("Некорректные игроки повтора.");
         foreach(var track in raw.EnumerateArray()){int side=track.GetProperty("side").GetInt32();if(side is not (0 or 1))throw new FormatException("Некорректная команда.");ReplayPaths.Read(track.GetProperty("keys"));}ReplayPaths.Read(clip.GetProperty("puck"));
         this.clip=clip;this.description=description;this.archived=archived;this.shootout=shootout;this.recorded=recorded;Name="CareerGoalReplay";SizeFlagsHorizontal=SizeFlags.ExpandFill;
@@ -35,12 +39,20 @@ internal partial class CareerGoalReplay : VBoxContainer
         scrub.ValueChanged+=v=>{if(updating)return;time=v*duration;UpdateFrame();};
         var buttons=new HFlowContainer();AddChild(buttons);play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);play.Pressed+=()=>{playing=!playing;if(playing&&time>=duration)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame();};
         var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame();};
+        if(recorded){
+            var release=Button("К броску");release.Name="ReplayRelease";buttons.AddChild(release);release.Pressed+=()=>SeekMoment(releaseAt);
+            var goal=Button("К голу");goal.Name="ReplayGoal";buttons.AddChild(goal);goal.Pressed+=()=>SeekMoment(goalAt);
+        }
         foreach(var (v,title) in new[]{(.25,"0.25×"),(.5,"0.5×"),(.75,"0.75×"),(1.0,"1×"),(1.5,"1.5×"),(2.0,"2×")}){var b=Button(title);b.Name="ReplaySpeed_"+v.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', '_');buttons.AddChild(b);b.Pressed+=()=>{speed=v;UpdateFrame();};}
         playing=true;UpdateFrame();
     }
     public override void _Process(double delta)
     {
         if(!playing)return;time=Math.Min(duration,time+Math.Clamp(delta,0,.1)*speed);if(time>=duration){playing=false;play.Text="Воспроизвести";}UpdateFrame();
+    }
+    private void SeekMoment(double progress)
+    {
+        time=progress*duration;playing=false;play.Text="Воспроизвести";UpdateFrame();
     }
     private void UpdateFrame()
     {
@@ -53,6 +65,12 @@ internal partial class CareerGoalReplay : VBoxContainer
         if(rink.TrackCount<1||!playing)throw new Exception("Replay did not start");play.EmitSignal(Godot.Button.SignalName.Pressed);if(playing)throw new Exception("Replay pause failed");
         scrub.Value=.5;if(Math.Abs(time-duration*.5)>.02)throw new Exception("Replay seek failed");
         if(FindChild("ReplayRestart",true,false) is not Button restart)throw new Exception("Replay restart missing");restart.EmitSignal(Godot.Button.SignalName.Pressed);if(!playing||time!=0)throw new Exception("Replay restart failed");
+        if(recorded){
+            if(FindChild("ReplayRelease",true,false) is not Button release||FindChild("ReplayGoal",true,false) is not Button goal)throw new Exception("Recorded goal markers missing");
+            release.EmitSignal(Godot.Button.SignalName.Pressed);if(playing||Math.Abs(time-releaseAt*duration)>1e-9)throw new Exception("Release seek failed");
+            goal.EmitSignal(Godot.Button.SignalName.Pressed);if(playing||Math.Abs(time-goalAt*duration)>1e-9)throw new Exception("Goal seek failed");
+            restart.EmitSignal(Godot.Button.SignalName.Pressed);
+        }
         if(FindChild("ReplaySpeed_2",true,false) is not Button fast)throw new Exception("Replay speed missing");fast.EmitSignal(Godot.Button.SignalName.Pressed);if(speed!=2)throw new Exception("Replay speed failed");
         playing=false;play.Text="Воспроизвести";time=duration*.5;UpdateFrame();
     }

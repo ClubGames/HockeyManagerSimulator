@@ -9,7 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
-import type { ReplayClip } from '../../src/game/rinkPlayback';
+import { keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -161,7 +161,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   let customizedTactics = false, plannedBreakout = 0;
   // Goal order matches the goal events in the report, including penalty-shot goals.
   // Only the most recent 20 recordings are retained; the match itself is not saved.
-  const replays: { period:number; tau:number; clip:ReplayClip | null; shortStart:boolean; shortEnd:boolean; reason:string | null }[] = [];
+  const replays: RecordedGoal[] = [];
   const metadata = JSON.stringify({ home:h.team, away:a.team, players, userSide:side });
   function start() {
     if (phase === 'done') throw new Error('Матч уже завершён');
@@ -200,20 +200,6 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       } else if (o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') sim.recordPlayed(rink.clock, o);
       else if (o.type === 'waived') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:o.text });
       else if (o.type === 'timeout') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:`Тайм-аут: ${(o.side ? a : h).team.name}` });
-    }
-  }
-  function keepReplays() {
-    const first = Math.max(0, replays.length - 20);
-    for (let i=0; i<replays.length; i++) {
-      const entry = replays[i];
-      if (i < first) { entry.clip = null; entry.reason = 'limit'; continue; }
-      if (entry.period !== sim.period) continue;
-      entry.clip = rink.goalClip(entry.tau);
-      entry.reason = entry.clip ? null : 'unavailable';
-      // PlayRink normally records up to seven seconds before and at least 3.4
-      // after a goal. A period/OT ending can cut either end short.
-      entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
-      entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
     }
   }
   function state(events: PlayOut[]) {
@@ -295,7 +281,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
           if (soNext(rink.soAttempts)) throw new Error('Серия буллитов не завершена');
           sim.applyShootout(rink.soAttempts); phase = 'done';
         } else {
-          keepReplays();
+          keepGoalClips(replays, sim.period, tau => rink.goalClip(tau));
           sim.endPlayed(rink.clock); carry = sim.playedBox(); timeouts = [rink.timeoutLeft[0],rink.timeoutLeft[1]];
           phase = sim.status === 'done' ? 'done' : 'break';
         }
