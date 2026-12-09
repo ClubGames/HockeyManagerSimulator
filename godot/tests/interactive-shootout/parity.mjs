@@ -154,7 +154,7 @@ try {
   function checkReport(){const before=session.snapshot(),expected=getReport(),got=JSON.parse(session.report());assert.deepEqual(got,expected,'report differs from played books');
    assert.equal(session.snapshot(),before,'report changed match');assert.deepEqual(JSON.parse(session.report()),expected,'report not stable');
    pads.push({report:true});samples.push({step:pads.length-1,expected});}
-  let currentPeriod=1,carryAge=0;
+  let currentPeriod=1,carryAge=0,otGoalieStage=0;
   for(let i=0;i<100000&&phase!=='done';i++) {
    if(phase==='break') {
     checkReport();const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
@@ -195,6 +195,12 @@ try {
     const fc=rink.cycleForecheck(side);sim.setForecheck(side,'aggressive');assert.deepEqual(JSON.parse(session.command('forecheck')),{result:fc});pads.push({command:'forecheck'});samples.push({step:pads.length-1,expected:{result:fc}});
     const bo=rink.cycleBreakout(side);assert.deepEqual(JSON.parse(session.command('breakout')),{result:bo});pads.push({command:'breakout'});samples.push({step:pads.length-1,expected:{result:bo}});otTactics++;
    }
+   if(kind==='ot3'&&side===0&&seed===30&&opponent===mine){
+    const onIce=rink.frameAt(rink.tau).skaters.some(s=>s.side===side&&s.goalie&&!s.box);
+    if(otGoalieStage===0&&onIce){rink.setPulled(side,true);assert.deepEqual(JSON.parse(session.command('pull')),{result:'pull'});pads.push({command:'pull'});samples.push({step:pads.length-1,expected:{result:'pull'}});otGoalieStage=1;}
+    else if(otGoalieStage===1&&!onIce){rink.setPulled(side,false);assert.deepEqual(JSON.parse(session.command('pull')),{result:'return'});pads.push({command:'pull'});samples.push({step:pads.length-1,expected:{result:'return'}});otGoalieStage=2;}
+    else if(otGoalieStage===2&&onIce)otGoalieStage=3;
+   }
    const hud=rink.hud();carryAge=hud.context==='carry'?carryAge+1:0;
    const pad=neutral?{mx:0,my:0,sx:0,sy:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false}:{mx:((side===0)!==(sim.period%2===0))?1:-1,my:Math.sin(i/160)*.6,sx:0,sy:0,sprint:i%200<75,shoot:carryAge>=12&&carryAge<28,pass:carryAge>=60&&carryAge<75,swap:i%310===0,faceoff:hud.foCue==='now',deke:i%260===0};
    rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();
@@ -217,6 +223,7 @@ try {
    pads.push(pad);matchSteps++;if(i%120===0||phase!=='playing')samples.push({step:pads.length-1,expected});
   }
   assert.equal(phase,'done','match did not finish');assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);assert.equal(JSON.parse(session.snapshot()).period,sim.period,'final period incorrect');checkReport();
+  if(side===0&&seed===30&&opponent===mine)assert.equal(otGoalieStage,3,'overtime goalie did not actually leave and return');
   assert.throws(()=>session.next());const final=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false})),final);
   const report=JSON.parse(session.report());assert.equal(report.events.filter(e=>e.type==='goal').length,sim.scorers.length,'goals missing from report');
   assert.equal(report.shotMap.filter(x=>x.outcome==='goal').length,sim.scorers.length,'map lost an on-ice goal');matchShotPoints+=report.shotMap.length;
@@ -226,7 +233,7 @@ try {
   cases.push({mode:'match',request,seed,pads,samples});
  }
  assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTactics===1&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench tactics or shootout selections for both sides');
- console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts; shooter choices for sides ${[...selectedSides]}.`);
+ console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchShotPoints} shot points, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchOTGoal} sudden-death goals, ${matchSO} shootouts; shooter choices for sides ${[...selectedSides]}; tactical and goalie pull/return in 3-on-3.`);
  // A real late penalty from PlayRink, carried from period one to period two.
  {
   const request={mine,theirs,side:0,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=37;
