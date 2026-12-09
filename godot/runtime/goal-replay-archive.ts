@@ -2,9 +2,15 @@ import type { ReplayClip } from '../../src/game/rinkPlayback';
 
 /** Only metadata and the latest 20 clips survive a completed rink. */
 export type RecordedGoal = {
-  period:number; tau:number; clip:ReplayClip | null;
+  period:number; tau:number; scorer:string; side:0 | 1; clockRemaining:number; clip:ReplayClip | null;
   shortStart:boolean; shortEnd:boolean; reason:'unavailable' | 'limit' | null;
 };
+
+/** Metadata belongs to the scored event, not to the optional recording. */
+export function archivedGoalReplay(goal: RecordedGoal) {
+  return { available:!!goal.clip, period:goal.period, scorer:goal.scorer, side:goal.side,
+    clockRemaining:goal.clockRemaining, clip:goal.clip, shortStart:goal.shortStart, shortEnd:goal.shortEnd };
+}
 export const GOAL_REPLAY_LIMIT = 20;
 
 /** Bounded chronological view; indexes in the UI refer to this window, not the full match. */

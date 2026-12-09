@@ -8574,6 +8574,18 @@ var HockeyInteractiveShootout = (() => {
   }
 
   // godot/runtime/goal-replay-archive.ts
+  function archivedGoalReplay(goal) {
+    return {
+      available: !!goal.clip,
+      period: goal.period,
+      scorer: goal.scorer,
+      side: goal.side,
+      clockRemaining: goal.clockRemaining,
+      clip: goal.clip,
+      shortStart: goal.shortStart,
+      shortEnd: goal.shortEnd
+    };
+  }
   var GOAL_REPLAY_LIMIT = 20;
   function goalReplayWindow(total) {
     if (!Number.isInteger(total) || total < 0) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0447\u0438\u0441\u043B\u043E \u0433\u043E\u043B\u043E\u0432");
@@ -8718,7 +8730,15 @@ var HockeyInteractiveShootout = (() => {
   function rinkGoalReplay(rink, period, goal) {
     if (!goal) return null;
     const clip = rink.goalClip(goal.tau);
-    return { available: !!clip, period, scorer: goal.id, side: goal.side, clip, ...goalClipBounds(clip) };
+    return {
+      available: !!clip,
+      period,
+      scorer: goal.id,
+      side: goal.side,
+      clockRemaining: Math.max(0, rink.len - goal.clock),
+      clip,
+      ...goalClipBounds(clip)
+    };
   }
   function currentGoalReplay(rink, period) {
     return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
@@ -8853,7 +8873,17 @@ var HockeyInteractiveShootout = (() => {
           const event = sim.recordPlayed(rink.clock, o);
           if (o.outcome === "goal" && event) {
             const goal = rink.goalsFor[rink.goalsFor.length - 1];
-            replays.push({ period: sim.period, tau: goal?.tau ?? rink.tau, clip: null, shortStart: false, shortEnd: false, reason: "unavailable" });
+            replays.push({
+              period: sim.period,
+              tau: goal?.tau ?? rink.tau,
+              scorer: goal?.id ?? o.shooter,
+              side: goal?.side ?? o.side,
+              clockRemaining: Math.max(0, rink.len - (goal?.clock ?? rink.clock)),
+              clip: null,
+              shortStart: false,
+              shortEnd: false,
+              reason: "unavailable"
+            });
           }
         } else if (o.type === "penalty" || o.type === "hit" || o.type === "penaltyShot") sim.recordPlayed(rink.clock, o);
         else if (o.type === "waived") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: o.text });
@@ -8912,15 +8942,7 @@ var HockeyInteractiveShootout = (() => {
         const current = currentGoalReplay(rink, sim.period);
         if (current) return JSON.stringify({ goal: current });
         const prior = replays[replays.length - 1];
-        return JSON.stringify({ goal: prior ? {
-          available: !!prior.clip,
-          period: prior.period,
-          scorer: prior.clip?.scorer ?? null,
-          side: prior.clip?.attacking ?? null,
-          clip: prior.clip,
-          shortStart: prior.shortStart,
-          shortEnd: prior.shortEnd
-        } : null });
+        return JSON.stringify({ goal: prior ? archivedGoalReplay(prior) : null });
       },
       // Live history is a bounded view of already-booked goals, with clips loaded lazily.
       // Current-rink clips may grow after an early read; earlier blocks use their archive.
@@ -8934,17 +8956,9 @@ var HockeyInteractiveShootout = (() => {
         if (entry.period === sim.period) {
           const goal = rink.goalsFor.find((g) => Math.abs(g.tau - entry.tau) < 1e-6);
           const live = rinkGoalReplay(rink, entry.period, goal);
-          return JSON.stringify({ goal: live ?? { available: false, period: entry.period, scorer: null, side: null, clip: null, shortStart: false, shortEnd: false } });
+          return JSON.stringify({ goal: live ?? archivedGoalReplay(entry) });
         }
-        return JSON.stringify({ goal: {
-          available: !!entry.clip,
-          period: entry.period,
-          scorer: entry.clip?.scorer ?? null,
-          side: entry.clip?.attacking ?? null,
-          clip: entry.clip,
-          shortStart: entry.shortStart,
-          shortEnd: entry.shortEnd
-        } });
+        return JSON.stringify({ goal: archivedGoalReplay(entry) });
       },
       // Metadata and clips are kept separate so opening the protocol never transfers
       // all recorded trajectories through Jint at once. Neither method advances play.

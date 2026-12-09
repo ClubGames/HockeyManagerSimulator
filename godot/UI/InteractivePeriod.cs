@@ -137,6 +137,13 @@ internal partial class InteractivePeriod : Control
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
+    private static string GoalClock(JsonNode? node)
+    {
+        if(node==null)return "время неизвестно";
+        double value=node.GetValue<double>();if(!double.IsFinite(value))return "время неизвестно";
+        int seconds=(int)Math.Ceiling(Math.Clamp(value,0,1200));
+        return $"{seconds/60:00}:{seconds%60:00} до конца";
+    }
     private void OpenLiveGoalReplay()
     {
         if(failed||(Ended&&match)||Break||report!=null||liveGoalReplay!=null||replayButton.Disabled||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible)return;
@@ -147,7 +154,7 @@ internal partial class InteractivePeriod : Control
             string Description(JsonObject goal){
                 int period=goal["period"]?.GetValue<int>()??1,side=goal["side"]?.GetValue<int>()??0;
                 string scorer=Player(Str(goal["scorer"])),team=Str(metadata[side==0?"home":"away"]?["short"]);
-                return $"{(period<=3?$"{period} период":"ОТ")} · {(side==0?"Х":"Г")} {team} · {scorer}";
+                return $"{(period<=3?$"{period} период":"ОТ")} · {GoalClock(goal["clockRemaining"])} · {(side==0?"Х":"Г")} {team} · {scorer}";
             }
             liveGoalReplay=new LiveGoalReplay(count,omitted,game.LiveGoalReplay,Description,Ended);
             liveGoalReplay.Closed+=CloseLiveGoalReplay;AddChild(liveGoalReplay);
@@ -636,11 +643,11 @@ internal partial class InteractivePeriod : Control
         var first=game.LiveGoalReplay(0)["goal"];var second=game.LiveGoalReplay(1)["goal"];
         if(first?["available"]?.GetValue<bool>()!=true||second?["available"]?.GetValue<bool>()!=true||first?["period"]?.GetValue<int>()!=1||second?["period"]?.GetValue<int>()!=2)return false;
         string before=game.Snapshot().ToJsonString();replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(liveGoalReplay==null||!paused||liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label latest||!latest.Text.Contains("2 период"))return false;
+        if(liveGoalReplay==null||!paused||liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label latest||!latest.Text.Contains("2 период")||!latest.Text.Contains(GoalClock(second?["clockRemaining"])))return false;
         _Input(new InputEventKey{Keycode=Key.I,Pressed=true});
-        if(liveGoalReplay.SelectedIndex!=0||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label older||!older.Text.Contains("1 период"))return false;
+        if(liveGoalReplay.SelectedIndex!=0||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label older||!older.Text.Contains("1 период")||!older.Text.Contains(GoalClock(first?["clockRemaining"])))return false;
         _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
-        if(liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label newer||!newer.Text.Contains("2 период"))return false;
+        if(liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label newer||!newer.Text.Contains("2 период")||!newer.Text.Contains(GoalClock(second?["clockRemaining"])))return false;
         _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.B,Pressed=true});
         return liveGoalReplay==null&&paused&&game.Snapshot().ToJsonString()==before;
     }
@@ -666,6 +673,7 @@ internal partial class InteractivePeriod : Control
     }
     internal void Smoke()
     {
+        if(GoalClock(null)!="время неизвестно"||GoalClock(JsonValue.Create(0.0))!="00:00 до конца"||GoalClock(JsonValue.Create(.01))!="00:01 до конца"||GoalClock(JsonValue.Create(60.0))!="01:00 до конца"||GoalClock(JsonValue.Create(60.01))!="01:01 до конца"||GoalClock(JsonValue.Create(1200.0))!="20:00 до конца")throw new Exception("Goal clock formatting incorrect");
         var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
         if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");
         double initial=state["tau"]!.GetValue<double>();

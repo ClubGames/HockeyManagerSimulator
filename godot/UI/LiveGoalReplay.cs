@@ -50,7 +50,9 @@ internal partial class LiveGoalReplay : Control
         foreach(Node child in content.GetChildren()){content.RemoveChild(child);child.QueueFree();}playback=null;
         try {
             var result=load(index);
-            if(result["goal"] is not JsonObject goal||goal["available"]?.GetValue<bool>()!=true||goal["clip"] is not JsonObject clip){
+            if(result["goal"] is not JsonObject goal)throw new FormatException("Нет сведений о голе.");
+            if(goal["available"]?.GetValue<bool>()!=true||goal["clip"] is not JsonObject clip){
+                var summary=Label(describe(goal),12,Text);summary.Name="LiveGoalReplayUnavailableDescription";content.AddChild(summary);
                 var missing=Label("Запись этого гола недоступна. Выберите другой гол или вернитесь к игре.",12,Muted);missing.Name="LiveGoalReplayUnavailable";content.AddChild(missing);return;
             }
             bool shortStart=goal["shortStart"]?.GetValue<bool>()==true,shortEnd=goal["shortEnd"]?.GetValue<bool>()==true;
@@ -92,12 +94,12 @@ internal partial class LiveGoalReplay : Control
     internal void NavigationSmoke()
     {
         var good=load(index);int calls=0;
-        JsonObject Fixture(int i){calls++;if(i==0)throw new Exception("test unavailable");return i==1?new JsonObject{["goal"]=new JsonObject{["available"]=false}}:good.DeepClone().AsObject();}
+        JsonObject Fixture(int i){calls++;if(i==0)throw new Exception("test unavailable");var result=good.DeepClone().AsObject();if(i==1){result["goal"]!["available"]=false;result["goal"]!["clip"]=null;}return result;}
         var mock=new LiveGoalReplay(3,2,Fixture,describe,finished);var parent=GetParent();parent.AddChild(mock);
         try {
             if(calls!=1||mock.index!=2||!mock.next.Disabled||mock.previous.Disabled||mock.playback==null)throw new Exception("Goal navigator eagerly loaded or opened wrong goal");
             mock.PlaybackKey(Key.I);
-            if(calls!=2||mock.index!=1||mock.playback!=null||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null)throw new Exception("Unavailable goal could not be selected");
+            if(calls!=2||mock.index!=1||mock.playback!=null||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null||mock.FindChild("LiveGoalReplayUnavailableDescription",true,false) is not Label summary||summary.Text!=describe(good["goal"]!.AsObject()))throw new Exception("Unavailable goal or its metadata could not be selected");
             if(!mock.PlaybackKey(Key.Space)||!mock.PlaybackButton(JoyButton.A)||!mock.PlaybackButton(JoyButton.DpadLeft)||calls!=2||mock.index!=1)throw new Exception("Unavailable goal leaked playback input");
             mock.PlaybackButton(JoyButton.DpadUp);mock.PlaybackButton(JoyButton.DpadUp);
             if(calls!=3||mock.index!=0||!mock.previous.Disabled||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null)throw new Exception("Goal navigator failed at lower bound or error");

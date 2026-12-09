@@ -9,7 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
-import { goalClipBounds, goalReplayIndex, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
+import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -96,7 +96,8 @@ function benchState(rink: PlayRink, side: 0 | 1) {
 function rinkGoalReplay(rink: PlayRink, period: number, goal: PlayRink['goalsFor'][number] | undefined) {
   if (!goal) return null;
   const clip = rink.goalClip(goal.tau);
-  return { available:!!clip, period, scorer:goal.id, side:goal.side, clip, ...goalClipBounds(clip) };
+  return { available:!!clip, period, scorer:goal.id, side:goal.side,
+    clockRemaining:Math.max(0, rink.len - goal.clock), clip, ...goalClipBounds(clip) };
 }
 function currentGoalReplay(rink: PlayRink, period: number) {
   return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
@@ -210,7 +211,8 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
         const event = sim.recordPlayed(rink.clock, o);
         if (o.outcome === 'goal' && event) {
           const goal = rink.goalsFor[rink.goalsFor.length-1];
-          replays.push({ period:sim.period, tau:goal?.tau ?? rink.tau, clip:null, shortStart:false, shortEnd:false, reason:'unavailable' });
+          replays.push({ period:sim.period, tau:goal?.tau ?? rink.tau, scorer:goal?.id ?? o.shooter, side:goal?.side ?? o.side,
+            clockRemaining:Math.max(0, rink.len - (goal?.clock ?? rink.clock)), clip:null, shortStart:false, shortEnd:false, reason:'unavailable' });
         }
       } else if (o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') sim.recordPlayed(rink.clock, o);
       else if (o.type === 'waived') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:o.text });
@@ -244,9 +246,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       const current = currentGoalReplay(rink, sim.period);
       if (current) return JSON.stringify({ goal:current });
       const prior = replays[replays.length - 1];
-      return JSON.stringify({ goal:prior ? { available:!!prior.clip, period:prior.period,
-        scorer:prior.clip?.scorer ?? null, side:prior.clip?.attacking ?? null,
-        clip:prior.clip, shortStart:prior.shortStart, shortEnd:prior.shortEnd } : null });
+      return JSON.stringify({ goal:prior ? archivedGoalReplay(prior) : null });
     },
     // Live history is a bounded view of already-booked goals, with clips loaded lazily.
     // Current-rink clips may grow after an early read; earlier blocks use their archive.
@@ -260,10 +260,9 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       if (entry.period === sim.period) {
         const goal = rink.goalsFor.find(g => Math.abs(g.tau - entry.tau) < 1e-6);
         const live = rinkGoalReplay(rink, entry.period, goal);
-        return JSON.stringify({ goal:live ?? { available:false, period:entry.period, scorer:null, side:null, clip:null, shortStart:false, shortEnd:false } });
+        return JSON.stringify({ goal:live ?? archivedGoalReplay(entry) });
       }
-      return JSON.stringify({ goal:{ available:!!entry.clip, period:entry.period, scorer:entry.clip?.scorer ?? null,
-        side:entry.clip?.attacking ?? null, clip:entry.clip, shortStart:entry.shortStart, shortEnd:entry.shortEnd } });
+      return JSON.stringify({ goal:archivedGoalReplay(entry) });
     },
     // Metadata and clips are kept separate so opening the protocol never transfers
     // all recorded trajectories through Jint at once. Neither method advances play.

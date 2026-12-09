@@ -9,10 +9,12 @@ import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-interactive-'));
 try {
  const file=join(dir,'original.mjs');
- await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';export {goalClipBounds,goalReplayIndex,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
- const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,goalClipBounds,goalReplayIndex,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT}=await import(pathToFileURL(file));
+ await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';export {archivedGoalReplay,goalClipBounds,goalReplayIndex,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,archivedGoalReplay,goalClipBounds,goalReplayIndex,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT}=await import(pathToFileURL(file));
  // Exercise the retention boundary and missing/short recordings without changing the rink.
- const fake=(period,tau)=>({period,tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});
+ const fake=(period,tau)=>({period,tau,scorer:'0~player',side:0,clockRemaining:60-tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});
+ const missing=fake(1,3);assert.deepEqual(archivedGoalReplay(missing),{available:false,period:1,scorer:'0~player',side:0,clockRemaining:57,clip:null,shortStart:false,shortEnd:false});
+ const missingBefore=JSON.stringify(missing);archivedGoalReplay(missing);assert.equal(JSON.stringify(missing),missingBefore,'metadata read mutated archive');
  const full={duration:10.4,goal:7/10.4},early={duration:6,goal:2/6},late={duration:8,goal:7/8};
  assert.deepEqual(goalClipBounds(null),{shortStart:false,shortEnd:false});
  assert.deepEqual(goalClipBounds(full),{shortStart:false,shortEnd:false});
@@ -32,6 +34,7 @@ try {
   for(const bad of [-1,window.count,.5,NaN,Infinity,'0'])assert.throws(()=>goalReplayIndex(bad,total));
  }
  assert(archive.slice(0,5).every(x=>x.clip===null&&x.reason==='limit'));
+ assert.deepEqual(archivedGoalReplay(archive[0]),{available:false,period:1,scorer:'0~player',side:0,clockRemaining:60,clip:null,shortStart:true,shortEnd:false},'eviction discarded event metadata');
  assert(archive.slice(5).every(x=>x.clip===full&&x.reason===null));
  assert.equal(archive.filter(x=>x.clip).length,20);
  const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));
@@ -41,7 +44,7 @@ try {
  function directLiveGoal(rink,period,index=-1){
   const goal=rink.goalsFor.at(index);if(!goal)return {goal:null};
   const clip=rink.goalClip(goal.tau);
-  return JSON.parse(JSON.stringify({goal:{available:!!clip,period,scorer:goal.id,side:goal.side,clip,
+  return JSON.parse(JSON.stringify({goal:{available:!!clip,period,scorer:goal.id,side:goal.side,clockRemaining:Math.max(0,rink.len-goal.clock),clip,
    shortStart:!!clip&&clip.duration*clip.goal<7-1e-6,shortEnd:!!clip&&clip.duration*(1-clip.goal)<3.4-1e-6}}));
  }
  const sampleBox=[[['minor',1250],['coincidental',1300,true]],[['misconduct',1600,true],['ejected',10000000,true]]];
@@ -223,7 +226,7 @@ try {
    for(let n=0;n<window.count;n++){
     const entry=recorded[window.omitted+n];let expected;
     if(entry.period===sim.period){const i=rink.goalsFor.findIndex(g=>Math.abs(g.tau-entry.tau)<1e-6);assert(i>=0);expected=directLiveGoal(rink,entry.period,i);}
-    else {const clip=entry.clip;expected={goal:{available:!!clip,period:entry.period,scorer:clip?.scorer??null,side:clip?.attacking??null,clip,shortStart:entry.shortStart,shortEnd:entry.shortEnd}};}
+    else {const clip=entry.clip;expected={goal:{available:!!clip,period:entry.period,scorer:entry.scorer,side:entry.side,clockRemaining:entry.clockRemaining,clip,shortStart:entry.shortStart,shortEnd:entry.shortEnd}};}
     assert.deepEqual(JSON.parse(session.liveGoalReplay(n)),expected,'live history differs from original or archived clip');
     pads.push({liveGoalReplay:n});samples.push({step:pads.length-1,expected});
    }
@@ -260,7 +263,7 @@ try {
     else {
      checkLiveHistory();
      const last=recorded.at(-1), clip=last?.clip??null;
-     const replay={goal:last?{available:!!clip,period:last.period,scorer:clip?.scorer??null,side:clip?.attacking??null,clip,shortStart:last.shortStart,shortEnd:last.shortEnd}:null};
+     const replay={goal:last?{available:!!clip,period:last.period,scorer:last.scorer,side:last.side,clockRemaining:last.clockRemaining,clip,shortStart:last.shortStart,shortEnd:last.shortEnd}:null};
      const stable=session.snapshot();assert.deepEqual(JSON.parse(session.lastGoalReplay()),replay,'previous period replay lost');assert.equal(session.snapshot(),stable);
      pads.push({lastGoalReplay:true});samples.push({step:pads.length-1,expected:replay});
     }
@@ -293,7 +296,7 @@ try {
      if(o.type==='shot'||o.type==='penalty'||o.type==='hit'||o.type==='penaltyShot')sim.recordPlayed(rink.clock,o);
      else if(o.type==='waived')sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:o.text});
      else if(o.type==='timeout')sim.recordPlayed(rink.clock,{type:'info',side:o.side,text:`Тайм-аут: ${(o.side?a:h).team.name}`});
-     if(o.type==='shot'&&o.outcome==='goal'){matchGoals++;recorded.push({period:sim.period,tau:rink.goalsFor.at(-1).tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});}if(o.type==='penalty')matchPens++;
+     if(o.type==='shot'&&o.outcome==='goal'){matchGoals++;const g=rink.goalsFor.at(-1);recorded.push({period:sim.period,tau:g.tau,scorer:g.id,side:g.side,clockRemaining:Math.max(0,rink.len-g.clock),clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});}if(o.type==='penalty')matchPens++;
      if(kind==='ot3'&&o.type==='timeout'&&o.side===side)otTimeoutEvents++;
     }
     assert.deepEqual(rink.score,sim.score,'books diverged');
