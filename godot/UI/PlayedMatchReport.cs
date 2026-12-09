@@ -183,7 +183,7 @@ internal partial class PlayedMatchReport : Control
             if(mock.FindChild("PlayedGoalReplay_0",true,false) is not Button open)throw new Exception("Replay fixture missing");open.EmitSignal(Godot.Button.SignalName.Pressed);
             if(loads!=1||mock.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay||!mock.CloseReplay())throw new Exception("Short replay fixture failed");
             if(mock.FindChild("PlayedGoalReplay_3",true,false) is not Button broken)throw new Exception("Broken replay fixture missing");broken.EmitSignal(Godot.Button.SignalName.Pressed);
-            if(loads!=2||mock.FindChild("PlayedGoalReplayError",true,false) is not Label||!mock.CloseReplay())throw new Exception("Unavailable replay error could not close");
+            if(loads!=2||mock.FindChild("PlayedGoalReplayError",true,false) is not Godot.Label||!mock.CloseReplay())throw new Exception("Unavailable replay error could not close");
         }finally{parent.RemoveChild(mock);mock.QueueFree();}
     }
     internal bool ScrollReplayForCapture()
