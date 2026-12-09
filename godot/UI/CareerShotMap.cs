@@ -80,6 +80,21 @@ internal partial class CareerShotMap : VBoxContainer
         inspector.Text=$"{i+1}/{filtered.Count} · {(s.Team==0?home:away)} · {(s.Period<=3?$"{s.Period}-й пер.":s.Period==4?"ОТ":$"период {s.Period}")} {s.Time} · {name}\n{zone} · {kind} · {situation} · xG {s.Xg.ToString("0.00",CultureInfo.InvariantCulture)} · {result}";
         rink.SetShots(filtered,selected);
     }
+    /// <summary>Exercise filters on any real played-match map, including an empty period.</summary>
+    internal void PlayedMapSmoke()
+    {
+        teamButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);
+        if(team!=0||filtered.Any(s=>s.Team!=0))throw new Exception("Played shot map team filter failed");
+        teamButtons[-1].EmitSignal(Godot.Button.SignalName.Pressed);
+        int first=parsed.Shots.FirstOrDefault()?.Period??1;periodButtons[first].EmitSignal(Godot.Button.SignalName.Pressed);
+        if(period!=first||filtered.Any(s=>s.Period!=first))throw new Exception("Played shot map period filter failed");
+        dangerButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!danger||filtered.Any(s=>s.Xg<.12&&s.Outcome!="goal"))throw new Exception("Played shot map danger filter failed");
+        dangerButton.EmitSignal(Godot.Button.SignalName.Pressed);periodButtons[0].EmitSignal(Godot.Button.SignalName.Pressed);
+        modes[true].EmitSignal(Godot.Button.SignalName.Pressed);if(!heat||!rink.HeatVisible)throw new Exception("Played shot heat map failed");
+        modes[false].EmitSignal(Godot.Button.SignalName.Pressed);if(heat||rink.HeatVisible)throw new Exception("Played shot heat map did not close");
+        if(filtered.Count>0){if(FindChild("ShotPrevious",true,false) is not Button previous)throw new Exception("Played shot navigation missing");previous.EmitSignal(Godot.Button.SignalName.Pressed);if(selected<0||!inspector.Text.Contains("xG"))throw new Exception("Played shot inspection failed");}
+    }
     internal void Smoke()
     {
         if(parsed.Shots.Count<3)throw new Exception("Shot map fixture missing");

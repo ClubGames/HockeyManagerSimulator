@@ -103,6 +103,7 @@ internal partial class PlayedMatchReport : Control
     internal void MapSmoke()
     {
         if(!ShowMapForCapture())throw new Exception("Played shot map did not open or lost shots");
+        if(FindChild("CareerShotMap",true,false) is not CareerShotMap map)throw new Exception("Played shot map missing");map.PlayedMapSmoke();
         if(FindChild("PlayedShotMapToggle",true,false) is not Button toggle||FindChild("PlayedShotMapHost",true,false) is not VBoxContainer host)throw new Exception("Played shot map controls missing");
         toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(host.Visible)throw new Exception("Played shot map did not close");
     }
