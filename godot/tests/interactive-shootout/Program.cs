@@ -80,7 +80,7 @@ if(totalFrames>InteractiveReplayBuffer.MaxStoredFrames||bounded.History.Count!=2
 var previous=history.Attempt?["shooter"]?.GetValue<string>();history.Observe(ReplayState(100,true,8,1));history.Observe(ReplayState(100,false,9,2));
 if(history.Attempt?["shooter"]?.GetValue<string>()!=previous)throw new Exception("Zero-duration replay displaced usable history");
 
-if (args.Length != 1) throw new ArgumentException("Fixture required");
+if (args.Length != 2) throw new ArgumentException("Fixture and original rink bundle required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js"), roster = root["roster"]!.ToJsonString();
 // Minor, coincidental, misconduct and ejection display preserve original absolute box times.
@@ -172,6 +172,36 @@ foreach (var item in root["cases"]!.AsArray())
     catch (Jint.Runtime.JavaScriptException) { }
     Compare(game.Snapshot(), before, "$", 0);
 }
+// A second independent PlayRink runs in Jint, not in Node, for a seed whose
+// trajectories drift between JS runtimes. Compare ice/events and original
+// goalClip directly, without relaxing the cross-runtime tolerances above.
+JsonNode? referenceRequest=null;
+foreach(var item in root["cases"]!.AsArray())if(item?["mode"]?.GetValue<string>()=="match"&&item["seed"]?.GetValue<int>()==200){referenceRequest=item["request"];break;}
+if(referenceRequest==null)throw new Exception("Original rink fixture request missing");
+var played=new InteractiveShootoutKernel(source,roster,referenceRequest.ToJsonString(),1,match:true);
+var original=new Engine(options=>options.TimeoutInterval(TimeSpan.FromMinutes(2)));original.Execute(File.ReadAllText(args[1]));
+original.SetValue("__meta",played.Metadata().ToJsonString());original.Execute("var __original = HockeyOriginal.make(__meta, 1);");
+const string neutralPad="{\"mx\":0,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false,\"pass\":false,\"swap\":false,\"faceoff\":false}";
+original.SetValue("__neutral",neutralPad);JsonObject current=played.Snapshot();int referenceSteps=0;
+while(current["phase"]?.GetValue<string>()=="playing"&&referenceSteps<40000){
+    current=played.Tick(neutralPad);
+    var expected=JsonNode.Parse(original.Evaluate("__original.tick(__neutral)").AsString())!.AsObject();
+    if(referenceSteps%60==0||expected["events"]!.AsArray().Count>0||current["phase"]?.GetValue<string>()!="playing")
+        foreach(string key in new[]{"frame","hud","score","events"})Compare(current[key],expected[key],"same-engine "+key,0);
+    referenceSteps++;
+}
+if(current["phase"]?.GetValue<string>()!="break")throw new Exception("Original rink fixture did not reach break");
+var goals=JsonNode.Parse(original.Evaluate("__original.goals()").AsString())!["goals"]!.AsArray();
+var list=played.GoalReplays()["goals"]!.AsArray();if(goals.Count==0||goals.Count!=list.Count)throw new Exception("Original goal list missing");
+var stable=played.Snapshot();
+for(int i=0;i<goals.Count;i++){
+    if(list[i]?["available"]?.GetValue<bool>()!=true)throw new Exception("Original recorded goal unavailable");
+    original.SetValue("__index",i);var expected=JsonNode.Parse(original.Evaluate("__original.clip(__index)").AsString());
+    Compare(played.GoalReplay(i),expected,"same-engine original goal clip",0);
+    Compare(played.GoalReplay(i),expected,"same-engine repeated goal clip",0);
+}
+Compare(played.Snapshot(),stable,"same-engine clip read changed state",0);
+Console.WriteLine($"Jint vs original rink: {referenceSteps} ticks, {goals.Count} direct goal clips.");
 watch.Stop();
 if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");

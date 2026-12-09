@@ -276,7 +276,7 @@ internal partial class InteractivePeriod : Control
     }
     public override void _Input(InputEvent e)
     {
-        if(report!=null){if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){CloseReport();GetViewport().SetInputAsHandled();}return;}
+        if(report!=null){if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){if(!report.CloseReplay())CloseReport();GetViewport().SetInputAsHandled();}return;}
         if(help.Visible)
         {
             if(e is InputEventJoypadButton nav&&nav.Pressed)
@@ -524,7 +524,13 @@ internal partial class InteractivePeriod : Control
     internal bool ReportReplayForCapture()
     {
         if(report==null)return false;string before=game.Snapshot().ToJsonString();
-        return report.ReplaySmoke(true)&&game.Snapshot().ToJsonString()==before;
+        report.MissingReplaySmoke();
+        if(!report.ReplaySmoke(true))return false;
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        if(report==null||report.FindChild("CareerGoalReplay",true,false)!=null||!report.ReplaySmoke(true))return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(report==null||report.FindChild("CareerGoalReplay",true,false)!=null||!report.ReplaySmoke(true))return false;
+        return game.Snapshot().ToJsonString()==before;
     }
     internal bool ReportReplayScrollForCapture()=>report?.ScrollReplayForCapture()==true;
     internal bool LayoutForCapture()

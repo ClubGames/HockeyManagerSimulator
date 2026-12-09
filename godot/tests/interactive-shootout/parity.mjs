@@ -259,7 +259,10 @@ try {
   for(const shot of report.shotMap)assert([0,1].includes(shot.t)&&shot.x>=0&&shot.x<=100&&shot.y>=0&&shot.y<=100&&shot.xg>=0&&shot.xg<=1&&['goal','save','miss'].includes(shot.outcome),'invalid shot map point');
   if(kind==='so'){const tally=[0,0];for(const a of report.attempts){if(a.goal)tally[a.side]++;if(a.side===side&&a.round<=3)assert.equal(a.shooter,sim.soOrder[side][a.round-1],'selected shooter not used');}assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
   assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
-  cases.push({mode:'match',request,seed,pads,samples});
+  // Seed 1 is additionally checked directly against PlayRink under Jint below.
+  // Cross-runtime trajectories for this seed diverge under Node vs Jint, so its
+  // per-frame Node samples are not used as Jint expectations.
+  if(seed!==1)cases.push({mode:'match',request,seed,pads,samples});
  }
  assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTactics===1&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench tactics or shootout selections for both sides');
  assert(replayFull>0&&replayShortEnd>0&&replayCarried>0,'recordings missed full, shortened overtime or carried goal clips');
@@ -510,7 +513,20 @@ try {
  }
  for(const bad of [{...request,difficulty:'allstar'},{...request,side:2},{...request,shooters:['missing']},{...request,shooters:[shooters[0],shooters[0]]}])assert.throws(()=>ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(bad),1));
  assert.equal(JSON.stringify(roster),rosterText);
+ // Independent original rink for a same-engine Jint comparison, including its
+ // actual goalClip output. No adapter methods or archive code are used here.
+ const reference=join(dir,'reference.js');
+ await build({stdin:{contents:`import {PlayRink,NO_PAD} from './src/game/playRink';
+ export function make(text,seed){
+  const {home,away,players,userSide}=JSON.parse(text);
+  const rink=new PlayRink({home,away,players,lineups:[home.lineup,away.lineup],userSide,kind:'reg',period:1,flip:false,
+   periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed,
+   goalies:[home.lineup.starterG,away.lineup.starterG],score:[0,0],timeouts:[true,true]});
+  const state=events=>JSON.stringify({frame:rink.frameAt(rink.tau),hud:rink.hud(),score:rink.score,events});
+  return {tick:text=>{rink.advance(1/60,{...NO_PAD,...JSON.parse(text)});return state(rink.drain());},
+   goals:()=>JSON.stringify({goals:rink.goalsFor}),clip:i=>JSON.stringify({clip:rink.goalClip(rink.goalsFor[i].tau)})};
+ }`,resolveDir:resolve('.')},bundle:true,platform:'browser',format:'iife',globalName:'HockeyOriginal',target:'es2020',outfile:reference,logLevel:'silent'});
  const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({roster,cases}));
- const run=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/interactive-shootout/InteractiveShootout.csproj','--',fixture],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
+ const run=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/interactive-shootout/InteractiveShootout.csproj','--',fixture,reference],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
  console.log(`Original PlayRink parity: ${total} steps, ${seenAttempts} attempts, ${controlFrames} controlled frames.`);
 } finally {rmSync(dir,{recursive:true,force:true});}

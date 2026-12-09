@@ -93,13 +93,13 @@ internal partial class PlayedMatchReport : Control
                             if(note.Length>0)host.AddChild(Label(note,12,Ice));
                             var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true);host.AddChild(playback);
                             if(playback.FindChild("ReplayPlay",true,false) is Button play)play.GrabFocus();
-                            var close=Button("Закрыть запись");close.Name="PlayedGoalReplayClose";host.AddChild(close);
-                            close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}open.GrabFocus();};
-                            Callable.From(()=>{if(GodotObject.IsInstanceValid(this)&&GodotObject.IsInstanceValid(host)&&IsInsideTree()&&host.IsInsideTree())scroll.EnsureControlVisible(host);}).CallDeferred();
-                        } catch(Exception ex) {host.AddChild(Label("Не удалось открыть запись: "+ex.Message,12,Muted));}
+                        } catch(Exception ex) {var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="PlayedGoalReplayError";host.AddChild(error);}
+                        var close=Button("Закрыть запись");close.Name="PlayedGoalReplayClose";host.AddChild(close);
+                        close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}open.GrabFocus();};
+                        Callable.From(()=>{if(GodotObject.IsInstanceValid(this)&&GodotObject.IsInstanceValid(host)&&IsInsideTree()&&host.IsInsideTree())scroll.EnsureControlVisible(host);}).CallDeferred();
                     };
                 }
-                if(note.Length>0)section.AddChild(Label(note,11,Muted));
+                if(note.Length>0){var label=Label(note,11,Muted);label.Name=$"PlayedGoalReplayNote_{i}";section.AddChild(label);}
             }
             section.AddChild(host);
         }
@@ -143,6 +143,11 @@ internal partial class PlayedMatchReport : Control
         if(FindChild("PlayedShotMapToggle",true,false) is not Button toggle||FindChild("PlayedShotMapHost",true,false) is not VBoxContainer host)throw new Exception("Played shot map controls missing");
         toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(host.Visible)throw new Exception("Played shot map did not close");
     }
+    internal bool CloseReplay()
+    {
+        if(FindChild("PlayedGoalReplayClose",true,false) is not Button close)return false;
+        close.EmitSignal(Godot.Button.SignalName.Pressed);return true;
+    }
     internal bool ReplaySmoke(bool leaveOpen=false)
     {
         if(replayInfo["goals"] is not JsonArray entries||entries.Count==0)return false;
@@ -157,11 +162,29 @@ internal partial class PlayedMatchReport : Control
         var open=(Button)FindChild($"PlayedGoalReplay_{selected}",true,false);open.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay||FindChild("ReplayDisclaimer",true,false) is not Label disclaimer||!disclaimer.Text.Contains("Записанные позиции"))throw new Exception("Recorded goal replay missing or mislabeled");
         replay.Smoke();
-        if(FindChild("PlayedGoalReplayClose",true,false) is not Button close)throw new Exception("Goal replay close missing");
-        close.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(FindChild("CareerGoalReplay",true,false)!=null)throw new Exception("Goal replay did not close");
+        if(!CloseReplay())throw new Exception("Goal replay close missing");
+        if(FindChild("CareerGoalReplay",true,false)!=null||CloseReplay())throw new Exception("Goal replay did not close");
         if(leaveOpen)open.EmitSignal(Godot.Button.SignalName.Pressed);
         return true;
+    }
+    internal void MissingReplaySmoke()
+    {
+        var events=new JsonArray();
+        for(int i=0;i<4;i++)events.Add(new JsonObject{["type"]="goal",["period"]=1,["time"]="10:00",["team"]="home",["text"]="ГОЛ"});
+        var sample=new JsonObject{["phase"]="break",["score"]=new JsonArray(4,0),["stats"]=new JsonArray(new JsonObject(),new JsonObject()),["events"]=events};
+        var teams=new JsonObject{["home"]=new JsonObject{["id"]="home",["short"]="Х"},["away"]=new JsonObject{["id"]="away",["short"]="Г"},["players"]=new JsonObject()};
+        var infos=JsonNode.Parse("{\"goals\":[{\"available\":true,\"shortStart\":true,\"shortEnd\":true,\"reason\":null},{\"available\":false,\"shortStart\":false,\"shortEnd\":false,\"reason\":\"limit\"},{\"available\":false,\"shortStart\":false,\"shortEnd\":false,\"reason\":\"unavailable\"},{\"available\":true,\"shortStart\":false,\"shortEnd\":false,\"reason\":null}]}")!.AsObject();
+        var clip=JsonNode.Parse("{\"duration\":4,\"release\":0.25,\"goal\":0.5,\"label\":\"Бросок\",\"tracks\":[{\"id\":\"p\",\"side\":0,\"keys\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":20,\"y\":50,\"h\":0}]}],\"puck\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":30,\"y\":50,\"h\":0}]}")!.AsObject();
+        int loads=0;var mock=new PlayedMatchReport(sample,teams,infos,index=>{loads++;return new JsonObject{["clip"]=index==0?clip.DeepClone():null};});
+        var parent=GetParent();parent.AddChild(mock);
+        try{
+            if(mock.FindChild("PlayedGoalReplay_1",true,false) is not Button limit||!limit.Disabled||mock.FindChild("PlayedGoalReplay_2",true,false) is not Button missing||!missing.Disabled||loads!=0)throw new Exception("Unavailable replay was enabled or eagerly loaded");
+            if(mock.FindChild("PlayedGoalReplayNote_0",true,false) is not Label shortened||!shortened.Text.Contains("Начало и конец")||mock.FindChild("PlayedGoalReplayNote_1",true,false) is not Label removed||!removed.Text.Contains("лимит")||mock.FindChild("PlayedGoalReplayNote_2",true,false) is not Label absent||!absent.Text.Contains("недоступна"))throw new Exception("Replay status warning missing");
+            if(mock.FindChild("PlayedGoalReplay_0",true,false) is not Button open)throw new Exception("Replay fixture missing");open.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(loads!=1||mock.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay||!mock.CloseReplay())throw new Exception("Short replay fixture failed");
+            if(mock.FindChild("PlayedGoalReplay_3",true,false) is not Button broken)throw new Exception("Broken replay fixture missing");broken.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(loads!=2||mock.FindChild("PlayedGoalReplayError",true,false) is not Label||!mock.CloseReplay())throw new Exception("Unavailable replay error could not close");
+        }finally{parent.RemoveChild(mock);mock.QueueFree();}
     }
     internal bool ScrollReplayForCapture()
     {
