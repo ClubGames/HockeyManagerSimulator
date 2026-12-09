@@ -91,6 +91,17 @@ function benchState(rink: PlayRink, side: 0 | 1) {
   return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), pulled:rink.pulled[side], forecheck:rink.forecheck[side], breakout:rink.breakout[side], timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
 }
 
+// Preview only frames already recorded. PlayRink itself decides when a clip may
+// be cached, so an early preview does not freeze the later celebration/tail.
+function currentGoalReplay(rink: PlayRink, period: number) {
+  const goal = rink.goalsFor[rink.goalsFor.length - 1];
+  if (!goal) return null;
+  const clip = rink.goalClip(goal.tau);
+  return { available:!!clip, period, scorer:goal.id, side:goal.side, clip,
+    shortStart:!!clip && clip.duration * clip.goal < 7 - 1e-6,
+    shortEnd:!!clip && clip.duration * (1 - clip.goal) < 3.4 - 1e-6 };
+}
+
 /** A single, unsaved regulation period. It is not a full match or a career result. */
 export function createPeriod(rosterText: string, requestText: string, seed: number) {
   const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
@@ -116,6 +127,10 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
   return {
     metadata: () => metadata,
     snapshot: () => state([]),
+    lastGoalReplay: () => {
+      if (rink.ended) throw new Error('Быстрый повтор доступен только во время периода');
+      return JSON.stringify({ goal:currentGoalReplay(rink, 1) });
+    },
     command: (name: string) => {
       if (rink.ended) throw new Error('Команда скамейки сейчас недоступна');
       return benchCommand(rink, side, name);
@@ -221,6 +236,17 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
         stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
         carry:phase === 'break' ? playedCarryReport(sim.playedBox(),sim.sec) : [[],[]],
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
+    },
+    // During a live block, show the last scored goal without advancing play.
+    // If this rink has none yet, reuse the last recording from an earlier block.
+    lastGoalReplay: () => {
+      if (phase !== 'playing' || kind === 'so') throw new Error('Быстрый повтор сейчас недоступен');
+      const current = currentGoalReplay(rink, sim.period);
+      if (current) return JSON.stringify({ goal:current });
+      const prior = replays[replays.length - 1];
+      return JSON.stringify({ goal:prior ? { available:!!prior.clip, period:prior.period,
+        scorer:prior.clip?.scorer ?? null, side:prior.clip?.attacking ?? null,
+        clip:prior.clip, shortStart:prior.shortStart, shortEnd:prior.shortEnd } : null });
     },
     // Metadata and clips are kept separate so opening the protocol never transfers
     // all recorded trajectories through Jint at once. Neither method advances play.

@@ -8700,6 +8700,20 @@ var HockeyInteractiveShootout = (() => {
   function benchState(rink, side) {
     return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], forecheck: rink.forecheck[side], breakout: rink.breakout[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
   }
+  function currentGoalReplay(rink, period) {
+    const goal = rink.goalsFor[rink.goalsFor.length - 1];
+    if (!goal) return null;
+    const clip = rink.goalClip(goal.tau);
+    return {
+      available: !!clip,
+      period,
+      scorer: goal.id,
+      side: goal.side,
+      clip,
+      shortStart: !!clip && clip.duration * clip.goal < 7 - 1e-6,
+      shortEnd: !!clip && clip.duration * (1 - clip.goal) < 3.4 - 1e-6
+    };
+  }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
     if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
@@ -8744,6 +8758,10 @@ var HockeyInteractiveShootout = (() => {
     return {
       metadata: () => metadata,
       snapshot: () => state([]),
+      lastGoalReplay: () => {
+        if (rink.ended) throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0442\u043E\u043B\u044C\u043A\u043E \u0432\u043E \u0432\u0440\u0435\u043C\u044F \u043F\u0435\u0440\u0438\u043E\u0434\u0430");
+        return JSON.stringify({ goal: currentGoalReplay(rink, 1) });
+      },
       command: (name) => {
         if (rink.ended) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
         return benchCommand(rink, side, name);
@@ -8877,6 +8895,23 @@ var HockeyInteractiveShootout = (() => {
           attempts: kind === "so" ? rink.soAttempts : [],
           shootout: kind === "so" ? rink.shootout?.so ?? null : null
         });
+      },
+      // During a live block, show the last scored goal without advancing play.
+      // If this rink has none yet, reuse the last recording from an earlier block.
+      lastGoalReplay: () => {
+        if (phase !== "playing" || kind === "so") throw new Error("\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u043F\u043E\u0432\u0442\u043E\u0440 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        const current = currentGoalReplay(rink, sim.period);
+        if (current) return JSON.stringify({ goal: current });
+        const prior = replays[replays.length - 1];
+        return JSON.stringify({ goal: prior ? {
+          available: !!prior.clip,
+          period: prior.period,
+          scorer: prior.clip?.scorer ?? null,
+          side: prior.clip?.attacking ?? null,
+          clip: prior.clip,
+          shortStart: prior.shortStart,
+          shortEnd: prior.shortEnd
+        } : null });
       },
       // Metadata and clips are kept separate so opening the protocol never transfers
       // all recorded trajectories through Jint at once. Neither method advances play.

@@ -21,7 +21,7 @@ internal partial class InteractivePeriod : Control
     private readonly Dictionary<int,int> fingers = new();
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
-    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!;
+    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!, replayButton = null!;
     private ConfirmationDialog shootersDialog = null!;
     private readonly List<OptionButton> shooterChoices = new();
     private readonly List<string> shooterCandidates = new(), shooterSelection = new();
@@ -30,6 +30,7 @@ internal partial class InteractivePeriod : Control
     private Button benchTimeout = null!, benchPull = null!, benchForecheck = null!, benchBreakout = null!;
     private HBoxContainer reportActions = null!;
     private PlayedMatchReport? report;
+    private LiveGoalReplay? liveGoalReplay;
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private AcceptDialog help = null!;
@@ -76,7 +77,7 @@ internal partial class InteractivePeriod : Control
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
-        helpCopy+="\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        helpCopy+="\n\nПовтор последнего гола: кнопка «Повтор», R или вниз на крестовине во время игры. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
@@ -101,6 +102,7 @@ internal partial class InteractivePeriod : Control
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
         var statsRow=new HBoxContainer();statsRow.AddThemeConstantOverride("separation",4);body.AddChild(statsRow);
         totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
+        replayButton=Button("Повтор");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
         benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
@@ -129,11 +131,33 @@ internal partial class InteractivePeriod : Control
     private void RequestExit(){if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
-        if(paused||failed||Ended||Break||report!=null)return;
+        if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private void OpenLiveGoalReplay()
+    {
+        if(failed||Ended||Break||report!=null||liveGoalReplay!=null||replayButton.Disabled||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible)return;
+        if(!paused)TogglePause();else ClearInput();
+        try {
+            var result=game.LastGoalReplay();
+            if(result["goal"] is not JsonObject goal||goal["available"]?.GetValue<bool>()!=true||goal["clip"] is not JsonObject clip){
+                status.Text="Запись пока недоступна · игра на паузе";return;
+            }
+            int period=goal["period"]?.GetValue<int>()??1,side=goal["side"]?.GetValue<int>()??0;
+            string scorer=Player(Str(goal["scorer"])),team=Str(metadata[side==0?"home":"away"]?["short"]);
+            string description=$"{(period<=3?$"{period} период":"ОТ")} · {(side==0?"Х":"Г")} {team} · {scorer}";
+            using var doc=JsonDocument.Parse(clip.ToJsonString());
+            liveGoalReplay=new LiveGoalReplay(doc.RootElement.Clone(),description,goal["shortStart"]?.GetValue<bool>()==true,goal["shortEnd"]?.GetValue<bool>()==true);
+            liveGoalReplay.Closed+=CloseLiveGoalReplay;AddChild(liveGoalReplay);
+        }catch(Exception ex){if(liveGoalReplay!=null){liveGoalReplay.QueueFree();liveGoalReplay=null;}status.Text="Не удалось открыть запись: "+ex.Message;}
+    }
+    private void CloseLiveGoalReplay()
+    {
+        if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;
+        ClearInput();UpdateState();
     }
     private void OpenReport()
     {
@@ -246,6 +270,7 @@ internal partial class InteractivePeriod : Control
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
         benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended);next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
+        replayButton.Disabled=failed||Ended||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
         score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г"+(shootout?$" · Б {so?[0]}:{so?[1]}":$" · {remaining/60:00}:{remaining%60:00}");
@@ -277,6 +302,11 @@ internal partial class InteractivePeriod : Control
     public override void _Input(InputEvent e)
     {
         if(report!=null){if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){if(!report.CloseReplay())CloseReport();GetViewport().SetInputAsHandled();}return;}
+        if(liveGoalReplay!=null){
+            if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode is Key.Escape or Key.R||close.PhysicalKeycode is Key.Escape or Key.R))||
+               (e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex is JoyButton.B or JoyButton.Start)){CloseLiveGoalReplay();GetViewport().SetInputAsHandled();}
+            return;
+        }
         if(help.Visible)
         {
             if(e is InputEventJoypadButton nav&&nav.Pressed)
@@ -305,6 +335,7 @@ internal partial class InteractivePeriod : Control
             if((k==Key.Escape||k==Key.P)&&key.Pressed){if(match&&(Break||Ended)&&k==Key.Escape)RequestExit();else TogglePause();GetViewport().SetInputAsHandled();return;}
             if(k==Key.B&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(k==Key.R&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
+            if(k==Key.R&&key.Pressed){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
             if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.Q or Key.E or Key.L or Key.K or Key.Tab or Key.F)
             {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
         }
@@ -313,6 +344,7 @@ internal partial class InteractivePeriod : Control
             if(button.ButtonIndex==JoyButton.Back&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenHelp();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(button.ButtonIndex==JoyButton.B&&button.Pressed){RequestExit();GetViewport().SetInputAsHandled();}return;}
             if(button.ButtonIndex==JoyButton.DpadUp&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenBench();GetViewport().SetInputAsHandled();return;}
+            if(button.ButtonIndex==JoyButton.DpadDown&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
             if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
             int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:button.ButtonIndex==JoyButton.B?3:button.ButtonIndex==JoyButton.Y?4:button.ButtonIndex==JoyButton.RightShoulder?5:-1;
             if(action<0||paused||failed||Ended||Break)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
@@ -533,10 +565,41 @@ internal partial class InteractivePeriod : Control
         return game.Snapshot().ToJsonString()==before;
     }
     internal bool ReportReplayScrollForCapture()=>report?.ScrollReplayForCapture()==true;
+    // Seeded real PlayRink goal, opened immediately while its tail is incomplete.
+    internal bool LiveGoalForCapture()
+    {
+        if(replayButton.Disabled!=true)return false;
+        for(int i=0;i<12000&&!failed&&!Ended&&!Break&&replayButton.Disabled;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||Break||replayButton.Disabled)return false;
+        var before=game.Snapshot().ToJsonString();var early=game.LastGoalReplay();
+        if(early["goal"]?["available"]?.GetValue<bool>()!=true||early["goal"]?["shortEnd"]?.GetValue<bool>()!=true)return false;
+        _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
+        if(liveGoalReplay==null||!paused)return false;liveGoalReplay.Smoke();_Process(.1);
+        if(game.Snapshot().ToJsonString()!=before)return false;
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(liveGoalReplay==null||!paused)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        return liveGoalReplay!=null&&paused&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool LiveGoalLayoutForCapture()=>liveGoalReplay?.LayoutForCapture()==true;
+    internal bool LiveGoalResumeSmoke()
+    {
+        if(liveGoalReplay==null||!paused)return false;
+        double before=game.LastGoalReplay()["goal"]?["clip"]?["duration"]?.GetValue<double>()??0;
+        CloseLiveGoalReplay();if(!paused)return false;
+        TogglePause();for(int i=0;i<270&&!failed&&!Ended&&!Break;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||Break)return false;
+        var after=game.LastGoalReplay()["goal"];
+        return after?["available"]?.GetValue<bool>()==true&&after["shortEnd"]?.GetValue<bool>()==false&&(after["clip"]?["duration"]?.GetValue<double>()??0)>before;
+    }
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();
-        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle,benchButton})
+        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle,benchButton,replayButton})
         {if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Period control {c.Name} exceeds viewport: {r}/{bounds}");}
         if(touch.Visible)touch.ValidateRegions();
         var font=score.GetThemeFont("font");int fontSize=score.GetThemeFontSize("font_size");

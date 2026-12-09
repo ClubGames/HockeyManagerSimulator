@@ -27,6 +27,12 @@ try {
  roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
  const rosterText=JSON.stringify(roster), ctx=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/interactive-shootout.js','utf8'),ctx);
  const mine=roster.teams[0].id,theirs=roster.teams[1].id;
+ function directLiveGoal(rink,period){
+  const goal=rink.goalsFor.at(-1);if(!goal)return {goal:null};
+  const clip=rink.goalClip(goal.tau);
+  return JSON.parse(JSON.stringify({goal:{available:!!clip,period,scorer:goal.id,side:goal.side,clip,
+   shortStart:!!clip&&clip.duration*clip.goal<7-1e-6,shortEnd:!!clip&&clip.duration*(1-clip.goal)<3.4-1e-6}}));
+ }
  const sampleBox=[[['minor',1250],['coincidental',1300,true]],[['misconduct',1600,true],['ejected',10000000,true]]];
  const sampleCopy=JSON.stringify(sampleBox),sampleCarry=JSON.parse(JSON.stringify(ctx.HockeyInteractiveShootout.playedCarryReport(sampleBox,1200)));
  assert.deepEqual(sampleCarry,[[{id:'minor',left:50,fullStrength:false,ejected:false},{id:'coincidental',left:100,fullStrength:true,ejected:false}],[{id:'misconduct',left:400,fullStrength:true,ejected:false},{id:'ejected',left:9998800,fullStrength:true,ejected:true}]]);
@@ -120,7 +126,8 @@ try {
   const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed);
   const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),pulled:rink.pulled[side],forecheck:rink.forecheck[side],breakout:rink.breakout[side],timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));assert.deepEqual(JSON.parse(session.snapshot()),get());
-  const pads=[],samples=[],tally=[0,0];let carryAge=0,carryCount=0,controlled=0,releaseCount=0;
+  assert.deepEqual(JSON.parse(session.lastGoalReplay()),{goal:null});
+  const pads=[],samples=[],tally=[0,0];let carryAge=0,carryCount=0,controlled=0,releaseCount=0,goalStep=-1;
   for(let i=0;i<40000&&!rink.ended;i++) {
    const hud=rink.hud();if(hud.ctl)controlled++;
    if(hud.context==='carry'){if(carryAge===0)carryCount++;carryAge++;}else carryAge=0;
@@ -130,11 +137,17 @@ try {
    periodShots+=events.filter(x=>x.type==='shot').length;periodFaces+=events.filter(x=>x.type==='faceoff').length;periodSteps++;
    for(const event of events)if(event.type==='shot'&&event.outcome==='goal'){tally[event.side]++;goals++;}
    for(const release of rink.releases.slice(releaseCount))if(release.id===hud.ctl&&release.side===side){if(release.kind==='pass'||release.kind==='saucer')manualPasses++;else manualShots++;}releaseCount=rink.releases.length;
-   pads.push(pad);if(i%60===0||rink.ended)samples.push({step:i,expected});
+   pads.push(pad);if(i%60===0||rink.ended)samples.push({step:pads.length-1,expected});
+   if(events.some(e=>e.type==='shot'&&e.outcome==='goal'))goalStep=i;
+   if(!rink.ended&&goalStep>=0&&(i===goalStep||i===goalStep+240)){
+    const before=session.snapshot(),live=directLiveGoal(rink,1);assert.deepEqual(JSON.parse(session.lastGoalReplay()),live);
+    assert.equal(session.snapshot(),before,'live goal replay changed the rink');
+    pads.push({lastGoalReplay:true});samples.push({step:pads.length-1,expected:live});
+   }
   }
   assert(rink.ended&&rink.clock>=rink.len&&controlled>0,'period did not finish with user control');assert.deepEqual(rink.score,tally,'score did not match original goal events');
   const finished=session.snapshot(),neutral={mx:0,my:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false};
-  assert.equal(session.tick(JSON.stringify(neutral)),finished,'finished period advanced');assert.throws(()=>session.command('timeout'));assert.equal(session.snapshot(),finished);
+  assert.equal(session.tick(JSON.stringify(neutral)),finished,'finished period advanced');assert.throws(()=>session.command('timeout'));assert.throws(()=>session.lastGoalReplay());assert.equal(session.snapshot(),finished);
   assert(rink.releases.some(r=>r.side===side),'no release by user team');
   cases.push({mode:'period',request,seed,pads,samples});
  }
@@ -159,7 +172,7 @@ try {
   }
   function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:kind==='so'?null:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),pulled:rink.pulled[side],forecheck:rink.forecheck[side],breakout:rink.breakout[side],timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},shootout:rink.shootout,attempts:rink.soAttempts,events}));}
   assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));
-  start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.throws(()=>session.next());assert.throws(()=>session.report());assert.throws(()=>session.goalReplays());assert.throws(()=>session.goalReplay(0));
+  start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.deepEqual(JSON.parse(session.lastGoalReplay()),{goal:null});assert.throws(()=>session.next());assert.throws(()=>session.report());assert.throws(()=>session.goalReplays());assert.throws(()=>session.goalReplay(0));
   assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
   function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,shotMap:sim.shotMap,
    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],
@@ -200,10 +213,16 @@ try {
      pads.push({setShooters:picked});samples.push({step:pads.length-1,expected:expectedPick});selectedSides.add(side);
     }else {assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));}
     start();const got=JSON.parse(session.next()),expected=get();assert.deepEqual(got,expected,'transition mismatch');
-    if(kind==='so'){const beforeSo=session.snapshot();assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),beforeSo);}
+    pads.push({next:true});samples.push({step:pads.length-1,expected});
+    if(kind==='so'){const beforeSo=session.snapshot();assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));assert.throws(()=>session.lastGoalReplay());for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),beforeSo);}
+    else {
+     const last=recorded.at(-1), clip=last?.clip??null;
+     const replay={goal:last?{available:!!clip,period:last.period,scorer:clip?.scorer??null,side:clip?.attacking??null,clip,shortStart:last.shortStart,shortEnd:last.shortEnd}:null};
+     const stable=session.snapshot();assert.deepEqual(JSON.parse(session.lastGoalReplay()),replay,'previous period replay lost');assert.equal(session.snapshot(),stable);
+     pads.push({lastGoalReplay:true});samples.push({step:pads.length-1,expected:replay});
+    }
     assert.throws(()=>session.report(),'report exposed during play');assert.deepEqual(rink.score,sim.score,'score lost on transition');
     assert.equal(sim.period,kind==='so'?currentPeriod:currentPeriod+1,'period sequence');if(kind!=='so')currentPeriod++;
-    pads.push({next:true});samples.push({step:pads.length-1,expected});
    }
    if(kind==='ot3'&&seed!==39&&otBench===0&&rink.mode==='faceoff'){
     // Toggle the goalie request in 3-on-3 without advancing, then request a

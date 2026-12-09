@@ -702,6 +702,14 @@ public partial class LeagueScreen : Control
     internal bool MatchReportLayoutForCapture()=>_period?.ReportLayoutForCapture()==true;
     internal bool MatchReportMapForCapture()=>_period?.ReportMapForCapture()==true;
     internal bool MatchReportMapScrollForCapture()=>_period?.ReportMapScrollForCapture()==true;
+    internal async Task<bool> LiveGoalForCapture(bool match=true)
+    {
+        if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=1;RefreshSelection();
+        bool ok=await RunPeriod(true,match);_quickSmokeSeed=null;
+        return ok&&_period!=null&&_period.LiveGoalForCapture();
+    }
+    internal bool LiveGoalLayoutForCapture()=>_period?.LiveGoalLayoutForCapture()==true;
+    internal bool LiveGoalResumeSmoke()=>_period?.LiveGoalResumeSmoke()==true;
     internal async Task<bool> MatchReplayForCapture()
     {
         if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=1;RefreshSelection();
@@ -758,6 +766,10 @@ public partial class LeagueScreen : Control
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Played match did not start: "+_hint.Text);
             if(!_period.MatchForSmoke())throw new Exception("Played match transition failed");
             ClosePeriod();
+            foreach(bool fullMatch in new[]{false,true}){
+                if(!await LiveGoalForCapture(fullMatch)||!LiveGoalResumeSmoke())throw new Exception("Live goal replay did not pause, close or extend");
+                ClosePeriod();
+            }
             if(!await MatchReplayForCapture())throw new Exception("Played match recorded goal replay failed");
             ClosePeriod();
             if(!await MatchShootersForCapture()||_period==null||!_period.ShootersSmoke())throw new Exception("Played match shooter selection failed");

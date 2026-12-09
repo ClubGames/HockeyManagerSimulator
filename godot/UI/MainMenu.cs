@@ -416,6 +416,9 @@ void fragment() {
                 if(!played.MatchFinishForCapture())throw new Exception("Played match final report fixture missing");
                 await Wait();if(!played.MatchReportLayoutForCapture())throw new Exception("Played match final report exceeds viewport");await Capture("played_report_final_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
+                if(_screen is not LeagueScreen liveGoal||!await liveGoal.LiveGoalForCapture())throw new Exception("Live goal replay fixture missing");
+                await Wait();if(!liveGoal.LiveGoalLayoutForCapture())throw new Exception("Live goal replay exceeds viewport");await Capture("played_live_goal_"+suffix);CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen replayMatch||!await replayMatch.MatchReplayForCapture())throw new Exception("Recorded match goal fixture missing");
                 await Wait();if(!replayMatch.MatchReplayScrollForCapture())throw new Exception("Recorded goal replay exceeds viewport");await Capture("played_goal_replay_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);

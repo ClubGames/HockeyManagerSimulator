@@ -23,6 +23,8 @@ public sealed class InteractiveShootoutKernel
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
     public JsonObject Report() => Read("__rinkSession.report()");
+    /// <summary>Live period/match: the last goal seen so far, without advancing the rink.</summary>
+    public JsonObject LastGoalReplay() => Read("__rinkSession.lastGoalReplay()");
     /// <summary>Recorded goal availability and one clip, only at a match break or final.</summary>
     public JsonObject GoalReplays() => Read("__rinkSession.goalReplays()");
     public JsonObject GoalReplay(int index)
