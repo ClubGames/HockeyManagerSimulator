@@ -182,8 +182,11 @@ try {
   }
   assert.equal(phase,'done','match did not finish');assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);assert.equal(JSON.parse(session.snapshot()).period,sim.period,'final period incorrect');checkReport();
   assert.throws(()=>session.next());const final=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false})),final);
+  const report=JSON.parse(session.report());assert.equal(report.events.filter(e=>e.type==='goal').length,sim.scorers.length,'goals missing from report');
+  if(kind==='so'){const tally=[0,0];for(const a of report.attempts)if(a.goal)tally[a.side]++;assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
   cases.push({mode:'match',request,seed,pads,samples});
  }
+ assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchSO>0,'match fixtures missed goals, penalties, overtime or shootout');
  console.log(`Match transition parity: ${matchSteps} steps, ${matchGoals} goals, ${matchPens} penalties, ${matchCarry} carryovers, ${matchOT} overtimes, ${matchSO} shootouts.`);
  // A real late penalty from PlayRink, carried from period one to period two.
  {

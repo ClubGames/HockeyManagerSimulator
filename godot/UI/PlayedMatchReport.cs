@@ -46,7 +46,7 @@ internal partial class PlayedMatchReport : Control
         body.AddChild(Label(done?"ИТОГ УПРАВЛЯЕМОГО МАТЧА":"ПРОТОКОЛ · ПЕРЕРЫВ",20,Ice,true));
         var score=data["score"] as JsonArray;string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
         var scoreLabel=Label($"{home}  {Int(score?[0])} : {Int(score?[1])}  {away}",20,Text,true);scoreLabel.Name="PlayedReportScore";body.AddChild(scoreLabel);
-        body.AddChild(Label("Только сыгранные события. Результат не сохраняется и не влияет на карьеру.",12,Muted));
+        body.AddChild(Label("Только сыгранные события; время — до конца периода. Результат не сохраняется и не влияет на карьеру.",12,Muted));
         var periods=data["periodScores"] as JsonArray;bool shootout=data["shootout"] is JsonArray;
         if(periods!=null){var parts=periods.Select((p,i)=>$"{(shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ")} {Int(p?[0])}:{Int(p?[1])}");
             var line=Label("По отрезкам: "+string.Join(" · ",parts),13,Ice);line.Name="PlayedReportPeriods";body.AddChild(line);}
@@ -56,8 +56,8 @@ internal partial class PlayedMatchReport : Control
         var events=data["events"] as JsonArray;
         var goals=events?.Where(e=>Str(e?["type"])=="goal").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         var penalties=events?.Where(e=>Str(e?["type"])=="penalty").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
-        Section(body,"Голы",goals.Length==0?"Голов с игры пока нет.":string.Join("\n",goals),"PlayedReportGoals");
-        Section(body,"Удаления",penalties.Length==0?"Удалений пока нет.":string.Join("\n",penalties),"PlayedReportPenalties");
+        Section(body,"Голы",goals.Length==0?(done?"Голов с игры не было.":"Голов с игры пока нет."):string.Join("\n",goals),"PlayedReportGoals");
+        Section(body,"Удаления",penalties.Length==0?(done?"Удалений не было.":"Удалений пока нет."):string.Join("\n",penalties),"PlayedReportPenalties");
         if(!done&&data["carry"] is JsonArray carry)
         {
             var lines=new System.Collections.Generic.List<string>();

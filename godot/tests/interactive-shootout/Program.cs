@@ -88,9 +88,18 @@ foreach (var item in root["cases"]!.AsArray())
 {
     var game = new InteractiveShootoutKernel(source, roster, item!["request"]!.ToJsonString(), item["seed"]!.GetValue<uint>(), item["mode"]?.GetValue<string>() == "period", item["mode"]?.GetValue<string>() == "match");
     var pads = item["pads"]!.AsArray(); var samples = item["samples"]!.AsArray(); var liveReplay=new InteractiveReplayBuffer(); int n = 0;
+    if(item["mode"]?.GetValue<string>()=="match")
+    {
+        var before=game.Snapshot();
+        try { game.Report(); throw new Exception("Live match report accepted"); } catch(Jint.Runtime.JavaScriptException) { }
+        try { game.Next(); throw new Exception("Premature match transition accepted"); } catch(Jint.Runtime.JavaScriptException) { }
+        Compare(game.Snapshot(),before,"initial match state",0);
+    }
     for (int i = 0; i < pads.Count; i++)
     {
-        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : pads[i]?["report"]?.GetValue<bool>() == true ? game.Report() : game.Tick(pads[i]!.ToJsonString()); steps++;
+        bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true;var beforeReport=reportAction?game.Snapshot():null;
+        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : game.Tick(pads[i]!.ToJsonString()); steps++;
+        if(reportAction){Compare(game.Snapshot(),beforeReport,"report changed state",0);Compare(game.Report(),actual,"report not stable",0);}
         if(liveReplay.Observe(actual)){
             if(liveReplay.Frames.Count<2||liveReplay.Attempt==null||liveReplay.Frames[0].Time>=liveReplay.Frames[^1].Time||liveReplay.Frames[^1].Time!=actual["tau"]!.GetValue<double>())throw new Exception("Real PlayRink recording missing frames");
             Compare(liveReplay.Frames[^1].Frame,actual["frame"],"recorded frame",0);liveRecordings++;
