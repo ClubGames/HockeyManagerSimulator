@@ -30,13 +30,14 @@ internal partial class InteractivePeriod : Control
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private AcceptDialog help = null!;
+    private RichTextLabel helpText = null!;
     private ConfirmationDialog exit = null!;
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
     private int gamepadDevice = -1;
     private float padX, padY, skillX, skillY;
     private Vector2 skillOrigin;
-    private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · ? справка";
+    private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · F1 справка";
     internal event Action? Closed;
     internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false)
     { this.game=game;this.metadata=metadata;this.state=state;this.match=match;Name="InteractivePeriod"; }
@@ -70,11 +71,13 @@ internal partial class InteractivePeriod : Control
         touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
         var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
-        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};
-        if(match)help.DialogText="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход.\n\n"+help.DialogText.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
-        help.DialogText+="\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников и тайм-аут (во время игры — на ближайшем свистке). Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
-        AddChild(help);
-        helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
+        string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
+        if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        helpCopy+="\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников и тайм-аут (во время игры — на ближайшем свистке). Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
+        helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
+        helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
+        helpButton.Pressed+=OpenHelp;
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
         next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
@@ -133,6 +136,13 @@ internal partial class InteractivePeriod : Control
         if(!Break||failed||report!=null)return;
         try{ClearInput();accumulator=0;state=game.Next();UpdateState();}
         catch(Exception e){failed=true;ClearInput();next.Disabled=true;pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private void OpenHelp()
+    {
+        if(!paused&&!Ended&&!failed&&!Break)TogglePause();
+        helpText.GetVScrollBar().Value=0;
+        help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));
+        helpText.GrabFocus();
     }
     private void OpenBench()
     {
@@ -202,10 +212,22 @@ internal partial class InteractivePeriod : Control
     public override void _Input(InputEvent e)
     {
         if(report!=null){if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){CloseReport();GetViewport().SetInputAsHandled();}return;}
-        if(help.Visible||exit.Visible||benchDialog.Visible)return;
+        if(help.Visible)
+        {
+            if(e is InputEventJoypadButton nav&&nav.Pressed)
+            {
+                if(nav.ButtonIndex==JoyButton.B)help.Hide();
+                else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
+                else return;
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+        if(exit.Visible||benchDialog.Visible)return;
         if(e is InputEventKey key&&!key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
+            if(k==Key.F1&&key.Pressed){OpenHelp();GetViewport().SetInputAsHandled();return;}
             if((k==Key.Escape||k==Key.P)&&key.Pressed){if(match&&(Break||Ended)&&k==Key.Escape)RequestExit();else TogglePause();GetViewport().SetInputAsHandled();return;}
             if(k==Key.B&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(k==Key.R&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
@@ -214,6 +236,7 @@ internal partial class InteractivePeriod : Control
         }
         if(e is InputEventJoypadButton button)
         {
+            if(button.ButtonIndex==JoyButton.Back&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenHelp();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(button.ButtonIndex==JoyButton.B&&button.Pressed){RequestExit();GetViewport().SetInputAsHandled();}return;}
             if(button.ButtonIndex==JoyButton.DpadUp&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
@@ -269,6 +292,19 @@ internal partial class InteractivePeriod : Control
         var viewport=GetViewport().GetVisibleRect().Size;
         if(benchDialog.Size.X>viewport.X||benchDialog.Size.Y>viewport.Y)throw new Exception($"Bench dialog size {benchDialog.Size} exceeds viewport {viewport}");
         return true;
+    }
+    internal bool HelpForCapture()
+    {
+        benchDialog.Hide();OpenHelp();return paused&&help.Visible;
+    }
+    internal bool HelpLayoutForCapture()
+    {
+        var viewport=GetViewport().GetVisibleRect().Size;var bar=helpText.GetVScrollBar();
+        return help.Visible&&help.Size.X<=viewport.X&&help.Size.Y<=viewport.Y&&helpText.Size.X>0&&helpText.Size.Y>0&&bar.MaxValue>bar.Page;
+    }
+    internal bool HelpScrollForCapture()
+    {
+        var bar=helpText.GetVScrollBar();bar.Value=bar.MaxValue;return bar.Value>0;
     }
     internal bool FinishForSmoke()
     {
@@ -398,6 +434,13 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=true});
         if(!benchDialog.Visible||!paused)throw new Exception("Gamepad bench shortcut failed");benchDialog.Hide();TogglePause();
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench shortcuts advanced simulation");
+        if(FindChild("PeriodHelp",true,false) is not Button helpButton)throw new Exception("Period help missing");
+        helpButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!help.Visible||!paused||!helpText.Text.Contains("Скамейка"))throw new Exception("Period help failed");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});if(help.Visible||!paused)throw new Exception("Gamepad help close failed");TogglePause();
+        _Input(new InputEventKey{Keycode=Key.F1,Pressed=true});if(!help.Visible||!paused)throw new Exception("Keyboard help shortcut failed");help.Hide();TogglePause();
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=true});if(!help.Visible||!paused)throw new Exception("Gamepad help shortcut failed");help.Hide();TogglePause();
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Help advanced simulation");
         double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");exit.Hide();
     }
 }

@@ -681,6 +681,9 @@ public partial class LeagueScreen : Control
     internal bool PeriodLayoutForCapture()=>_period?.LayoutForCapture()==true;
     internal bool BenchForCapture()=>_period?.BenchForCapture()==true;
     internal bool BenchLayoutForCapture()=>_period?.BenchLayoutForCapture()==true;
+    internal bool HelpForCapture()=>_period?.HelpForCapture()==true;
+    internal bool HelpLayoutForCapture()=>_period?.HelpLayoutForCapture()==true;
+    internal bool HelpScrollForCapture()=>_period?.HelpScrollForCapture()==true;
     internal async Task<bool> MatchPenaltyForCapture()
     {
         if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=37;RefreshSelection();
