@@ -37,7 +37,7 @@ internal partial class CareerGoalReplay : VBoxContainer
         clock=Label("",12,Muted);clock.Name="ReplayClock";AddChild(clock);
         scrub=new HSlider { Name="ReplaySeek",MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill };AddChild(scrub);
         scrub.ValueChanged+=v=>{if(updating)return;time=v*duration;UpdateFrame();};
-        var buttons=new HFlowContainer();AddChild(buttons);play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);play.Pressed+=()=>{playing=!playing;if(playing&&time>=duration)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame();};
+        var buttons=new HFlowContainer();AddChild(buttons);play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);play.Pressed+=TogglePlayback;
         var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame();};
         if(recorded){
             var release=Button("К броску");release.Name="ReplayRelease";buttons.AddChild(release);release.Pressed+=()=>SeekMoment(releaseAt);
@@ -49,6 +49,17 @@ internal partial class CareerGoalReplay : VBoxContainer
     public override void _Process(double delta)
     {
         if(!playing)return;time=Math.Min(duration,time+Math.Clamp(delta,0,.1)*speed);if(time>=duration){playing=false;play.Text="Воспроизвести";}UpdateFrame();
+    }
+    internal bool Playing=>playing;
+    internal double Time=>time;
+    internal double Duration=>duration;
+    internal void TogglePlayback()
+    {
+        playing=!playing;if(playing&&time>=duration)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame();
+    }
+    internal void SeekBy(double seconds)
+    {
+        time=Math.Clamp(time+seconds,0,duration);playing=false;play.Text="Воспроизвести";UpdateFrame();
     }
     private void SeekMoment(double progress)
     {

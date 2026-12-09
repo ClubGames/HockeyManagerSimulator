@@ -13,6 +13,7 @@ internal partial class LiveGoalReplay : Control
     private readonly bool shortStart, shortEnd, finished;
     private ScrollContainer scroll=null!;
     private Button back=null!;
+    private CareerGoalReplay playback=null!;
     internal event Action? Closed;
     internal LiveGoalReplay(JsonElement clip,string description,bool shortStart,bool shortEnd,bool finished)
     {
@@ -29,13 +30,23 @@ internal partial class LiveGoalReplay : Control
         body.AddChild(Label("ПОВТОР ПОСЛЕДНЕГО ГОЛА",20,Ice,true));
         string warning=shortStart&&shortEnd?"Начало и конец записи сокращены.":shortStart?"Начало записи сокращено.":shortEnd?"Конец записи сокращён; будущие кадры не показываются.":"";
         if(warning.Length>0){var label=Label(warning,12,Ice);label.Name="LiveGoalReplayWarning";body.AddChild(label);}
-        body.AddChild(Label(finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».",12,Muted));
-        var playback=new CareerGoalReplay(clip,description,recorded:true);body.AddChild(playback);
+        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Пробел — пауза повтора, стрелки влево/вправо — перемотка.",12,Muted));
+        playback=new CareerGoalReplay(clip,description,recorded:true);body.AddChild(playback);
         back.GrabFocus();
     }
+    internal bool PlaybackKey(Key key)
+    {
+        if(key==Key.Space)playback.TogglePlayback();
+        else if(key is Key.Left or Key.Right)playback.SeekBy(key==Key.Left?-2:2);
+        else return false;
+        return true;
+    }
+    internal double PlaybackTime=>playback.Time;
+    internal double PlaybackDuration=>playback.Duration;
+    internal bool PlaybackPlaying=>playback.Playing;
     internal void Smoke()
     {
-        if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay playback)throw new Exception("Live goal playback missing");
+        if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay)throw new Exception("Live goal playback missing");
         if(FindChild("ReplayDisclaimer",true,false) is not Godot.Label label||!label.Text.Contains("Записанные позиции"))throw new Exception("Live goal replay mislabeled");
         if(shortEnd&&FindChild("LiveGoalReplayWarning",true,false)==null)throw new Exception("Short live goal warning missing");
         playback.Smoke();

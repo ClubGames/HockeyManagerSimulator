@@ -305,6 +305,10 @@ internal partial class InteractivePeriod : Control
         if(liveGoalReplay!=null){
             if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode is Key.Escape or Key.R||close.PhysicalKeycode is Key.Escape or Key.R))||
                (e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex is JoyButton.B or JoyButton.Start)){CloseLiveGoalReplay();GetViewport().SetInputAsHandled();}
+            else if(e is InputEventKey playbackKey&&!playbackKey.Echo&&playbackKey.Pressed){
+                Key k=playbackKey.PhysicalKeycode!=Key.None?playbackKey.PhysicalKeycode:playbackKey.Keycode;
+                if(liveGoalReplay.PlaybackKey(k))GetViewport().SetInputAsHandled();
+            }
             return;
         }
         if(help.Visible)
@@ -573,8 +577,17 @@ internal partial class InteractivePeriod : Control
         if(failed||Ended||Break||replayButton.Disabled)return false;
         var before=game.Snapshot().ToJsonString();var early=game.LastGoalReplay();
         if(early["goal"]?["available"]?.GetValue<bool>()!=true||early["goal"]?["shortEnd"]?.GetValue<bool>()!=true)return false;
+        // Inputs held before opening must not leak into resumed play.
+        _Input(new InputEventKey{Keycode=Key.D,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
+        input.SetTouchDirection(1,0,true);input.SetGamepadAction(2,true);
         _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
-        if(liveGoalReplay==null||!paused)return false;liveGoalReplay.Smoke();_Process(.1);
+        if(liveGoalReplay==null||!paused)return false;liveGoalReplay.Smoke();
+        double at=liveGoalReplay.PlaybackTime,expected=Math.Min(liveGoalReplay.PlaybackDuration,at+2);
+        _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(!liveGoalReplay.PlaybackPlaying)return false;
+        _Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
+        if(liveGoalReplay.PlaybackPlaying||Math.Abs(liveGoalReplay.PlaybackTime-expected)>1e-9)return false;
+        _Process(.1);
+        using(var cleared=JsonDocument.Parse(input.NextPad()))if(cleared.RootElement.GetProperty("mx").GetDouble()!=0||cleared.RootElement.GetProperty("shoot").GetBoolean()||cleared.RootElement.GetProperty("deke").GetBoolean())return false;
         if(game.Snapshot().ToJsonString()!=before)return false;
         _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
         if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
