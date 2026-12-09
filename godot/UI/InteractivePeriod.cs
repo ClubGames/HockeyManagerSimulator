@@ -56,7 +56,7 @@ internal partial class InteractivePeriod : Control
         var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};
-        if(match)help.DialogText="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее».\n\n"+help.DialogText.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        if(match)help.DialogText="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход.\n\n"+help.DialogText.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         AddChild(help);
         helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
@@ -144,12 +144,14 @@ internal partial class InteractivePeriod : Control
         if(e is InputEventKey key&&!key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
-            if((k==Key.Escape||k==Key.P)&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
+            if((k==Key.Escape||k==Key.P)&&key.Pressed){if(match&&(Break||Ended)&&k==Key.Escape)RequestExit();else TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(match&&(Break||Ended)){if(k==Key.R&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
             if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.Q or Key.E or Key.L or Key.K or Key.Tab or Key.F)
             {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
         }
         if(e is InputEventJoypadButton button)
         {
+            if(match&&(Break||Ended)){if(button.ButtonIndex==JoyButton.B&&button.Pressed){RequestExit();GetViewport().SetInputAsHandled();}return;}
             if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
             int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:button.ButtonIndex==JoyButton.B?3:button.ButtonIndex==JoyButton.Y?4:button.ButtonIndex==JoyButton.RightShoulder?5:-1;
             if(action<0||paused||failed||Ended||Break)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
@@ -201,6 +203,8 @@ internal partial class InteractivePeriod : Control
             if(Break){
                 breaks++;string before=game.Snapshot().ToJsonString();_Process(.1);
                 if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled||!reportButton.Visible)return false;
+                _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});if(!exit.Visible||game.Snapshot().ToJsonString()!=before)return false;exit.Hide();
+                _Input(new InputEventKey{Keycode=Key.R,Pressed=true});if(report==null)return false;CloseReport();
                 reportButton.EmitSignal(Godot.Button.SignalName.Pressed);
                 if(report==null||game.Snapshot().ToJsonString()!=before||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)==null)return false;
                 if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);
