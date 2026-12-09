@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using HockeyManagerSimulator.Game;
+using Jint;
 
 try
 {
