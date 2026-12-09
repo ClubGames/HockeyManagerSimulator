@@ -300,7 +300,9 @@ internal partial class InteractivePeriod : Control
     internal bool HelpLayoutForCapture()
     {
         var viewport=GetViewport().GetVisibleRect().Size;var bar=helpText.GetVScrollBar();
-        return help.Visible&&help.Size.X<=viewport.X&&help.Size.Y<=viewport.Y&&helpText.Size.X>0&&helpText.Size.Y>0&&helpText.GetContentHeight()>0&&(viewport.Y>400||bar.MaxValue>bar.Page);
+        if(!help.Visible||help.Size.X>viewport.X||help.Size.Y>viewport.Y||helpText.Size.X<=0||helpText.Size.Y<=0||helpText.GetContentHeight()<=0||(viewport.Y<=400&&bar.MaxValue<=bar.Page))
+            throw new Exception($"Help layout: visible={help.Visible}, dialog={help.Size}, viewport={viewport}, text={helpText.Size}, content={helpText.GetContentHeight()}, scroll={bar.Value}/{bar.MaxValue}/{bar.Page}");
+        return true;
     }
     internal bool HelpScrollForCapture()
     {

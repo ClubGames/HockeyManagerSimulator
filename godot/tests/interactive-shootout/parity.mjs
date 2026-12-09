@@ -218,6 +218,17 @@ try {
   assert.equal(next.period,2);assert.equal(next.flip,true);assert.equal(next.boxed[1][0].id,remaining[0]);
   assert(Math.abs(next.boxed[1][0].left-(remaining[1]-sim.sec))<1e-6,'wrong penalty time carried');
   assert.deepEqual(next.score,sim.score);assert.equal(next.men[1],4,'penalised side did not start short');
+  // A forward change while on a power play uses the original special-team unit rotation.
+  const start=sim.sec;sim.beginPlayed('reg');const box=carry.map(team=>team.map(([id,end,coin])=>coin?[id,end-start,true]:[id,end-start]));
+  const rink2=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:0,kind:'reg',period:2,flip:true,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed:seed+1,score:[...sim.score],timeouts:[...rink.timeoutLeft],goalies:[sim.goalies[0]??h.lineup.starterG,sim.goalies[1]??a.lineup.starterG],box});
+  assert.deepEqual(next.men,rink2.men());const unit=rink2.ppIdx[0];rink2.requestChange(0,'F');assert.deepEqual(JSON.parse(session.command('changeF')),{result:'queued'});
+  pads.push({command:'changeF'});samples.push({step:pads.length-1,expected:{result:'queued'}});
+  for(let i=0;i<1000&&rink2.mode!=='faceoff';i++){
+   rink2.advance(1/60,NO_PAD);const events=rink2.drain(),got=JSON.parse(session.tick(JSON.stringify(pad)));
+   assert.deepEqual(got.events,JSON.parse(JSON.stringify(events)));assert.deepEqual(got.men,rink2.men());assert.equal(got.bench.line,rink2.lineOn(0));assert.equal(got.bench.energy,rink2.shiftEnergy(0));
+   pads.push(pad);if(i%30===0||rink2.mode==='faceoff')samples.push({step:pads.length-1,expected:got});
+  }
+  assert.equal(rink2.mode,'faceoff');assert.notEqual(rink2.ppIdx[0],unit,'special-team unit did not rotate');assert.equal(rink2.men()[1],4);
   cases.push({mode:'match',request,seed,pads,samples});
   console.log(`Penalty carryover: ${remaining[0]}, ${next.boxed[1][0].left.toFixed(2)} game seconds remain.`);
  }
