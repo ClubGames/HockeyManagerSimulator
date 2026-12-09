@@ -139,7 +139,7 @@ internal partial class InteractivePeriod : Control
     {
         if(!match||failed||report!=null||(!Break&&!Ended))return;
         try {
-            ClearInput();report=new PlayedMatchReport(game.Report(),metadata);report.Closed+=CloseReport;AddChild(report);
+            ClearInput();report=new PlayedMatchReport(game.Report(),metadata,game.GoalReplays(),game.GoalReplay);report.Closed+=CloseReport;AddChild(report);
         } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
     }
     private void CloseReport()
@@ -521,6 +521,12 @@ internal partial class InteractivePeriod : Control
     internal bool ReportLayoutForCapture()=>report?.LayoutForCapture()==true;
     internal bool ReportMapForCapture()=>report?.ShowMapForCapture()==true;
     internal bool ReportMapScrollForCapture()=>report?.ScrollMapForCapture()==true;
+    internal bool ReportReplayForCapture()
+    {
+        if(report==null)return false;string before=game.Snapshot().ToJsonString();
+        return report.ReplaySmoke(true)&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool ReportReplayScrollForCapture()=>report?.ScrollReplayForCapture()==true;
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();

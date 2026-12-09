@@ -97,6 +97,8 @@ foreach (var item in root["cases"]!.AsArray())
     {
         var initialMatch=game.Snapshot();
         try { game.Report(); throw new Exception("Live match report accepted"); } catch(Jint.Runtime.JavaScriptException) { }
+        try { game.GoalReplays(); throw new Exception("Live goal list accepted"); } catch(Jint.Runtime.JavaScriptException) { }
+        try { game.GoalReplay(0); throw new Exception("Live goal replay accepted"); } catch(Jint.Runtime.JavaScriptException) { }
         try { game.Next(); throw new Exception("Premature match transition accepted"); } catch(Jint.Runtime.JavaScriptException) { }
         Compare(game.Shooters(),JsonNode.Parse("{\"available\":false}"),"shooters visible during play",0);
         try { game.SetShooters("[]"); throw new Exception("Premature selection accepted"); } catch(Jint.Runtime.JavaScriptException) { }
@@ -119,7 +121,8 @@ foreach (var item in root["cases"]!.AsArray())
             Compare(game.Snapshot(),atBreak,"bench changed break state",0);
         }
         bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true, shootersAction=pads[i]?["shooters"]?.GetValue<bool>()==true, setShootersAction=pads[i]?["setShooters"] is JsonArray;
-        var beforeReport=reportAction||shootersAction||setShootersAction?game.Snapshot():null;
+        bool replayListAction=pads[i]?["goalReplays"]?.GetValue<bool>()==true, replayAction=pads[i]?["goalReplay"] is JsonValue;
+        var beforeReport=reportAction||shootersAction||setShootersAction||replayListAction||replayAction?game.Snapshot():null;
         if(shootersAction){
             var beforeSelection=game.Shooters();
             foreach(string invalid in new[]{"null","{}","[1]","[\"missing\"]","{"}){
@@ -127,8 +130,14 @@ foreach (var item in root["cases"]!.AsArray())
             }
             Compare(game.Shooters(),beforeSelection,"invalid selection changed order",0);
         }
-        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : shootersAction ? game.Shooters() : setShootersAction ? game.SetShooters(pads[i]!["setShooters"]!.ToJsonString()) : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
-        if(reportAction||shootersAction||setShootersAction)Compare(game.Snapshot(),beforeReport,"read or selection changed rink",0);
+        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : replayListAction ? game.GoalReplays() : replayAction ? game.GoalReplay(pads[i]!["goalReplay"]!.GetValue<int>()) : shootersAction ? game.Shooters() : setShootersAction ? game.SetShooters(pads[i]!["setShooters"]!.ToJsonString()) : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
+        if(reportAction||shootersAction||setShootersAction||replayListAction||replayAction)Compare(game.Snapshot(),beforeReport,"read or selection changed rink",0);
+        if(replayListAction){
+            try{game.GoalReplay(-1);throw new Exception("Negative replay index accepted");}catch(Jint.Runtime.JavaScriptException){}
+            try{game.GoalReplay(actual["goals"]!.AsArray().Count);throw new Exception("Out-of-range replay index accepted");}catch(Jint.Runtime.JavaScriptException){}
+            Compare(game.GoalReplays(),actual,"replay list not stable",0);
+        }
+        if(replayAction)Compare(game.GoalReplay(pads[i]!["goalReplay"]!.GetValue<int>()),actual,"replay not stable",0);
         if(reportAction)Compare(game.Report(),actual,"report not stable",0);
         if(i%600==0){var stable=game.Snapshot();for(int read=0;read<5;read++)Compare(game.Snapshot(),stable,"snapshot changed state",0);}
         if(!checkedShootoutBench&&actual["kind"]?.GetValue<string>()=="so"&&actual["phase"]?.GetValue<string>()=="playing"){

@@ -8765,6 +8765,7 @@ var HockeyInteractiveShootout = (() => {
     let rink, kind = "reg", phase = "playing", block = 0;
     let carry, timeouts = [true, true];
     let customizedTactics = false, plannedBreakout = 0;
+    const replays = [];
     const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side });
     function start() {
       if (phase === "done") throw new Error("\u041C\u0430\u0442\u0447 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
@@ -8802,9 +8803,31 @@ var HockeyInteractiveShootout = (() => {
     }
     function book(events) {
       for (const o of events) {
-        if (o.type === "shot" || o.type === "penalty" || o.type === "hit" || o.type === "penaltyShot") sim.recordPlayed(rink.clock, o);
+        if (o.type === "shot") {
+          const event = sim.recordPlayed(rink.clock, o);
+          if (o.outcome === "goal" && event) {
+            const goal = rink.goalsFor[rink.goalsFor.length - 1];
+            replays.push({ period: sim.period, tau: goal?.tau ?? rink.tau, clip: null, shortStart: false, shortEnd: false, reason: "unavailable" });
+          }
+        } else if (o.type === "penalty" || o.type === "hit" || o.type === "penaltyShot") sim.recordPlayed(rink.clock, o);
         else if (o.type === "waived") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: o.text });
         else if (o.type === "timeout") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: `\u0422\u0430\u0439\u043C-\u0430\u0443\u0442: ${(o.side ? a : h).team.name}` });
+      }
+    }
+    function keepReplays() {
+      const first = Math.max(0, replays.length - 20);
+      for (let i = 0; i < replays.length; i++) {
+        const entry = replays[i];
+        if (i < first) {
+          entry.clip = null;
+          entry.reason = "limit";
+          continue;
+        }
+        if (entry.period !== sim.period) continue;
+        entry.clip = rink.goalClip(entry.tau);
+        entry.reason = entry.clip ? null : "unavailable";
+        entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
+        entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
       }
     }
     function state(events) {
@@ -8851,6 +8874,17 @@ var HockeyInteractiveShootout = (() => {
           attempts: kind === "so" ? rink.soAttempts : [],
           shootout: kind === "so" ? rink.shootout?.so ?? null : null
         });
+      },
+      // Metadata and clips are kept separate so opening the protocol never transfers
+      // all recorded trajectories through Jint at once. Neither method advances play.
+      goalReplays: () => {
+        if (phase === "playing") throw new Error("\u041F\u043E\u0432\u0442\u043E\u0440\u044B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0432 \u043F\u0435\u0440\u0435\u0440\u044B\u0432\u0435 \u0438\u043B\u0438 \u043F\u043E\u0441\u043B\u0435 \u043C\u0430\u0442\u0447\u0430");
+        return JSON.stringify({ goals: replays.map(({ clip, shortStart, shortEnd, reason }) => ({ available: !!clip, shortStart, shortEnd, reason })) });
+      },
+      goalReplay: (index) => {
+        if (phase === "playing") throw new Error("\u041F\u043E\u0432\u0442\u043E\u0440\u044B \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B \u0432 \u043F\u0435\u0440\u0435\u0440\u044B\u0432\u0435 \u0438\u043B\u0438 \u043F\u043E\u0441\u043B\u0435 \u043C\u0430\u0442\u0447\u0430");
+        if (!Number.isInteger(index) || index < 0 || index >= replays.length) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0439 \u043D\u043E\u043C\u0435\u0440 \u0433\u043E\u043B\u0430");
+        return JSON.stringify({ clip: replays[index].clip });
       },
       next: () => {
         if (phase !== "break") throw new Error("\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043E\u0442\u0440\u0435\u0437\u043E\u043A \u043F\u043E\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
@@ -8914,6 +8948,7 @@ var HockeyInteractiveShootout = (() => {
             sim.applyShootout(rink.soAttempts);
             phase = "done";
           } else {
+            keepReplays();
             sim.endPlayed(rink.clock);
             carry = sim.playedBox();
             timeouts = [rink.timeoutLeft[0], rink.timeoutLeft[1]];

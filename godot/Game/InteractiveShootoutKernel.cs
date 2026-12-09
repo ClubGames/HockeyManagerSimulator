@@ -23,6 +23,13 @@ public sealed class InteractiveShootoutKernel
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
     public JsonObject Report() => Read("__rinkSession.report()");
+    /// <summary>Recorded goal availability and one clip, only at a match break or final.</summary>
+    public JsonObject GoalReplays() => Read("__rinkSession.goalReplays()");
+    public JsonObject GoalReplay(int index)
+    {
+        _engine.SetValue("__goalReplayIndex", index);
+        return Read("__rinkSession.goalReplay(__goalReplayIndex)");
+    }
     /// <summary>Match-only, read-only shootout selection at the post-overtime break.</summary>
     public JsonObject Shooters() => Read("__rinkSession.shooters()");
     public JsonObject SetShooters(string idsJson)

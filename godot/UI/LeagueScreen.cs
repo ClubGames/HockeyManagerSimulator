@@ -702,6 +702,13 @@ public partial class LeagueScreen : Control
     internal bool MatchReportLayoutForCapture()=>_period?.ReportLayoutForCapture()==true;
     internal bool MatchReportMapForCapture()=>_period?.ReportMapForCapture()==true;
     internal bool MatchReportMapScrollForCapture()=>_period?.ReportMapScrollForCapture()==true;
+    internal async Task<bool> MatchReplayForCapture()
+    {
+        if(_kind!=ScreenKind.Friendly)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=1;RefreshSelection();
+        bool ok=await RunPeriod(true,true);_quickSmokeSeed=null;if(!ok||_period==null)return false;
+        return _period.MatchBreakForCapture()&&_period.ReportReplayForCapture();
+    }
+    internal bool MatchReplayScrollForCapture()=>_period?.ReportReplayScrollForCapture()==true;
     internal async Task<bool> InteractiveForCapture()
     {
         if(_kind!=ScreenKind.Shootout)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=31;RefreshSelection();
@@ -750,6 +757,8 @@ public partial class LeagueScreen : Control
             _matchStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Played match did not start: "+_hint.Text);
             if(!_period.MatchForSmoke())throw new Exception("Played match transition failed");
+            ClosePeriod();
+            if(!await MatchReplayForCapture())throw new Exception("Played match recorded goal replay failed");
             ClosePeriod();
             if(!await MatchShootersForCapture()||_period==null||!_period.ShootersSmoke())throw new Exception("Played match shooter selection failed");
             ClosePeriod();

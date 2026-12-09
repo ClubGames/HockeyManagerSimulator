@@ -11,12 +11,13 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Read-only books of an isolated, actually played match; never a career result.</summary>
 internal partial class PlayedMatchReport : Control
 {
-    private readonly JsonObject data, metadata;
+    private readonly JsonObject data, metadata, replayInfo;
+    private readonly Func<int,JsonObject> loadReplay;
     private ScrollContainer scroll = null!;
     private Button back = null!;
     internal event Action? Closed;
-    internal PlayedMatchReport(JsonObject data, JsonObject metadata)
-    { this.data=data;this.metadata=metadata;Name="PlayedMatchReport"; }
+    internal PlayedMatchReport(JsonObject data, JsonObject metadata, JsonObject replayInfo, Func<int,JsonObject> loadReplay)
+    { this.data=data;this.metadata=metadata;this.replayInfo=replayInfo;this.loadReplay=loadReplay;Name="PlayedMatchReport"; }
     private static string Str(JsonNode? n,string fallback="") => n is JsonValue v&&v.TryGetValue<string>(out var s)?s:fallback;
     private static int Int(JsonNode? n) => n is JsonValue v&&v.TryGetValue<int>(out var x)?x:0;
     private string Player(string id)=>Str(metadata["players"]?[id]?["name"],id);
@@ -68,6 +69,38 @@ internal partial class PlayedMatchReport : Control
         var goals=events?.Where(e=>Str(e?["type"])=="goal").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         var penalties=events?.Where(e=>Str(e?["type"])=="penalty").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         Section(body,"Голы",goals.Length==0?(done?"Голов с игры не было.":"Голов с игры пока нет."):string.Join("\n",goals),"PlayedReportGoals");
+        if(goals.Length>0)
+        {
+            var section=PanelBox(body,"Записи голов");
+            section.AddChild(Label("Позиции из сыгранного матча. Не сохраняются; доступны последние 20 голов. Серия буллитов сюда не входит.",12,Muted));
+            var info=replayInfo["goals"] as JsonArray;
+            var host=new VBoxContainer{Name="PlayedGoalReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            for(int i=0;i<goals.Length;i++)
+            {
+                int index=i;var entry=info!=null&&i<info.Count?info[i]:null;
+                bool available=entry?["available"]?.GetValue<bool>()==true;
+                var open=Button($"Гол {i+1} · {(available?"смотреть запись":"нет записи")}");open.Name=$"PlayedGoalReplay_{i}";open.Disabled=!available;section.AddChild(open);
+                string note=Str(entry?["reason"])=="limit"?"Запись удалена из памяти: лимит 20 голов.":"Запись недоступна.";
+                if(available)
+                {
+                    bool shortStart=entry?["shortStart"]?.GetValue<bool>()==true,shortEnd=entry?["shortEnd"]?.GetValue<bool>()==true;
+                    note=shortStart&&shortEnd?"Начало и конец записи сокращены границами отрезка.":shortStart?"Начало записи сокращено границей отрезка.":shortEnd?"Конец записи сокращён границей отрезка.":"";
+                    open.Pressed+=()=>{
+                        foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
+                        try {
+                            var result=loadReplay(index);if(result["clip"] is not JsonObject clip)throw new FormatException("Запись недоступна.");
+                            using var doc=JsonDocument.Parse(clip.ToJsonString());
+                            host.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true));
+                            var close=Button("Закрыть запись");close.Name="PlayedGoalReplayClose";host.AddChild(close);
+                            close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}open.GrabFocus();};
+                            Callable.From(()=>{if(IsInsideTree()&&host.IsInsideTree())scroll.EnsureControlVisible(host);}).CallDeferred();
+                        } catch(Exception ex) {host.AddChild(Label("Не удалось открыть запись: "+ex.Message,12,Muted));}
+                    };
+                }
+                if(note.Length>0)section.AddChild(Label(note,11,Muted));
+            }
+            section.AddChild(host);
+        }
         Section(body,"Удаления",penalties.Length==0?(done?"Удалений не было.":"Удалений пока нет."):string.Join("\n",penalties),"PlayedReportPenalties");
         if(!done&&data["carry"] is JsonArray carry)
         {
@@ -107,6 +140,31 @@ internal partial class PlayedMatchReport : Control
         if(FindChild("CareerShotMap",true,false) is not CareerShotMap map)throw new Exception("Played shot map missing");map.PlayedMapSmoke();
         if(FindChild("PlayedShotMapToggle",true,false) is not Button toggle||FindChild("PlayedShotMapHost",true,false) is not VBoxContainer host)throw new Exception("Played shot map controls missing");
         toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(host.Visible)throw new Exception("Played shot map did not close");
+    }
+    internal bool ReplaySmoke(bool leaveOpen=false)
+    {
+        if(replayInfo["goals"] is not JsonArray entries||entries.Count==0)return false;
+        int selected=-1;
+        for(int i=0;i<entries.Count;i++){
+            if(FindChild($"PlayedGoalReplay_{i}",true,false) is not Button button)throw new Exception("Goal replay control missing");
+            bool available=entries[i]?["available"]?.GetValue<bool>()==true;
+            if(button.Disabled==available)throw new Exception("Goal replay availability wrong");
+            if(available&&selected<0)selected=i;
+        }
+        if(selected<0)return false;
+        var open=(Button)FindChild($"PlayedGoalReplay_{selected}",true,false);open.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay||FindChild("ReplayDisclaimer",true,false) is not Label disclaimer||!disclaimer.Text.Contains("Записанные позиции"))throw new Exception("Recorded goal replay missing or mislabeled");
+        replay.Smoke();
+        if(FindChild("PlayedGoalReplayClose",true,false) is not Button close)throw new Exception("Goal replay close missing");
+        close.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("CareerGoalReplay",true,false)!=null)throw new Exception("Goal replay did not close");
+        if(leaveOpen)open.EmitSignal(Godot.Button.SignalName.Pressed);
+        return true;
+    }
+    internal bool ScrollReplayForCapture()
+    {
+        if(FindChild("ReplayRink",true,false) is not Control rink)return false;
+        scroll.EnsureControlVisible(rink);return rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
     }
     internal bool LayoutForCapture()
     {

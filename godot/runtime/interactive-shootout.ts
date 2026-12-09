@@ -9,6 +9,7 @@ import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
+import type { ReplayClip } from '../../src/game/rinkPlayback';
 import type { TeamPack } from '../../src/net/wire';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
@@ -158,6 +159,9 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   let rink: PlayRink, kind: 'reg' | 'ot3' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
   let carry: ReturnType<GameSim['playedBox']> | undefined, timeouts: [boolean, boolean] = [true, true];
   let customizedTactics = false, plannedBreakout = 0;
+  // Goal order matches the goal events in the report, including penalty-shot goals.
+  // Only the most recent 20 recordings are retained; the match itself is not saved.
+  const replays: { period:number; tau:number; clip:ReplayClip | null; shortStart:boolean; shortEnd:boolean; reason:string | null }[] = [];
   const metadata = JSON.stringify({ home:h.team, away:a.team, players, userSide:side });
   function start() {
     if (phase === 'done') throw new Error('Матч уже завершён');
@@ -187,9 +191,29 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   }
   function book(events: PlayOut[]) {
     for (const o of events) {
-      if (o.type === 'shot' || o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') sim.recordPlayed(rink.clock, o);
+      if (o.type === 'shot') {
+        const event = sim.recordPlayed(rink.clock, o);
+        if (o.outcome === 'goal' && event) {
+          const goal = rink.goalsFor[rink.goalsFor.length-1];
+          replays.push({ period:sim.period, tau:goal?.tau ?? rink.tau, clip:null, shortStart:false, shortEnd:false, reason:'unavailable' });
+        }
+      } else if (o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') sim.recordPlayed(rink.clock, o);
       else if (o.type === 'waived') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:o.text });
       else if (o.type === 'timeout') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:`Тайм-аут: ${(o.side ? a : h).team.name}` });
+    }
+  }
+  function keepReplays() {
+    const first = Math.max(0, replays.length - 20);
+    for (let i=0; i<replays.length; i++) {
+      const entry = replays[i];
+      if (i < first) { entry.clip = null; entry.reason = 'limit'; continue; }
+      if (entry.period !== sim.period) continue;
+      entry.clip = rink.goalClip(entry.tau);
+      entry.reason = entry.clip ? null : 'unavailable';
+      // PlayRink normally records up to seven seconds before and at least 3.4
+      // after a goal. A period/OT ending can cut either end short.
+      entry.shortStart = !!entry.clip && entry.clip.duration * entry.clip.goal < 7 - 1e-6;
+      entry.shortEnd = !!entry.clip && entry.clip.duration * (1 - entry.clip.goal) < 3.4 - 1e-6;
     }
   }
   function state(events: PlayOut[]) {
@@ -211,6 +235,17 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
         stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
         carry:phase === 'break' ? playedCarryReport(sim.playedBox(),sim.sec) : [[],[]],
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
+    },
+    // Metadata and clips are kept separate so opening the protocol never transfers
+    // all recorded trajectories through Jint at once. Neither method advances play.
+    goalReplays: () => {
+      if (phase === 'playing') throw new Error('Повторы доступны в перерыве или после матча');
+      return JSON.stringify({ goals:replays.map(({clip,shortStart,shortEnd,reason}) => ({ available:!!clip, shortStart, shortEnd, reason })) });
+    },
+    goalReplay: (index: number) => {
+      if (phase === 'playing') throw new Error('Повторы доступны в перерыве или после матча');
+      if (!Number.isInteger(index) || index < 0 || index >= replays.length) throw new Error('Недопустимый номер гола');
+      return JSON.stringify({ clip:replays[index].clip });
     },
     next: () => { if (phase !== 'break') throw new Error('Следующий отрезок пока недоступен'); start(); return state([]); },
     // The original GameSim supplies both candidates and fallback order. Selection is
@@ -260,6 +295,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
           if (soNext(rink.soAttempts)) throw new Error('Серия буллитов не завершена');
           sim.applyShootout(rink.soAttempts); phase = 'done';
         } else {
+          keepReplays();
           sim.endPlayed(rink.clock); carry = sim.playedBox(); timeouts = [rink.timeoutLeft[0],rink.timeoutLeft[1]];
           phase = sim.status === 'done' ? 'done' : 'break';
         }
