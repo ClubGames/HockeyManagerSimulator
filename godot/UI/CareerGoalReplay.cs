@@ -30,7 +30,7 @@ internal partial class CareerGoalReplay : VBoxContainer
     public override void _Ready()
     {
         AddThemeConstantOverride("separation",8);AddChild(Label(recorded?"ЗАПИСЬ ГОЛА · 2D":shootout?"ПОВТОР БУЛЛИТА · 2D":archived?"СОХРАНЁННЫЙ ПОВТОР · 2D":"ПОВТОР ГОЛА · 2D",16,Ice,true));
-        AddChild(Label(description+" · "+GetText(clip,"label"),12,Text));
+        var descriptionLabel=Label(description+" · "+GetText(clip,"label"),12,Text);descriptionLabel.Name="ReplayDescription";AddChild(descriptionLabel);
         var disclaimer=Label(recorded?"Записанные позиции сыгранного матча, с интерполяцией между кадрами. Показаны игроки на льду в момент гола; вне записанного для игрока пути его крайняя позиция повторяется. Высота шайбы и анимации в 2D не отображаются.":shootout?"Условная реконструкция: в событии нет записи траектории. Путь шайбы не воспроизводит указанную в тексте причину незабитого броска — сейв, промах или штангу.":"Схематическая реконструкция по событию. Движение игроков не является записью реального матча; 3D пока недоступно.",11,Muted);disclaimer.Name="ReplayDisclaimer";AddChild(disclaimer);
         duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         recordedInfo=recorded?RecordedReplayAnnotations.Read(clip):null;

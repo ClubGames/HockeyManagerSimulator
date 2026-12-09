@@ -620,6 +620,30 @@ internal partial class InteractivePeriod : Control
         var after=game.LastGoalReplay()["goal"];
         return after?["available"]?.GetValue<bool>()==true&&after["shortEnd"]?.GetValue<bool>()==false&&(after["clip"]?["duration"]?.GetValue<double>()??0)>before;
     }
+    // A real seeded match scores in consecutive periods: test navigation end-to-end,
+    // not only the synthetic unavailable/error choices in LiveGoalReplay.NavigationSmoke.
+    internal bool MultiGoalHistorySmoke()
+    {
+        if(!match||paused||failed||Ended||Break)return false;
+        for(int i=0;i<40000&&!failed&&!Ended;i++){
+            if(Break){NextBlock();continue;}
+            if(Str(state["kind"])=="so")return false;
+            var score=state["score"] as JsonArray;
+            if((score?[0]?.GetValue<int>()??0)+(score?[1]?.GetValue<int>()??0)>=2)break;
+            _Process(1.0/60+.00000001);
+        }
+        if(failed||Ended||Break||game.LiveGoalCount()["count"]?.GetValue<int>()!=2)return false;
+        var first=game.LiveGoalReplay(0)["goal"];var second=game.LiveGoalReplay(1)["goal"];
+        if(first?["available"]?.GetValue<bool>()!=true||second?["available"]?.GetValue<bool>()!=true||first?["period"]?.GetValue<int>()!=1||second?["period"]?.GetValue<int>()!=2)return false;
+        string before=game.Snapshot().ToJsonString();replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay==null||!paused||liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label latest||!latest.Text.Contains("2 период"))return false;
+        _Input(new InputEventKey{Keycode=Key.I,Pressed=true});
+        if(liveGoalReplay.SelectedIndex!=0||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label older||!older.Text.Contains("1 период"))return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label newer||!newer.Text.Contains("2 период"))return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.B,Pressed=true});
+        return liveGoalReplay==null&&paused&&game.Snapshot().ToJsonString()==before;
+    }
     internal bool FinishedPeriodGoalSmoke()
     {
         if(match||failed||paused||Ended)return false;

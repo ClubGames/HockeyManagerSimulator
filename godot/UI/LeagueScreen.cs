@@ -769,6 +769,7 @@ public partial class LeagueScreen : Control
             ClosePeriod();
             foreach(bool fullMatch in new[]{false,true}){
                 if(!await LiveGoalForCapture(fullMatch)||!LiveGoalResumeSmoke())throw new Exception("Live goal replay did not pause, close or extend");
+                if(fullMatch&&(_period==null||!_period.MultiGoalHistorySmoke()))throw new Exception("Real multi-goal history navigation failed");
                 if(!fullMatch&&!FinishedPeriodGoalSmoke())throw new Exception("Finished period goal replay failed");
                 ClosePeriod();
             }
