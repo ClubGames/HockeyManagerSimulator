@@ -103,7 +103,7 @@ foreach (var item in root["cases"]!.AsArray())
     for (int i = 0; i < pads.Count; i++)
     {
         bool reportAction=pads[i]?["report"]?.GetValue<bool>() == true;var beforeReport=reportAction?game.Snapshot():null;
-        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : game.Tick(pads[i]!.ToJsonString()); steps++;
+        var actual = pads[i]?["next"]?.GetValue<bool>() == true ? game.Next() : reportAction ? game.Report() : pads[i]?["command"] is JsonValue command ? game.Command(command.GetValue<string>()) : game.Tick(pads[i]!.ToJsonString()); steps++;
         if(reportAction){Compare(game.Snapshot(),beforeReport,"report changed state",0);Compare(game.Report(),actual,"report not stable",0);}
         if(liveReplay.Observe(actual)){
             if(liveReplay.Frames.Count<2||liveReplay.Attempt==null||liveReplay.Frames[0].Time>=liveReplay.Frames[^1].Time||liveReplay.Frames[^1].Time!=actual["tau"]!.GetValue<double>())throw new Exception("Real PlayRink recording missing frames");

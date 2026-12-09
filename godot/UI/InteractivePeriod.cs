@@ -21,7 +21,10 @@ internal partial class InteractivePeriod : Control
     private readonly Dictionary<int,int> fingers = new();
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
-    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!;
+    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!;
+    private AcceptDialog benchDialog = null!;
+    private Label benchStatus = null!, benchMessage = null!;
+    private Button benchTimeout = null!;
     private HBoxContainer reportActions = null!;
     private PlayedMatchReport? report;
     private Label title = null!;
@@ -69,6 +72,7 @@ internal partial class InteractivePeriod : Control
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};
         if(match)help.DialogText="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход.\n\n"+help.DialogText.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        help.DialogText+="\n\nСкамейка: кнопка «Скамейка» B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Можно запросить смену всех, нападающих или защитников и тайм-аут (во время игры — на ближайшем свистке). Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         AddChild(help);
         helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
@@ -77,7 +81,18 @@ internal partial class InteractivePeriod : Control
         reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
-        totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(totals);
+        var statsRow=new HBoxContainer();statsRow.AddThemeConstantOverride("separation",4);body.AddChild(statsRow);
+        totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
+        benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
+        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);
+        var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
+        benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.WordSmart;benchBody.AddChild(benchStatus);
+        benchMessage=Label("Игра на паузе. После закрытия продолжите матч.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.WordSmart;benchBody.AddChild(benchMessage);
+        foreach(var (caption,command) in new[]{("Сменить всех","change"),("Сменить нападающих","changeF"),("Сменить защитников","changeD"),("Тайм-аут","timeout")})
+        {
+            var button=Button(caption);button.Name="Bench_"+command;benchBody.AddChild(button);button.Pressed+=()=>BenchCommand(command);
+            if(command=="timeout")benchTimeout=button;
+        }
         rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);
         touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
         var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");
@@ -117,13 +132,39 @@ internal partial class InteractivePeriod : Control
         try{ClearInput();accumulator=0;state=game.Next();UpdateState();}
         catch(Exception e){failed=true;ClearInput();next.Disabled=true;pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
+    private void OpenBench()
+    {
+        if(failed||Ended||Break||report!=null||state["bench"] is not JsonObject)return;
+        if(!paused)TogglePause();
+        benchMessage.Text="Игра на паузе. После закрытия продолжите игру.";UpdateBench();
+        benchDialog.PopupCentered(new Vector2I((int)Math.Min(480,Math.Max(260,Size.X-32)),(int)Math.Min(360,Math.Max(220,Size.Y-32))));
+    }
+    private void UpdateBench()
+    {
+        var data=state["bench"];int side=metadata["userSide"]?.GetValue<int>()??0;
+        bool left=data?["timeouts"]?[side]?.GetValue<bool>()==true;
+        var timeout=data?["timeout"];
+        string ongoing=timeout==null?"":$" · идёт {(timeout["side"]?.GetValue<int>()==side?"ваш":"соперника")} {Math.Ceiling(timeout["left"]?.GetValue<double>()??0):0} с";
+        benchStatus.Text=$"На льду: {Str(data?["line"],"—")} · тайм-аут: {(left?"есть":"нет")}{ongoing}";
+        benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить тайм-аут";
+    }
+    private void BenchCommand(string command)
+    {
+        if(!paused||failed||Ended||Break||state["bench"] is not JsonObject)return;
+        try {
+            var result=game.Command(command);state=game.Snapshot();
+            string r=Str(result["result"]);
+            benchMessage.Text=command!="timeout"?"Смена запрошена. Движок выполнит её при возможности.":r=="now"?"Тайм-аут назначен на остановке.":r=="next"?"Тайм-аут назначен на ближайшем свистке.":r=="skip"?"Оставшееся время тайм-аута пропущено после продолжения игры.":"Тайм-аут недоступен или уже назначен.";
+            UpdateBench();UpdateState();
+        } catch(Exception e) { benchMessage.Text="Команда не выполнена: "+e.Message; }
+    }
     private void UpdateState()
     {
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
         title.Text=shootout?"БУЛЛИТЫ · 2D":kind=="ot3"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
-        reportActions.Visible=match&&(Break||Ended);next.Visible=Break;next.Text=period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended);next.Visible=Break;next.Text=period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
@@ -133,6 +174,8 @@ internal partial class InteractivePeriod : Control
         if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
             action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
         status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
+        if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
+            status.Text=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
         if(Break){ClearInput();next.GrabFocus();}
         string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
         detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:Hint;
@@ -153,11 +196,12 @@ internal partial class InteractivePeriod : Control
     public override void _Input(InputEvent e)
     {
         if(report!=null){if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){CloseReport();GetViewport().SetInputAsHandled();}return;}
-        if(help.Visible||exit.Visible)return;
+        if(help.Visible||exit.Visible||benchDialog.Visible)return;
         if(e is InputEventKey key&&!key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
             if((k==Key.Escape||k==Key.P)&&key.Pressed){if(match&&(Break||Ended)&&k==Key.Escape)RequestExit();else TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(k==Key.B&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(k==Key.R&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
             if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.Q or Key.E or Key.L or Key.K or Key.Tab or Key.F)
             {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
@@ -165,6 +209,7 @@ internal partial class InteractivePeriod : Control
         if(e is InputEventJoypadButton button)
         {
             if(match&&(Break||Ended)){if(button.ButtonIndex==JoyButton.B&&button.Pressed){RequestExit();GetViewport().SetInputAsHandled();}return;}
+            if(button.ButtonIndex==JoyButton.DpadUp&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
             int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:button.ButtonIndex==JoyButton.B?3:button.ButtonIndex==JoyButton.Y?4:button.ButtonIndex==JoyButton.RightShoulder?5:-1;
             if(action<0||paused||failed||Ended||Break)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
@@ -211,11 +256,16 @@ internal partial class InteractivePeriod : Control
     internal bool MatchForSmoke()
     {
         if(!match)return false;int breaks=0,steps=0;
+        benchButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!paused||!benchDialog.Visible)return false;
+        benchTimeout.EmitSignal(Godot.Button.SignalName.Pressed);
+        int user=metadata["userSide"]?.GetValue<int>()??0;
+        if(state["bench"]?["timeouts"]?[user]?.GetValue<bool>()!=false||!benchMessage.Text.Contains("Тайм-аут назначен"))return false;
+        benchDialog.Hide();TogglePause();
         while(!Ended&&!failed&&steps++<100000)
         {
             if(Break){
                 breaks++;string before=game.Snapshot().ToJsonString();_Process(.1);
-                if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled||!reportButton.Visible)return false;
+                if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled||!reportButton.Visible||!benchButton.Disabled)return false;
                 _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});if(!exit.Visible||game.Snapshot().ToJsonString()!=before)return false;exit.Hide();
                 _Input(new InputEventKey{Keycode=Key.R,Pressed=true});if(report==null)return false;CloseReport();
                 reportButton.EmitSignal(Godot.Button.SignalName.Pressed);
@@ -225,6 +275,7 @@ internal partial class InteractivePeriod : Control
                 if(report!=null||game.Snapshot().ToJsonString()!=before)return false;
                 int period=state["period"]!.GetValue<int>();var sc=state["score"]!.ToJsonString();next.EmitSignal(Godot.Button.SignalName.Pressed);
                 if(failed||Break||state["score"]!.ToJsonString()!=sc||state["period"]!.GetValue<int>()!=period+1)return false;
+                if(Str(state["kind"])!="so"&&state["bench"]?["timeouts"]?[user]?.GetValue<bool>()!=false)return false;
                 if(Str(state["kind"])!="so"&&state["flip"]!.GetValue<bool>()!=(state["period"]!.GetValue<int>()%2==0))return false;
             } else _Process(1.0/60+.00000001);
         }
@@ -264,7 +315,7 @@ internal partial class InteractivePeriod : Control
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();
-        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle})
+        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle,benchButton})
         {if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Period control {c.Name} exceeds viewport: {r}/{bounds}");}
         if(touch.Visible)touch.ValidateRegions();
         var font=score.GetThemeFont("font");int fontSize=score.GetThemeFontSize("font_size");
@@ -275,7 +326,17 @@ internal partial class InteractivePeriod : Control
     {
         var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
         if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");
-        double initial=state["tau"]!.GetValue<double>();pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        double initial=state["tau"]!.GetValue<double>();
+        benchButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!benchDialog.Visible||!paused)throw new Exception("Bench did not pause the period");
+        foreach(string command in new[]{"change","changeF","changeD"}){
+            if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Bench button missing");
+            button.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Bench change rejected");
+        }
+        _Process(.1);if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench advanced simulation");
+        benchDialog.Hide();TogglePause();
+        pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Period pause advanced");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
         using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass press lost");

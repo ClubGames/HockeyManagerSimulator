@@ -8659,6 +8659,21 @@ var HockeyInteractiveShootout = (() => {
       }
     };
   }
+  function benchCommand(rink, side, name) {
+    if (!["change", "changeF", "changeD", "timeout"].includes(name)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438");
+    if (name === "timeout") {
+      if (rink.timeoutNow()) {
+        rink.endTimeout();
+        return JSON.stringify({ result: "skip" });
+      }
+      return JSON.stringify({ result: rink.callTimeout(side) });
+    }
+    rink.requestChange(side, name === "changeF" ? "F" : name === "changeD" ? "D" : "all");
+    return JSON.stringify({ result: "queued" });
+  }
+  function benchState(rink, side) {
+    return { line: rink.lineOn(side), timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
+  }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
     if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
@@ -8680,7 +8695,7 @@ var HockeyInteractiveShootout = (() => {
       difficulty: request.difficulty,
       seed
     });
-    const metadata = JSON.stringify({ home: h.team, away: a.team, players });
+    const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side });
     function state(events) {
       return JSON.stringify({
         tau: rink.tau,
@@ -8696,12 +8711,17 @@ var HockeyInteractiveShootout = (() => {
         frame: rink.frameAt(rink.tau),
         hud: rink.hud(),
         aim: rink.aimMarker(),
+        bench: benchState(rink, side),
         events
       });
     }
     return {
       metadata: () => metadata,
       snapshot: () => state([]),
+      command: (name) => {
+        if (rink.ended) throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
+        return benchCommand(rink, side, name);
+      },
       tick: (padText) => {
         const raw = JSON.parse(padText);
         if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || ["sprint", "shoot", "deke", "pass", "swap", "faceoff"].some((k) => typeof raw[k] !== "boolean"))
@@ -8792,6 +8812,7 @@ var HockeyInteractiveShootout = (() => {
         frame: rink.frameAt(rink.tau),
         hud: rink.hud(),
         aim: rink.aimMarker(),
+        bench: kind === "so" ? null : benchState(rink, side),
         shootout: rink.shootout,
         attempts: rink.soAttempts,
         events
@@ -8821,6 +8842,13 @@ var HockeyInteractiveShootout = (() => {
         if (phase !== "break") throw new Error("\u0421\u043B\u0435\u0434\u0443\u044E\u0449\u0438\u0439 \u043E\u0442\u0440\u0435\u0437\u043E\u043A \u043F\u043E\u043A\u0430 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
         start();
         return state([]);
+      },
+      // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
+      // Do not drain events here: a timeout at a faceoff may emit one synchronously.
+      command: (name) => {
+        if (!["change", "changeF", "changeD", "timeout"].includes(name) || phase !== "playing" || kind === "so")
+          throw new Error("\u041A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438 \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0430");
+        return benchCommand(rink, side, name);
       },
       tick: (padText) => {
         const raw = JSON.parse(padText);

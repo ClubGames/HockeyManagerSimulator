@@ -23,6 +23,11 @@ public sealed class InteractiveShootoutKernel
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
     public JsonObject Report() => Read("__rinkSession.report()");
+    public JsonObject Command(string name)
+    {
+        _engine.SetValue("__command",name);
+        return Read("__rinkSession.command(__command)");
+    }
     /// <summary>Advance exactly one 1/60-second step. Input contains held button states.</summary>
     public JsonObject Tick(string padJson)
     {

@@ -70,6 +70,20 @@ export function create(rosterText: string, requestText: string, seed: number) {
   };
 }
 
+// Commands only request existing rink behaviour; they do not advance or drain its event queue.
+function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
+  if (!['change','changeF','changeD','timeout'].includes(name)) throw new Error('Неизвестная команда скамейки');
+  if (name === 'timeout') {
+    if (rink.timeoutNow()) { rink.endTimeout(); return JSON.stringify({ result:'skip' }); }
+    return JSON.stringify({ result:rink.callTimeout(side) });
+  }
+  rink.requestChange(side, name === 'changeF' ? 'F' : name === 'changeD' ? 'D' : 'all');
+  return JSON.stringify({ result:'queued' });
+}
+function benchState(rink: PlayRink, side: 0 | 1) {
+  return { line:rink.lineOn(side), timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
+}
+
 /** A single, unsaved regulation period. It is not a full match or a career result. */
 export function createPeriod(rosterText: string, requestText: string, seed: number) {
   const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
@@ -86,15 +100,19 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
   const rink = new PlayRink({ home: h.team, away: a.team, players, lineups: [h.lineup, a.lineup],
     userSide: side, kind: 'reg', period: 1, periodMinutes: request.periodMinutes, penaltyClock: request.penaltyClock,
     autoSwitch: request.autoSwitch, difficulty: request.difficulty, seed });
-  const metadata = JSON.stringify({ home: h.team, away: a.team, players });
+  const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide:side });
   function state(events: unknown[]) {
     return JSON.stringify({ tau: rink.tau, clock: rink.clock, length: rink.len, ended: rink.ended,
       score: rink.score, shots: rink.shots, hits: rink.hits, faceoffWins: rink.faceoffWins,
-      men: rink.men(), boxed: rink.boxed(), frame: rink.frameAt(rink.tau), hud: rink.hud(), aim: rink.aimMarker(), events });
+      men: rink.men(), boxed: rink.boxed(), frame: rink.frameAt(rink.tau), hud: rink.hud(), aim: rink.aimMarker(), bench:benchState(rink, side), events });
   }
   return {
     metadata: () => metadata,
     snapshot: () => state([]),
+    command: (name: string) => {
+      if (rink.ended) throw new Error('Команда скамейки сейчас недоступна');
+      return benchCommand(rink, side, name);
+    },
     tick: (padText: string) => {
       const raw = JSON.parse(padText);
       if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
@@ -164,6 +182,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
       tau:rink.tau, clock:rink.clock, length:rink.len, ended:phase === 'done', score:phase === 'done' ? sim.score : rink.score,
       shots:sim.shots, hits:[sim.stats[0].hits, sim.stats[1].hits], periodScores:sim.periodScores,
       men:rink.men(), boxed:rink.boxed(), frame:rink.frameAt(rink.tau), hud:rink.hud(), aim:rink.aimMarker(),
+      bench:kind === 'so' ? null : benchState(rink, side),
       shootout:rink.shootout, attempts:rink.soAttempts, events });
   }
   start();
@@ -179,6 +198,13 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });
     },
     next: () => { if (phase !== 'break') throw new Error('Следующий отрезок пока недоступен'); start(); return state([]); },
+    // Same bench actions as PlayMatch: the rink owns timing and safety, not the UI.
+    // Do not drain events here: a timeout at a faceoff may emit one synchronously.
+    command: (name: string) => {
+      if (!['change','changeF','changeD','timeout'].includes(name) || phase !== 'playing' || kind === 'so')
+        throw new Error('Команда скамейки сейчас недоступна');
+      return benchCommand(rink, side, name);
+    },
     tick: (padText: string) => {
       const raw = JSON.parse(padText);
       if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||
