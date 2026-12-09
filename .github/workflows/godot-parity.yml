@@ -58,6 +58,7 @@ jobs:
       - run: node godot/runtime/build-interactive-shootout.mjs
       - run: node godot/tests/interactive-shootout/bench-stress.mjs
       - run: node godot/tests/interactive-shootout/tactics-stress.mjs
+      - run: node godot/tests/interactive-shootout/live-history-stress.mjs
       - run: node godot/runtime/build-quick-playback.mjs
       - run: node godot/runtime/build-match-timeline.mjs
       - run: node godot/tests/match-timeline/parity.mjs

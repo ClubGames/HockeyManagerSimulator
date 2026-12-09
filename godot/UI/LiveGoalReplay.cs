@@ -65,20 +65,16 @@ internal partial class LiveGoalReplay : Control
     internal bool PlaybackKey(Key key)
     {
         if(key is Key.I or Key.O){Select(index+(key==Key.I?-1:1));return true;}
-        if(playback==null)return false;
-        if(key==Key.Space)playback.TogglePlayback();
-        else if(key is Key.Left or Key.Right)playback.SeekBy(key==Key.Left?-2:2);
-        else return false;
-        return true;
+        if(key==Key.Space){playback?.TogglePlayback();return true;}
+        if(key is Key.Left or Key.Right){playback?.SeekBy(key==Key.Left?-2:2);return true;}
+        return false;
     }
     internal bool PlaybackButton(JoyButton button)
     {
         if(button is JoyButton.DpadUp or JoyButton.DpadDown){Select(index+(button==JoyButton.DpadUp?-1:1));return true;}
-        if(playback==null)return false;
-        if(button==JoyButton.A)playback.TogglePlayback();
-        else if(button is JoyButton.DpadLeft or JoyButton.DpadRight)playback.SeekBy(button==JoyButton.DpadLeft?-2:2);
-        else return false;
-        return true;
+        if(button==JoyButton.A){playback?.TogglePlayback();return true;}
+        if(button is JoyButton.DpadLeft or JoyButton.DpadRight){playback?.SeekBy(button==JoyButton.DpadLeft?-2:2);return true;}
+        return false;
     }
     internal int SelectedIndex=>index;
     internal double PlaybackTime=>playback?.Time??0;
@@ -88,6 +84,8 @@ internal partial class LiveGoalReplay : Control
     {
         if(playback==null||FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay)throw new Exception("Live goal playback missing");
         if(FindChild("ReplayDisclaimer",true,false) is not Godot.Label label||!label.Text.Contains("Записанные позиции"))throw new Exception("Live goal replay mislabeled");
+        var info=load(index)["goal"];bool shortened=info?["shortStart"]?.GetValue<bool>()==true||info?["shortEnd"]?.GetValue<bool>()==true;
+        if(shortened&&FindChild("LiveGoalReplayWarning",true,false)==null)throw new Exception("Short goal warning missing");
         if(index!=count-1||!next.Disabled||previous.Disabled!=(count==1))throw new Exception("Live goal navigation bounds wrong");
         playback.Smoke();
     }
@@ -100,6 +98,7 @@ internal partial class LiveGoalReplay : Control
             if(calls!=1||mock.index!=2||!mock.next.Disabled||mock.previous.Disabled||mock.playback==null)throw new Exception("Goal navigator eagerly loaded or opened wrong goal");
             mock.PlaybackKey(Key.I);
             if(calls!=2||mock.index!=1||mock.playback!=null||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null)throw new Exception("Unavailable goal could not be selected");
+            if(!mock.PlaybackKey(Key.Space)||!mock.PlaybackButton(JoyButton.A)||!mock.PlaybackButton(JoyButton.DpadLeft)||calls!=2||mock.index!=1)throw new Exception("Unavailable goal leaked playback input");
             mock.PlaybackButton(JoyButton.DpadUp);mock.PlaybackButton(JoyButton.DpadUp);
             if(calls!=3||mock.index!=0||!mock.previous.Disabled||mock.FindChild("LiveGoalReplayUnavailable",true,false)==null)throw new Exception("Goal navigator failed at lower bound or error");
             mock.next.EmitSignal(Godot.Button.SignalName.Pressed);mock.PlaybackKey(Key.O);mock.PlaybackKey(Key.O);
