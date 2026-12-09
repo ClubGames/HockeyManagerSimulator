@@ -193,14 +193,14 @@ while(current["phase"]?.GetValue<string>()=="playing"&&referenceSteps<40000){
 if(current["phase"]?.GetValue<string>()!="break")throw new Exception("Original rink fixture did not reach break");
 var goals=JsonNode.Parse(original.Evaluate("__original.goals()").AsString())!["goals"]!.AsArray();
 var list=played.GoalReplays()["goals"]!.AsArray();if(goals.Count==0||goals.Count!=list.Count)throw new Exception("Original goal list missing");
-var stable=played.Snapshot();
+var replayStable=played.Snapshot();
 for(int i=0;i<goals.Count;i++){
     if(list[i]?["available"]?.GetValue<bool>()!=true)throw new Exception("Original recorded goal unavailable");
     original.SetValue("__index",i);var expected=JsonNode.Parse(original.Evaluate("__original.clip(__index)").AsString());
     Compare(played.GoalReplay(i),expected,"same-engine original goal clip",0);
     Compare(played.GoalReplay(i),expected,"same-engine repeated goal clip",0);
 }
-Compare(played.Snapshot(),stable,"same-engine clip read changed state",0);
+Compare(played.Snapshot(),replayStable,"same-engine clip read changed state",0);
 Console.WriteLine($"Jint vs original rink: {referenceSteps} ticks, {goals.Count} direct goal clips.");
 watch.Stop();
 if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");

@@ -259,10 +259,12 @@ try {
   for(const shot of report.shotMap)assert([0,1].includes(shot.t)&&shot.x>=0&&shot.x<=100&&shot.y>=0&&shot.y<=100&&shot.xg>=0&&shot.xg<=1&&['goal','save','miss'].includes(shot.outcome),'invalid shot map point');
   if(kind==='so'){const tally=[0,0];for(const a of report.attempts){if(a.goal)tally[a.side]++;if(a.side===side&&a.round<=3)assert.equal(a.shooter,sim.soOrder[side][a.round-1],'selected shooter not used');}assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
   assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
-  // Seed 1 is additionally checked directly against PlayRink under Jint below.
-  // Cross-runtime trajectories for this seed diverge under Node vs Jint, so its
-  // per-frame Node samples are not used as Jint expectations.
-  if(seed!==1)cases.push({mode:'match',request,seed,pads,samples});
+  // The full seed 1 match is checked above against original Node PlayRink.
+  // Node and Jint drift later in this fixture (first sampled mismatch at step
+  // 14889); retain its first 14000 cross-runtime steps and test the first rink
+  // directly against the original *within Jint* below, without relaxing tolerance.
+  const crossSteps=seed===1?14000:pads.length;
+  cases.push({mode:'match',request,seed,pads:pads.slice(0,crossSteps),samples:samples.filter(s=>s.step<crossSteps)});
  }
  assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTactics===1&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench tactics or shootout selections for both sides');
  assert(replayFull>0&&replayShortEnd>0&&replayCarried>0,'recordings missed full, shortened overtime or carried goal clips');
