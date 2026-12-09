@@ -153,7 +153,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
     }
   }
   function state(events: PlayOut[]) {
-    return JSON.stringify({ phase, kind, period:kind === 'so' ? sim.period+1 : sim.period, flip:kind !== 'so' && endsSwitched(sim.period),
+    return JSON.stringify({ phase, kind, period:kind === 'so' && phase !== 'done' ? sim.period+1 : sim.period, flip:kind !== 'so' && endsSwitched(sim.period),
       tau:rink.tau, clock:rink.clock, length:rink.len, ended:phase === 'done', score:phase === 'done' ? sim.score : rink.score,
       shots:sim.shots, hits:[sim.stats[0].hits, sim.stats[1].hits], periodScores:sim.periodScores,
       men:rink.men(), boxed:rink.boxed(), frame:rink.frameAt(rink.tau), hud:rink.hud(), aim:rink.aimMarker(),

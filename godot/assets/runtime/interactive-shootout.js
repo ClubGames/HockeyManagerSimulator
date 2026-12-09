@@ -8773,7 +8773,7 @@ var HockeyInteractiveShootout = (() => {
       return JSON.stringify({
         phase,
         kind,
-        period: kind === "so" ? sim.period + 1 : sim.period,
+        period: kind === "so" && phase !== "done" ? sim.period + 1 : sim.period,
         flip: kind !== "so" && endsSwitched(sim.period),
         tau: rink.tau,
         clock: rink.clock,

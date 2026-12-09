@@ -9,10 +9,11 @@ using static HockeyManagerSimulator.UI.PreviewUi;
 
 namespace HockeyManagerSimulator.UI;
 
-/// <summary>One isolated regulation period, not a career or a complete match.</summary>
+/// <summary>An isolated 2D period or experimental friendly, never a career save.</summary>
 internal partial class InteractivePeriod : Control
 {
     private readonly InteractiveShootoutKernel game;
+    private readonly bool match;
     private readonly JsonObject metadata;
     private JsonObject state;
     private readonly InteractiveInput input = new();
@@ -20,7 +21,8 @@ internal partial class InteractivePeriod : Control
     private readonly Dictionary<int,int> fingers = new();
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
-    private Button pause = null!, touchToggle = null!;
+    private Button pause = null!, touchToggle = null!, next = null!;
+    private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private AcceptDialog help = null!;
     private ConfirmationDialog exit = null!;
@@ -31,9 +33,10 @@ internal partial class InteractivePeriod : Control
     private Vector2 skillOrigin;
     private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · ? справка";
     internal event Action? Closed;
-    internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state)
-    { this.game=game;this.metadata=metadata;this.state=state;Name="InteractivePeriod"; }
+    internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false)
+    { this.game=game;this.metadata=metadata;this.state=state;this.match=match;Name="InteractivePeriod"; }
     private bool Ended => state["ended"]?.GetValue<bool>()==true;
+    private bool Break => match && Str(state["phase"])=="break";
     private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
     private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
     public override void _Ready()
@@ -45,14 +48,17 @@ internal partial class InteractivePeriod : Control
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
         var row=new HBoxContainer();body.AddChild(row);
         var back=Button("← Выход");back.Name="PeriodBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
-        var title=Label("1 ПЕРИОД · 2D",12,Ice,true);title.Name="PeriodTitle";title.ClipText=true;title.AutowrapMode=TextServer.AutowrapMode.Off;title.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(title);
+        title=Label("1 ПЕРИОД · 2D",12,Ice,true);title.Name="PeriodTitle";title.ClipText=true;title.AutowrapMode=TextServer.AutowrapMode.Off;title.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(title);
         pause=Button("Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
         touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
         var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
-        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};AddChild(help);
+        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",DialogText="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет."};
+        if(match)help.DialogText="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее».\n\n"+help.DialogText.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        AddChild(help);
         helpButton.Pressed+=()=>{if(!paused&&!Ended&&!failed)TogglePause();help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));};
-        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title="Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены период останется на паузе."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
+        next=Button("Следующий период →",true);next.Name="MatchNext";next.Visible=false;body.AddChild(next);next.Pressed+=NextBlock;
         status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
         totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(totals);
@@ -64,28 +70,41 @@ internal partial class InteractivePeriod : Control
     }
     public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
     private void ClearInput(){keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false);}
-    private void FocusLost(){if(!paused&&!Ended&&!failed)TogglePause();else ClearInput();}
+    private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";}
     private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
-    private void TogglePause(){if(Ended||failed)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();}
-    private void RequestExit(){if(Ended||failed){Closed?.Invoke();return;}if(!paused)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
+    private void TogglePause(){if(Ended||failed||Break)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();}
+    private void RequestExit(){if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
-        if(paused||failed||Ended)return;
+        if(paused||failed||Ended||Break)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
-        try{while(accumulator>=1.0/60&&count++<4&&!Ended){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
+        try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private void NextBlock()
+    {
+        if(!Break||failed)return;
+        try{ClearInput();accumulator=0;state=game.Next();UpdateState();}
+        catch(Exception e){failed=true;ClearInput();next.Disabled=true;pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
     private void UpdateState()
     {
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+        string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
+        int period=state["period"]?.GetValue<int>()??1;
+        title.Text=shootout?"БУЛЛИТЫ · 2D":kind=="ot3"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
+        next.Visible=Break;next.Text=period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
-        score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г · {remaining/60:00}:{remaining%60:00}";
+        var so=state["shootout"]?["so"] as JsonArray;
+        score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г"+(shootout?$" · Б {so?[0]}:{so?[1]}":$" · {remaining/60:00}:{remaining%60:00}");
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
         string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
-        status.Text=Ended?"Период завершён · результат не сохраняется":paused?"Пауза":$"{action}{(id.Length>0?" · "+Player(id):"")}";
+        if(shootout&&!Ended){var live=state["shootout"]?["live"];string shooter=Str(live?["shooter"]);action=shooter.Length>0?$"Раунд {live?["round"]} · {Player(shooter)}":"Подготовка буллита";}
+        status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
+        if(Break)ClearInput();
         string caption=Str(state["frame"]?["caption"]);detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:Hint;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
         totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
@@ -106,16 +125,16 @@ internal partial class InteractivePeriod : Control
             Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
             if((k==Key.Escape||k==Key.P)&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
             if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.Q or Key.E or Key.L or Key.K or Key.Tab or Key.F)
-            {if(!paused&&!failed&&!Ended){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
+            {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
         }
         if(e is InputEventJoypadButton button)
         {
             if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
             int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:button.ButtonIndex==JoyButton.B?3:button.ButtonIndex==JoyButton.Y?4:button.ButtonIndex==JoyButton.RightShoulder?5:-1;
-            if(action<0||paused||failed||Ended)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
+            if(action<0||paused||failed||Ended||Break)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
             input.SetGamepadAction(action,button.Pressed);GetViewport().SetInputAsHandled();return;
         }
-        if(paused||failed||Ended)return;
+        if(paused||failed||Ended||Break)return;
         if(e is InputEventJoypadMotion motion&&motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY or JoyAxis.RightX or JoyAxis.RightY)
         {
             if(gamepadDevice<0&&Math.Abs(motion.AxisValue)>=.18)gamepadDevice=motion.Device;if(gamepadDevice!=motion.Device)return;
@@ -152,6 +171,23 @@ internal partial class InteractivePeriod : Control
         double clock=state["clock"]?.GetValue<double>()??-1,length=state["length"]?.GetValue<double>()??1200;
         string before=game.Snapshot().ToJsonString();_Process(.1);
         return h>=0&&a>=0&&clock>=length&&score.Text.Contains($"{h}:{a}")&&score.Text.Contains("00:00")&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool MatchForSmoke()
+    {
+        if(!match)return false;int breaks=0,steps=0;
+        while(!Ended&&!failed&&steps++<100000)
+        {
+            if(Break){
+                breaks++;string before=game.Snapshot().ToJsonString();_Process(.1);
+                if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled)return false;
+                int period=state["period"]!.GetValue<int>();var sc=state["score"]!.ToJsonString();next.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(failed||Break||state["score"]!.ToJsonString()!=sc||state["period"]!.GetValue<int>()!=period+1)return false;
+                if(Str(state["kind"])!="so"&&state["flip"]!.GetValue<bool>()!=(state["period"]!.GetValue<int>()%2==0))return false;
+            } else _Process(1.0/60+.00000001);
+        }
+        var tally=state["score"] as JsonArray;
+        return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
+            tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }
     internal bool LayoutForCapture()
     {
