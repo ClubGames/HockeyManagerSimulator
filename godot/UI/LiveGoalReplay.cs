@@ -39,7 +39,7 @@ internal partial class LiveGoalReplay : Control
         position=Label("",12,Ice);position.Name="LiveGoalReplayPosition";position.SizeFlagsHorizontal=SizeFlags.ExpandFill;position.HorizontalAlignment=HorizontalAlignment.Center;position.AutowrapMode=TextServer.AutowrapMode.Off;position.ClipText=true;nav.AddChild(position);
         next=Button("Позже →");next.Name="LiveGoalReplayNext";nav.AddChild(next);next.Pressed+=()=>Select(index+1);
         if(omitted>0)body.AddChild(Label($"Показаны последние {count} голов; ещё {omitted} за пределами списка.",11,Muted));
-        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. B/Start — закрыть.",12,Muted));
+        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. B/Start — закрыть.",12,Muted));
         content=new VBoxContainer{Name="LiveGoalReplayContent",SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(content);
         Select(index);back.GrabFocus();
     }

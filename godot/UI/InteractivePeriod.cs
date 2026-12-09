@@ -142,7 +142,7 @@ internal partial class InteractivePeriod : Control
         if(node==null)return "время неизвестно";
         double value=node.GetValue<double>();if(!double.IsFinite(value))return "время неизвестно";
         int seconds=(int)Math.Ceiling(Math.Clamp(value,0,1200));
-        return $"{seconds/60:00}:{seconds%60:00} до конца";
+        return $"{seconds/60:00}:{seconds%60:00} до конца по табло";
     }
     private void OpenLiveGoalReplay()
     {
@@ -673,7 +673,7 @@ internal partial class InteractivePeriod : Control
     }
     internal void Smoke()
     {
-        if(GoalClock(null)!="время неизвестно"||GoalClock(JsonValue.Create(0.0))!="00:00 до конца"||GoalClock(JsonValue.Create(.01))!="00:01 до конца"||GoalClock(JsonValue.Create(60.0))!="01:00 до конца"||GoalClock(JsonValue.Create(60.01))!="01:01 до конца"||GoalClock(JsonValue.Create(1200.0))!="20:00 до конца")throw new Exception("Goal clock formatting incorrect");
+        if(GoalClock(null)!="время неизвестно"||GoalClock(JsonValue.Create(0.0))!="00:00 до конца по табло"||GoalClock(JsonValue.Create(.01))!="00:01 до конца по табло"||GoalClock(JsonValue.Create(60.0))!="01:00 до конца по табло"||GoalClock(JsonValue.Create(60.01))!="01:01 до конца по табло"||GoalClock(JsonValue.Create(1200.0))!="20:00 до конца по табло")throw new Exception("Goal clock formatting incorrect");
         var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
         if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");
         double initial=state["tau"]!.GetValue<double>();
