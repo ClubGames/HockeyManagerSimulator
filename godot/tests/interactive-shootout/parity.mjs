@@ -300,6 +300,27 @@ try {
   const stable=session.snapshot();for(const bad of ['changeX','pull','',null])assert.throws(()=>session.command(bad));assert.equal(session.snapshot(),stable);
   cases.push({mode:'match',request,seed,pads,samples});
  }
+ // A request made on the final horn is refunded rather than leaking into the next period.
+ for(const side of [0,1]) {
+  const request={mine,theirs,side,difficulty:'pro',periodMinutes:1,penaltyClock:'period',autoSwitch:true},seed=630+side;
+  const m=await packTeam(roster,mine,null),t=await packTeam(roster,theirs,null),h=matchTeam(side===0?m:t,0),a=matchTeam(side===0?t:m,1),players={...h.players,...a.players};
+  const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:'pro',seed});
+  const session=ctx.HockeyInteractiveShootout.createMatch(rosterText,JSON.stringify(request),seed),pads=[],samples=[];
+  const pad={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};let asked=false,timeouts=0;
+  for(let i=0;i<20000&&!rink.ended;i++){
+   if(!asked&&rink.clock>=rink.len&&rink.mode==='stop'){
+    assert.equal(rink.callTimeout(side),'now');assert.deepEqual(JSON.parse(session.command('timeout')),{result:'now'});
+    pads.push({command:'timeout'});samples.push({step:pads.length-1,expected:{result:'now'}});asked=true;
+   }
+   rink.advance(1/60,{...NO_PAD,...pad});const events=rink.drain();timeouts+=events.filter(e=>e.type==='timeout'&&e.side===side).length;
+   const state=JSON.parse(session.tick(JSON.stringify(pad)));assert.deepEqual(state.events,JSON.parse(JSON.stringify(events)));
+   assert.deepEqual(state.bench,JSON.parse(JSON.stringify({line:rink.lineOn(side),timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft})));
+   pads.push(pad);if(i%120===0||rink.ended)samples.push({step:pads.length-1,expected:state});
+  }
+  assert(asked&&rink.ended&&rink.timeoutLeft[side]&&timeouts===0,'final-horn request should be refunded');
+  const next=JSON.parse(session.next());assert.equal(next.bench.timeouts[side],true);pads.push({next:true});samples.push({step:pads.length-1,expected:next});
+  cases.push({mode:'match',request,seed,pads,samples});
+ }
  assert.equal(benchTimeouts,2,'timeout event was lost or duplicated');
  console.log(`Bench parity: ${benchSteps} ticks, ${benchTimeouts} timeout events, both sides, all/forward/defence changes and timeout carryover.`);
  // Bad inputs must not move the session; multiple sessions must never share state.

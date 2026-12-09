@@ -327,15 +327,6 @@ internal partial class InteractivePeriod : Control
         var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
         if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");
         double initial=state["tau"]!.GetValue<double>();
-        benchButton.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(!benchDialog.Visible||!paused)throw new Exception("Bench did not pause the period");
-        foreach(string command in new[]{"change","changeF","changeD"}){
-            if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Bench button missing");
-            button.EmitSignal(Godot.Button.SignalName.Pressed);
-            if(!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Bench change rejected");
-        }
-        _Process(.1);if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench advanced simulation");
-        benchDialog.Hide();TogglePause();
         pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Period pause advanced");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
@@ -358,6 +349,16 @@ internal partial class InteractivePeriod : Control
         }
         _Input(new InputEventKey{Keycode=Key.D,Pressed=false});
         if(failed||!controlled||!moved)throw new Exception("Period control or movement failed");
+        initial=state["tau"]!.GetValue<double>();
+        benchButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!benchDialog.Visible||!paused)throw new Exception("Bench did not pause the period");
+        foreach(string command in new[]{"change","changeF","changeD"}){
+            if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Bench button missing");
+            button.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Bench change rejected");
+        }
+        _Process(.1);if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench advanced simulation");
+        benchDialog.Hide();TogglePause();
         double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");exit.Hide();
     }
 }
