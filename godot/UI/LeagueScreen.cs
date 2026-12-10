@@ -736,6 +736,10 @@ public partial class LeagueScreen : Control
         bool ok=await RunInteractive();_quickSmokeSeed=null;if(ok&&_interactive!=null)_interactive.PrepareForSmoke();return ok&&_interactive!=null;
     }
     internal bool InteractiveLayoutForCapture()=>_interactive?.LayoutForCapture()==true;
+    internal bool InteractiveHelpForCapture()=>_interactive?.HelpForCapture()==true;
+    internal bool InteractiveHelpLayoutForCapture()=>_interactive?.HelpLayoutForCapture()==true;
+    internal bool InteractiveHelpScrollForCapture()=>_interactive?.HelpScrollForCapture()==true;
+    internal void InteractiveCloseHelpForCapture()=>_interactive?.CloseHelpForCapture();
     internal bool InteractiveAimForCapture()=>_interactive?.AimForCapture()==true;
     internal bool InteractiveReplayForCapture()=>_interactive?.ReplayForCapture()==true;
     internal bool InteractiveFinishedReplayForCapture()=>_interactive?.FinishedReplayForCapture()==true;
