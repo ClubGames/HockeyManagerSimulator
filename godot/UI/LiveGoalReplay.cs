@@ -56,6 +56,8 @@ internal partial class LiveGoalReplay : Control
         body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. G/Y открывает список; в фокусе списка крестовина перемещает фокус, A выбирает. X на геймпаде переключает управление кнопками повтора: вверх/вниз — выбор кнопки, A — нажать, влево/вправо — перемотка. B/Start — закрыть.",12,Muted));
         controlModeLabel=Label("",12,Ice);controlModeLabel.Name="LiveGoalReplayControlMode";controlModeLabel.Visible=false;body.AddChild(controlModeLabel);
         content=new VBoxContainer{Name="LiveGoalReplayContent",SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(content);
+        // Leave space below the last wrapped control for focus-follow scrolling.
+        body.AddChild(new Control{CustomMinimumSize=new Vector2(0,48),MouseFilter=MouseFilterEnum.Ignore});
         Select(index);back.GrabFocus();
     }
     private void ShowList(bool visible)
@@ -109,17 +111,30 @@ internal partial class LiveGoalReplay : Control
         if(key is Key.Left or Key.Right){if(playback!=null&&focus is HSlider slider&&playback.IsAncestorOf(slider))return false;playback?.SeekBy(key==Key.Left?-2:2);return true;}
         return false;
     }
+    private void EnsureReplayControlVisible(Control target)
+    {
+        scroll.EnsureControlVisible(target);
+        // Focus-follow and flow-container layout can be deferred by Godot. Correct
+        // the final position after layout, especially when controls wrap on phones.
+        Callable.From(()=>{
+            if(!GodotObject.IsInstanceValid(this)||!GodotObject.IsInstanceValid(target)||!IsInsideTree()||!target.IsInsideTree()||GetViewport().GuiGetFocusOwner()!=target)return;
+            scroll.EnsureControlVisible(target);
+            var bounds=scroll.GetGlobalRect();var rect=target.GetGlobalRect();
+            int delta=rect.End.Y>bounds.End.Y-4?(int)Math.Ceiling(rect.End.Y-bounds.End.Y+4):rect.Position.Y<bounds.Position.Y+4?(int)Math.Floor(rect.Position.Y-bounds.Position.Y-4):0;
+            if(delta!=0)scroll.ScrollVertical+=delta;
+        }).CallDeferred();
+    }
     internal bool PlaybackButton(JoyButton button)
     {
         var focus=GetViewport().GuiGetFocusOwner();int listFocus=focus is Button focused?goalButtons.IndexOf(focused):-1;
         if(button==JoyButton.Y){ToggleListWithFocus();return true;}
         if(button==JoyButton.X){
             if(controlMode){SetControlMode(false);back.GrabFocus();scroll.EnsureControlVisible(back);}
-            else if(playback!=null){ShowList(false);SetControlMode(true);scroll.EnsureControlVisible(playback.FocusReplayButton(0));}
+            else if(playback!=null){ShowList(false);SetControlMode(true);EnsureReplayControlVisible(playback.FocusReplayButton(0));}
             return true;
         }
         if(controlMode&&playback!=null){
-            if(button is JoyButton.DpadUp or JoyButton.DpadDown){scroll.EnsureControlVisible(playback.FocusReplayButton(button==JoyButton.DpadUp?-1:1));return true;}
+            if(button is JoyButton.DpadUp or JoyButton.DpadDown){EnsureReplayControlVisible(playback.FocusReplayButton(button==JoyButton.DpadUp?-1:1));return true;}
             if(button==JoyButton.A){playback.ActivateReplayButton();return true;}
             if(button is JoyButton.DpadLeft or JoyButton.DpadRight){playback.SeekBy(button==JoyButton.DpadLeft?-2:2);return true;}
         }

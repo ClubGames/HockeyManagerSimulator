@@ -1,5 +1,6 @@
 // Full-tick comparison against an independently constructed original PlayRink.
-// The optional argument increases the deterministic scenario count for a longer soak.
+// The optional argument increases the deterministic scenario count; --long
+// uses 8/12/20-minute periods instead of the short CI fixtures.
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {readFileSync,mkdtempSync,rmSync} from 'node:fs';
@@ -8,7 +9,9 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import vm from 'node:vm';
 
-const count=Number(process.argv[2]??4);
+const args=process.argv.slice(2),long=args.includes('--long'),numbers=args.filter(arg=>arg!=='--long');
+if(numbers.length>1)throw new Error('Use: period-original-stress.mjs [case-count] [--long]');
+const count=Number(numbers[0]??4);
 if(!Number.isInteger(count)||count<1||count>64)throw new Error('Case count must be an integer from 1 to 64');
 const dir=mkdtempSync(join(tmpdir(),'hms-period-stress-'));
 try{
@@ -23,7 +26,7 @@ try{
  const packs=[await packTeam(roster,mine,null),await packTeam(roster,theirs,null)];
  let ticks=0,goals=0,shots=0,penalties=0,clipReads=0;
  for(let c=0;c<count;c++){
-  const side=c%2,same=c%4>=2,minutes=[1,1,3,5][c%4],seed=(2101+c*79)>>>0;
+  const side=c%2,same=c%4>=2,minutes=long?[8,12,20][c%3]:[1,1,3,5][c%4],seed=(2101+c*79)>>>0;
   const request={mine,theirs:same?mine:theirs,side,difficulty:['rookie','pro','star'][c%3],periodMinutes:minutes,penaltyClock:['period','real',2,4][c%4],autoSwitch:c%3!==0};
   const opponent=same?packs[0]:packs[1],h=matchTeam(side===0?packs[0]:opponent,0),a=matchTeam(side===0?opponent:packs[0],1),players={...h.players,...a.players};
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:minutes,penaltyClock:request.penaltyClock,autoSwitch:request.autoSwitch,difficulty:request.difficulty,seed});
@@ -49,6 +52,6 @@ try{
   const before=session.snapshot();assert.throws(()=>session.command('change'));assert.equal(session.tick(JSON.stringify({mx:0,my:0,sx:0,sy:0,sprint:false,shoot:false,pass:false,swap:false,faceoff:false,deke:false})),before);
   if(count>4&&(c+1)%4===0)console.log(`Completed ${c+1}/${count}: ${ticks} original-matching ticks, ${goals} goals, ${penalties} penalties.`);
  }
- if(count>=4)assert(shots>0&&goals>0&&penalties>0&&clipReads>0,'fixtures missed shots, goals, penalties or recordings');
- console.log(`Original period stress: ${count} complete periods, ${ticks} identical ticks, ${shots} shots, ${goals} goals, ${penalties} penalties, ${clipReads} live recording reads; both sides, identical clubs and varied settings.`);
+ if(count>=4&&!long)assert(shots>0&&goals>0&&penalties>0&&clipReads>0,'fixtures missed shots, goals, penalties or recordings');
+ console.log(`Original period stress${long?' (long)':''}: ${count} complete periods, ${ticks} identical ticks, ${shots} shots, ${goals} goals, ${penalties} penalties, ${clipReads} live recording reads; both sides, identical clubs and varied settings.`);
 }finally{rmSync(dir,{recursive:true,force:true});}
