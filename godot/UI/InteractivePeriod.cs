@@ -31,6 +31,7 @@ internal partial class InteractivePeriod : Control
     private HBoxContainer reportActions = null!;
     private PlayedMatchReport? report;
     private LiveGoalReplay? liveGoalReplay;
+    private string? liveGoalCaptureSnapshot;
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private AcceptDialog help = null!;
@@ -162,7 +163,7 @@ internal partial class InteractivePeriod : Control
     }
     private void CloseLiveGoalReplay()
     {
-        if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;
+        if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;liveGoalCaptureSnapshot=null;
         ClearInput();UpdateState();
     }
     private void OpenReport()
@@ -629,7 +630,7 @@ internal partial class InteractivePeriod : Control
     }
     // A real seeded match scores in consecutive periods: test navigation end-to-end,
     // not only the synthetic unavailable/error choices in LiveGoalReplay.NavigationSmoke.
-    internal bool MultiGoalHistorySmoke()
+    internal bool MultiGoalHistorySmoke(bool leaveListOpen=false)
     {
         if(!match||paused||failed||Ended||Break)return false;
         for(int i=0;i<40000&&!failed&&!Ended;i++){
@@ -652,8 +653,16 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
         if(liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label newer||!newer.Text.Contains("2 период")||!newer.Text.Contains(GoalClock(second?["clockRemaining"])))return false;
         _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.B,Pressed=true});
-        return liveGoalReplay==null&&paused&&game.Snapshot().ToJsonString()==before;
+        if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
+        if(!leaveListOpen)return true;
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay==null||!paused)return false;
+        _Input(new InputEventKey{Keycode=Key.G,Pressed=true});
+        if(!liveGoalReplay.GoalListOpen||game.Snapshot().ToJsonString()!=before)return false;
+        liveGoalCaptureSnapshot=before;return true;
     }
+    internal bool LiveGoalListScrollForCapture(int index)=>liveGoalCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==liveGoalCaptureSnapshot&&liveGoalReplay?.ScrollListForCapture(index)==true;
+    internal bool LiveGoalListLayoutForCapture(int index)=>liveGoalCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==liveGoalCaptureSnapshot&&liveGoalReplay?.ListLayoutForCapture(index)==true;
     internal bool FinishedPeriodGoalSmoke()
     {
         if(match||failed||paused||Ended)return false;

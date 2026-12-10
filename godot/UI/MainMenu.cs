@@ -417,7 +417,12 @@ void fragment() {
                 await Wait();if(!played.MatchReportLayoutForCapture())throw new Exception("Played match final report exceeds viewport");await Capture("played_report_final_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen liveGoal||!await liveGoal.LiveGoalForCapture())throw new Exception("Live goal replay fixture missing");
-                await Wait();if(!liveGoal.LiveGoalLayoutForCapture())throw new Exception("Live goal replay exceeds viewport");await Capture("played_live_goal_"+suffix);CloseScreen();
+                await Wait();if(!liveGoal.LiveGoalLayoutForCapture())throw new Exception("Live goal replay exceeds viewport");await Capture("played_live_goal_"+suffix);
+                if(!liveGoal.LiveGoalResumeSmoke()||!liveGoal.LiveGoalListForCapture())throw new Exception("Real multi-goal list capture fixture missing");
+                await Wait();if(!liveGoal.LiveGoalListScrollForCapture(0))throw new Exception("Could not scroll to oldest goal");
+                await Wait();if(!liveGoal.LiveGoalListLayoutForCapture(0))throw new Exception("Oldest goal list entry missing");await Capture("played_live_goal_list_first_"+suffix);
+                if(!liveGoal.LiveGoalListScrollForCapture(1))throw new Exception("Could not scroll to newest goal");
+                await Wait();if(!liveGoal.LiveGoalListLayoutForCapture(1))throw new Exception("Newest goal list entry missing");await Capture("played_live_goal_list_last_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen replayMatch||!await replayMatch.MatchReplayForCapture())throw new Exception("Recorded match goal fixture missing");
                 await Wait();if(!replayMatch.MatchReplayScrollForCapture())throw new Exception("Recorded goal replay exceeds viewport");await Capture("played_goal_replay_"+suffix);CloseScreen();

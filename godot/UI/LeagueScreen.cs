@@ -710,6 +710,9 @@ public partial class LeagueScreen : Control
     }
     internal bool LiveGoalLayoutForCapture()=>_period?.LiveGoalLayoutForCapture()==true;
     internal bool LiveGoalResumeSmoke()=>_period?.LiveGoalResumeSmoke()==true;
+    internal bool LiveGoalListForCapture()=>_period?.MultiGoalHistorySmoke(true)==true;
+    internal bool LiveGoalListScrollForCapture(int index)=>_period?.LiveGoalListScrollForCapture(index)==true;
+    internal bool LiveGoalListLayoutForCapture(int index)=>_period?.LiveGoalListLayoutForCapture(index)==true;
     internal bool FinishedPeriodGoalSmoke()=>_period?.FinishedPeriodGoalSmoke()==true;
     internal async Task<bool> MatchReplayForCapture()
     {

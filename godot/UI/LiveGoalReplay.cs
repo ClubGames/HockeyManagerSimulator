@@ -178,6 +178,24 @@ internal partial class LiveGoalReplay : Control
             if(many.index!=19||manyCalls!=3||!many.next.Disabled)throw new Exception("Could not jump to newest goal");
         } finally {parent.RemoveChild(many);many.QueueFree();}
     }
+    internal bool GoalListOpen=>goalList.Visible;
+    internal bool ScrollListForCapture(int item)
+    {
+        if(!goalList.Visible||item<0||item>=count||goalButtons[item].GetParent() is not Control row)return false;
+        scroll.EnsureControlVisible(row);return true;
+    }
+    internal bool ListLayoutForCapture(int item)
+    {
+        if(!goalList.Visible||item<0||item>=count||FindChild($"LiveGoalReplaySummary_{item}",true,false) is not Label label)return false;
+        var bounds=scroll.GetGlobalRect();
+        foreach(Control control in new Control[]{goalButtons[item],label}){
+            var r=control.GetGlobalRect();
+            if(!control.IsVisibleInTree()||r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)
+                throw new Exception($"Goal list control {control.Name} exceeds scroll viewport: {r}/{bounds}");
+        }
+        if(label.Text.Length==0||label.GetVisibleLineCount()<label.GetLineCount())throw new Exception("Goal list description is clipped");
+        return true;
+    }
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();
