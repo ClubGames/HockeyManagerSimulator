@@ -95,7 +95,7 @@ internal partial class PlayedMatchReport : Control
                             var result=loadReplay(index);if(result["clip"] is not JsonObject clip)throw new FormatException("Запись недоступна.");
                             using var doc=JsonDocument.Parse(clip.ToJsonString());
                             if(note.Length>0)host.AddChild(Label(note,12,Ice));
-                            var hint=Label("Когда выбрана кнопка воспроизведения: пробел/A — пауза, стрелки или крестовина влево/вправо — перемотка на 2 секунды. Другие кнопки управляются обычным фокусом.",12,Muted);hint.Name="PlayedGoalReplayHint";host.AddChild(hint);
+                            var hint=Label("Когда выбрана кнопка воспроизведения: пробел/A — пауза, стрелки влево/вправо или LB/RB — перемотка на 2 секунды. Крестовина перемещает фокус между кнопками.",12,Muted);hint.Name="PlayedGoalReplayHint";host.AddChild(hint);
                             var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true);host.AddChild(playback);activeReplay=playback;
                             if(playback.FindChild("ReplayPlay",true,false) is Button play)play.GrabFocus();
                         } catch(Exception ex) {var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="PlayedGoalReplayError";host.AddChild(error);}
@@ -110,6 +110,15 @@ internal partial class PlayedMatchReport : Control
             section.AddChild(host);
         }
         Section(body,"Удаления",penalties.Length==0?(done?"Удалений не было.":"Удалений пока нет."):string.Join("\n",penalties),"PlayedReportPenalties");
+        if(live&&data["boxed"] is JsonArray boxed)
+        {
+            var lines=new System.Collections.Generic.List<string>();
+            for(int side=0;side<2;side++)if(boxed[side] is JsonArray entries)foreach(var entry in entries){
+                string name=Player(Str(entry?["id"]));double left=entry?["left"]?.GetValue<double>()??0;
+                lines.Add($"{(side==0?"Х":"Г")} · {(side==0?home:away)} · {name} · {Clock(left)} игрового времени");
+            }
+            Section(body,"Игроки в боксе · меньшинство",(lines.Count==0?"Нет игроков в боксе, уменьшающих состав.":string.Join("\n",lines))+"\nВзаимные и дисциплинарные удаления без меньшинства здесь не показаны.","PlayedReportLiveBox");
+        }
         if(!done&&data["carry"] is JsonArray carry)
         {
             var lines=new System.Collections.Generic.List<string>();
@@ -163,8 +172,20 @@ internal partial class PlayedMatchReport : Control
     {
         if(!PlaybackFocused())return false;
         if(button==JoyButton.A){activeReplay!.TogglePlayback();return true;}
-        if(button is JoyButton.DpadLeft or JoyButton.DpadRight){activeReplay!.SeekBy(button==JoyButton.DpadLeft?-2:2);return true;}
+        if(button is JoyButton.LeftShoulder or JoyButton.RightShoulder){activeReplay!.SeekBy(button==JoyButton.LeftShoulder?-2:2);return true;}
         return false;
+    }
+    internal void LiveBoxSmoke()
+    {
+        var teams=new JsonObject{["home"]=new JsonObject{["id"]="h",["short"]="Х"},["away"]=new JsonObject{["id"]="a",["short"]="Г"},
+            ["players"]=new JsonObject{["hp"]=new JsonObject{["name"]="Игрок Х"},["ap"]=new JsonObject{["name"]="Игрок Г"}}};
+        var sample=new JsonObject{["phase"]="playing",["score"]=new JsonArray(0,0),["stats"]=new JsonArray(new JsonObject(),new JsonObject()),["events"]=new JsonArray(),
+            ["boxed"]=new JsonArray(new JsonArray(new JsonObject{["id"]="hp",["left"]=.1}),new JsonArray(new JsonObject{["id"]="ap",["left"]=120.1}))};
+        var mock=new PlayedMatchReport(sample,teams,new JsonObject(),_=>throw new Exception("Unexpected replay load"));var parent=GetParent();parent.AddChild(mock);
+        try{
+            if(mock.FindChild("PlayedReportLiveBox",true,false) is not Label box||!box.Text.Contains("Х · Х · Игрок Х · 00:01")||!box.Text.Contains("Г · Г · Игрок Г · 02:01")||!box.Text.Contains("Взаимные")||mock.FindChild("PlayedReportCarry",true,false)!=null)throw new Exception("Live box side, player or time wrong");
+        }finally{parent.RemoveChild(mock);mock.QueueFree();}
+        back.GrabFocus();
     }
     internal bool CloseReplay()
     {
@@ -208,7 +229,8 @@ internal partial class PlayedMatchReport : Control
             if(mock.FindChild("PlayedGoalReplay_0",true,false) is not Button open)throw new Exception("Replay fixture missing");open.EmitSignal(Godot.Button.SignalName.Pressed);
             if(loads!=1||mock.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay playback)throw new Exception("Short replay fixture failed");
             if(!mock.PlaybackKey(Key.Space)||playback.Playing||!mock.PlaybackButton(JoyButton.A)||!playback.Playing)throw new Exception("Focused replay pause shortcuts failed");
-            if(!mock.PlaybackButton(JoyButton.DpadRight)||playback.Playing||Math.Abs(playback.Time-2)>1e-9||!mock.PlaybackKey(Key.Left)||playback.Time!=0)throw new Exception("Focused replay seek shortcuts failed");
+            if(mock.PlaybackButton(JoyButton.DpadRight))throw new Exception("Replay shortcut blocked gamepad focus navigation");
+            if(!mock.PlaybackButton(JoyButton.RightShoulder)||playback.Playing||Math.Abs(playback.Time-2)>1e-9||!mock.PlaybackKey(Key.Left)||playback.Time!=0)throw new Exception("Focused replay seek shortcuts failed");
             if(playback.FindChild("ReplayRestart",true,false) is not Button restart)throw new Exception("Replay restart missing");restart.GrabFocus();
             if(mock.PlaybackKey(Key.Space)||mock.PlaybackButton(JoyButton.A)||mock.PlaybackButton(JoyButton.DpadLeft))throw new Exception("Replay shortcuts captured another focused control");
             restart.EmitSignal(Godot.Button.SignalName.Pressed);if(!playback.Playing)throw new Exception("Focused replay restart inaccessible");
@@ -220,6 +242,18 @@ internal partial class PlayedMatchReport : Control
             if(mock.FindChild("PlayedGoalReplay_3",true,false) is not Button broken)throw new Exception("Broken replay fixture missing");broken.EmitSignal(Godot.Button.SignalName.Pressed);
             if(loads!=2||mock.FindChild("PlayedGoalReplayError",true,false) is not Godot.Label||mock.FindChild("PlayedGoalReplayClose",true,false) is not Button close||!close.HasFocus()||!mock.CloseReplay()||!broken.HasFocus())throw new Exception("Unavailable replay error could not close or restore focus");
         }finally{parent.RemoveChild(mock);mock.QueueFree();}
+    }
+    internal bool ScrollLiveBoxForCapture()
+    {
+        if(FindChild("PlayedReportLiveBox",true,false) is not Label box)return false;
+        scroll.EnsureControlVisible(box);return true;
+    }
+    internal bool LiveBoxLayoutForCapture()
+    {
+        if(FindChild("PlayedReportLiveBox",true,false) is not Label box)return false;
+        var bounds=scroll.GetGlobalRect();var r=box.GetGlobalRect();
+        if(!box.IsVisibleInTree()||r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1||box.GetVisibleLineCount()<box.GetLineCount())throw new Exception($"Live penalty box exceeds scroll viewport: {r}/{bounds}");
+        return true;
     }
     internal bool ScrollGoalSummaryForCapture(int index)
     {

@@ -697,6 +697,10 @@ public partial class LeagueScreen : Control
         bool ok=await RunPeriod(true,true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.MatchShootersForCapture();
     }
     internal bool ShootersLayoutForCapture()=>_period?.ShootersLayoutForCapture()==true;
+    internal bool MatchLiveBoxForCapture()=>_period?.MatchLiveBoxForCapture()==true;
+    internal bool MatchLiveBoxScrollForCapture()=>_period?.MatchLiveBoxScrollForCapture()==true;
+    internal bool MatchLiveBoxLayoutForCapture()=>_period?.MatchLiveBoxLayoutForCapture()==true;
+    internal bool MatchLiveBoxCloseForCapture()=>_period?.MatchLiveBoxCloseForCapture()==true;
     internal bool MatchBreakForCapture()=>_period?.MatchBreakForCapture()==true;
     internal bool MatchFinishForCapture()=>_period?.MatchFinishForCapture()==true;
     internal bool MatchReportLayoutForCapture()=>_period?.ReportLayoutForCapture()==true;

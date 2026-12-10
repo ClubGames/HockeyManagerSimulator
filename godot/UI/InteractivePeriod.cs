@@ -171,9 +171,12 @@ internal partial class InteractivePeriod : Control
         bool live=!Break&&!Ended;
         if(!match||failed||report!=null||liveGoalReplay!=null||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||(live&&(!paused||Str(state["kind"])=="so")))return;
         try {
-            ClearInput();report=live
-                ?new PlayedMatchReport(game.LiveReport(),metadata,new JsonObject(),_=>throw new InvalidOperationException("Записи доступны в окне повтора."))
-                :new PlayedMatchReport(game.Report(),metadata,game.GoalReplays(),game.GoalReplay);
+            ClearInput();var reportData=live?game.LiveReport():game.Report();
+            // The rink's box view is a current snapshot, not GameSim's end-of-period carry.
+            if(live)reportData["boxed"]=state["boxed"]?.DeepClone();
+            report=live
+                ?new PlayedMatchReport(reportData,metadata,new JsonObject(),_=>throw new InvalidOperationException("Записи доступны в окне повтора."))
+                :new PlayedMatchReport(reportData,metadata,game.GoalReplays(),game.GoalReplay);
             report.Closed+=CloseReport;AddChild(report);
         } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
     }
@@ -478,8 +481,8 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Start,Pressed=true});
         if(!paused||!reportActions.Visible||!reportButton.HasFocus())return false;
         _Input(new InputEventKey{Keycode=Key.T,Pressed=true});
-        if(report==null||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)!=null||report.FindChild("PlayedReportPeriods",true,false) is not Label livePeriods||!livePeriods.Text.Contains("текущий отрезок"))return false;
-        report.MapSmoke();_Process(.1);if(game.Snapshot().ToJsonString()!=liveBefore)return false;
+        if(report==null||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)!=null||report.FindChild("PlayedReportLiveBox",true,false) is not Label emptyBox||!emptyBox.Text.Contains("Нет игроков")||report.FindChild("PlayedReportPeriods",true,false) is not Label livePeriods||!livePeriods.Text.Contains("текущий отрезок"))return false;
+        report.MapSmoke();report.LiveBoxSmoke();_Process(.1);if(game.Snapshot().ToJsonString()!=liveBefore)return false;
         _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});if(report!=null||!paused||!reportButton.HasFocus())return false;
         reportButton.EmitSignal(Godot.Button.SignalName.Pressed);if(report==null)return false;
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
@@ -570,6 +573,26 @@ internal partial class InteractivePeriod : Control
         }
         return false;
     }
+    internal bool MatchLiveBoxForCapture()
+    {
+        if(!match||!paused||Break||Ended||state["boxed"] is not JsonArray boxed)return false;
+        string before=game.Snapshot().ToJsonString();OpenReport();
+        if(report?.FindChild("PlayedReportLiveBox",true,false) is not Label box||report.FindChild("PlayedReportCarry",true,false)!=null||!box.Text.Contains("Взаимные"))return false;
+        int count=0;
+        for(int side=0;side<2;side++)if(boxed[side] is JsonArray entries)foreach(var entry in entries){
+            count++;string name=Player(Str(entry?["id"]));int seconds=(int)Math.Ceiling(Math.Clamp(entry?["left"]?.GetValue<double>()??0,0,100000));
+            if(!box.Text.Contains(name)||!box.Text.Contains($"{seconds/60:00}:{seconds%60:00}"))return false;
+        }
+        _Process(.1);return count>0&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool MatchLiveBoxScrollForCapture()=>report?.ScrollLiveBoxForCapture()==true;
+    internal bool MatchLiveBoxLayoutForCapture()=>report?.LiveBoxLayoutForCapture()==true;
+    internal bool MatchLiveBoxCloseForCapture()
+    {
+        if(report==null||!paused)return false;string before=game.Snapshot().ToJsonString();
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        return report==null&&paused&&game.Snapshot().ToJsonString()==before;
+    }
     internal bool MatchBreakForCapture()
     {
         if(!match)return false;if(paused)TogglePause();
@@ -594,7 +617,7 @@ internal partial class InteractivePeriod : Control
         if(!report.ReplaySmoke(true)||report.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)return false;
         _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(replay.Playing)return false;
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});if(!replay.Playing)return false;
-        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadRight,Pressed=true});if(replay.Playing||Math.Abs(replay.Time-Math.Min(2,replay.Duration))>1e-9)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.RightShoulder,Pressed=true});if(replay.Playing||Math.Abs(replay.Time-Math.Min(2,replay.Duration))>1e-9)return false;
         _Input(new InputEventKey{Keycode=Key.Left,Pressed=true});if(replay.Time!=0||game.Snapshot().ToJsonString()!=before)return false;
         _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
         if(report==null||report.FindChild("CareerGoalReplay",true,false)!=null||!report.ReplaySmoke(true))return false;

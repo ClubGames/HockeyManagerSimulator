@@ -409,6 +409,10 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen played||!await played.MatchPenaltyForCapture())throw new Exception("Played match penalty clock fixture missing");
                 await Wait();if(!played.PeriodLayoutForCapture())throw new Exception("Played penalty clock layout exceeds viewport");await Capture("played_penalty_clock_"+suffix);
+                if(!played.MatchLiveBoxForCapture())throw new Exception("Live penalty box report missing or advanced the match");
+                await Wait();if(!played.MatchLiveBoxScrollForCapture())throw new Exception("Could not scroll to live penalty box");
+                await Wait();if(!played.MatchLiveBoxLayoutForCapture())throw new Exception("Live penalty box exceeds viewport");await Capture("played_live_box_"+suffix);
+                if(!played.MatchLiveBoxCloseForCapture())throw new Exception("Closing live penalty box report did not preserve pause");
                 if(!played.MatchBreakForCapture())throw new Exception("Played match break report fixture missing");
                 await Wait();if(!played.MatchReportLayoutForCapture())throw new Exception("Played match break report exceeds viewport");await Capture("played_report_break_"+suffix);
                 if(!played.MatchReportMapForCapture())throw new Exception("Played shot map fixture missing");await Wait();
