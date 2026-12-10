@@ -219,6 +219,7 @@ internal partial class PlayedMatchReport : Control
         var teams=new JsonObject{["home"]=new JsonObject{["id"]="home",["short"]="Х"},["away"]=new JsonObject{["id"]="away",["short"]="Г"},["players"]=new JsonObject()};
         var infos=JsonNode.Parse("{\"goals\":[{\"available\":true,\"shortStart\":true,\"shortEnd\":true,\"reason\":null},{\"available\":false,\"shortStart\":false,\"shortEnd\":false,\"reason\":\"limit\"},{\"available\":false,\"shortStart\":false,\"shortEnd\":false,\"reason\":\"unavailable\"},{\"available\":true,\"shortStart\":false,\"shortEnd\":false,\"reason\":null}]}")!.AsObject();
         var clip=JsonNode.Parse("{\"duration\":4,\"release\":0.25,\"goal\":0.5,\"label\":\"Бросок\",\"scorer\":\"p\",\"attacking\":0,\"dir\":-1,\"touches\":[{\"id\":\"p\",\"t0\":0,\"t1\":0.5}],\"celebrations\":[{\"id\":\"p\",\"kind\":\"celKnee\",\"t0\":0.5,\"t1\":0.75,\"start\":0.5}],\"tracks\":[{\"id\":\"p\",\"side\":0,\"keys\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":20,\"y\":50,\"h\":0}]}],\"puck\":[{\"t\":0,\"x\":10,\"y\":50,\"h\":0},{\"t\":1,\"x\":30,\"y\":50,\"h\":0}]}")!.AsObject();
+        clip["celebrations"]!.AsArray().Add(new JsonObject{["id"]="p",["kind"]="future",["t0"]=.6,["t1"]=.7,["start"]=.6});
         int loads=0;var mock=new PlayedMatchReport(sample,teams,infos,index=>{loads++;return new JsonObject{["clip"]=index==0?clip.DeepClone():null};});
         var parent=GetParent();parent.AddChild(mock);
         try{
@@ -237,6 +238,8 @@ internal partial class PlayedMatchReport : Control
             if(playback.FindChild("ReplayLegend",true,false) is not Label legend||!legend.Text.Contains("автор гола")||!legend.Text.Contains("записанное владение")||playback.FindChild("ReplayAnnotation",true,false) is not Label annotation||!annotation.Text.Contains("Атака ←")||annotation.Text.Contains("празднование"))throw new Exception("Recorded replay annotations missing or premature");
             if(playback.FindChild("ReplaySeek",true,false) is not HSlider seek)throw new Exception("Replay seek missing");seek.Value=.5;
             if(!annotation.Text.Contains("на одном колене")||!annotation.Text.Contains("без анимации"))throw new Exception("Recorded celebration missing on seek");
+            seek.Value=.65;if(annotation.Text.Contains("празднование"))throw new Exception("Unknown celebration incorrectly showed an earlier gesture");
+            seek.Value=.71;if(!annotation.Text.Contains("на одном колене"))throw new Exception("Known celebration did not resume after unknown gesture");
             seek.Value=.75;if(annotation.Text.Contains("празднование"))throw new Exception("Recorded celebration outlived its interval");
             if(!mock.CloseReplay()||!open.HasFocus()||mock.PlaybackKey(Key.Space))throw new Exception("Short replay did not close or restore focus");
             if(mock.FindChild("PlayedGoalReplay_3",true,false) is not Button broken)throw new Exception("Broken replay fixture missing");broken.EmitSignal(Godot.Button.SignalName.Pressed);

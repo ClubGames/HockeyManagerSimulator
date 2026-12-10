@@ -23,6 +23,24 @@ foreach(var c in root["cases"]!.AsArray())
 }
 if(CareerReplayKernel.Create(script,state,"{\"type\":\"shot\"}",home,away)!=null)throw new Exception("Non-goal accepted");
 using(var empty=JsonDocument.Parse("[]")){var p=ReplayPaths.Sample(ReplayPaths.Read(empty.RootElement),.5);if(p.X!=50||p.Y!=50||p.H!=0)throw new Exception("Empty path fallback");}
+int paths=0,pathSamples=0;
+foreach(var fixture in root["paths"]!.AsArray()){
+ using var document=JsonDocument.Parse(fixture!["keys"]!.ToJsonString());var path=ReplayPaths.Read(document.RootElement);
+ foreach(var sample in fixture["samples"]!.AsArray()){
+  var p=ReplayPaths.Sample(path,sample!["time"]!.GetValue<double>(),sample["smooth"]!.GetValue<bool>());
+  foreach(var (name,value) in new[]{("x",p.X),("y",p.Y),("h",p.H)})if(Math.Abs(value-sample[name]!.GetValue<double>())>1e-10)throw new Exception($"Random path differs: fixture {paths} {name}");
+  pathSamples++;
+ }
+ paths++;
+}
+foreach(string malformed in new[]{"null","{}","[{}]","[{\"t\":1,\"x\":0,\"y\":0,\"h\":0},{\"t\":0,\"x\":0,\"y\":0,\"h\":0}]"}){
+ using var document=JsonDocument.Parse(malformed);bool rejected=false;
+ try{ReplayPaths.Read(document.RootElement);}catch(FormatException){rejected=true;}
+ if(!rejected)throw new Exception("Malformed replay path accepted: "+malformed);
+}
+using(var oversized=JsonDocument.Parse("["+string.Join(",",Enumerable.Repeat("{\"t\":0,\"x\":0,\"y\":0,\"h\":0}",1001))+"]")){
+ bool rejected=false;try{ReplayPaths.Read(oversized.RootElement);}catch(FormatException){rejected=true;}if(!rejected)throw new Exception("Oversized path accepted");
+}
 int annotations=0, annotationSamples=0;
 foreach(var fixture in root["annotations"]!.AsArray())
 {
@@ -47,8 +65,13 @@ using(var invalid=JsonDocument.Parse("{\"scorer\":\"p\",\"attacking\":1,\"dir\":
 }
 foreach(var entry in root["celebrationNames"]!.AsObject())if(RecordedReplayAnnotations.CelebrationName(entry.Key)!=entry.Value!.GetValue<string>())throw new Exception("Recorded celebration name differs from PlayRink: "+entry.Key);
 if(RecordedReplayAnnotations.CelebrationName("future")!=null)throw new Exception("Unknown celebration was guessed");
+using(var future=JsonDocument.Parse("{\"scorer\":\"p\",\"attacking\":0,\"tracks\":[{\"id\":\"p\",\"side\":0}],\"celebrations\":[{\"id\":\"p\",\"kind\":\"cel1\",\"t0\":0.1,\"t1\":0.9},{\"id\":\"p\",\"kind\":\"future\",\"t0\":0.3,\"t1\":0.6}]}"))
+{
+ var info=RecordedReplayAnnotations.Read(future.RootElement);
+ if(info.CelebrationAt(.2)!="cel1"||info.CelebrationAt(.4)!="future"||RecordedReplayAnnotations.CelebrationName(info.CelebrationAt(.4)!)!=null||info.CelebrationAt(.6)!="cel1")throw new Exception("Unknown gesture did not mask overlapping known gesture");
+}
 using(var goalkeeperGoal=JsonDocument.Parse("{\"scorer\":\"g\",\"attacking\":0,\"tracks\":[{\"id\":\"g\",\"side\":0,\"goalie\":true}],\"touches\":[{\"id\":\"g\",\"t0\":0,\"t1\":1}],\"celebrations\":[{\"id\":\"g\",\"kind\":\"cel1\",\"t0\":0.4,\"t1\":0.7}]}"))
 {
  var info=RecordedReplayAnnotations.Read(goalkeeperGoal.RootElement);if(info.Scorer!="g"||info.Direction!=null||info.CarrierAt(.5)!=null||info.CelebrationAt(.5)!="cel1")throw new Exception("Goalie scorer or absent direction handled incorrectly");
 }
-Console.WriteLine($"Replay bridge: {count} original goal reconstructions, {samples} path samples, {annotations} recorded annotation fixtures and {annotationSamples} original interval comparisons passed.");
+Console.WriteLine($"Replay bridge: {count} original goal reconstructions, {samples} path samples, {paths} randomized paths with {pathSamples} samples, {annotations} recorded annotation fixtures and {annotationSamples} original interval comparisons passed.");

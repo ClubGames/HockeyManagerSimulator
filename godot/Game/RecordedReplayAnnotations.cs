@@ -61,7 +61,10 @@ public sealed class RecordedReplayAnnotations
             foreach (var e in celebrationArray.EnumerateArray())
             {
                 string? id = Text(e, "id"), kind = Text(e, "kind");
-                if (id != null && id == result.Scorer && kind != null && CelebrationName(kind) != null && Interval(e, out double a, out double b))
+                // Preserve unknown gestures as intervals too: a later unknown gesture
+                // must mask an earlier known one rather than inventing the wrong label.
+                // The UI only displays names known to CelebrationName.
+                if (id != null && id == result.Scorer && kind != null && Interval(e, out double a, out double b))
                     result.celebrations.Add(new Span(id, a, b, kind));
             }
         }

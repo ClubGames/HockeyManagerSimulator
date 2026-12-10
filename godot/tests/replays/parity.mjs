@@ -23,6 +23,36 @@ const dir=mkdtempSync(join(tmpdir(),'hms-replay-'));try{
    touches:[{id:other,t0:.21,t1:.3},{id:scorer,t0:.1,t1:.2},{id:scorer,t0:.3,t1:.4},{id:'missing',t0:0,t1:1},{id:'keeper',t0:0,t1:1}],
    celebrations:[{id:scorer,kind:'cel1',t0:.7,t1:.95,start:.7},{id:scorer,kind,t0:.8,t1:.9,start:.7},{id:other,kind:'cel2',t0:.7,t1:1,start:.7}]});
  }
+ // Deterministic overlapping and tied intervals exercise stable ordering and
+ // exact boundary behaviour beyond the hand-written and real-clip fixtures.
+ let fuzz=0x9812ab47;
+ const rand=()=>((fuzz=(Math.imul(fuzz,1664525)+1013904223)>>>0)/4294967296);
+ const kinds=['cel1','cel2','cel3','cel4','celStick','celKnee','celPump','celStickPump','celKneePump','futureGesture'];
+ for(let fixture=0;fixture<120;fixture++){
+  const side=fixture%2,scorer=`${side}~scorer`,other=`${1-side}~opponent`;
+  const tracks=[{id:scorer,side,keys},{id:other,side:1-side,keys},{id:'keeper',side:1-side,goalie:true,keys}];
+  const touches=[],celebrations=[];
+  for(let i=0;i<14;i++){
+   // Quantization deliberately creates overlapping intervals and equal starts.
+   const t0=Math.floor(rand()*9)/10,t1=Math.min(1,t0+Math.floor(rand()*5)/10);
+   touches.push({id:[scorer,other,'keeper','missing'][Math.floor(rand()*4)],t0,t1});
+  }
+  for(let i=0;i<8;i++){
+   const t0=Math.floor(rand()*9)/10,t1=Math.min(1,t0+Math.floor(rand()*5)/10);
+   celebrations.push({id:i%3===0?other:scorer,kind:kinds[Math.floor(rand()*kinds.length)],t0,t1,start:t0});
+  }
+  addAnnotations({label:'fuzz',duration:10,release:.5,goal:.6,scorer,attacking:side,dir:fixture%4<2?1:-1,tracks,puck:keys,touches,celebrations});
+ }
+ // Sampling uses deliberately nonuniform and duplicate timestamps, plus
+ // empty/single-key paths and points outside the recorded key range.
+ const paths=[];
+ for(let fixture=0;fixture<180;fixture++){
+  const length=fixture===0?0:fixture===1?1:2+Math.floor(rand()*28);
+  const stamps=Array.from({length},()=>Math.floor(rand()*51)/50).sort((a,b)=>a-b);
+  const path=stamps.map(t=>({t,x:rand()*120-10,y:rand()*120-10,h:rand()*3}));
+  const times=[-1,0,1,2,...stamps.flatMap(t=>[t-1e-10,t,t+1e-10]),...Array.from({length:60},()=>rand()*1.4-.2)];
+  paths.push({keys:path,samples:times.flatMap(time=>[false,true].map(smooth=>{const {x,y,h}=replay.samplePath(path,time,smooth);return {time,smooth,x,y,h};}))});
+ }
  // Real clips: the first preview has a short tail; the later one includes newly recorded frames.
  const real=vm.createContext({});vm.runInContext(readFileSync('godot/assets/runtime/interactive-shootout.js','utf8'),real);
  const built=JSON.parse(readFileSync('godot/assets/reference/builtin-career-roster.json','utf8'));built.teams=built.teams.slice(0,2);const ids=new Set(built.teams.flatMap(t=>t.players));built.players=Object.fromEntries(Object.entries(built.players).filter(([id])=>ids.has(id)));
@@ -31,5 +61,5 @@ const dir=mkdtempSync(join(tmpdir(),'hms-replay-'));try{
  for(let i=0;i<10000&&!s.ended&&s.score[0]+s.score[1]===0;i++)s=JSON.parse(session.tick(neutral));
  assert(s.score[0]+s.score[1]>0,'actual replay fixture has no goal');let early=JSON.parse(session.lastGoalReplay()).goal;assert(early?.available&&early.shortEnd);addAnnotations(early.clip);
  for(let i=0;i<240&&!s.ended;i++)s=JSON.parse(session.tick(neutral));let later=JSON.parse(session.lastGoalReplay()).goal;assert(later?.available&&!later.shortEnd);addAnnotations(later.clip);
- const file=join(dir,'cases.json');writeFileSync(file,JSON.stringify({state,home:g.home,away:g.away,cases,annotations,celebrationNames:CELEB_NAME}));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/replays/Replays.csproj','--',file],{stdio:'inherit',timeout:300000});if(p.error)throw p.error;process.exitCode=p.status??1;
+ const file=join(dir,'cases.json');writeFileSync(file,JSON.stringify({state,home:g.home,away:g.away,cases,paths,annotations,celebrationNames:CELEB_NAME}));const p=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/replays/Replays.csproj','--',file],{stdio:'inherit',timeout:300000});if(p.error)throw p.error;process.exitCode=p.status??1;
 }finally{rmSync(dir,{recursive:true,force:true});}
