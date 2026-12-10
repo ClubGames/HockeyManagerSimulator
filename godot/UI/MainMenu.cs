@@ -425,7 +425,9 @@ void fragment() {
                 await Wait();if(!liveGoal.LiveGoalListLayoutForCapture(1))throw new Exception("Newest goal list entry missing");await Capture("played_live_goal_list_last_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen replayMatch||!await replayMatch.MatchReplayForCapture())throw new Exception("Recorded match goal fixture missing");
-                await Wait();if(!replayMatch.MatchReplayScrollForCapture())throw new Exception("Recorded goal replay exceeds viewport");await Capture("played_goal_replay_"+suffix);CloseScreen();
+                await Wait();if(!replayMatch.MatchReportGoalScrollForCapture(0))throw new Exception("Could not scroll to recorded goal");
+                await Wait();if(!replayMatch.MatchReportGoalLayoutForCapture(0))throw new Exception("Recorded goal description exceeds viewport");await Capture("played_goal_entry_"+suffix);
+                if(!replayMatch.MatchReplayScrollForCapture())throw new Exception("Recorded goal replay exceeds viewport");await Capture("played_goal_replay_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen selection||!await selection.MatchShootersForCapture())throw new Exception("Played match shooter picker fixture missing");
                 await Wait();if(!selection.ShootersLayoutForCapture())throw new Exception("Played match shooter picker exceeds viewport");await Capture("played_shooters_"+suffix);CloseScreen();

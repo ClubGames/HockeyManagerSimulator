@@ -721,6 +721,8 @@ public partial class LeagueScreen : Control
         return _period.MatchBreakForCapture()&&_period.ReportReplayForCapture();
     }
     internal bool MatchReplayScrollForCapture()=>_period?.ReportReplayScrollForCapture()==true;
+    internal bool MatchReportGoalScrollForCapture(int index)=>_period?.ReportGoalScrollForCapture(index)==true;
+    internal bool MatchReportGoalLayoutForCapture(int index)=>_period?.ReportGoalLayoutForCapture(index)==true;
     internal async Task<bool> InteractiveForCapture()
     {
         if(_kind!=ScreenKind.Shootout)return false;_mine=_teams[0];_opponent=_teams[1];_away=false;_quickSmokeSeed=31;RefreshSelection();

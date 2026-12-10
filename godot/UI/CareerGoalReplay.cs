@@ -14,6 +14,7 @@ internal partial class CareerGoalReplay : VBoxContainer
 {
     private readonly JsonElement clip;private readonly string description;private readonly bool archived,shootout,recorded;private ReplayRink rink=null!;private HSlider scrub=null!;private Button play=null!;private Label clock=null!,annotation=null!;
     private RecordedReplayAnnotations? recordedInfo;
+    private readonly List<Button> replayButtons=new();
     private double time,duration,speed,releaseAt,goalAt;private bool playing,updating;
     internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null,bool shootout=false,bool recorded=false)
     {
@@ -43,13 +44,13 @@ internal partial class CareerGoalReplay : VBoxContainer
         clock=Label("",12,Muted);clock.Name="ReplayClock";AddChild(clock);
         scrub=new HSlider { Name="ReplaySeek",MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill };AddChild(scrub);
         scrub.ValueChanged+=v=>{if(updating)return;time=v*duration;UpdateFrame();};
-        var buttons=new HFlowContainer();AddChild(buttons);play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);play.Pressed+=TogglePlayback;
-        var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame();};
+        var buttons=new HFlowContainer();AddChild(buttons);play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);replayButtons.Add(play);play.Pressed+=TogglePlayback;
+        var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);replayButtons.Add(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame();};
         if(recorded){
-            var release=Button("К броску");release.Name="ReplayRelease";buttons.AddChild(release);release.Pressed+=()=>SeekMoment(releaseAt);
-            var goal=Button("К голу");goal.Name="ReplayGoal";buttons.AddChild(goal);goal.Pressed+=()=>SeekMoment(goalAt);
+            var release=Button("К броску");release.Name="ReplayRelease";buttons.AddChild(release);replayButtons.Add(release);release.Pressed+=()=>SeekMoment(releaseAt);
+            var goal=Button("К голу");goal.Name="ReplayGoal";buttons.AddChild(goal);replayButtons.Add(goal);goal.Pressed+=()=>SeekMoment(goalAt);
         }
-        foreach(var (v,title) in new[]{(.25,"0.25×"),(.5,"0.5×"),(.75,"0.75×"),(1.0,"1×"),(1.5,"1.5×"),(2.0,"2×")}){var b=Button(title);b.Name="ReplaySpeed_"+v.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', '_');buttons.AddChild(b);b.Pressed+=()=>{speed=v;UpdateFrame();};}
+        foreach(var (v,title) in new[]{(.25,"0.25×"),(.5,"0.5×"),(.75,"0.75×"),(1.0,"1×"),(1.5,"1.5×"),(2.0,"2×")}){var b=Button(title);b.Name="ReplaySpeed_"+v.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', '_');buttons.AddChild(b);replayButtons.Add(b);b.Pressed+=()=>{speed=v;UpdateFrame();};}
         playing=true;UpdateFrame();
     }
     public override void _Process(double delta)
@@ -59,6 +60,18 @@ internal partial class CareerGoalReplay : VBoxContainer
     internal bool Playing=>playing;
     internal double Time=>time;
     internal double Duration=>duration;
+    // Deterministic sequential navigation for gamepads, independent of how the
+    // flow container wraps its buttons at different viewport widths.
+    internal Control FocusReplayButton(int offset)
+    {
+        int current=GetViewport().GuiGetFocusOwner() is Button b?replayButtons.IndexOf(b):-1;
+        int target=current<0?0:Math.Clamp(current+offset,0,replayButtons.Count-1);
+        var button=replayButtons[target];button.GrabFocus();return button;
+    }
+    internal void ActivateReplayButton()
+    {
+        if(GetViewport().GuiGetFocusOwner() is Button b&&replayButtons.Contains(b)&&!b.Disabled)b.EmitSignal(Godot.Button.SignalName.Pressed);
+    }
     internal void TogglePlayback()
     {
         playing=!playing;if(playing&&time>=duration)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame();
