@@ -164,7 +164,7 @@ internal partial class InteractivePeriod : Control
     private void CloseLiveGoalReplay()
     {
         if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;liveGoalCaptureSnapshot=null;
-        ClearInput();UpdateState();
+        ClearInput();UpdateState();if(match&&paused&&reportActions.Visible)reportButton.GrabFocus();
     }
     private void OpenReport()
     {
@@ -669,11 +669,11 @@ internal partial class InteractivePeriod : Control
         using(var cleared=JsonDocument.Parse(input.NextPad()))if(cleared.RootElement.GetProperty("mx").GetDouble()!=0||cleared.RootElement.GetProperty("shoot").GetBoolean()||cleared.RootElement.GetProperty("deke").GetBoolean())return false;
         if(game.Snapshot().ToJsonString()!=before)return false;
         _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
-        if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
+        if(liveGoalReplay!=null||!paused||(match&&!reportButton.HasFocus())||game.Snapshot().ToJsonString()!=before)return false;
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
         if(liveGoalReplay==null||!paused)return false;
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
-        if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
+        if(liveGoalReplay!=null||!paused||(match&&!reportButton.HasFocus())||game.Snapshot().ToJsonString()!=before)return false;
         replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
         return liveGoalReplay!=null&&paused&&game.Snapshot().ToJsonString()==before;
     }

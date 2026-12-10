@@ -65,7 +65,8 @@ internal partial class LiveGoalReplay : Control
     private void Select(int selected)
     {
         if(selected<0||selected>=count||(loaded&&selected==index&&playback!=null))return;
-        if(controlMode){SetControlMode(false);back.GrabFocus();}
+        var focused=GetViewport().GuiGetFocusOwner();bool restoreFocus=controlMode||(focused!=null&&content.IsAncestorOf(focused));
+        if(controlMode)SetControlMode(false);if(restoreFocus)back.GrabFocus();
         index=selected;loaded=true;previous.Disabled=index==0;next.Disabled=index==count-1;position.Text=$"Гол {index+1} / {count}";
         for(int i=0;i<goalButtons.Count;i++)goalButtons[i].Text=$"Гол {i+1}"+(i==index?" ✓":"");
         foreach(Node child in content.GetChildren()){content.RemoveChild(child);child.QueueFree();}playback=null;
@@ -202,6 +203,8 @@ internal partial class LiveGoalReplay : Control
             mock.PlaybackButton(JoyButton.DpadRight);if(mock.playback.Playing)throw new Exception("Replay seek did not pause");
             mock.PlaybackButton(JoyButton.X);if(mock.controlMode||mock.controlModeLabel.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.back)throw new Exception("Gamepad replay button mode did not close");
             mock.PlaybackButton(JoyButton.X);mock.PlaybackButton(JoyButton.Y);if(mock.controlMode||!mock.goalList.Visible||mock.GetViewport().GuiGetFocusOwner()!=mock.goalButtons[2])throw new Exception("List did not exit replay button mode");
+            mock.PlaybackButton(JoyButton.Y);mock.PlaybackButton(JoyButton.X);mock.PlaybackButton(JoyButton.DpadDown);
+            mock.PlaybackKey(Key.I);if(mock.controlMode||mock.index!=1||mock.playback!=null||mock.GetViewport().GuiGetFocusOwner()!=mock.back||calls!=11)throw new Exception("Changing goal did not restore focus after freeing replay controls");
         } finally {parent.RemoveChild(mock);mock.QueueFree();}
         var manyGoals=new JsonArray();for(int i=0;i<20;i++)manyGoals.Add(mockGoals[i%3]!.DeepClone());int manyCalls=0;
         var many=new LiveGoalReplay(manyGoals,80,_=>{manyCalls++;return good.DeepClone().AsObject();},describe,finished);parent.AddChild(many);
