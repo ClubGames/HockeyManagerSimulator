@@ -44,14 +44,14 @@ internal partial class PlayedMatchReport : Control
         scroll.OffsetLeft=12;scroll.OffsetTop=8;scroll.OffsetRight=-12;scroll.OffsetBottom=-8;
         var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",8);scroll.AddChild(body);
         back=Button("← Назад к матчу",true);back.Name="PlayedReportBack";body.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
-        bool done=Str(data["phase"])=="done";
-        body.AddChild(Label(done?"ИТОГ УПРАВЛЯЕМОГО МАТЧА":"ПРОТОКОЛ · ПЕРЕРЫВ",20,Ice,true));
+        bool done=Str(data["phase"])=="done",live=Str(data["phase"])=="playing";
+        body.AddChild(Label(done?"ИТОГ УПРАВЛЯЕМОГО МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",20,Ice,true));
         var score=data["score"] as JsonArray;string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
         var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",20,Text,true);scoreLabel.Name="PlayedReportScore";body.AddChild(scoreLabel);
         body.AddChild(Label("Только сыгранные события; время — до конца периода. Результат не сохраняется и не влияет на карьеру.",12,Muted));
         var periods=data["periodScores"] as JsonArray;bool shootout=data["shootout"] is JsonArray;
         if(periods!=null){var parts=periods.Select((p,i)=>$"{(shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ")} {Int(p?[0])}:{Int(p?[1])}");
-            var line=Label("По отрезкам: "+string.Join(" · ",parts),13,Ice);line.Name="PlayedReportPeriods";body.AddChild(line);}
+            var line=Label("По отрезкам: "+string.Join(" · ",parts)+(live?" · текущий отрезок не завершён":""),13,Ice);line.Name="PlayedReportPeriods";body.AddChild(line);}
         if(shootout){var so=(JsonArray)data["shootout"]!;body.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])}. В итоговый счёт победителю добавлена одна шайба.",12,Muted));}
         var stats=data["stats"] as JsonArray;var h=stats?[0];var a=stats?[1];
         Section(body,"Статистика",$"Броски в створ: {Int(h?["shots"])} : {Int(a?["shots"])}\nСиловые приёмы: {Int(h?["hits"])} : {Int(a?["hits"])}\nШтрафные минуты: {Int(h?["pim"])} : {Int(a?["pim"])}\nБольшинство: {Int(h?["ppGoals"])} / {Int(h?["ppChances"])} : {Int(a?["ppGoals"])} / {Int(a?["ppChances"])}","PlayedReportStats");
@@ -69,7 +69,8 @@ internal partial class PlayedMatchReport : Control
         var goals=events?.Where(e=>Str(e?["type"])=="goal").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         var penalties=events?.Where(e=>Str(e?["type"])=="penalty").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         Section(body,"Голы",goals.Length==0?(done?"Голов с игры не было.":"Голов с игры пока нет."):string.Join("\n",goals),"PlayedReportGoals");
-        if(goals.Length>0)
+        if(live&&goals.Length>0)body.AddChild(Label("Для записей голов закройте протокол и нажмите «Повтор».",12,Muted));
+        if(!live&&goals.Length>0)
         {
             var section=PanelBox(body,"Записи голов");
             section.AddChild(Label("Позиции из сыгранного матча. Не сохраняются; доступны последние 20 голов. Серия буллитов сюда не входит.",12,Muted));

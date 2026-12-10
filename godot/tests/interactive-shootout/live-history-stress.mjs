@@ -28,7 +28,11 @@ for(const [side,seed,same] of [[0,1,false],[1,39,false],[0,30,false],[1,30,true]
    const x=a.tick(pad),y=b.tick(pad);assert.equal(x,y,`state diverged: side ${side}, seed ${seed}, tick ${i}`);state=JSON.parse(x);ticks++;
   }
   if(state.phase==='playing'&&state.kind!=='so'&&(i%97===0||state.events.some(e=>e.type==='shot'&&e.outcome==='goal'))) {
-   const before=a.snapshot(),w=JSON.parse(a.liveGoalCount());
+   const before=a.snapshot(),report=a.liveReport(),w=JSON.parse(a.liveGoalCount());
+   assert.equal(a.liveReport(),report);const books=JSON.parse(report);
+   assert.deepEqual(books.score,state.score);assert.equal(books.period,state.period);
+   assert.deepEqual(books.periodScores.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]),books.score);
+   assert(books.events.every(e=>e.type==='goal'||e.type==='penalty'));
    assert(w.count>=0&&w.count<=20&&w.omitted>=0);assert.equal(a.liveGoalCount(),JSON.stringify(w));
    const list=JSON.parse(a.liveGoalList());assert.equal(a.liveGoalList(),JSON.stringify(list));assert.equal(list.omitted,w.omitted);assert.equal(list.goals.length,w.count);
    for(const goal of list.goals)assert.deepEqual(Object.keys(goal).sort(),['clockRemaining','period','scorer','side']);

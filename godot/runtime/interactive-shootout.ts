@@ -233,6 +233,15 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   return {
     metadata: () => metadata,
     snapshot: () => state([]),
+    // A read-only snapshot of the already-booked match; never call result() or advance the rink.
+    // Shootout attempts and the next shooter are intentionally excluded from this live view.
+    liveReport: () => {
+      if (phase !== 'playing' || kind === 'so') throw new Error('Текущий протокол сейчас недоступен');
+      const totals = sim.periodScores.reduce((sum, score) => [sum[0] + score[0], sum[1] + score[1]], [0, 0]);
+      const periodScores = [...sim.periodScores, [sim.score[0] - totals[0], sim.score[1] - totals[1]]];
+      return JSON.stringify({ phase:'playing', period:sim.period, score:sim.score, periodScores,
+        stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty') });
+    },
     // Only already-played events. Reading never calls result(), consumes randomness, or changes the match.
     report: () => {
       if (phase === 'playing') throw new Error('Протокол доступен в перерыве или после матча');

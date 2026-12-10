@@ -260,6 +260,16 @@ try {
   function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,shotMap:sim.shotMap,
    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],
    attempts:kind==='so'?rink.soAttempts:[],shootout:kind==='so'?rink.shootout?.so??null:null}));}
+  function checkLiveReport(){
+   const before=session.snapshot(), totals=sim.periodScores.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]);
+   const expected=JSON.parse(JSON.stringify({phase:'playing',period:sim.period,score:sim.score,
+    periodScores:[...sim.periodScores,[sim.score[0]-totals[0],sim.score[1]-totals[1]]],stats:sim.stats,shotMap:sim.shotMap,
+    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty')}));
+   assert.deepEqual(JSON.parse(session.liveReport()),expected,'live report differs from played books');
+   assert.equal(session.liveReport(),JSON.stringify(expected));assert.equal(session.snapshot(),before,'live report changed match');
+   pads.push({liveReport:true});samples.push({step:pads.length-1,expected});
+  }
+  checkLiveReport();
   function checkReport(){const before=session.snapshot(),expected=getReport(),got=JSON.parse(session.report());assert.deepEqual(got,expected,'report differs from played books');
    assert.equal(session.snapshot(),before,'report changed match');assert.deepEqual(JSON.parse(session.report()),expected,'report not stable');
    pads.push({report:true});samples.push({step:pads.length-1,expected});
@@ -291,7 +301,7 @@ try {
   let currentPeriod=1,carryAge=0,otGoalieStage=0,liveGoalStep=-1;
   for(let i=0;i<100000&&phase!=='done';i++) {
    if(phase==='break') {
-    checkReport();const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
+    checkReport();assert.throws(()=>session.liveReport());const previous=get();const before=session.snapshot();assert.deepEqual(JSON.parse(before),previous);
     assert.throws(()=>session.liveGoalCount());assert.throws(()=>session.liveGoalList());assert.throws(()=>session.liveGoalReplay(0));
     const neutral={mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false};
     assert.equal(session.tick(JSON.stringify(neutral)),before,'break advanced');for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),before);
@@ -314,9 +324,9 @@ try {
     }else {assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));}
     start();const got=JSON.parse(session.next()),expected=get();assert.deepEqual(got,expected,'transition mismatch');
     pads.push({next:true});samples.push({step:pads.length-1,expected});
-    if(kind==='so'){const beforeSo=session.snapshot();assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));assert.throws(()=>session.lastGoalReplay());assert.throws(()=>session.liveGoalCount());assert.throws(()=>session.liveGoalList());assert.throws(()=>session.liveGoalReplay(0));for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),beforeSo);}
+    if(kind==='so'){const beforeSo=session.snapshot();assert.throws(()=>session.liveReport());assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));assert.throws(()=>session.lastGoalReplay());assert.throws(()=>session.liveGoalCount());assert.throws(()=>session.liveGoalList());assert.throws(()=>session.liveGoalReplay(0));for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),beforeSo);}
     else {
-     checkLiveHistory();
+     checkLiveReport();checkLiveHistory();
      const last=recorded.at(-1), clip=last?.clip??null;
      const replay={goal:last?{available:!!clip,period:last.period,scorer:last.scorer,side:last.side,clockRemaining:last.clockRemaining,clip,shortStart:last.shortStart,shortEnd:last.shortEnd}:null};
      const stable=session.snapshot();assert.deepEqual(JSON.parse(session.lastGoalReplay()),replay,'previous period replay lost');assert.equal(session.snapshot(),stable);
@@ -370,6 +380,7 @@ try {
    assert.deepEqual(got,expected,`match mismatch side ${side} step ${i}`);
    pads.push(pad);matchSteps++;if(i%120===0||phase!=='playing')samples.push({step:pads.length-1,expected});
    if(kind!=='so'&&phase==='playing'){
+    if(i%1200===0||events.some(e=>(e.type==='shot'&&e.outcome==='goal')||e.type==='penalty'))checkLiveReport();
     if(events.some(e=>e.type==='shot'&&e.outcome==='goal'))liveGoalStep=i;
     if(liveGoalStep>=0&&(i===liveGoalStep||i===liveGoalStep+240)){
      const before=session.snapshot(),replay=directLiveGoal(rink,sim.period);
@@ -378,7 +389,7 @@ try {
     }
    }
   }
-  assert.equal(phase,'done','match did not finish');assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);assert.equal(JSON.parse(session.snapshot()).period,sim.period,'final period incorrect');checkReport();
+  assert.equal(phase,'done','match did not finish');assert.throws(()=>session.liveReport());assert.notEqual(sim.score[0],sim.score[1]);assert(sim.period>=3);assert.equal(JSON.parse(session.snapshot()).period,sim.period,'final period incorrect');checkReport();
   for(const r of recorded)if(r.clip){if(r.shortEnd)replayShortEnd++;else replayFull++;if(r.period<sim.period)replayCarried++;}
   if(side===0&&seed===30&&opponent===mine)assert.equal(otGoalieStage,3,'overtime goalie did not actually leave and return');
   assert.throws(()=>session.next());const final=session.snapshot();assert.equal(session.tick(JSON.stringify({mx:0,my:0,sprint:false,shoot:false,deke:false,pass:false,swap:false,faceoff:false})),final);

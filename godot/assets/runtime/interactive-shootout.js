@@ -8929,6 +8929,22 @@ var HockeyInteractiveShootout = (() => {
     return {
       metadata: () => metadata,
       snapshot: () => state([]),
+      // A read-only snapshot of the already-booked match; never call result() or advance the rink.
+      // Shootout attempts and the next shooter are intentionally excluded from this live view.
+      liveReport: () => {
+        if (phase !== "playing" || kind === "so") throw new Error("\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        const totals = sim.periodScores.reduce((sum, score) => [sum[0] + score[0], sum[1] + score[1]], [0, 0]);
+        const periodScores = [...sim.periodScores, [sim.score[0] - totals[0], sim.score[1] - totals[1]]];
+        return JSON.stringify({
+          phase: "playing",
+          period: sim.period,
+          score: sim.score,
+          periodScores,
+          stats: sim.stats,
+          shotMap: sim.shotMap,
+          events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty")
+        });
+      },
       // Only already-played events. Reading never calls result(), consumes randomness, or changes the match.
       report: () => {
         if (phase === "playing") throw new Error("\u041F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u043F\u0435\u0440\u0435\u0440\u044B\u0432\u0435 \u0438\u043B\u0438 \u043F\u043E\u0441\u043B\u0435 \u043C\u0430\u0442\u0447\u0430");
