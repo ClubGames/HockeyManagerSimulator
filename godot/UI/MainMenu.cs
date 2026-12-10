@@ -376,9 +376,11 @@ void fragment() {
             string output = OS.GetEnvironment("HMS_LAYOUT_OUTPUT");
             if (string.IsNullOrEmpty(output)) throw new Exception("HMS_LAYOUT_OUTPUT is required");
             System.IO.Directory.CreateDirectory(output);
+            var captureNames = new HashSet<string>(StringComparer.Ordinal);
             async System.Threading.Tasks.Task Wait() { await ToSignal(GetTree().CreateTimer(.35), SceneTreeTimer.SignalName.Timeout); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
             async System.Threading.Tasks.Task Capture(string name)
             {
+                if (!captureNames.Add(name)) throw new Exception("Duplicate screenshot name: " + name);
                 await Wait();
                 if (_screen == null && _settings == null && _heading.GetContentHeight() > _heading.Size.Y + 1) throw new Exception($"Menu title is clipped: {name}; content={_heading.GetContentHeight()} box={_heading.Size.Y}");
                 if (_screen == null && _settings == null && _description.Visible && _heading.Position.Y + _heading.GetContentHeight() > _description.Position.Y + 1) throw new Exception($"Menu title overlaps description: {name}; bottom={_heading.Position.Y+_heading.GetContentHeight()} description={_description.Position.Y}");
@@ -444,8 +446,8 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Shootout);
                 if(_screen is not LeagueScreen interactive||!await interactive.InteractiveForCapture())throw new Exception("Interactive shootout capture fixture missing");
                 await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive shootout layout exceeds viewport");await Capture("interactive_shootout_"+suffix);
-                if(!interactive.InteractiveHelpForCapture())throw new Exception("Interactive help fixture missing");await Wait();if(!interactive.InteractiveHelpLayoutForCapture())throw new Exception("Interactive help layout exceeds viewport");await Capture("interactive_help_"+suffix);
-                if(!interactive.InteractiveHelpScrollForCapture())throw new Exception("Interactive help scroll failed");await Wait();await Capture("interactive_help_bottom_"+suffix);interactive.InteractiveCloseHelpForCapture();
+                if(!interactive.InteractiveHelpForCapture())throw new Exception("Interactive shootout help fixture missing");await Wait();if(!interactive.InteractiveHelpLayoutForCapture())throw new Exception("Interactive shootout help layout exceeds viewport");await Capture("interactive_shootout_help_"+suffix);
+                if(!interactive.InteractiveHelpScrollForCapture())throw new Exception("Interactive shootout help scroll failed");await Wait();await Capture("interactive_shootout_help_bottom_"+suffix);interactive.InteractiveCloseHelpForCapture();
                 if(!interactive.InteractiveAimForCapture())throw new Exception("Interactive aim capture fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive aim layout exceeds viewport");await Capture("interactive_aim_"+suffix);
                 if(!interactive.InteractiveReplayForCapture())throw new Exception("Interactive replay capture fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive replay layout exceeds viewport");await Capture("interactive_replay_"+suffix);
                 if(!interactive.InteractiveFinishForCapture())throw new Exception("Interactive finished series fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive result layout exceeds viewport");await Capture("interactive_result_"+suffix);
