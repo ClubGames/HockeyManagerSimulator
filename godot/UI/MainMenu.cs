@@ -422,6 +422,9 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Friendly);
                 if(_screen is not LeagueScreen liveGoal||!await liveGoal.LiveGoalForCapture())throw new Exception("Live goal replay fixture missing");
                 await Wait();if(!liveGoal.LiveGoalLayoutForCapture())throw new Exception("Live goal replay exceeds viewport");await Capture("played_live_goal_"+suffix);
+                if(!liveGoal.ReplayControlsForCapture())throw new Exception("Live replay gamepad controls unavailable");
+                await Wait();if(!liveGoal.ReplayControlsLayoutForCapture())throw new Exception("Focused live replay control exceeds viewport");await Capture("played_live_goal_controls_"+suffix);
+                if(!liveGoal.ReplayControlsCloseForCapture())throw new Exception("Live replay gamepad controls did not close");
                 if(!liveGoal.LiveGoalResumeSmoke()||!liveGoal.LiveGoalListForCapture())throw new Exception("Real multi-goal list capture fixture missing");
                 await Wait();if(!liveGoal.LiveGoalListScrollForCapture(0))throw new Exception("Could not scroll to oldest goal");
                 await Wait();if(!liveGoal.LiveGoalListLayoutForCapture(0))throw new Exception("Oldest goal list entry missing");await Capture("played_live_goal_list_first_"+suffix);

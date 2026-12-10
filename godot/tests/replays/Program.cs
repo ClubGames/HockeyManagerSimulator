@@ -74,4 +74,21 @@ using(var goalkeeperGoal=JsonDocument.Parse("{\"scorer\":\"g\",\"attacking\":0,\
 {
  var info=RecordedReplayAnnotations.Read(goalkeeperGoal.RootElement);if(info.Scorer!="g"||info.Direction!=null||info.CarrierAt(.5)!=null||info.CelebrationAt(.5)!="cel1")throw new Exception("Goalie scorer or absent direction handled incorrectly");
 }
+// Resource limits are fail-closed per optional metadata array, not partial truncation.
+foreach(int size in new[]{1000,1001}){
+ var touches=new JsonArray();var celebrations=new JsonArray();
+ for(int i=0;i<size;i++){
+  touches.Add(new JsonObject{["id"]="p",["t0"]=0,["t1"]=1});
+  celebrations.Add(new JsonObject{["id"]="p",["kind"]="cel1",["t0"]=0,["t1"]=1});
+ }
+ var clip=new JsonObject{["scorer"]="p",["attacking"]=0,["tracks"]=new JsonArray(new JsonObject{["id"]="p",["side"]=0}),["touches"]=touches,["celebrations"]=celebrations};
+ using var document=JsonDocument.Parse(clip.ToJsonString());var info=RecordedReplayAnnotations.Read(document.RootElement);bool accepted=size==1000;
+ if(info.Scorer!="p"||info.HasTouches!=accepted||info.HasCelebrations!=accepted||(info.CarrierAt(.5)!=null)!=accepted||(info.CelebrationAt(.5)!=null)!=accepted)throw new Exception("Recorded interval size limit failed: "+size);
+}
+foreach(int size in new[]{32,33}){
+ var tracks=new JsonArray();for(int i=0;i<size;i++)tracks.Add(new JsonObject{["id"]=i==0?"p":"p"+i,["side"]=0});
+ var clip=new JsonObject{["scorer"]="p",["attacking"]=0,["tracks"]=tracks,["touches"]=new JsonArray(new JsonObject{["id"]="p",["t0"]=0,["t1"]=1})};
+ using var document=JsonDocument.Parse(clip.ToJsonString());var info=RecordedReplayAnnotations.Read(document.RootElement);bool accepted=size==32;
+ if((info.Scorer!=null)!=accepted||info.HasTouches!=accepted)throw new Exception("Recorded track size limit failed: "+size);
+}
 Console.WriteLine($"Replay bridge: {count} original goal reconstructions, {samples} path samples, {paths} randomized paths with {pathSamples} samples, {annotations} recorded annotation fixtures and {annotationSamples} original interval comparisons passed.");

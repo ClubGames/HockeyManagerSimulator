@@ -217,6 +217,25 @@ internal partial class LiveGoalReplay : Control
         } finally {parent.RemoveChild(many);many.QueueFree();}
     }
     internal bool GoalListOpen=>goalList.Visible;
+    internal bool ControlModeForCapture()
+    {
+        if(playback==null||controlMode)return false;PlaybackButton(JoyButton.X);
+        for(int i=0;i<12;i++)PlaybackButton(JoyButton.DpadDown);
+        return controlMode&&GetViewport().GuiGetFocusOwner() is Button selected&&selected.Name=="ReplaySpeed_2";
+    }
+    internal bool ControlModeLayoutForCapture()
+    {
+        if(!controlMode||GetViewport().GuiGetFocusOwner() is not Button selected||selected.Name!="ReplaySpeed_2")return false;
+        var bounds=scroll.GetGlobalRect();var r=selected.GetGlobalRect();
+        if(!selected.IsVisibleInTree()||r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Focused replay speed exceeds scroll viewport: {r}/{bounds}");
+        var font=selected.GetThemeFont("font");if(font!=null&&font.GetStringSize(selected.Text,fontSize:selected.GetThemeFontSize("font_size")).X>selected.Size.X-8)throw new Exception("Focused replay speed text clipped");
+        return true;
+    }
+    internal bool ControlModeCloseForCapture()
+    {
+        if(!controlMode)return false;PlaybackButton(JoyButton.X);
+        return !controlMode&&GetViewport().GuiGetFocusOwner()==back;
+    }
     internal bool ScrollListForCapture(int item)
     {
         if(!goalList.Visible||item<0||item>=count||goalButtons[item].GetParent() is not Control row)return false;

@@ -713,6 +713,9 @@ public partial class LeagueScreen : Control
         return ok&&_period!=null&&_period.LiveGoalForCapture();
     }
     internal bool LiveGoalLayoutForCapture()=>_period?.LiveGoalLayoutForCapture()==true;
+    internal bool ReplayControlsForCapture()=>_period?.ReplayControlsForCapture()==true;
+    internal bool ReplayControlsLayoutForCapture()=>_period?.ReplayControlsLayoutForCapture()==true;
+    internal bool ReplayControlsCloseForCapture()=>_period?.ReplayControlsCloseForCapture()==true;
     internal bool LiveGoalResumeSmoke()=>_period?.LiveGoalResumeSmoke()==true;
     internal bool LiveGoalListForCapture()=>_period?.MultiGoalHistorySmoke(true)==true;
     internal bool LiveGoalListScrollForCapture(int index)=>_period?.LiveGoalListScrollForCapture(index)==true;

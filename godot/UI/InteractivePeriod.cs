@@ -31,7 +31,7 @@ internal partial class InteractivePeriod : Control
     private HBoxContainer reportActions = null!;
     private PlayedMatchReport? report;
     private LiveGoalReplay? liveGoalReplay;
-    private string? liveGoalCaptureSnapshot;
+    private string? liveGoalCaptureSnapshot, replayControlsCaptureSnapshot;
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private AcceptDialog help = null!;
@@ -163,7 +163,7 @@ internal partial class InteractivePeriod : Control
     }
     private void CloseLiveGoalReplay()
     {
-        if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;liveGoalCaptureSnapshot=null;
+        if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;liveGoalCaptureSnapshot=null;replayControlsCaptureSnapshot=null;
         ClearInput();UpdateState();if(match&&paused&&reportActions.Visible)reportButton.GrabFocus();
     }
     private void OpenReport()
@@ -678,6 +678,17 @@ internal partial class InteractivePeriod : Control
         return liveGoalReplay!=null&&paused&&game.Snapshot().ToJsonString()==before;
     }
     internal bool LiveGoalLayoutForCapture()=>liveGoalReplay?.LayoutForCapture()==true;
+    internal bool ReplayControlsForCapture()
+    {
+        if(liveGoalReplay==null||!paused)return false;replayControlsCaptureSnapshot=game.Snapshot().ToJsonString();
+        return liveGoalReplay.ControlModeForCapture()&&game.Snapshot().ToJsonString()==replayControlsCaptureSnapshot;
+    }
+    internal bool ReplayControlsLayoutForCapture()=>replayControlsCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==replayControlsCaptureSnapshot&&liveGoalReplay?.ControlModeLayoutForCapture()==true;
+    internal bool ReplayControlsCloseForCapture()
+    {
+        bool ok=replayControlsCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==replayControlsCaptureSnapshot&&liveGoalReplay?.ControlModeCloseForCapture()==true;
+        replayControlsCaptureSnapshot=null;return ok;
+    }
     internal bool LiveGoalResumeSmoke()
     {
         if(liveGoalReplay==null||!paused)return false;
