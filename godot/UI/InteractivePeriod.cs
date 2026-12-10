@@ -82,13 +82,14 @@ internal partial class InteractivePeriod : Control
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
+        help.WindowInput+=HandleHelpGamepad;
         helpButton.Pressed+=OpenHelp;
-        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
         next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
         reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
-        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);
+        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.WindowInput+=HandleShootersGamepad;
         var shooterBody=new VBoxContainer();shooterBody.AddThemeConstantOverride("separation",4);shootersDialog.AddChild(shooterBody);
         var shooterInfo=Label("Первые три броска · разные игроки",12,Muted);shooterInfo.AutowrapMode=TextServer.AutowrapMode.Off;shooterInfo.ClipText=true;shooterBody.AddChild(shooterInfo);
         for(int slot=0;slot<3;slot++){
@@ -105,7 +106,7 @@ internal partial class InteractivePeriod : Control
         totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
         replayButton=Button("Повтор");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
         benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
-        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);
+        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
         benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
@@ -129,7 +130,30 @@ internal partial class InteractivePeriod : Control
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";}
     private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
     private void TogglePause(){if(Ended||failed||Break)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
-    private void RequestExit(){if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
+    private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible;
+    private void HandleHelpGamepad(InputEvent e)
+    {
+        if(e is not InputEventJoypadButton nav||!nav.Pressed)return;
+        if(nav.ButtonIndex is JoyButton.B or JoyButton.A)help.Hide();
+        else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
+        else return;
+        help.SetInputAsHandled();GetViewport()?.SetInputAsHandled();
+    }
+    // OptionButton has no gamepad activation without ui_accept: A cycles the focused
+    // slot through candidates (keeping the three shooters distinct), B closes the list.
+    private void HandleShootersGamepad(InputEvent e)
+    {
+        if(e is not InputEventJoypadButton pad||!pad.Pressed)return;
+        var popup=shooterChoices.Select(c=>c.GetPopup()).FirstOrDefault(p=>p.Visible);
+        if(pad.ButtonIndex==JoyButton.B&&popup!=null){popup.Hide();shootersDialog.SetInputAsHandled();GetViewport()?.SetInputAsHandled();return;}
+        if(pad.ButtonIndex==JoyButton.A&&shootersDialog.GuiGetFocusOwner() is OptionButton choice&&shooterChoices.IndexOf(choice) is int slot&&slot>=0&&!choice.Disabled&&shooterCandidates.Count>0)
+        {
+            ChooseShooter(slot,(shooterCandidates.IndexOf(shooterSelection[slot])+1)%shooterCandidates.Count);
+            shootersDialog.SetInputAsHandled();GetViewport()?.SetInputAsHandled();return;
+        }
+        if(HandleDialogGamepad(shootersDialog,e))GetViewport()?.SetInputAsHandled();
+    }
+    private void RequestExit(){if(ModalOpen)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
         if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
@@ -193,7 +217,7 @@ internal partial class InteractivePeriod : Control
     }
     private void OpenShooters()
     {
-        if(!Break||failed||report!=null||!shootersButton.Visible)return;
+        if(!Break||failed||report!=null||ModalOpen||!shootersButton.Visible)return;
         try {
             var data=game.Shooters();if(data["available"]?.GetValue<bool>()!=true)return;
             shooterCandidates.Clear();shooterSelection.Clear();
@@ -228,6 +252,7 @@ internal partial class InteractivePeriod : Control
     }
     private void OpenHelp()
     {
+        if(ModalOpen||report!=null||liveGoalReplay!=null)return;
         if(!paused&&!Ended&&!failed&&!Break)TogglePause();
         helpText.GetVScrollBar().Value=0;
         help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));
@@ -235,7 +260,7 @@ internal partial class InteractivePeriod : Control
     }
     private void OpenBench()
     {
-        if(failed||Ended||Break||report!=null||state["bench"] is not JsonObject)return;
+        if(failed||Ended||Break||report!=null||ModalOpen||state["bench"] is not JsonObject)return;
         if(!paused)TogglePause();
         benchMessage.Text="Пауза. Закройте и продолжите.";UpdateBench();
         benchDialog.PopupCentered(new Vector2I((int)Math.Min(480,Math.Max(260,Size.X-32)),(int)Math.Min(360,Math.Max(220,Size.Y-32))));
@@ -331,32 +356,17 @@ internal partial class InteractivePeriod : Control
             else if(e is InputEventJoypadButton playbackButton&&playbackButton.Pressed&&liveGoalReplay.PlaybackButton(playbackButton.ButtonIndex))GetViewport().SetInputAsHandled();
             return;
         }
-        if(help.Visible)
-        {
-            if(e is InputEventJoypadButton nav&&nav.Pressed)
-            {
-                if(nav.ButtonIndex==JoyButton.B)help.Hide();
-                else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
-                else return;
-                GetViewport().SetInputAsHandled();
-            }
-            return;
-        }
-        if(shootersDialog.Visible)
-        {
-            if(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B){
-                var popup=shooterChoices.Select(c=>c.GetPopup()).FirstOrDefault(p=>p.Visible);
-                if(popup!=null)popup.Hide();else shootersDialog.Hide();
-                GetViewport().SetInputAsHandled();
-            }
-            return;
-        }
-        if(exit.Visible||benchDialog.Visible)return;
+        if(help.Visible){HandleHelpGamepad(e);return;}
+        if(shootersDialog.Visible){HandleShootersGamepad(e);return;}
+        if(exit.Visible){if(HandleDialogGamepad(exit,e))GetViewport()?.SetInputAsHandled();return;}
+        if(benchDialog.Visible){if(HandleDialogGamepad(benchDialog,e))GetViewport()?.SetInputAsHandled();return;}
         if(e is InputEventKey key&&!key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
             if(k==Key.F1&&key.Pressed){OpenHelp();GetViewport().SetInputAsHandled();return;}
-            if((k==Key.Escape||k==Key.P)&&key.Pressed){if(match&&(Break||Ended)&&k==Key.Escape)RequestExit();else TogglePause();GetViewport().SetInputAsHandled();return;}
+            // Mark handled before RequestExit: an ended/failed screen closes synchronously and leaves the tree.
+            if(k==Key.Escape&&key.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
+            if((k==Key.Escape||k==Key.P)&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
             if(k==Key.B&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(match&&paused&&k==Key.T&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(k==Key.R&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
@@ -367,7 +377,11 @@ internal partial class InteractivePeriod : Control
         if(e is InputEventJoypadButton button)
         {
             if(button.ButtonIndex==JoyButton.Back&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenHelp();GetViewport().SetInputAsHandled();return;}
-            if(match&&(Break||Ended)){if(button.ButtonIndex==JoyButton.B&&button.Pressed){RequestExit();GetViewport().SetInputAsHandled();}return;}
+            if(button.ButtonIndex==JoyButton.B&&button.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
+            // ui_accept has no gamepad button in Godot 4.4.1: A presses the focused report/next/shooters action.
+            if(button.ButtonIndex==JoyButton.A&&button.Pressed&&reportActions.Visible&&(paused||Break||Ended)&&GetViewport()?.GuiGetFocusOwner() is Godot.Button focused&&!focused.Disabled&&focused.IsVisibleInTree()&&reportActions.IsAncestorOf(focused))
+            {GetViewport().SetInputAsHandled();focused.EmitSignal(Godot.Button.SignalName.Pressed);return;}
+            if(match&&(Break||Ended))return;
             if(button.ButtonIndex==JoyButton.DpadUp&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(button.ButtonIndex==JoyButton.DpadDown&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
             if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
@@ -507,7 +521,8 @@ internal partial class InteractivePeriod : Control
                 if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled||!reportButton.Visible||!benchButton.Disabled)return false;
                 _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});if(!exit.Visible||game.Snapshot().ToJsonString()!=before)return false;exit.Hide();
                 _Input(new InputEventKey{Keycode=Key.R,Pressed=true});if(report==null)return false;CloseReport();
-                reportButton.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(!next.HasFocus())return false;reportButton.GrabFocus();
+                _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
                 if(report==null||game.Snapshot().ToJsonString()!=before||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)==null)return false;
                 report.MapSmoke();if(game.Snapshot().ToJsonString()!=before)return false;
                 if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);
@@ -555,13 +570,17 @@ internal partial class InteractivePeriod : Control
         shootersButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!shootersDialog.Visible)return false;
         shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,3L);
         if(shooterSelection[0]!=shooterCandidates[3])return false;
+        shooterChoices[1].GrabFocus();string secondBefore=shooterSelection[1];
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(!shootersDialog.Visible||shooterSelection[1]==secondBefore||shooterSelection.Distinct().Count()!=3||game.Shooters().ToJsonString()!=initial)return false;
         if(shootersDialog.FindChild("MatchShootersDefault",true,false) is not Button defaults)return false;
         defaults.EmitSignal(Godot.Button.SignalName.Pressed);
         if(!shooterSelection.SequenceEqual(shooterCandidates.Take(3)))return false;
         shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,3L);string selected=shooterSelection[0];
-        shootersDialog.EmitSignal(AcceptDialog.SignalName.Confirmed);shootersDialog.Hide();
+        shootersDialog.GetOkButton().GrabFocus();_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(shootersDialog.Visible||!next.HasFocus())return false;
         if(Str(game.Shooters()["selected"]?[0])!=selected||game.Snapshot().ToJsonString()!=rinkBefore)return false;
-        next.EmitSignal(Godot.Button.SignalName.Pressed);
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
         return !failed&&!Break&&Str(state["kind"])=="so"&&Str(state["shootout"]?["next"]?["shooter"])==selected&&!shootersButton.Visible;
     }
     internal bool MatchPenaltyForCapture()
@@ -805,7 +824,14 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.B,Pressed=true});
         if(!benchDialog.Visible||!paused)throw new Exception("Keyboard bench shortcut failed");benchDialog.Hide();TogglePause();
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=true});
-        if(!benchDialog.Visible||!paused)throw new Exception("Gamepad bench shortcut failed");benchDialog.Hide();TogglePause();
+        if(!benchDialog.Visible||!paused)throw new Exception("Gamepad bench shortcut failed");
+        if(benchDialog.FindChild("Bench_change",true,false) is not Button benchChange||!benchChange.HasFocus())throw new Exception("Bench dialog did not focus its first command");
+        benchMessage.Text="";_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(!benchDialog.Visible||!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Gamepad A did not press focused bench command");
+        _Input(new InputEventKey{Keycode=Key.P,Pressed=true});_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Start,Pressed=true});
+        if(!paused||!benchDialog.Visible)throw new Exception("Pause input escaped bench dialog");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(benchDialog.Visible||!paused)throw new Exception("Gamepad B did not close bench dialog");TogglePause();
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench shortcuts advanced simulation");
         if(FindChild("PeriodHelp",true,false) is not Button helpButton)throw new Exception("Period help missing");
         helpButton.EmitSignal(Godot.Button.SignalName.Pressed);
@@ -820,6 +846,11 @@ internal partial class InteractivePeriod : Control
         OpenBench();benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
         for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus().Length>0;i++)_Process(1.0/60+.00000001);
         if(GoalieStatus().Length>0||state["bench"]?["pulled"]?.GetValue<bool>()!=false)throw new Exception("Goalie did not return in UI smoke");
-        double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");exit.Hide();
+        double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");
+        OpenHelp();OpenBench();if(help.Visible||benchDialog.Visible)throw new Exception("Second dialog opened over exit confirmation");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});if(exit.Visible||!paused||!IsInsideTree())throw new Exception("Gamepad B did not cancel period exit");
+        RequestExit();exit.GetCancelButton().GrabFocus();_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(exit.Visible||!paused||!IsInsideTree()||state["tau"]!.GetValue<double>()!=before)throw new Exception("Gamepad A on Cancel did not keep the period");
+        RequestExit();exit.Hide();
     }
 }

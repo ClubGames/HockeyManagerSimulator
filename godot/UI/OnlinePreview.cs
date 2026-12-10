@@ -38,5 +38,5 @@ public partial class OnlinePreview : Control
         Modulate = new Color(1, 1, 1, 0); CreateTween().TweenProperty(this, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
     }
     private void LayoutPage() { float width = Math.Max(1, Math.Min(1024, Size.X - 24)); _scroll.Position = new Vector2((Size.X - width) / 2, 16); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32)); }
-    public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
+    public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { GetViewport()?.SetInputAsHandled(); Closed?.Invoke(); } }
 }

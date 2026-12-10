@@ -225,7 +225,7 @@ public partial class LegacyStandingsPreview : Control
         }
         if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
     }
-    public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { Closed?.Invoke(); GetViewport().SetInputAsHandled(); } }
+    public override void _UnhandledInput(InputEvent e) { if (e.IsActionPressed("ui_cancel")) { GetViewport()?.SetInputAsHandled(); Closed?.Invoke(); } }
     internal string MatchLayoutReport()
     {
         var panel=FindChild("CareerMatchAdvance",true,false) as Control;

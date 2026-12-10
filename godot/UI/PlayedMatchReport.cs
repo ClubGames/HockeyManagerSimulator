@@ -170,7 +170,14 @@ internal partial class PlayedMatchReport : Control
     }
     internal bool PlaybackButton(JoyButton button)
     {
-        if(!PlaybackFocused())return false;
+        if(!PlaybackFocused())
+        {
+            // Godot 4.4.1 ui_accept has no gamepad mapping: activate the focused
+            // report button (back, map, goal replay entries) explicitly.
+            if(button==JoyButton.A&&GetViewport()?.GuiGetFocusOwner() is Godot.Button focused&&focused is not OptionButton&&!focused.Disabled&&IsAncestorOf(focused))
+            {focused.EmitSignal(Godot.Button.SignalName.Pressed);return true;}
+            return false;
+        }
         if(button==JoyButton.A){activeReplay!.TogglePlayback();return true;}
         if(button is JoyButton.LeftShoulder or JoyButton.RightShoulder){activeReplay!.SeekBy(button==JoyButton.LeftShoulder?-2:2);return true;}
         return false;
@@ -226,15 +233,16 @@ internal partial class PlayedMatchReport : Control
             if(mock.FindChild("PlayedGoalReplay_1",true,false) is not Button limit||!limit.Disabled||mock.FindChild("PlayedGoalReplay_2",true,false) is not Button missing||!missing.Disabled||loads!=0)throw new Exception("Unavailable replay was enabled or eagerly loaded");
             if(mock.FindChild("PlayedGoalReplayNote_0",true,false) is not Label shortened||!shortened.Text.Contains("Начало и конец")||mock.FindChild("PlayedGoalReplayNote_1",true,false) is not Label removed||!removed.Text.Contains("лимит")||mock.FindChild("PlayedGoalReplayNote_2",true,false) is not Label absent||!absent.Text.Contains("недоступна"))throw new Exception("Replay status warning missing");
             if(mock.FindChild("PlayedGoalReplaySummary_1",true,false) is not Label second||!second.Text.Contains("Гол 2 · 2 период · 01:12 · Г · Г · Автор 2")||mock.FindChild("PlayedGoalReplaySummary_3",true,false) is not Label overtime||!overtime.Text.Contains("Гол 4 · ОТ · 03:12 · Г · Г · Автор 4"))throw new Exception("Goal list lost period, time, team or scorer");
-            if(mock.PlaybackKey(Key.Space)||mock.PlaybackButton(JoyButton.A))throw new Exception("Replay shortcuts captured report controls");
-            if(mock.FindChild("PlayedGoalReplay_0",true,false) is not Button open)throw new Exception("Replay fixture missing");open.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(mock.PlaybackKey(Key.Space)||mock.PlaybackButton(JoyButton.LeftShoulder))throw new Exception("Replay shortcuts captured report controls");
+            if(mock.FindChild("PlayedGoalReplay_0",true,false) is not Button open)throw new Exception("Replay fixture missing");
+            open.GrabFocus();if(!mock.PlaybackButton(JoyButton.A))throw new Exception("Gamepad A did not activate focused goal replay entry");
             if(loads!=1||mock.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay playback)throw new Exception("Short replay fixture failed");
             if(!mock.PlaybackKey(Key.Space)||playback.Playing||!mock.PlaybackButton(JoyButton.A)||!playback.Playing)throw new Exception("Focused replay pause shortcuts failed");
             if(mock.PlaybackButton(JoyButton.DpadRight))throw new Exception("Replay shortcut blocked gamepad focus navigation");
             if(!mock.PlaybackButton(JoyButton.RightShoulder)||playback.Playing||Math.Abs(playback.Time-2)>1e-9||!mock.PlaybackKey(Key.Left)||playback.Time!=0)throw new Exception("Focused replay seek shortcuts failed");
             if(playback.FindChild("ReplayRestart",true,false) is not Button restart)throw new Exception("Replay restart missing");restart.GrabFocus();
-            if(mock.PlaybackKey(Key.Space)||mock.PlaybackButton(JoyButton.A)||mock.PlaybackButton(JoyButton.DpadLeft))throw new Exception("Replay shortcuts captured another focused control");
-            restart.EmitSignal(Godot.Button.SignalName.Pressed);if(!playback.Playing)throw new Exception("Focused replay restart inaccessible");
+            if(mock.PlaybackKey(Key.Space)||mock.PlaybackButton(JoyButton.DpadLeft)||mock.PlaybackButton(JoyButton.LeftShoulder))throw new Exception("Replay shortcuts captured another focused control");
+            if(!mock.PlaybackButton(JoyButton.A)||!playback.Playing)throw new Exception("Gamepad A did not activate focused replay restart");
             if(playback.FindChild("ReplayLegend",true,false) is not Label legend||!legend.Text.Contains("автор гола")||!legend.Text.Contains("записанное владение")||playback.FindChild("ReplayAnnotation",true,false) is not Label annotation||!annotation.Text.Contains("Атака ←")||annotation.Text.Contains("празднование"))throw new Exception("Recorded replay annotations missing or premature");
             if(playback.FindChild("ReplaySeek",true,false) is not HSlider seek)throw new Exception("Replay seek missing");seek.Value=.5;
             if(!annotation.Text.Contains("на одном колене")||!annotation.Text.Contains("без анимации"))throw new Exception("Recorded celebration missing on seek");

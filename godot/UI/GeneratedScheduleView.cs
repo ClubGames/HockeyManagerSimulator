@@ -28,7 +28,8 @@ internal partial class GeneratedScheduleView : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
-        Closed?.Invoke(); GetViewport().SetInputAsHandled();
+        // Mark handled first: the owner removes this view synchronously from Closed.
+        GetViewport()?.SetInputAsHandled(); Closed?.Invoke();
     }
     private void LayoutPage() {float margin=Size.X>=640?16:12;float width=Math.Max(1,Math.Min(1024,Size.X-margin*2));_scroll.Position=new Vector2((Size.X-width)/2,16);_scroll.Size=new Vector2(width,Math.Max(1,Size.Y-32));}
     internal void Smoke() {if(_calendar.Days==0||_calendar.Games!=816)throw new Exception("Generated schedule missing");_calendar.Smoke();}

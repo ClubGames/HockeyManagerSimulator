@@ -451,6 +451,7 @@ void fragment() {
                 if(!interactive.InteractiveAimForCapture())throw new Exception("Interactive aim capture fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive aim layout exceeds viewport");await Capture("interactive_aim_"+suffix);
                 if(!interactive.InteractiveReplayForCapture())throw new Exception("Interactive replay capture fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive replay layout exceeds viewport");await Capture("interactive_replay_"+suffix);
                 if(!interactive.InteractiveFinishForCapture())throw new Exception("Interactive finished series fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Interactive result layout exceeds viewport");await Capture("interactive_result_"+suffix);
+                if(!interactive.InteractiveResultScrollForCapture())throw new Exception("Interactive result list scroll failed");await Wait();
                 if(!interactive.InteractiveFinishedReplayForCapture())throw new Exception("Finished interactive replay fixture missing");await Wait();if(!interactive.InteractiveLayoutForCapture())throw new Exception("Finished interactive replay layout exceeds viewport");await Capture("interactive_finished_replay_"+suffix);CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen career) throw new Exception("Career missing");

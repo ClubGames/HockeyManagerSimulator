@@ -30,7 +30,7 @@ internal partial class InteractiveShootout : Control
     private int replayIndex;
     private AcceptDialog help = null!;
     private RichTextLabel helpText = null!;
-    private ConfirmationDialog exitConfirm = null!;
+    private ConfirmationDialog exitConfirm = null!, restartConfirm = null!;
     private Label charge = null!, attemptsLabel = null!, resultDetails = null!;
     private ScrollContainer resultScroll = null!;
     private Button restart = null!;
@@ -66,12 +66,16 @@ internal partial class InteractiveShootout : Control
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
-        string helpCopy="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление, голубое кольцо — владелец шайбы. Жёлтая метка на воротах показывает исходный прицел до ошибки броска (не гарантию гола); в 2D высота не показана. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры недавних попыток, только в памяти; старые удаляются при достижении лимита. Повтор: R или крестовина вниз — открыть; пробел/A — пауза, стрелки или крестовина влево/вправо — перемотка, вверх/вниз — выбор попытки, Esc/Start/B — закрыть. F1 или Back открывает эту справку, крестовина прокручивает её. После закрытия справки игра остаётся на паузе. Серия не сохраняется.";
+        string helpCopy="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление, голубое кольцо — владелец шайбы. Жёлтая метка на воротах показывает исходный прицел до ошибки броска (не гарантию гола); в 2D высота не показана. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры недавних попыток, только в памяти; старые удаляются при достижении лимита. Повтор: R или крестовина вниз — открыть; пробел/A — пауза, стрелки или крестовина влево/вправо — перемотка, вверх/вниз — выбор попытки, Esc/Start/B — закрыть. F1 или Back открывает эту справку, крестовина прокручивает её. После закрытия справки игра остаётся на паузе. После завершения N или Y предлагает новую серию с подтверждением; Esc или B возвращает к выбору команд. Стрелки вверх/вниз или LB/RB прокручивают список попыток. Серия не сохраняется.";
         help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="InteractiveHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
+        help.WindowInput+=HandleHelpGamepad;
         helpButton.Pressed+=OpenHelp;
-        exitConfirm=new ConfirmationDialog{Name="InteractiveExitConfirm",Title="Выйти из серии?",DialogText="Серия не сохраняется. Выйти и потерять текущий результат? После отмены игра останется на паузе."};AddChild(exitConfirm);exitConfirm.Confirmed+=()=>Closed?.Invoke();
+        exitConfirm=new ConfirmationDialog{Name="InteractiveExitConfirm",Title="Выйти из серии?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText="Серия не сохраняется. Выйти и потерять текущий результат? После отмены игра останется на паузе."};AddChild(exitConfirm);exitConfirm.Confirmed+=()=>Closed?.Invoke();
+        exitConfirm.WindowInput+=e=>HandleDialogGamepad(exitConfirm,e);
+        restartConfirm=new ConfirmationDialog{Name="InteractiveRestartConfirm",Title="Начать новую серию?",OkButtonText="Начать заново",CancelButtonText="Отмена",DialogText="Текущий результат и записи попыток не сохранятся. Начать заново с теми же клубами и настройками?"};AddChild(restartConfirm);restartConfirm.Confirmed+=ConfirmRestart;
+        restartConfirm.WindowInput+=e=>HandleDialogGamepad(restartConfirm,e);
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         replayNav=new HBoxContainer{Name="InteractiveReplayNavigation",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replayNav);
         replayPrev=Button("◀");replayPrev.Name="InteractiveReplayPrevious";replayPrev.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayPrev);replayPrev.Pressed+=()=>SelectReplay(replayIndex-1);
@@ -83,7 +87,7 @@ internal partial class InteractiveShootout : Control
         touch=new ShootoutTouch{ Name="InteractiveTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };body.AddChild(touch);
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
-        restart=Button("Новая серия с теми же клубами");restart.Name="InteractiveRestart";restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=()=>{restart.Disabled=true;RestartRequested?.Invoke();};
+        restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
         touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost; UpdateState();
@@ -101,12 +105,22 @@ internal partial class InteractiveShootout : Control
     {
         input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;
     }
+    private bool ModalOpen => help.Visible || exitConfirm.Visible || restartConfirm.Visible;
+    private void HandleHelpGamepad(InputEvent e)
+    {
+        if(e is not InputEventJoypadButton nav||!nav.Pressed)return;
+        if(nav.ButtonIndex is JoyButton.B or JoyButton.A)help.Hide();
+        else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
+        else return;
+        help.SetInputAsHandled();GetViewport()?.SetInputAsHandled();
+    }
     private void TogglePause()
     {
-        if(Ended||failed)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();
+        if(Ended||failed||ModalOpen)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();
     }
     private void OpenHelp()
     {
+        if(ModalOpen)return;
         if(replaying)EndReplay();if(!paused&&!Ended&&!failed)TogglePause();
         helpText.GetVScrollBar().Value=0;
         help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));
@@ -114,9 +128,26 @@ internal partial class InteractiveShootout : Control
     }
     private void RequestExit()
     {
+        if(ModalOpen)return;
         if(Ended||failed){Closed?.Invoke();return;}
         if(replaying)EndReplay();if(!paused)TogglePause();
         exitConfirm.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));
+    }
+    private void RequestRestart()
+    {
+        if(!Ended||failed||replaying||restart.Disabled||ModalOpen)return;
+        restartConfirm.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));
+        restartConfirm.GetOkButton().GrabFocus();
+    }
+    private void ConfirmRestart()
+    {
+        if(!Ended||failed||replaying||restart.Disabled)return;
+        restart.Disabled=true;RestartRequested?.Invoke();
+    }
+    private void ScrollResults(int direction)
+    {
+        var bar=resultScroll.GetVScrollBar();
+        bar.Value+=direction*Math.Max(40,bar.Page*2/3);
     }
     private void PauseControl()
     {
@@ -127,14 +158,15 @@ internal partial class InteractiveShootout : Control
     }
     private void ToggleReplay()
     {
+        if(ModalOpen)return;
         if(replaying){EndReplay();return;}
         if(replay.Frames.Count<2)return;
-        pausedBeforeReplay=paused;paused=true;replaying=true;replayPlaying=true;accumulator=0;ClearInput();pause.Disabled=false;pause.Text="Пауза повтора";replayButton.Text="Закрыть повтор";replayNav.Visible=true;
+        pausedBeforeReplay=paused;paused=true;replaying=true;replayPlaying=true;accumulator=0;ClearInput();pause.Disabled=false;pause.Text="Пауза повтора";replayButton.Text="Закрыть повтор";replayNav.Visible=true;if(Ended)restart.Disabled=true;
         SelectReplay(replay.History.Count-1);
     }
     private void EndReplay()
     {
-        if(!replaying)return;replaying=false;replayPlaying=false;replayNav.Visible=false;paused=pausedBeforeReplay;accumulator=0;ClearInput();pause.Disabled=Ended||failed;
+        if(!replaying)return;replaying=false;replayPlaying=false;replayNav.Visible=false;paused=pausedBeforeReplay;accumulator=0;ClearInput();pause.Disabled=Ended||failed;if(Ended&&!failed)restart.Disabled=false;
         pause.Text=paused?"Продолжить":"Пауза";replayButton.Text="▶ Повтор";detail.Text=ControlsHint;UpdateState();
     }
     private InteractiveReplayBuffer.Recording SelectedReplay => replay.History[replayIndex];
@@ -195,7 +227,7 @@ internal partial class InteractiveShootout : Control
         if(attempts!=null)foreach(var attempt in attempts){if(attempt==null)continue;int side=attempt["side"]?.GetValue<int>()??0;bool goal=attempt["goal"]?.GetValue<bool>()==true;(side==0?mine:theirs).Add(goal?"●":"○");}
         attemptsLabel.Text=$"Х {home}: {string.Join(" ",mine)}     Г {away}: {string.Join(" ",theirs)}";
         double power=state["hud"]?["power"]?.GetValue<double>()??0;charge.Text=power>.01?$"Замах {Math.Round(power*100):0}%":"";
-        if(Ended){pause.Disabled=true;detail.Text="Серия завершена. Результат не сохраняется; выход вернёт к выбору команд.";ClearInput();
+        if(Ended){pause.Disabled=true;detail.Text="R/↓ повтор · N/Y заново · Esc/B выход · ↑/↓, LB/RB список";ClearInput();
             if(!resultShown){
                 resultShown=true;touch.Visible=false;touchToggle.Disabled=true;resultScroll.Visible=true;restart.Visible=true;
                 var lines=new List<string>();if(attempts!=null)foreach(var x in attempts){if(x==null)continue;int side=x["side"]?.GetValue<int>()??0;string who=PlayerName(Str(x["shooter"]));string result=x["goal"]?.GetValue<bool>()==true?"ГОЛ":"не забит";lines.Add($"Раунд {x["round"]} · {(side==0?"хозяева":"гости")} {(side==0?home:away)} · {who} — {result}");}
@@ -212,23 +244,30 @@ internal partial class InteractiveShootout : Control
     }
     public override void _Input(InputEvent e)
     {
-        if(help.Visible)
+        if(help.Visible){HandleHelpGamepad(e);return;}
+        if(restartConfirm.Visible)
         {
-            if(e is InputEventJoypadButton nav&&nav.Pressed)
-            {
-                if(nav.ButtonIndex==JoyButton.B)help.Hide();
-                else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
-                else return;
-                GetViewport().SetInputAsHandled();
-            }
-            return;
+            HandleDialogGamepad(restartConfirm,e);
+            if(e is InputEventKey keyCancel&&!keyCancel.Echo&&keyCancel.Pressed&&(keyCancel.Keycode==Key.Escape||keyCancel.PhysicalKeycode==Key.Escape))restartConfirm.Hide();
+            GetViewport()?.SetInputAsHandled();return;
         }
-        if(exitConfirm.Visible)return;
+        if(exitConfirm.Visible)
+        {
+            HandleDialogGamepad(exitConfirm,e);
+            if(e is InputEventKey keyCancel&&!keyCancel.Echo&&keyCancel.Pressed&&(keyCancel.Keycode==Key.Escape||keyCancel.PhysicalKeycode==Key.Escape))exitConfirm.Hide();
+            GetViewport()?.SetInputAsHandled();return;
+        }
         if(e is InputEventKey key && !key.Echo)
         {
             Key k=key.PhysicalKeycode!=Key.None ? key.PhysicalKeycode : key.Keycode;
             if(k==Key.F1&&key.Pressed){OpenHelp();GetViewport().SetInputAsHandled();return;}
             if(k==Key.R&&key.Pressed){ToggleReplay();GetViewport().SetInputAsHandled();return;}
+            if((Ended||failed)&&!replaying&&key.Pressed)
+            {
+                if(Ended&&k==Key.N){RequestRestart();GetViewport().SetInputAsHandled();return;}
+                if(k==Key.Escape){GetViewport()?.SetInputAsHandled();RequestExit();return;}
+                if(Ended&&k is Key.Up or Key.Down){ScrollResults(k==Key.Up?-1:1);GetViewport().SetInputAsHandled();return;}
+            }
             if((k==Key.Escape||k==Key.P) && key.Pressed){if(replaying)EndReplay();else TogglePause();GetViewport().SetInputAsHandled();return;}
             if(replaying && key.Pressed && (k is Key.Space or Key.Left or Key.Right or Key.Up or Key.Down))
             {
@@ -259,6 +298,12 @@ internal partial class InteractiveShootout : Control
                     if(handled){GetViewport().SetInputAsHandled();return;}
                 }
                 if(button.ButtonIndex==JoyButton.DpadDown){ToggleReplay();GetViewport().SetInputAsHandled();return;}
+                if((Ended||failed)&&!replaying)
+                {
+                    if(Ended&&button.ButtonIndex==JoyButton.Y){RequestRestart();GetViewport().SetInputAsHandled();return;}
+                    if(button.ButtonIndex==JoyButton.B){GetViewport()?.SetInputAsHandled();RequestExit();return;}
+                    if(Ended&&button.ButtonIndex is JoyButton.LeftShoulder or JoyButton.RightShoulder){ScrollResults(button.ButtonIndex==JoyButton.LeftShoulder?-1:1);GetViewport().SetInputAsHandled();return;}
+                }
             }
             int action=button.ButtonIndex==JoyButton.LeftShoulder?0:button.ButtonIndex==JoyButton.A?1:button.ButtonIndex==JoyButton.X?2:-1;
             if(action<0||paused||failed||Ended)return;
@@ -331,6 +376,18 @@ internal partial class InteractiveShootout : Control
         if(state["aim"]==null||!rink.HasAim||failed)return false;
         TogglePause();return rink.HasAim && paused;
     }
+    internal bool ResultScrollForCapture()
+    {
+        if(!Ended||replaying||!resultScroll.Visible)return false;
+        string before=game.Snapshot().ToJsonString();var bar=resultScroll.GetVScrollBar();
+        if(bar.MaxValue<=bar.Page+1)return true;
+        bar.Value=0;
+        _Input(new InputEventKey{Keycode=Key.Down,Pressed=true});if(bar.Value<=0)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.LeftShoulder,Pressed=true});if(bar.Value>0)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.RightShoulder,Pressed=true});if(bar.Value<=0)return false;
+        _Input(new InputEventKey{Keycode=Key.Up,Pressed=true});
+        return bar.Value<=0&&game.Snapshot().ToJsonString()==before;
+    }
     internal bool FinishedReplayForCapture()
     {
         if(!Ended||replay.History.Count<1)return false;
@@ -355,6 +412,43 @@ internal partial class InteractiveShootout : Control
         if(so?[0]?.GetValue<int>()!=home||so?[1]?.GetValue<int>()!=away||!score.Text.Contains($"{home} : {away}")||resultDetails.Text.Split('\n').Length!=attempts.Count)return false;
         string winner=home==away?"без победителя":Str(metadata[home>away?"home":"away"]?["short"]);
         return status.Text.Contains(winner);
+    }
+    internal void ResultControlsSmoke()
+    {
+        if(!Ended||replaying||replay.History.Count==0)throw new Exception("Finished series controls fixture missing");
+        string before=game.Snapshot().ToJsonString();
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        _Input(new InputEventKey{Keycode=Key.P,Pressed=true});
+        if(restartConfirm.Visible||restart.Disabled||!pause.Disabled)throw new Exception("Shot or pause button altered finished series");
+        if(!ResultScrollForCapture())throw new Exception("Finished series result scroll failed");
+        restart.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!restartConfirm.Visible||restart.Disabled)throw new Exception("Restart button did not request confirmation");
+        _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(replaying)throw new Exception("Replay opened through restart confirmation");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(restartConfirm.Visible||restart.Disabled)throw new Exception("Restart cancellation failed");
+        _Input(new InputEventKey{Keycode=Key.N,Pressed=true});
+        if(!restartConfirm.Visible)throw new Exception("Keyboard restart shortcut failed");
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        if(restartConfirm.Visible||!IsInsideTree())throw new Exception("Keyboard restart cancellation failed");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Y,Pressed=true});
+        restartConfirm.GetCancelButton().GrabFocus();
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(restartConfirm.Visible||restart.Disabled)throw new Exception("Gamepad cancel button activation failed");
+        _Input(new InputEventKey{Keycode=Key.F1,Pressed=true});
+        if(!help.Visible)throw new Exception("Finished shootout help did not open");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(help.Visible||restart.Disabled)throw new Exception("Finished shootout help did not close");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(!replaying||!restart.Disabled)throw new Exception("Finished replay was not opened safely");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Y,Pressed=true});
+        _Input(new InputEventKey{Keycode=Key.N,Pressed=true});
+        if(restartConfirm.Visible)throw new Exception("Restart was available during replay");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(replaying||restart.Disabled||game.Snapshot().ToJsonString()!=before)throw new Exception("Finished replay changed result or did not restore controls");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Y,Pressed=true});
+        if(!restartConfirm.Visible||game.Snapshot().ToJsonString()!=before)throw new Exception("Gamepad restart shortcut failed");
     }
     internal void SmokeAway(string expectedShooter)
     {
@@ -396,7 +490,8 @@ internal partial class InteractiveShootout : Control
         if(FindChild("InteractiveBack",true,false) is not Button exitButton)throw new Exception("Interactive back missing");
         double initial=state["tau"]!.GetValue<double>();exitButton.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(!exitConfirm.Visible||!paused||state["tau"]!.GetValue<double>()!=initial)throw new Exception("Exit confirmation did not pause");
-        _Input(new InputEventKey{Keycode=Key.P,Pressed=true});if(!paused)throw new Exception("Input escaped exit dialog");exitConfirm.Hide();if(!paused)throw new Exception("Cancelled exit resumed game");TogglePause();
+        _Input(new InputEventKey{Keycode=Key.P,Pressed=true});if(!paused)throw new Exception("Input escaped exit dialog");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});if(exitConfirm.Visible||!IsInsideTree())throw new Exception("Gamepad B did not cancel exit");if(!paused)throw new Exception("Cancelled exit resumed game");TogglePause();
         pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Pause advanced the series");pause.EmitSignal(Godot.Button.SignalName.Pressed);
         // A press and release between two physics ticks must not disappear.

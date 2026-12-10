@@ -56,4 +56,23 @@ void fragment() {
 }" } };
         return c;
     }
+    /// <summary>
+    /// Godot 4.4.1's default ui_accept/ui_cancel actions have no gamepad buttons, and an
+    /// embedded dialog receives input through <see cref="Window.WindowInput"/> before the
+    /// parent's _Input. B closes the dialog; A activates its focused button (OK by default).
+    /// OK/Cancel are hidden synchronously, unlike AcceptDialog's deferred cancel hide.
+    /// </summary>
+    internal static bool HandleDialogGamepad(AcceptDialog dialog, InputEvent e)
+    {
+        if(!dialog.Visible||e is not InputEventJoypadButton pad||!pad.Pressed)return false;
+        if(pad.ButtonIndex==JoyButton.B){dialog.SetInputAsHandled();dialog.Hide();if(dialog is ConfirmationDialog cancelled)cancelled.EmitSignal(AcceptDialog.SignalName.Canceled);return true;}
+        if(pad.ButtonIndex!=JoyButton.A)return false;
+        var button=dialog.GuiGetFocusOwner() as Godot.Button??dialog.GetOkButton();
+        if(button is OptionButton||button.Disabled||!button.IsVisibleInTree())return false;
+        dialog.SetInputAsHandled();
+        if(dialog is ConfirmationDialog confirm&&button==confirm.GetCancelButton()){confirm.Hide();confirm.EmitSignal(AcceptDialog.SignalName.Canceled);}
+        else if(button==dialog.GetOkButton()){dialog.Hide();dialog.EmitSignal(AcceptDialog.SignalName.Confirmed);}
+        else button.EmitSignal(Godot.Button.SignalName.Pressed);
+        return true;
+    }
 }

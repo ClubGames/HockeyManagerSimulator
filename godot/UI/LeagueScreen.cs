@@ -744,6 +744,7 @@ public partial class LeagueScreen : Control
     internal bool InteractiveReplayForCapture()=>_interactive?.ReplayForCapture()==true;
     internal bool InteractiveFinishedReplayForCapture()=>_interactive?.FinishedReplayForCapture()==true;
     internal bool InteractiveFinishForCapture()=>_interactive?.FinishForSmoke()==true;
+    internal bool InteractiveResultScrollForCapture()=>_interactive?.ResultScrollForCapture()==true;
     internal async Task QuickFlowSmoke()
     {
         if(_quickSimulate==null||_quickSimulate.Disabled)throw new Exception("Quick simulation unavailable after club selection");
@@ -757,7 +758,12 @@ public partial class LeagueScreen : Control
         if(_quickWatch==null||_quickWatch.Disabled)throw new Exception("Quick watch unavailable");
         _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;if(_quickTask==null||!await _quickTask||_quickPlayback==null||_quickResult!=null)throw new Exception("Quick watch did not start");
         await _quickPlayback.Smoke();if(_quickPlayback!=null||_quickResult==null)throw new Exception("Quick playback did not open result");
-        CloseQuickResult();
+        _UnhandledInput(new InputEventAction{Action="ui_cancel",Pressed=true});
+        if(_quickResult!=null||!_scroll.Visible||!IsInsideTree())throw new Exception("Esc did not return from quick result to the match screen");
+        _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
+        if(_quickTask==null||!await _quickTask||_quickPlayback==null)throw new Exception("Quick watch Esc fixture did not start");
+        _UnhandledInput(new InputEventAction{Action="ui_cancel",Pressed=true});
+        if(_quickPlayback!=null||_quickResult!=null||!_scroll.Visible||!IsInsideTree())throw new Exception("Esc did not return from quick playback to the match screen");
         if(_kind==ScreenKind.Friendly){
             _quickSmokeSeed=31;_quickWatch.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_quickPlayback==null||_quickResult!=null)throw new Exception("Quick skip fixture did not start");
@@ -770,8 +776,10 @@ public partial class LeagueScreen : Control
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Playable period did not start: "+_hint.Text);
             _period.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_period.Smoke();
             if(!_period.FinishForSmoke())throw new Exception("Playable period did not finish correctly");
-            if(_period.FindChild("PeriodBack",true,false) is not Button periodBack)throw new Exception("Period back missing");periodBack.EmitSignal(Godot.Button.SignalName.Pressed);
-            if(_period!=null||!_scroll.Visible)throw new Exception("Completed period exit failed");
+            if(_period.FindChild("PeriodBack",true,false) is not Button)throw new Exception("Period back missing");
+            // Gamepad B on a finished period leaves synchronously (handled before the screen is freed).
+            _period._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+            if(_period!=null||!_scroll.Visible)throw new Exception("Completed period exit by gamepad B failed");
             _away=true;RefreshSelection();_periodFixture=true;_quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Away playable period did not start: "+_hint.Text);
             _period.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_period.Smoke();
@@ -786,7 +794,11 @@ public partial class LeagueScreen : Control
             foreach(bool fullMatch in new[]{false,true}){
                 if(!await LiveGoalForCapture(fullMatch)||!LiveGoalResumeSmoke())throw new Exception("Live goal replay did not pause, close or extend");
                 if(fullMatch&&(_period==null||!_period.MultiGoalHistorySmoke()))throw new Exception("Real multi-goal history navigation failed");
-                if(!fullMatch&&!FinishedPeriodGoalSmoke())throw new Exception("Finished period goal replay failed");
+                if(!fullMatch){
+                    if(!FinishedPeriodGoalSmoke()||_period==null)throw new Exception("Finished period goal replay failed");
+                    _period._Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+                    if(_period!=null||!_scroll.Visible||!IsInsideTree())throw new Exception("Esc did not leave the finished period");
+                }
                 ClosePeriod();
             }
             if(!await MatchReplayForCapture())throw new Exception("Played match recorded goal replay failed");
@@ -800,8 +812,11 @@ public partial class LeagueScreen : Control
             _quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive shootout failed: "+_hint.Text);
             _interactive.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0],true);
-            if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Button restart)throw new Exception("Interactive series did not finish");
-            restart.EmitSignal(Godot.Button.SignalName.Pressed);if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive rematch failed");
+            if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Button)throw new Exception("Interactive series did not finish");
+            _interactive.ResultControlsSmoke();var finished=_interactive;
+            if(finished.FindChild("InteractiveRestartConfirm",true,false) is not ConfirmationDialog restartConfirm||!restartConfirm.Visible)throw new Exception("Interactive restart confirmation missing");
+            restartConfirm.GetOkButton().GrabFocus();finished._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+            if(_quickTask==null||!await _quickTask||_interactive==null||_interactive==finished||(GodotObject.IsInstanceValid(finished)&&finished.IsInsideTree()))throw new Exception("Interactive rematch failed");
             if(_interactive.FindChild("InteractiveBack",true,false) is not Button interactiveBack)throw new Exception("Interactive back missing");interactiveBack.EmitSignal(Godot.Button.SignalName.Pressed);
             if(_interactive.FindChild("InteractiveExitConfirm",true,false) is not ConfirmationDialog exitConfirm||!exitConfirm.Visible)throw new Exception("Interactive rematch exit confirmation missing");exitConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed);exitConfirm.Hide();
             if(_interactive!=null||!_scroll.Visible)throw new Exception("Interactive shootout back failed");
@@ -877,8 +892,12 @@ public partial class LeagueScreen : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
-        if (_interactive != null || _period != null || (_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible))) return;
-        Closed?.Invoke(); GetViewport().SetInputAsHandled();
+        if (_interactive != null || _period != null || (_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible || _deleteCopy.Visible || _renameCopy.Visible))) return;
+        // Esc first leaves the quick-match playback/result, not the whole screen.
+        GetViewport()?.SetInputAsHandled();
+        if (_quickPlayback != null) { CloseQuickPlayback(); return; }
+        if (_quickResult != null) { CloseQuickResult(); return; }
+        Closed?.Invoke();
     }
     /// <summary>Headless UI-to-engine-to-disk smoke on a real built-in match day.</summary>
     internal async Task CareerFlowSmoke()
