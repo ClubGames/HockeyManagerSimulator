@@ -776,7 +776,7 @@ public partial class LeagueScreen : Control
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Playable period did not start: "+_hint.Text);
             _period.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_period.Smoke();
             if(!_period.FinishForSmoke())throw new Exception("Playable period did not finish correctly");
-            if(_period.FindChild("PeriodBack",true,false) is not Button)throw new Exception("Period back missing");
+            if(_period.FindChild("PeriodBack",true,false) is not Godot.Button)throw new Exception("Period back missing");
             // Gamepad B on a finished period leaves synchronously (handled before the screen is freed).
             _period._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
             if(_period!=null||!_scroll.Visible)throw new Exception("Completed period exit by gamepad B failed");
@@ -812,7 +812,7 @@ public partial class LeagueScreen : Control
             _quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_interactive==null)throw new Exception("Interactive shootout failed: "+_hint.Text);
             _interactive.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_interactive.Smoke("0~"+_shooters[0],true);
-            if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Button)throw new Exception("Interactive series did not finish");
+            if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Godot.Button)throw new Exception("Interactive series did not finish");
             _interactive.ResultControlsSmoke();var finished=_interactive;
             if(finished.FindChild("InteractiveRestartConfirm",true,false) is not ConfirmationDialog restartConfirm||!restartConfirm.Visible)throw new Exception("Interactive restart confirmation missing");
             restartConfirm.GetOkButton().GrabFocus();finished._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
