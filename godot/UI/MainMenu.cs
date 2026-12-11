@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using Godot;
 
 namespace HockeyManagerSimulator.UI;
@@ -27,6 +28,7 @@ public partial class MainMenu : Control
     private RichTextLabel _heading = null!;
     private Button _fullscreen = null!;
     private AcceptDialog _unavailable = null!;
+    private GamepadUiBridge _gamepad = null!;
     private Font? _cyrillicBold, _cyrillicMedium, _latinMedium;
     private bool _play;
     private SettingsPreview? _settings;
@@ -39,6 +41,8 @@ public partial class MainMenu : Control
 
     public override void _Ready()
     {
+        // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
+        _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
         ConfigureMobileScale();
         _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
         _cyrillicMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
@@ -501,10 +505,34 @@ void fragment() {
         catch (Exception e) { GD.PushError("Layout capture failed: " + e); GetTree().Quit(1); }
     }
 
+    private Task PadForSmoke(JoyButton button) => GamepadUiBridge.SendForSmoke(this, button);
+    private async Task GamepadMenuSmoke()
+    {
+        for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_play || _items.Count != 3) throw new Exception("Gamepad smoke needs the top menu");
+        int translated = _gamepad.Translated;
+        _items[0].GrabFocus(); await PadForSmoke(JoyButton.A);
+        if (!_play || _items[0].Name.ToString() != "career" || _gamepad.Translated != translated + 2) throw new Exception("Gamepad A did not press the focused menu button");
+        await PadForSmoke(JoyButton.B);
+        if (_play || _items[0].Name.ToString() != "play") throw new Exception("Gamepad B did not go back in the menu");
+        ShowUnavailable(); await PadForSmoke(JoyButton.B);
+        if (_unavailable.Visible) throw new Exception("Gamepad B did not close a plain dialog");
+        ShowUnavailable(); await PadForSmoke(JoyButton.A);
+        if (_unavailable.Visible || _play) throw new Exception("Gamepad A did not confirm a plain dialog or leaked to the menu");
+        _items[0].GrabFocus(); await PadForSmoke(JoyButton.A);
+        var friendly = _items.Find(x => x.Name.ToString() == "friendly") ?? throw new Exception("Friendly menu item missing");
+        friendly.GrabFocus(); await PadForSmoke(JoyButton.A);
+        if (_screen is not LeagueScreen) throw new Exception("Gamepad A did not open the friendly screen");
+        await PadForSmoke(JoyButton.B);
+        if (_screen != null || !_play) throw new Exception("Gamepad B did not leave the friendly screen");
+        await PadForSmoke(JoyButton.B);
+        if (_play) throw new Exception("Gamepad B did not return to the top menu");
+    }
     private async void RunSmoke()
     {
         try
         {
+            await GamepadMenuSmoke();
             var juniorNames = System.Text.Json.Nodes.JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/junior-names.json")) as System.Text.Json.Nodes.JsonObject;
             if (juniorNames?["RU_FIRST"] is not System.Text.Json.Nodes.JsonArray names || names.Count == 0)
                 throw new Exception("Junior name resource missing or empty");

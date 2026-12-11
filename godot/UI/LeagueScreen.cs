@@ -778,8 +778,8 @@ public partial class LeagueScreen : Control
             if(!_period.FinishForSmoke())throw new Exception("Playable period did not finish correctly");
             if(_period.FindChild("PeriodBack",true,false) is not Godot.Button)throw new Exception("Period back missing");
             // Gamepad B on a finished period leaves synchronously (handled before the screen is freed).
-            _period._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
-            if(_period!=null||!_scroll.Visible)throw new Exception("Completed period exit by gamepad B failed");
+            await GamepadUiBridge.SendForSmoke(this,JoyButton.B);
+            if(_period!=null||!_scroll.Visible||!IsInsideTree())throw new Exception("Completed period exit by gamepad B failed or leaked to the league screen");
             _away=true;RefreshSelection();_periodFixture=true;_quickSmokeSeed=31;_interactiveStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Away playable period did not start: "+_hint.Text);
             _period.PrepareForSmoke();await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);_period.Smoke();
@@ -815,7 +815,11 @@ public partial class LeagueScreen : Control
             if(!_interactive.FinishForSmoke()||_interactive.FindChild("InteractiveRestart",true,false) is not Godot.Button)throw new Exception("Interactive series did not finish");
             _interactive.ResultControlsSmoke();var finished=_interactive;
             if(finished.FindChild("InteractiveRestartConfirm",true,false) is not ConfirmationDialog restartConfirm||!restartConfirm.Visible)throw new Exception("Interactive restart confirmation missing");
-            restartConfirm.GetOkButton().GrabFocus();finished._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+            // Real Input pipeline: the embedded dialog gets the raw button first; nothing may leak to the bridge.
+            await GamepadUiBridge.SendForSmoke(this,JoyButton.B);
+            if(restartConfirm.Visible||_interactive!=finished||_scroll.Visible||!IsInsideTree())throw new Exception("Gamepad B through Input did not cancel the restart dialog only");
+            finished._Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Y,Pressed=true});if(!restartConfirm.Visible)throw new Exception("Restart dialog did not reopen");
+            restartConfirm.GetOkButton().GrabFocus();await GamepadUiBridge.SendForSmoke(this,JoyButton.A);
             if(_quickTask==null||!await _quickTask||_interactive==null||_interactive==finished||(GodotObject.IsInstanceValid(finished)&&finished.IsInsideTree()))throw new Exception("Interactive rematch failed");
             if(_interactive.FindChild("InteractiveBack",true,false) is not Button interactiveBack)throw new Exception("Interactive back missing");interactiveBack.EmitSignal(Godot.Button.SignalName.Pressed);
             if(_interactive.FindChild("InteractiveExitConfirm",true,false) is not ConfirmationDialog exitConfirm||!exitConfirm.Visible)throw new Exception("Interactive rematch exit confirmation missing");exitConfirm.EmitSignal(AcceptDialog.SignalName.Confirmed);exitConfirm.Hide();

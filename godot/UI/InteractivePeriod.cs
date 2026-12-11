@@ -82,14 +82,14 @@ internal partial class InteractivePeriod : Control
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
-        help.WindowInput+=HandleHelpGamepad;
+        help.WindowInput+=HandleHelpGamepad;GamepadUiBridge.MarkExplicit(help);
         helpButton.Pressed+=OpenHelp;
-        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
         next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
         reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
-        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.WindowInput+=HandleShootersGamepad;
+        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.WindowInput+=HandleShootersGamepad;GamepadUiBridge.MarkExplicit(shootersDialog);
         var shooterBody=new VBoxContainer();shooterBody.AddThemeConstantOverride("separation",4);shootersDialog.AddChild(shooterBody);
         var shooterInfo=Label("Первые три броска · разные игроки",12,Muted);shooterInfo.AutowrapMode=TextServer.AutowrapMode.Off;shooterInfo.ClipText=true;shooterBody.AddChild(shooterInfo);
         for(int slot=0;slot<3;slot++){
@@ -106,7 +106,7 @@ internal partial class InteractivePeriod : Control
         totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
         replayButton=Button("Повтор");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
         benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
-        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);
+        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
         benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);

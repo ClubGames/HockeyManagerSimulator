@@ -70,12 +70,12 @@ internal partial class InteractiveShootout : Control
         help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="InteractiveHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
-        help.WindowInput+=HandleHelpGamepad;
+        help.WindowInput+=HandleHelpGamepad;GamepadUiBridge.MarkExplicit(help);
         helpButton.Pressed+=OpenHelp;
         exitConfirm=new ConfirmationDialog{Name="InteractiveExitConfirm",Title="Выйти из серии?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText="Серия не сохраняется. Выйти и потерять текущий результат? После отмены игра останется на паузе."};AddChild(exitConfirm);exitConfirm.Confirmed+=()=>Closed?.Invoke();
-        exitConfirm.WindowInput+=e=>HandleDialogGamepad(exitConfirm,e);
+        exitConfirm.WindowInput+=e=>HandleDialogGamepad(exitConfirm,e);GamepadUiBridge.MarkExplicit(exitConfirm);
         restartConfirm=new ConfirmationDialog{Name="InteractiveRestartConfirm",Title="Начать новую серию?",OkButtonText="Начать заново",CancelButtonText="Отмена",DialogText="Текущий результат и записи попыток не сохранятся. Начать заново с теми же клубами и настройками?"};AddChild(restartConfirm);restartConfirm.Confirmed+=ConfirmRestart;
-        restartConfirm.WindowInput+=e=>HandleDialogGamepad(restartConfirm,e);
+        restartConfirm.WindowInput+=e=>HandleDialogGamepad(restartConfirm,e);GamepadUiBridge.MarkExplicit(restartConfirm);
         rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
         replayNav=new HBoxContainer{Name="InteractiveReplayNavigation",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replayNav);
         replayPrev=Button("◀");replayPrev.Name="InteractiveReplayPrevious";replayPrev.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayPrev);replayPrev.Pressed+=()=>SelectReplay(replayIndex-1);
