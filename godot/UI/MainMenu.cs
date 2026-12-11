@@ -29,6 +29,8 @@ public partial class MainMenu : Control
     private Button _fullscreen = null!;
     private AcceptDialog _unavailable = null!;
     private GamepadUiBridge _gamepad = null!;
+    private GameAudio _audio = null!;
+    private FpsOverlay _fps = null!;
     private Font? _cyrillicBold, _cyrillicMedium, _latinMedium;
     private bool _play;
     private SettingsPreview? _settings;
@@ -43,6 +45,9 @@ public partial class MainMenu : Control
     {
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
         _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
+        // Sound (synthesized; follows the sound settings) and the FPS counter (showFps), both for the whole session.
+        _audio = new GameAudio { Name = "GameAudio" }; AddChild(_audio);
+        _fps = new FpsOverlay(); AddChild(_fps);
         ConfigureMobileScale();
         _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
         _cyrillicMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
@@ -565,6 +570,7 @@ void fragment() {
             _items[2].EmitSignal(Button.SignalName.Pressed);
             if (_settings == null) throw new Exception("Settings did not open");
             _settings.Smoke(); CloseSettings();
+            GameAudio.Smoke(this); FpsOverlay.Smoke(_fps);
             if (_settings != null) throw new Exception("Settings did not close");
             foreach (var viewport in new[] { new Vector2(1366, 768), new Vector2(844, 390), new Vector2(390, 844) })
             {

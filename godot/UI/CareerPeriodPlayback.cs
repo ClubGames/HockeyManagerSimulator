@@ -64,6 +64,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     private string? ShirtNumber(string id)=>players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(id,out var p)&&p.ValueKind==JsonValueKind.Object&&p.TryGetProperty("number",out var n)&&n.ValueKind==JsonValueKind.Number?n.GetRawText():null;
     public override void _Ready()
     {
+        GameAudio.EnterMatch(this);
         AddThemeConstantOverride("separation",8);scoreLabel=Label("",20,Ice,true);scoreLabel.Name="PeriodScore";AddChild(scoreLabel);
         clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";AddChild(clockLabel);
         AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":standalone?"Схематическая реконструкция по событиям; это не управление игроком и не запись матча.":"Схематическая реконструкция по событиям; для старого журнала решения доступны в перерыве.",11,Muted));
@@ -156,6 +157,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(benchAfter.ValueKind==JsonValueKind.Array&&eventIndex<benchAfter.GetArrayLength()&&benchAfter[eventIndex].ValueKind==JsonValueKind.Object)ReadBench(benchAfter[eventIndex]);
         if(manualEmptyData.ValueKind==JsonValueKind.Object&&manualEmptyData.GetProperty("after") is var values&&values.ValueKind==JsonValueKind.Array&&eventIndex<values.GetArrayLength())manualEmpty=values[eventIndex].GetBoolean();
         string type=S(e,"type");
+        if(playing&&!finished)GameAudio.Instance?.SimulatedEvent(type);
         if((!shootout&&type=="goal"||shootout&&(type is "so_goal" or "so_miss"))&&S(e,"player").Length>0)
         {
             var goal=e.Clone();var button=Button($"▶ {S(goal,"time")} · {S(goal,"text")}");button.Name=shootout?"PeriodShootoutReplayButton":"PeriodGoalReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.Alignment=HorizontalAlignment.Left;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayButtons.AddChild(button);replayArea.Visible=true;

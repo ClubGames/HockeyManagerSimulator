@@ -88,7 +88,8 @@ internal partial class InteractiveShootout : Control
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
         restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
-        touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");
+        touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.ApplySettings(settings,110);
+        SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost; UpdateState();
     }
@@ -201,7 +202,7 @@ internal partial class InteractiveShootout : Control
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);
         int count=0;
         try {
-            while(accumulator>=1.0/60 && count++<4 && !Ended){accumulator-=1.0/60;state=game.Tick(input.NextPad());if(replay.Observe(state))replayButton.Disabled=replay.Frames.Count<2;}
+            while(accumulator>=1.0/60 && count++<4 && !Ended){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,userSide);if(replay.Observe(state))replayButton.Disabled=replay.Frames.Count<2;}
             if(count>0 || Ended)UpdateState();
         } catch(Exception e) { failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message; }
     }
@@ -327,7 +328,7 @@ internal partial class InteractiveShootout : Control
         }
         if(e is InputEventScreenTouch screen && touch.Visible)
         {
-            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index))return;if((region==0||region==4)&&fingers.ContainsValue(region))return;fingers[screen.Index]=region;if(region==4)touchSkillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
+            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index))return;if((region==0||region==4)&&fingers.ContainsValue(region))return;fingers[screen.Index]=region;GameAudio.Buzz();if(region==0)touch.BeginStick(screen.Position);if(region==4)touchSkillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
             else {if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else if(region==4)input.SetTouchSkill(0,0,false);else input.SetAction(region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}
             GetViewport().SetInputAsHandled();
         }
@@ -691,13 +692,25 @@ internal partial class ShootoutTouch : Control
     internal void SetPassEnabled(bool value){passEnabled=value;QueueRedraw();}
     private readonly bool[] active = new bool[6];
     private int[] Regions => skillEnabled ? (passEnabled ? new[]{0,1,2,3,4,5} : new[]{0,1,2,3,4}) : (passEnabled ? new[]{0,1,2,3,5} : new[]{0,1,2,3});
+    private float scale=1,shiftX,shiftY,opacity=1;private bool solid,floating;private Vector2? stickOrigin;
+    internal float Scale=>scale;internal bool Floating=>floating;internal Vector2 Shift=>new(shiftX,shiftY);
+    /// <summary>The touch settings (TouchSettings.tsx): button size, opacity, a floating or fixed stick, the shift from the edges.</summary>
+    internal void ApplySettings(PreviewSettingsStore settings,float baseHeight)
+    {
+        scale=float.Parse(settings.Get("touchSize"),System.Globalization.CultureInfo.InvariantCulture);
+        string alpha=settings.Get("touchAlpha");opacity=alpha=="faint"?.45f:1f;solid=alpha=="solid";Modulate=new Color(1,1,1,opacity);
+        floating=settings.Get("touchStick")=="float";
+        shiftX=int.Parse(settings.Get("touchShiftX"));shiftY=Math.Min(int.Parse(settings.Get("touchShiftY")),60);
+        CustomMinimumSize=new Vector2(0,baseHeight*scale+shiftY);QueueRedraw();
+    }
+    // The action buttons move in from their screen edge by the X shift; the whole strip rises by the Y shift.
     private Rect2 Area(int region)
     {
-        float w=Size.X,h=Size.Y;
+        float sx=Math.Min(shiftX,Size.X*.25f),w=Math.Max(40,Size.X-sx),h=Math.Max(30,Size.Y-Math.Min(shiftY,Size.Y*.4f));
         float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=w*(1-start)/(passEnabled?4:3);
         int action=region==5?3:region-1;
         var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(w*start+action*each+3,4,each-6,h-8);
-        if(lefty)r.Position=new Vector2(w-r.End.X,r.Position.Y);
+        if(lefty)r.Position=new Vector2(Size.X-r.End.X,r.Position.Y);
         return r;
     }
     // Test the actual, possibly scaled viewport geometry, including disabled skill and both hands.
@@ -723,9 +736,11 @@ internal partial class ShootoutTouch : Control
     }
     internal Vector2 LocalPoint(Vector2 global) => GetGlobalTransformWithCanvas().AffineInverse()*global;
     internal int Region(Vector2 global){var p=LocalPoint(global);foreach(int i in Regions)if(Area(i).HasPoint(p))return i;return -1;}
+    /// <summary>A finger lands on the movement zone: a floating stick centres there, a fixed one stays in the zone's middle.</summary>
+    internal void BeginStick(Vector2 global){stickOrigin=floating?LocalPoint(global):null;}
     internal Vector2 Direction(Vector2 global)
     {
-        var r=Area(0);var v=LocalPoint(global)-(r.Position+r.Size/2);float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return (v/radius).LimitLength(1);
+        var r=Area(0);var v=LocalPoint(global)-(stickOrigin??(r.Position+r.Size/2));float radius=Math.Max(1,Math.Min(r.Size.X,r.Size.Y)*.40f);return (v/radius).LimitLength(1);
     }
     internal Vector2 SkillDirection(Vector2 global,Vector2 origin)
     {
@@ -733,18 +748,19 @@ internal partial class ShootoutTouch : Control
     }
     internal void SetStick(Vector2 value){stick=value;active[0]=true;QueueRedraw();}
     internal void SetSkill(Vector2 origin,Vector2 value){skillOrigin=origin;skill=value;active[4]=true;QueueRedraw();}
-    internal void SetActive(int region,bool value){active[region]=value;if(region==0&&!value)stick=Vector2.Zero;if(region==4&&!value)skill=Vector2.Zero;QueueRedraw();}
-    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;active[4]=false;active[5]=false;skill=Vector2.Zero;QueueRedraw();}
+    internal void SetActive(int region,bool value){active[region]=value;if(region==0&&!value){stick=Vector2.Zero;stickOrigin=null;}if(region==4&&!value)skill=Vector2.Zero;QueueRedraw();}
+    internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;stickOrigin=null;active[0]=false;active[1]=sprint;active[2]=shoot;active[3]=deke;active[4]=false;active[5]=false;skill=Vector2.Zero;QueueRedraw();}
     public override void _Draw()
     {
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
         foreach(int i in Regions)
         {
-            var r=Area(i);DrawRect(r,active[i]?Color.FromHtml("#264d68"):Color.FromHtml("#182639"));DrawRect(r,Color.FromHtml("#64869f"),false,1);
-            string text=i switch {0=>"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",4=>"КЛЮШКА",_=>"ПАС"};
-            DrawString(font,r.Position+new Vector2(6,18),text,HorizontalAlignment.Left,r.Size.X-12,11,Colors.White);
-            if(i==2)DrawString(font,r.Position+new Vector2(6,36),"отпустить",HorizontalAlignment.Left,r.Size.X-12,10,Color.FromHtml("#b9ccda"));
-            if(i==0||i==4){Vector2 c=i==4&&active[4]?skillOrigin:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+v*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
+            var r=Area(i);DrawRect(r,active[i]?Color.FromHtml(solid?"#2f6487":"#264d68"):solid?new Color(0,0,0,.5f):Color.FromHtml("#182639"));DrawRect(r,solid?new Color(1,1,1,.6f):Color.FromHtml("#64869f"),false,solid?2:1);
+            string text=i switch {0=>floating?"ДВИЖЕНИЕ · где коснулись":"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",4=>"КЛЮШКА",_=>"ПАС"};
+            int big=(int)Math.Round(11*Math.Min(1.3f,scale)),small=(int)Math.Round(10*Math.Min(1.3f,scale));
+            DrawString(font,r.Position+new Vector2(6,7+big),text,HorizontalAlignment.Left,r.Size.X-12,big,Colors.White);
+            if(i==2)DrawString(font,r.Position+new Vector2(6,14+big+small),"отпустить",HorizontalAlignment.Left,r.Size.X-12,small,Color.FromHtml("#b9ccda"));
+            if(i==0||i==4){Vector2 c=i==4&&active[4]?skillOrigin:i==0&&stickOrigin is Vector2 o?o:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+v*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
         }
     }
 }

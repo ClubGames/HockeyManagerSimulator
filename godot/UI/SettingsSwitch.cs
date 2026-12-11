@@ -7,6 +7,7 @@ public partial class SettingsSwitch : Button
 {
     private static readonly Color Bg = Color.FromHtml("#0b1420"), Line = Color.FromHtml("#24354f"), Muted = Color.FromHtml("#93a4bc"), Ice = Color.FromHtml("#8fd8f0");
     private readonly bool _value;
+    internal bool Value => _value;
     private readonly bool _previous;
     private float _position;
 

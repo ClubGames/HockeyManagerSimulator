@@ -138,7 +138,8 @@ internal partial class InteractivePeriod : Control
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
         rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);rink.SetMetadata(metadata);
         touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
-        var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");
+        var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
+        SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost;UpdateState();
     }
@@ -177,7 +178,7 @@ internal partial class InteractivePeriod : Control
         if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
-        try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());}if(count>0||Ended)UpdateState();}
+        try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
     private static string GoalClock(JsonNode? node)
@@ -426,7 +427,7 @@ internal partial class InteractivePeriod : Control
         }
         if(e is InputEventScreenTouch screen&&touch.Visible)
         {
-            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index)||((region==0||region==4)&&fingers.ContainsValue(region)))return;fingers[screen.Index]=region;if(region==4)skillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
+            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index)||((region==0||region==4)&&fingers.ContainsValue(region)))return;fingers[screen.Index]=region;GameAudio.Buzz();if(region==0)touch.BeginStick(screen.Position);if(region==4)skillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
             else{if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else if(region==4)input.SetTouchSkill(0,0,false);else input.SetAction(region==5?3:region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}GetViewport().SetInputAsHandled();
         }
         else if(e is InputEventScreenDrag drag&&touch.Visible&&fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}

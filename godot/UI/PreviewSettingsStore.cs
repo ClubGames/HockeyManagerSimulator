@@ -42,6 +42,9 @@ internal sealed class PreviewSettingsStore
         ["touchShiftY"] = new("0", Enumerable.Range(0, 141).Select(i => (i.ToString(), i.ToString())).ToArray()),
         ["simOpenReport"] = Toggle(true), ["simConfirm"] = Toggle(true),
     };
+    internal const string DefaultPath = "user://preview-settings.cfg";
+    /// <summary>Raised after the player's own settings file changed (not for the smoke tests' files).</summary>
+    internal static event Action? SettingsChanged;
     private readonly string _path;
     private readonly bool _mobile;
     private readonly Dictionary<string, string> _values = new();
@@ -60,7 +63,9 @@ internal sealed class PreviewSettingsStore
     }
     internal string Default(string key) => key == "videoHeight" && _mobile ? "720" : Specs[key].Default;
     internal string Get(string key) => _values.TryGetValue(key, out var value) ? value : Default(key);
-    internal static PreviewSettingsStore Open() => new("user://preview-settings.cfg", OS.HasFeature("mobile"));
+    internal static PreviewSettingsStore Open() => new(DefaultPath, OS.HasFeature("mobile"));
+    internal bool Is(string key, string value) => Get(key) == value;
+    internal double Number(string key) => double.Parse(Get(key), System.Globalization.CultureInfo.InvariantCulture);
     internal double PlaybackSpeed(string key) => key is "matchSpeed" or "replaySpeed" ? double.Parse(Get(key), System.Globalization.CultureInfo.InvariantCulture) : throw new ArgumentException("Not a playback speed");
     internal bool Changed(string key) => Get(key) != Default(key);
     internal void Set(string key, string value)
@@ -82,5 +87,6 @@ internal sealed class PreviewSettingsStore
         foreach (var (key, value) in _values) config.SetValue("settings", key, value);
         var error = config.Save(_path);
         if (error != Error.Ok) GD.PushWarning($"Preview settings could not be saved: {error}");
+        if (_path == DefaultPath) SettingsChanged?.Invoke();
     }
 }
