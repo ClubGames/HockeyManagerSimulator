@@ -102,7 +102,7 @@ string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js")
 var carryEngine=new Jint.Engine();carryEngine.Execute(source);
 var carry=JsonNode.Parse(carryEngine.Evaluate("JSON.stringify(HockeyInteractiveShootout.playedCarryReport([[['minor',1250],['coincidental',1300,true]],[['misconduct',1600,true],['ejected',10000000,true]]],1200))").AsString());
 Compare(carry,JsonNode.Parse("[[{\"id\":\"minor\",\"left\":50,\"fullStrength\":false,\"ejected\":false},{\"id\":\"coincidental\",\"left\":100,\"fullStrength\":true,\"ejected\":false}],[{\"id\":\"misconduct\",\"left\":400,\"fullStrength\":true,\"ejected\":false},{\"id\":\"ejected\",\"left\":9998800,\"fullStrength\":true,\"ejected\":true}]]"),"penalty carry report",0);
-int steps = 0, checkedFrames = 0, liveRecordings = 0, exactFrames = 0; string? firstInexact = null;
+int steps = 0, checkedFrames = 0, liveRecordings = 0, exactFrames = 0;
 var watch = Stopwatch.StartNew();
 foreach (var item in root["cases"]!.AsArray())
 {
@@ -194,9 +194,8 @@ foreach (var item in root["cases"]!.AsArray())
         }
         if (n < samples.Count && samples[n]!["step"]!.GetValue<int>() == i)
         {
+            // V8Math makes Jint's arithmetic identical to Node's, so sampled frames must match exactly.
             try{Compare(actual, samples[n]!["expected"]!, "$", 0);exactFrames++;}
-            catch(Exception e){firstInexact??=$"mode={item["mode"]} seed={item["seed"]} step={i}: {e.Message}";}
-            try{Compare(actual, samples[n]!["expected"]!, "$", 1e-5);}
             catch(Exception e){throw new Exception($"Fixture mode={item["mode"]} seed={item["seed"]} step={i} action={pads[i]}: {e.Message}",e);}
             n++; checkedFrames++;
         }
@@ -270,7 +269,7 @@ Compare(played.Snapshot(),replayStable,"same-engine clip read changed state",0);
 Console.WriteLine($"Jint vs original rink: {referenceSteps} ticks, {goals.Count} direct goal clips.");
 watch.Stop();
 if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");
-string exactLine=$"Node/Jint bit-exact sampled frames on {Environment.OSVersion.Platform}: {exactFrames} of {checkedFrames}" + (firstInexact == null ? "." : $"; first difference {firstInexact}");
+string exactLine=$"Node/Jint bit-exact sampled frames on {Environment.OSVersion.Platform}: {exactFrames} of {checkedFrames}.";
 Console.WriteLine(exactLine);if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")Console.WriteLine("::notice title=Node/Jint bit-exact frames::"+exactLine.Replace("\n"," ").Replace("\r"," "));
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Console.WriteLine($"::notice title=Interactive bridge timing::{steps} steps in {watch.Elapsed.TotalSeconds:F2}s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s); includes setup, JSON and comparisons; not Godot FPS or a device benchmark.");
