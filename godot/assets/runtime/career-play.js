@@ -14468,6 +14468,22 @@ var HockeyCareerPlay = (() => {
     if (!request || !Number.isInteger(request.gameId) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !validPlayRequest(request))
       throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u0430\u0442\u0447\u0430");
     const game = todaysGame(state, request.gameId), side = game.home === state.userTeamId ? 0 : 1;
+    let rng2 = (seed ^ 1540483477) >>> 0;
+    const seeded2 = (run) => {
+      const random = Math.random;
+      Math.random = () => {
+        rng2 = Math.imul(rng2, 1664525) + 1013904223 >>> 0;
+        return rng2 / 4294967296;
+      };
+      try {
+        return run();
+      } finally {
+        Math.random = random;
+      }
+    };
+    return seeded2(() => careerSession(state, stateText, request, seed, game, side, seeded2));
+  }
+  function careerSession(state, stateText, request, seed, game, side, seeded2) {
     const { sim } = makeUserSim(state, game);
     const home = dressedTeam(state.teams[game.home], game.uniforms?.home), away = dressedTeam(state.teams[game.away], game.uniforms?.away);
     const players = {};
@@ -14487,8 +14503,11 @@ var HockeyCareerPlay = (() => {
       metadata: { home, away, players, userSide: side, kits: kitsOf(home, away), career: { gameId: game.id, playoff: sim.playoff, kind: game.kind ?? "regular" } }
     });
     let committed = false;
+    const calls = {};
+    for (const [key, value] of Object.entries(session))
+      calls[key] = typeof value === "function" ? (...args) => seeded2(() => value(...args)) : value;
     return {
-      ...session,
+      ...calls,
       /**
        * The original career transaction for a finished match: today's game gets this result, the
        * other games of the day are simulated, the day advances. Same random stream and clock

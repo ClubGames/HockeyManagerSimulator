@@ -9,7 +9,7 @@ import { clearTradeCache } from '../../src/game/ai';
 import { dressedTeam } from '../../src/game/uniforms';
 import type { Game, GameState, Player } from '../../src/types';
 import type { Key, ReplayClip } from '../../src/game/rinkPlayback';
-import { kitsOf, playedMatchSession, validPlayRequest } from './interactive-shootout';
+import { kitsOf, playedMatchSession, validPlayRequest, type PlayedSetup } from './interactive-shootout';
 
 function todaysGame(state: GameState, gameId: unknown): Game {
   if (!state || typeof state !== 'object' || !state.teams || !state.players || !Array.isArray(state.schedule)) throw new Error('Недопустимое состояние карьеры');
@@ -39,6 +39,20 @@ export function createCareerMatch(stateText: string, requestText: string, seed: 
   if (!request || !Number.isInteger(request.gameId) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !validPlayRequest(request))
     throw new Error('Недопустимые параметры матча');
   const game = todaysGame(state, request.gameId), side: 0 | 1 = game.home === state.userTeamId ? 0 : 1;
+  // The books (AI goalie rotation in prepareLineup, hit actors, shootout eligibility) draw on
+  // Math.random. A career result must not depend on the host's generator (V8 vs Jint), so the
+  // whole session runs on its own seeded stream: the same seed and inputs give the same save.
+  let rng = (seed ^ 0x5bd1e995) >>> 0;
+  const seeded = <R>(run: () => R): R => {
+    const random = Math.random;
+    Math.random = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return rng / 4294967296; };
+    try { return run(); } finally { Math.random = random; }
+  };
+  return seeded(() => careerSession(state, stateText, request, seed, game, side, seeded));
+}
+
+function careerSession(state: GameState, stateText: string, request: PlayedSetup['request'], seed: number, game: Game, side: 0 | 1,
+  seeded: <R>(run: () => R) => R) {
   const { sim } = makeUserSim(state, game);
   const home = dressedTeam(state.teams[game.home], game.uniforms?.home), away = dressedTeam(state.teams[game.away], game.uniforms?.away);
   // Only the two clubs (and whoever the engine dressed) are sent to the screen, not the league.
@@ -50,8 +64,11 @@ export function createCareerMatch(stateText: string, requestText: string, seed: 
   const session = playedMatchSession({ sim, home, away, players: state.players, lineups: [L[0], L[1]], side, request, seed,
     metadata: { home, away, players, userSide: side, kits: kitsOf(home, away), career: { gameId: game.id, playoff: sim.playoff, kind: game.kind ?? 'regular' } } });
   let committed = false;
+  const calls: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(session))
+    calls[key] = typeof value === 'function' ? (...args: unknown[]) => seeded(() => (value as (...a: unknown[]) => unknown)(...args)) : value;
   return {
-    ...session,
+    ...(calls as typeof session),
     /**
      * The original career transaction for a finished match: today's game gets this result, the
      * other games of the day are simulated, the day advances. Same random stream and clock

@@ -32,6 +32,11 @@ try{
    snap=JSON.parse(s.tick(NEUTRAL));if(++ticks>400000)throw new Error('match did not end');
   }
   const {result,clips}=JSON.parse(JSON.stringify(s.finished()));
+  // Determinism: the same seed and inputs replay to the same books on any host generator
+  // (AI goalie rotation and hit actors draw on Math.random). The host's Math.random is restored.
+  {const hostRandom=vm.runInContext('Math.random',ctx);const again=ctx.HockeyCareerPlay.createCareerMatch(text,JSON.stringify(request),seed);let a=JSON.parse(again.snapshot());
+   while(!a.ended)a=JSON.parse(a.phase==='break'?again.next():again.tick(NEUTRAL));
+   assert.equal(JSON.stringify(again.finished()),JSON.stringify({result,clips}),'same seed, same played match');assert.equal(vm.runInContext('Math.random',ctx),hostRandom,'host Math.random restored');}
   const goals=result.events.filter(e=>e.type==='goal');
   assert.equal(clips.length,goals.length,'one recording slot per goal event');
   assert.deepEqual([result.homeScore,result.awayScore],snap.score);
