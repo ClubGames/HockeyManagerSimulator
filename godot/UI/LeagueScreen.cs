@@ -1142,7 +1142,10 @@ public partial class LeagueScreen : Control
                 Text("SmokeLeague/roster.json", raw.ToJsonString());
                 Text("SmokeLeague/mod.json", "\ufeff" + new JsonObject { ["name"] = "Смоук-лига 2026/27", ["author"] = "CI", ["version"] = "1" }.ToJsonString());
                 Text("SmokeLeague/schedule.json", new JsonObject { ["season"] = "2026/27", ["games"] = games }.ToJsonString());
-                Text("SmokeLeague/uniforms.json", Godot.FileAccess.GetFileAsString(LeagueCatalog.Base + "uniforms.json"));
+                // Kits of the four kept clubs only: the importer rightly warns about kits of clubs the roster lacks.
+                var modKits = JsonNode.Parse(Godot.FileAccess.GetFileAsString(LeagueCatalog.Base + "uniforms.json"))!.AsObject(); var kitTeams = modKits["teams"]!.AsObject();
+                foreach (var club in kitTeams.Select(kv => kv.Key).ToArray()) if (!ids.Contains(club)) kitTeams.Remove(club);
+                Text("SmokeLeague/uniforms.json", modKits.ToJsonString());
                 Text("__MACOSX/SmokeLeague/._roster.json", "junk");
                 foreach (var logo in logos.Skip(1)) { var bytes = Godot.FileAccess.GetFileAsBytes(LeagueCatalog.Base + logo); using var s = archive.CreateEntry("SmokeLeague/" + logo).Open(); s.Write(bytes); }
                 // The first club's emblem as PNG (rendered from the built-in SVG): both readers are checked.
