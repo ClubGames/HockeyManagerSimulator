@@ -26,7 +26,10 @@ var HockeyInteractiveShootout = (() => {
     create: () => create,
     createMatch: () => createMatch,
     createPeriod: () => createPeriod,
-    playedCarryReport: () => playedCarryReport
+    kitsOf: () => kitsOf,
+    playedCarryReport: () => playedCarryReport,
+    playedMatchSession: () => playedMatchSession,
+    validPlayRequest: () => validPlayRequest
   });
 
   // src/game/ratings.ts
@@ -719,6 +722,279 @@ var HockeyInteractiveShootout = (() => {
     "\u041A\u0430\u0437\u0430\u0445\u0441\u0442\u0430\u043D": { first: KZ_FIRST, last: KZ_LAST },
     ...INTL
   };
+
+  // src/game/clubColors.ts
+  var OFFICIAL_KHL_PALETTES = {
+    // === Current 22 clubs ===
+    avangard: {
+      primaryColor: "#C41E24",
+      secondaryColor: "#FFE066",
+      accentColor: "#141414",
+      logo: "./mods/KHL_2627/logos/avangard.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/34/200.png?u=2026"
+    },
+    avtomobilist: {
+      primaryColor: "#CE1126",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#141414",
+      logo: "./mods/KHL_2627/logos/avtomobilist.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/190/200.png?u=2026"
+    },
+    admiral: {
+      primaryColor: "#0C2340",
+      secondaryColor: "#E0B85C",
+      accentColor: "#FFFFFF",
+      logo: "./mods/KHL_2627/logos/admiral.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/418/200.png?u=2026"
+    },
+    akbars: {
+      primaryColor: "#00693E",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#DA291C",
+      logo: "./mods/KHL_2627/logos/akbars.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/53/200.png?u=2026"
+    },
+    amur: {
+      primaryColor: "#F37021",
+      secondaryColor: "#14181F",
+      accentColor: "#FFFFFF",
+      logo: "./mods/KHL_2627/logos/amur.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/54/200.png?u=2026"
+    },
+    barys: {
+      primaryColor: "#0055A4",
+      secondaryColor: "#FFD100",
+      accentColor: "#00AEEF",
+      logo: "./mods/KHL_2627/logos/barys.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/198/200.png?u=2026"
+    },
+    "dinamo-mn": {
+      primaryColor: "#141B24",
+      secondaryColor: "#00B5E2",
+      accentColor: "#FFFFFF",
+      logo: "./mods/KHL_2627/logos/dinamo-mn.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/207/200.png?u=2026"
+    },
+    "dinamo-msk": {
+      primaryColor: "#004B9B",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#8BB8E8",
+      logo: "./mods/KHL_2627/logos/dinamo-msk.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/719/200.png?u=2026"
+    },
+    lada: {
+      primaryColor: "#003366",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#6CA6CD",
+      logo: "./mods/KHL_2627/logos/lada.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/66/200.png?u=2026"
+    },
+    lokomotiv: {
+      primaryColor: "#B5121B",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#002F6C",
+      logo: "./mods/KHL_2627/logos/lokomotiv.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/1/200.png?u=2026"
+    },
+    "metallurg-mg": {
+      primaryColor: "#003087",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#E31E24",
+      logo: "./mods/KHL_2627/logos/metallurg-mg.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/37/200.png?u=2026"
+    },
+    neftekhimik: {
+      primaryColor: "#0A2240",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#E31E24",
+      logo: "./mods/KHL_2627/logos/neftekhimik.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/71/200.png?u=2026"
+    },
+    salavat: {
+      primaryColor: "#00873E",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#005BBB",
+      logo: "./mods/KHL_2627/logos/salavat.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/38/200.png?u=2026"
+    },
+    ska: {
+      primaryColor: "#00468B",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#E30613",
+      logo: "./mods/KHL_2627/logos/ska.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/24/200.png?u=2026"
+    },
+    severstal: {
+      primaryColor: "#FFD100",
+      secondaryColor: "#141414",
+      accentColor: "#FFFFFF",
+      logo: "./mods/KHL_2627/logos/severstal.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/56/200.png?u=2026"
+    },
+    sibir: {
+      primaryColor: "#0B2D5C",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#4AC1E8",
+      logo: "./mods/KHL_2627/logos/sibir.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/29/200.png?u=2026"
+    },
+    sochi: {
+      primaryColor: "#092C5C",
+      secondaryColor: "#FFD100",
+      accentColor: "#00B2A9",
+      logo: "./mods/KHL_2627/logos/sochi.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/451/200.png?u=2026"
+    },
+    spartak: {
+      primaryColor: "#D50032",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#FFFFFF",
+      logo: "./mods/KHL_2627/logos/spartak.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/7/200.png?u=2026"
+    },
+    torpedo: {
+      primaryColor: "#003882",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#D52B1E",
+      logo: "./mods/KHL_2627/logos/torpedo.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/26/200.png?u=2026"
+    },
+    traktor: {
+      primaryColor: "#181B20",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#E31E24",
+      logo: "./mods/KHL_2627/logos/traktor.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/25/200.png?u=2026"
+    },
+    cska: {
+      primaryColor: "#CE1126",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#0033A0",
+      logo: "./mods/KHL_2627/logos/cska.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/2/200.png?u=2026"
+    },
+    "shanghai-dragons": {
+      primaryColor: "#B80F28",
+      secondaryColor: "#FFD100",
+      accentColor: "#00A39B",
+      logo: "./mods/KHL_2627/logos/shanghai-dragons.png",
+      khlCdnLogo: "https://img.khl.ru/teams/ru/1436/568/200.png?u=2026"
+    },
+    // === Additional / historical clubs & alternate IDs ===
+    vityaz: {
+      primaryColor: "#D50032",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#D4AF37",
+      logo: "./mods/KHL_2627/logos/vityaz.png",
+      khlCdnLogo: "https://img.khl.ru/clubs/ru/19/200.png?u=2026"
+    },
+    kunlun: {
+      primaryColor: "#C8102E",
+      secondaryColor: "#FFD100",
+      accentColor: "#141414",
+      logo: "./mods/KHL_2627/logos/kunlun.png"
+    },
+    "dynamo-riga": {
+      primaryColor: "#7A1C24",
+      secondaryColor: "#FFFFFF",
+      accentColor: "#C5B358",
+      logo: "./mods/KHL_2627/logos/dynamo-riga.png",
+      khlCdnLogo: "https://img.khl.ru/clubs/ru/208/200.png?u=2026"
+    }
+  };
+  var ALIAS_TO_KEY = {
+    // Alternate slugs
+    loko: "lokomotiv",
+    "dynamo-m": "dinamo-msk",
+    "dynamo-msk": "dinamo-msk",
+    "dynamo-minsk": "dinamo-mn",
+    metallurg: "metallurg-mg",
+    "ak-bars": "akbars",
+    shanghai: "shanghai-dragons",
+    "kunlun-red-star": "kunlun",
+    // Normalized Russian club names
+    \u0430\u0432\u0430\u043D\u0433\u0430\u0440\u0434: "avangard",
+    \u0430\u0432\u0442\u043E\u043C\u043E\u0431\u0438\u043B\u0438\u0441\u0442: "avtomobilist",
+    \u0430\u0434\u043C\u0438\u0440\u0430\u043B: "admiral",
+    "\u0430\u043A \u0431\u0430\u0440\u0441": "akbars",
+    \u0430\u043C\u0443\u0440: "amur",
+    \u0431\u0430\u0440\u044B\u0441: "barys",
+    "\u0434\u0438\u043D\u0430\u043C\u043E \u043C\u0438\u043D\u0441\u043A": "dinamo-mn",
+    "\u0434\u0438\u043D\u0430\u043C\u043E \u043C\u043D": "dinamo-mn",
+    "\u0434\u0438\u043D\u0430\u043C\u043E \u043C\u043E\u0441\u043A\u0432\u0430": "dinamo-msk",
+    "\u0434\u0438\u043D\u0430\u043C\u043E \u043C": "dinamo-msk",
+    \u043B\u0430\u0434\u0430: "lada",
+    \u043B\u043E\u043A\u043E\u043C\u043E\u0442\u0438\u0432: "lokomotiv",
+    "\u043C\u0435\u0442\u0430\u043B\u043B\u0443\u0440\u0433 \u043C\u0433": "metallurg-mg",
+    "\u043C\u0435\u0442\u0430\u043B\u043B\u0443\u0440\u0433 \u043C\u0430\u0433\u043D\u0438\u0442\u043E\u0433\u043E\u0440\u0441\u043A": "metallurg-mg",
+    \u043C\u0435\u0442\u0430\u043B\u043B\u0443\u0440\u0433: "metallurg-mg",
+    \u043D\u0435\u0444\u0442\u0435\u0445\u0438\u043C\u0438\u043A: "neftekhimik",
+    "\u0441\u0430\u043B\u0430\u0432\u0430\u0442 \u044E\u043B\u0430\u0435\u0432": "salavat",
+    \u0441\u043A\u0430: "ska",
+    \u0441\u0435\u0432\u0435\u0440\u0441\u0442\u0430\u043B\u044C: "severstal",
+    \u0441\u0438\u0431\u0438\u0440\u044C: "sibir",
+    \u0441\u043E\u0447\u0438: "sochi",
+    "\u0445\u043A \u0441\u043E\u0447\u0438": "sochi",
+    \u0441\u043F\u0430\u0440\u0442\u0430\u043A: "spartak",
+    "\u0441\u043F\u0430\u0440\u0442\u0430\u043A \u043C\u043E\u0441\u043A\u0432\u0430": "spartak",
+    \u0442\u043E\u0440\u043F\u0435\u0434\u043E: "torpedo",
+    "\u0442\u043E\u0440\u043F\u0435\u0434\u043E \u043D\u043D": "torpedo",
+    \u0442\u0440\u0430\u043A\u0442\u043E\u0440: "traktor",
+    \u0446\u0441\u043A\u0430: "cska",
+    "\u0448\u0430\u043D\u0445\u0430\u0439\u0441\u043A\u0438\u0435 \u0434\u0440\u0430\u043A\u043E\u043D\u044B": "shanghai-dragons",
+    \u0434\u0440\u0430\u043A\u043E\u043D\u044B: "shanghai-dragons",
+    \u0432\u0438\u0442\u044F\u0437\u044C: "vityaz",
+    "\u043A\u0443\u043D\u044C\u043B\u0443\u043D\u044C \u0440\u0435\u0434 \u0441\u0442\u0430\u0440": "kunlun",
+    "\u0434\u0438\u043D\u0430\u043C\u043E \u0440\u0438\u0433\u0430": "dynamo-riga",
+    // Short codes
+    \u0430\u0432\u0430: "avangard",
+    \u0430\u0432\u0442: "avtomobilist",
+    \u0430\u0434\u043C: "admiral",
+    \u0430\u043A\u0431: "akbars",
+    \u0430\u043C\u0443: "amur",
+    \u0431\u0430\u0440: "barys",
+    \u0434\u043C\u043D: "dinamo-mn",
+    \u0434\u043C: "dinamo-msk",
+    \u043B\u0430\u0434: "lada",
+    \u043B\u043E\u043A: "lokomotiv",
+    \u043C\u043C\u0433: "metallurg-mg",
+    \u043D\u0435\u0444: "neftekhimik",
+    \u0441\u0430\u043B: "salavat",
+    \u0441\u0435\u0432: "severstal",
+    \u0441\u0438\u0431: "sibir",
+    \u0441\u043E\u0447: "sochi",
+    \u0441\u043F\u0430: "spartak",
+    \u0442\u043E\u0440: "torpedo",
+    \u0442\u0440\u0430: "traktor",
+    \u0448\u0445\u0434: "shanghai-dragons",
+    \u0448\u0430\u043D: "shanghai-dragons",
+    \u0432\u0438\u0442: "vityaz",
+    \u043A\u0440\u0441: "kunlun",
+    \u0434\u0440\u0438: "dynamo-riga"
+  };
+  function norm(s) {
+    return String(s ?? "").trim().toLowerCase().replace(/ё/g, "\u0435").replace(/\s+/g, " ");
+  }
+  function getOfficialClubPalette(ref) {
+    const byId = norm(ref.id);
+    if (byId && OFFICIAL_KHL_PALETTES[byId]) return OFFICIAL_KHL_PALETTES[byId];
+    if (byId && ALIAS_TO_KEY[byId]) return OFFICIAL_KHL_PALETTES[ALIAS_TO_KEY[byId]];
+    const byName = norm(ref.name);
+    if (byName && ALIAS_TO_KEY[byName]) return OFFICIAL_KHL_PALETTES[ALIAS_TO_KEY[byName]];
+    const byShort = norm(ref.short);
+    if (byShort && OFFICIAL_KHL_PALETTES[byShort]) return OFFICIAL_KHL_PALETTES[byShort];
+    if (byShort && ALIAS_TO_KEY[byShort]) return OFFICIAL_KHL_PALETTES[ALIAS_TO_KEY[byShort]];
+    return null;
+  }
+  function hexLuminance(hex) {
+    const c = (hex || "").trim().replace("#", "");
+    if (c.length !== 6) return 128;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 128;
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  }
 
   // src/game/bonuses.ts
   var BONUS_DEFS = {
@@ -3359,23 +3635,23 @@ var HockeyInteractiveShootout = (() => {
       const frames = this.frames.filter((f, i) => f.tau >= startAt - 1e-9 && f.tau <= endAt + 1e-9 && i % 2 === 0);
       if (frames.length < 3) return null;
       const at = frames.find((f) => f.tau >= e.tau - 1e-9) ?? frames[frames.length - 1];
-      const duration = Math.max(0.5, endAt - startAt), norm = (t) => clamp2((t - startAt) / duration, 0, 1);
+      const duration = Math.max(0.5, endAt - startAt), norm2 = (t) => clamp2((t - startAt) / duration, 0, 1);
       const tracks = at.sk.filter((s) => !s.box).map((s) => {
         const keys = [];
         for (const f of frames) {
           const q = f.sk.find((x) => x.id === s.id);
-          if (q && !q.box) keys.push({ t: norm(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0 });
+          if (q && !q.box) keys.push({ t: norm2(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0 });
         }
         if (!keys.length) return null;
         if (keys[0].t > 0) keys.unshift({ ...keys[0], t: 0 });
         if (keys[keys.length - 1].t < 1) keys.push({ ...keys[keys.length - 1], t: 1 });
         return { id: s.id, side: s.side, goalie: s.goalie || void 0, keys };
       }).filter((t) => !!t);
-      const puck = frames.map((f) => ({ t: norm(f.tau), x: this.px(f.px), y: f.py / 0.3, h: f.ph }));
+      const puck = frames.map((f) => ({ t: norm2(f.tau), x: this.px(f.px), y: f.py / 0.3, h: f.ph }));
       const touches = [];
       let held = null;
       for (const f of frames) {
-        const id = f.carrier >= 0 ? f.ids[f.carrier] : null, t = norm(f.tau);
+        const id = f.carrier >= 0 ? f.ids[f.carrier] : null, t = norm2(f.tau);
         if (id && id === held) touches[touches.length - 1].t1 = t;
         else if (id) touches.push({ id, t0: t, t1: t });
         held = id;
@@ -3383,14 +3659,14 @@ var HockeyInteractiveShootout = (() => {
       const celebrations = [];
       for (const f of frames) for (const a of f.sk) {
         if (f.tau < e.tau || a.id !== e.scorer || !a.mv?.startsWith("cel")) continue;
-        const t0 = norm(f.tau), start = (f.tau - a.mt * CELEB_DUR - startAt) / duration;
+        const t0 = norm2(f.tau), start = (f.tau - a.mt * CELEB_DUR - startAt) / duration;
         const last = celebrations.at(-1);
         if (last && last.id === a.id && last.kind === a.mv && Math.abs(last.start - start) < 0.01)
           last.t1 = Math.min(1, t0 + 1 / 30 / duration);
         else celebrations.push({ id: a.id, kind: a.mv, t0, t1: Math.min(1, t0 + 1 / 30 / duration), start });
       }
       const labels = { wrist: "\u041A\u0438\u0441\u0442\u0435\u0432\u043E\u0439 \u0431\u0440\u043E\u0441\u043E\u043A", snap: "\u0411\u0440\u043E\u0441\u043E\u043A \u0441 \u0445\u043E\u0434\u0443", slap: "\u0429\u0435\u043B\u0447\u043E\u043A", tip: "\u041F\u043E\u0434\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u044F\u0442\u0430\u043A\u0435", rebound: "\u0414\u043E\u0431\u0438\u0432\u0430\u043D\u0438\u0435", backhand: "\u0411\u0440\u043E\u0441\u043E\u043A \u0441 \u043D\u0435\u0443\u0434\u043E\u0431\u043D\u043E\u0439" };
-      return { label: e.strength === "EN" ? "\u0411\u0440\u043E\u0441\u043E\u043A \u0432 \u043F\u0443\u0441\u0442\u044B\u0435 \u0432\u043E\u0440\u043E\u0442\u0430" : labels[e.kind], duration, celebrations, release: norm(e.release), goal: norm(e.tau), tracks, puck, scorer: e.scorer, attacking: e.side, bodies: true, dir: e.side === 0 !== this.flipped ? 1 : -1, touches, shot: e.kind };
+      return { label: e.strength === "EN" ? "\u0411\u0440\u043E\u0441\u043E\u043A \u0432 \u043F\u0443\u0441\u0442\u044B\u0435 \u0432\u043E\u0440\u043E\u0442\u0430" : labels[e.kind], duration, celebrations, release: norm2(e.release), goal: norm2(e.tau), tracks, puck, scorer: e.scorer, attacking: e.side, bodies: true, dir: e.side === 0 !== this.flipped ? 1 : -1, touches, shot: e.kind };
     }
     /* ---------------- set-up ---------------- */
     validSkater(id) {
@@ -8489,6 +8765,43 @@ var HockeyInteractiveShootout = (() => {
 
   // src/game/uniforms.ts
   var UNIFORM_FIELDS = ["jersey", "trim", "trim2", "pants", "socks", "sockTrim", "helmet", "glove", "numberFill", "numberStroke", "pads"];
+  var contrast = (a, b) => Math.abs(hexLuminance(a) - hexLuminance(b)) > 70;
+  function defaultUniform(team, side) {
+    const primary = team.primaryColor, secondary = team.secondaryColor, accent = getOfficialClubPalette(team)?.accentColor ?? "#141414";
+    const dark = hexLuminance(primary) < 90 ? primary : hexLuminance(accent) < 90 ? accent : hexLuminance(secondary) < 90 ? secondary : "#161c26";
+    if (side === 0) {
+      const trim22 = contrast(accent, primary) && accent.toLowerCase() !== secondary.toLowerCase() ? accent : contrast(primary, "#ffffff") ? "#ffffff" : "#141414";
+      const fill2 = hexLuminance(primary) > 170 ? dark : "#ffffff";
+      return {
+        jersey: primary,
+        trim: secondary,
+        trim2: trim22,
+        pants: dark,
+        socks: primary,
+        sockTrim: secondary,
+        helmet: primary,
+        glove: dark === primary ? secondary : primary,
+        numberFill: fill2,
+        numberStroke: contrast(secondary, fill2) ? secondary : dark,
+        pads: "#f4f6f8"
+      };
+    }
+    const ink = hexLuminance(primary) < 200 ? primary : dark;
+    const trim2 = hexLuminance(secondary) < 200 && secondary.toLowerCase() !== ink.toLowerCase() ? secondary : accent;
+    return {
+      jersey: "#f4f7fa",
+      trim: ink,
+      trim2,
+      pants: dark,
+      socks: "#f4f7fa",
+      sockTrim: ink,
+      helmet: "#f4f7fa",
+      glove: ink,
+      numberFill: ink,
+      numberStroke: "#ffffff",
+      pads: "#f4f6f8"
+    };
+  }
   function parseUniforms(raw, warn = () => {
   }) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return void 0;
@@ -8515,6 +8828,17 @@ var HockeyInteractiveShootout = (() => {
       if (kit) alternates.push(kit);
     }
     return { home: parse(r.home, "home", "\u0414\u043E\u043C\u0430\u0448\u043D\u044F\u044F"), away: parse(r.away, "away", "\u0413\u043E\u0441\u0442\u0435\u0432\u0430\u044F"), alternates };
+  }
+  function uniformOptions(team) {
+    return [team.uniforms?.home ?? { id: "home", name: "\u0414\u043E\u043C\u0430\u0448\u043D\u044F\u044F" }, team.uniforms?.away ?? { id: "away", name: "\u0413\u043E\u0441\u0442\u0435\u0432\u0430\u044F" }, ...team.uniforms?.alternates ?? []];
+  }
+  function resolveUniform(team, side, id = side === 0 ? "home" : "away") {
+    if (team.matchUniform) return team.matchUniform;
+    const kit = uniformOptions(team).find((k) => k.id === id);
+    const base = defaultUniform(team, id === "away" ? 1 : id === "home" ? 0 : side);
+    const colors = { ...base };
+    for (const key of UNIFORM_FIELDS) if (kit?.[key]) colors[key] = kit[key];
+    return colors;
   }
 
   // src/net/teamPack.ts
@@ -8683,7 +9007,7 @@ var HockeyInteractiveShootout = (() => {
       difficulty: request.difficulty,
       so: { order: sim.soOrders() }
     });
-    const metadata = JSON.stringify({ home: h.team, away: a.team, players });
+    const metadata = JSON.stringify({ home: h.team, away: a.team, players, kits: kitsOf(h.team, a.team) });
     function state(events) {
       return JSON.stringify({
         tau: rink.tau,
@@ -8768,7 +9092,7 @@ var HockeyInteractiveShootout = (() => {
       difficulty: request.difficulty,
       seed
     });
-    const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side });
+    const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side, kits: kitsOf(h.team, a.team) });
     function state(events) {
       return JSON.stringify({
         tau: rink.tau,
@@ -8830,34 +9154,54 @@ var HockeyInteractiveShootout = (() => {
   function playedCarryReport(box, sec) {
     return box.map((team) => team.map(([id, end, coin]) => ({ id, left: Math.max(0, end - sec), fullStrength: !!coin, ejected: end > EJECT_END / 10 })));
   }
+  function validPlayRequest(request) {
+    return !!request && ["rookie", "pro", "star"].includes(request.difficulty) && [1, 3, 5, 8, 12, 20].includes(request.periodMinutes) && ["period", "real", 2, 4].includes(request.penaltyClock) && typeof request.autoSwitch === "boolean";
+  }
   function createMatch(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
-    if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
+    if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !validPlayRequest(request))
       throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u0430\u0442\u0447\u0430");
     const side = request.side, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs);
     const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
     const sim = new GameSim({ id: h.team.id, lineup: h.lineup, name: h.team.name }, { id: a.team.id, lineup: a.lineup, name: a.team.name }, players, false, null);
+    return playedMatchSession({
+      sim,
+      home: h.team,
+      away: a.team,
+      players,
+      lineups: [h.lineup, a.lineup],
+      side,
+      request,
+      seed,
+      metadata: { home: h.team, away: a.team, players, userSide: side, kits: kitsOf(h.team, a.team) }
+    });
+  }
+  function kitsOf(home, away) {
+    return [resolveUniform(home, 0), resolveUniform(away, 1)];
+  }
+  function playedMatchSession(setup) {
+    const { sim, home, away, players, lineups, side, request, seed } = setup;
     sim.userSide = side;
     let rink, kind = "reg", phase = "playing", block = 0;
     let carry, timeouts = [true, true];
     let customizedTactics = false, plannedBreakout = 0;
     const replays = [];
-    const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide: side });
+    const metadata = JSON.stringify(setup.metadata);
     function start() {
       if (phase === "done") throw new Error("\u041C\u0430\u0442\u0447 \u0443\u0436\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
-      kind = sim.status === "so" ? "so" : sim.status === "ot" ? "ot3" : "reg";
+      kind = sim.status === "so" ? "so" : sim.status === "ot" ? sim.playoff ? "ot5" : "ot3" : "reg";
       const options = {
-        home: h.team,
-        away: a.team,
+        home,
+        away,
         players,
-        lineups: [h.lineup, a.lineup],
+        lineups,
         userSide: side,
         periodMinutes: request.periodMinutes,
         penaltyClock: request.penaltyClock,
         autoSwitch: request.autoSwitch,
         difficulty: request.difficulty,
         seed: seed + block++ >>> 0,
-        goalies: [sim.goalies[0] ?? h.lineup.starterG, sim.goalies[1] ?? a.lineup.starterG],
+        goalies: [sim.goalies[0] ?? lineups[0].starterG, sim.goalies[1] ?? lineups[1].starterG],
         score: [sim.score[0], sim.score[1]],
         timeouts
       };
@@ -8897,7 +9241,7 @@ var HockeyInteractiveShootout = (() => {
           }
         } else if (o.type === "penalty" || o.type === "hit" || o.type === "penaltyShot") sim.recordPlayed(rink.clock, o);
         else if (o.type === "waived") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: o.text });
-        else if (o.type === "timeout") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: `\u0422\u0430\u0439\u043C-\u0430\u0443\u0442: ${(o.side ? a : h).team.name}` });
+        else if (o.type === "timeout") sim.recordPlayed(rink.clock, { type: "info", side: o.side, text: `\u0422\u0430\u0439\u043C-\u0430\u0443\u0442: ${(o.side ? away : home).name}` });
       }
     }
     function state(events) {
@@ -8929,6 +9273,11 @@ var HockeyInteractiveShootout = (() => {
     return {
       metadata: () => metadata,
       snapshot: () => state([]),
+      // Career commit needs the books and the actual goal clips (in goal-event order).
+      finished: () => {
+        if (phase !== "done") throw new Error("\u041C\u0430\u0442\u0447 \u0435\u0449\u0451 \u043D\u0435 \u0437\u0430\u0432\u0435\u0440\u0448\u0451\u043D");
+        return { result: sim.result(), clips: replays.map((r) => r.clip) };
+      },
       // A read-only snapshot of the already-booked match; never call result() or advance the rink.
       // Shootout attempts and the next shooter are intentionally excluded from this live view.
       liveReport: () => {

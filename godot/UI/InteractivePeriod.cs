@@ -13,7 +13,11 @@ namespace HockeyManagerSimulator.UI;
 internal partial class InteractivePeriod : Control
 {
     private readonly InteractiveShootoutKernel game;
-    private readonly bool match;
+    private readonly bool match, career;
+    private bool careerRequested, careerSaving;
+    private string careerMessage = "";
+    /// <summary>Career only: raised once at the final siren; the owner saves and calls <see cref="SetCareerSaved"/>.</summary>
+    internal event Action? CareerFinished;
     private readonly JsonObject metadata;
     private JsonObject state;
     private readonly InteractiveInput input = new();
@@ -44,8 +48,14 @@ internal partial class InteractivePeriod : Control
     private Vector2 skillOrigin;
     private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · F1 справка";
     internal event Action? Closed;
-    internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false)
-    { this.game=game;this.metadata=metadata;this.state=state;this.match=match;Name="InteractivePeriod"; }
+    internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false, bool career = false)
+    { this.game=game;this.metadata=metadata;this.state=state;this.match=match||career;this.career=career;Name=career?"CareerPlayedMatch":"InteractivePeriod"; }
+    internal bool CareerSaving => careerSaving;
+    internal void SetCareerSaved(bool ok,string message)
+    {
+        careerSaving=false;careerMessage=message;UpdateState();
+        if(!ok)status.AddThemeColorOverride("font_color",Accent);
+    }
     private bool Ended => state["ended"]?.GetValue<bool>()==true;
     private bool Break => match && Str(state["phase"])=="break";
     private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
@@ -78,13 +88,14 @@ internal partial class InteractivePeriod : Control
         score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
         helpCopy+="\n\nПовторы голов: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
         help.WindowInput+=HandleHelpGamepad;GamepadUiBridge.MarkExplicit(help);
         helpButton.Pressed+=OpenHelp;
-        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText="Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText=career?"Матч не будет засчитан: сегодняшняя игра останется несыгранной, её можно сыграть снова или провести тренером. Выйти?":"Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
         next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
         reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
@@ -153,7 +164,7 @@ internal partial class InteractivePeriod : Control
         }
         if(HandleDialogGamepad(shootersDialog,e))GetViewport()?.SetInputAsHandled();
     }
-    private void RequestExit(){if(ModalOpen)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
+    private void RequestExit(){if(ModalOpen||careerSaving)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
         if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
@@ -317,7 +328,7 @@ internal partial class InteractivePeriod : Control
         string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
         if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
             action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
-        status.Text=Ended?(match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
+        status.Text=Ended?(career?(careerSaving?"Матч завершён · сохранение в карьеру…":"Матч завершён · "+(careerMessage.Length>0?careerMessage:"результат передан в карьеру")):match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
         if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
             status.Text=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
         else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)status.Text=paused?"Пауза · "+goalie:goalie;
@@ -329,7 +340,9 @@ internal partial class InteractivePeriod : Control
             string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
             totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
-        if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();if(match&&!resultOpened){resultOpened=true;OpenReport();}}
+        if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
+            if(career&&!careerRequested){careerRequested=true;careerSaving=true;status.Text="Матч завершён · сохранение в карьеру…";CareerFinished?.Invoke();}
+            if(match&&!resultOpened){resultOpened=true;OpenReport();}}
     }
     private void UpdateKeyboard()
     {
@@ -539,6 +552,14 @@ internal partial class InteractivePeriod : Control
             if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;}
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
+    }
+    /// <summary>Career fixture: neutral input through every break to the final siren and the save request.</summary>
+    internal bool CareerPlayForSmoke()
+    {
+        if(!career)return false;if(paused&&!Ended&&!Break)TogglePause();
+        for(int i=0;i<200000&&!Ended&&!failed;i++){if(Break)NextBlock();else _Process(1.0/60+.00000001);}
+        var tally=state["score"] as JsonArray;
+        return !failed&&Ended&&careerRequested&&tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }
     // The fixture is a real neutral-input match seeded to reach the post-OT break.
     internal bool MatchShootersForCapture()

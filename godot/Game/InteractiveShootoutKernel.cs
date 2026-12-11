@@ -18,6 +18,28 @@ public sealed class InteractiveShootoutKernel
         _engine.SetValue("__roster", roster); _engine.SetValue("__request", request); _engine.SetValue("__seed", (double)seed);
         _engine.Execute(match ? "var __rinkSession = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);" : period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
     }
+    private InteractiveShootoutKernel(Engine engine) { _engine = engine; }
+    /// <summary>
+    /// A career match played on the ice (career-play.js). Same session API as the friendly match;
+    /// <see cref="Commit"/> runs the original career transaction once the match has ended.
+    /// </summary>
+    public static InteractiveShootoutKernel Career(string source, string state, string request, uint seed)
+    {
+        if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(state))
+            throw new ArgumentException("Нет данных карьеры или движка.");
+        var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+        V8Math.Install(engine);
+        engine.Execute(source);
+        engine.SetValue("__careerState", state); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
+        engine.Execute("var __rinkSession = HockeyCareerPlay.createCareerMatch(__careerState, __request, __seed); __careerState = null;");
+        return new InteractiveShootoutKernel(engine);
+    }
+    /// <summary>Career only: {state, randomState, gameId, clips} after the final siren; at most once.</summary>
+    public JsonObject Commit(uint randomState, long now)
+    {
+        _engine.SetValue("__commitRandom", (double)randomState); _engine.SetValue("__commitNow", (double)now);
+        return Read("__rinkSession.commit(__commitRandom, __commitNow)");
+    }
     private JsonObject Read(string expression) => JsonNode.Parse(_engine.Evaluate(expression).AsString()) as JsonObject
         ?? throw new FormatException("Некорректное состояние серии.");
     public JsonObject Metadata() => Read("__rinkSession.metadata()");

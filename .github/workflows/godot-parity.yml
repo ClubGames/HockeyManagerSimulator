@@ -56,6 +56,7 @@ jobs:
       - run: node godot/runtime/build-live-career-v7.mjs
       - run: node godot/runtime/build-quick-simulation.mjs
       - run: node godot/runtime/build-interactive-shootout.mjs
+      - run: node godot/runtime/build-career-play.mjs
       - run: node godot/tests/interactive-shootout/bench-stress.mjs
       - run: node godot/tests/interactive-shootout/tactics-stress.mjs
       - run: node godot/tests/interactive-shootout/live-history-stress.mjs
@@ -137,3 +138,4 @@ jobs:
       - run: node godot/tests/live-coaching-v7/parity.mjs
       - run: node godot/tests/quick-simulation/parity.mjs
       - run: node godot/tests/interactive-shootout/parity.mjs
+      - run: node godot/tests/career-play/parity.mjs

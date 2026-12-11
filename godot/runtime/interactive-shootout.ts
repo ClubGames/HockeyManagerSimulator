@@ -8,7 +8,8 @@ import { EJECT_END } from '../../src/game/penalties';
 import { soNext } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
-import type { Player } from '../../src/types';
+import type { Lineup, Player, Team } from '../../src/types';
+import { resolveUniform } from '../../src/game/uniforms';
 import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayList, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 
@@ -47,7 +48,7 @@ export function create(rosterText: string, requestText: string, seed: number) {
   if (shooters.length) sim.soOrder[side] = shooters.map((id: string) => `${side}~${id}`);
   const rink = new PlayRink({ home: h.team, away: a.team, players, lineups: [h.lineup, a.lineup],
     userSide: side, kind: 'so', periodMinutes: 20, seed, difficulty: request.difficulty, so: { order: sim.soOrders() } });
-  const metadata = JSON.stringify({ home: h.team, away: a.team, players });
+  const metadata = JSON.stringify({ home: h.team, away: a.team, players, kits: kitsOf(h.team as Team, a.team as Team) });
   function state(events: unknown[]) {
     return JSON.stringify({ tau: rink.tau, ended: rink.ended, frame: rink.frameAt(rink.tau),
       hud: rink.hud(), aim: rink.aimMarker(), shootout: rink.shootout, attempts: rink.soAttempts, events });
@@ -119,7 +120,7 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
   const rink = new PlayRink({ home: h.team, away: a.team, players, lineups: [h.lineup, a.lineup],
     userSide: side, kind: 'reg', period: 1, periodMinutes: request.periodMinutes, penaltyClock: request.penaltyClock,
     autoSwitch: request.autoSwitch, difficulty: request.difficulty, seed });
-  const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide:side });
+  const metadata = JSON.stringify({ home: h.team, away: a.team, players, userSide:side, kits: kitsOf(h.team as Team, a.team as Team) });
   function state(events: unknown[]) {
     return JSON.stringify({ tau: rink.tau, clock: rink.clock, length: rink.len, ended: rink.ended,
       score: rink.score, shots: rink.shots, hits: rink.hits, faceoffWins: rink.faceoffWins,
@@ -161,40 +162,62 @@ export function playedCarryReport(box: ReturnType<GameSim['playedBox']>, sec: nu
     ({ id, left:Math.max(0,end-sec), fullStrength:!!coin, ejected:end>EJECT_END/10 })));
 }
 
+/** Settings shared by the friendly and the career played match. */
+export function validPlayRequest(request: any): boolean {
+  return !!request && ['rookie', 'pro', 'star'].includes(request.difficulty) && [1, 3, 5, 8, 12, 20].includes(request.periodMinutes) &&
+    ['period', 'real', 2, 4].includes(request.penaltyClock) && typeof request.autoSwitch === 'boolean';
+}
+export type PlayedSetup = {
+  sim: GameSim; home: Team; away: Team; players: Record<string, Player>; lineups: [Lineup, Lineup]; side: 0 | 1;
+  request: { difficulty: 'rookie' | 'pro' | 'star'; periodMinutes: number; penaltyClock: 'period' | 'real' | 2 | 4; autoSwitch: boolean };
+  seed: number; metadata: Record<string, unknown>;
+};
+
 /** Unsaved friendly match. PlayRink controls the ice; GameSim keeps the original books. */
 export function createMatch(rosterText: string, requestText: string, seed: number) {
   const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
   if (!roster || !Array.isArray(roster.teams) || !roster.players || !request ||
       typeof request.mine !== 'string' || typeof request.theirs !== 'string' ||
-      ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
-      !['rookie', 'pro', 'star'].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) ||
-      !['period', 'real', 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== 'boolean')
+      ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !validPlayRequest(request))
     throw new Error('Недопустимые параметры матча');
   const side = request.side as 0 | 1, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs);
   const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
   const sim = new GameSim({ id:h.team.id, lineup:h.lineup, name:h.team.name }, { id:a.team.id, lineup:a.lineup, name:a.team.name }, players, false, null);
+  return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed,
+    metadata:{ home:h.team, away:a.team, players, userSide:side, kits:kitsOf(h.team as Team, a.team as Team) } });
+}
+
+/** Presentation colours exactly as the original resolves them (home dark, away light, mod kits). */
+export function kitsOf(home: Team, away: Team) { return [resolveUniform(home, 0), resolveUniform(away, 1)]; }
+
+/**
+ * The played match proper (PlayMatch without React): PlayRink decides the ice, GameSim keeps the books.
+ * The caller supplies the GameSim (a friendly or the career's makeUserSim); playoff overtime is 5×5.
+ */
+export function playedMatchSession(setup: PlayedSetup) {
+  const { sim, home, away, players, lineups, side, request, seed } = setup;
   sim.userSide = side;
-  let rink: PlayRink, kind: 'reg' | 'ot3' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
+  let rink: PlayRink, kind: 'reg' | 'ot3' | 'ot5' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
   let carry: ReturnType<GameSim['playedBox']> | undefined, timeouts: [boolean, boolean] = [true, true];
   let customizedTactics = false, plannedBreakout = 0;
   // Goal order matches the goal events in the report, including penalty-shot goals.
   // Only the most recent 20 recordings are retained; the match itself is not saved.
   const replays: RecordedGoal[] = [];
-  const metadata = JSON.stringify({ home:h.team, away:a.team, players, userSide:side });
+  const metadata = JSON.stringify(setup.metadata);
   function start() {
     if (phase === 'done') throw new Error('Матч уже завершён');
-    kind = sim.status === 'so' ? 'so' : sim.status === 'ot' ? 'ot3' : 'reg';
-    const options = { home:h.team, away:a.team, players, lineups:[h.lineup, a.lineup] as [typeof h.lineup, typeof a.lineup],
+    kind = sim.status === 'so' ? 'so' : sim.status === 'ot' ? (sim.playoff ? 'ot5' : 'ot3') : 'reg';
+    const options = { home, away, players, lineups,
       userSide:side, periodMinutes:request.periodMinutes, penaltyClock:request.penaltyClock, autoSwitch:request.autoSwitch,
       difficulty:request.difficulty, seed:(seed + block++) >>> 0,
-      goalies:[sim.goalies[0] ?? h.lineup.starterG, sim.goalies[1] ?? a.lineup.starterG] as [string | null, string | null],
+      goalies:[sim.goalies[0] ?? lineups[0].starterG, sim.goalies[1] ?? lineups[1].starterG] as [string | null, string | null],
       score:[sim.score[0], sim.score[1]] as [number, number], timeouts };
     if (kind === 'so') {
       rink = new PlayRink({ ...options, kind:'so', period:sim.period+1, so:{ order:sim.soOrders() }, timeouts:[false,false] });
     } else {
       sim.beginPlayed(kind);
       const start = sim.sec;
-      const box = carry ? carry.map(team => team.map(([id,end,coin]) => coin ? [id,end-start,true] : [id,end-start])) as [[string,number,boolean?][],[string,number,boolean?][]] : undefined;
+      const box = carry ? carry.map(team => team.map(([id,end,coin]) => coin ? [id,end-start,true] : [id,end-start])) as unknown as [[string,number,boolean?][],[string,number,boolean?][]] : undefined;
       rink = new PlayRink({ ...options, kind, period:sim.period, flip:endsSwitched(sim.period), box });
       // PlayMatch carries individual bench calls into later periods after a
       // manual cycle, without applying a coach plan or emitting an extra event.
@@ -218,7 +241,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
         }
       } else if (o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') sim.recordPlayed(rink.clock, o);
       else if (o.type === 'waived') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:o.text });
-      else if (o.type === 'timeout') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:`Тайм-аут: ${(o.side ? a : h).team.name}` });
+      else if (o.type === 'timeout') sim.recordPlayed(rink.clock, { type:'info', side:o.side, text:`Тайм-аут: ${(o.side ? away : home).name}` });
     }
   }
   function state(events: PlayOut[]) {
@@ -233,6 +256,8 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   return {
     metadata: () => metadata,
     snapshot: () => state([]),
+    // Career commit needs the books and the actual goal clips (in goal-event order).
+    finished: () => { if (phase !== 'done') throw new Error('Матч ещё не завершён'); return { result:sim.result(), clips:replays.map(r => r.clip) }; },
     // A read-only snapshot of the already-booked match; never call result() or advance the rink.
     // Shootout attempts and the next shooter are intentionally excluded from this live view.
     liveReport: () => {

@@ -39,6 +39,13 @@ public partial class LeagueScreen : Control
     private Button? _quickSimulate, _quickWatch, _interactiveStart, _matchStart;
     private InteractiveShootout? _interactive;
     private InteractivePeriod? _period;
+    // A career match played on the ice: the session, the slot it was opened from, and its save.
+    private InteractivePeriod? _careerPeriod;
+    private InteractiveShootoutKernel? _careerPlayKernel;
+    private CareerSaveRepository.Loaded? _careerPlaySlot;
+    private Task? _careerPlaySave;
+    private string? _careerPlayMessage;
+    private bool _careerPlayFixture;
     private bool _periodFixture;
     private QuickPlayback? _quickPlayback;
     private QuickSimulationResult? _quickResult;
@@ -312,6 +319,7 @@ public partial class LeagueScreen : Control
     private void RunCareerStep(CareerSaveRepository.Loaded slot, LegacyStandingsPreview view, string action, JsonObject args)
     {
         if (_careerBusy) return;
+        if (action == "matchPlay") { _ = RunCareerPlay(slot, view, args); return; }
         string source = Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
         if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок симуляции не найден."); return; }
         _careerBusy = true; view.SetCareerBusy(true, "Выполнение и сохранение… Это может занять время.");
@@ -367,6 +375,76 @@ public partial class LeagueScreen : Control
                 _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
             }).CallDeferred();
         });
+    }
+    /// <summary>Opens today's career match on the ice. Nothing is saved until the final siren.</summary>
+    private async Task<bool> RunCareerPlay(CareerSaveRepository.Loaded slot, LegacyStandingsPreview view, JsonObject args)
+    {
+        if (_careerBusy || _careerPeriod != null || args["gameId"] is not JsonValue gameValue || !gameValue.TryGetValue<long>(out long gameId)) return false;
+        var settings = PreviewSettingsStore.Open(); string penalty = settings.Get("playPenaltyClock");
+        var request = new JsonObject{["gameId"]=gameId,["difficulty"]=settings.Get("playDifficulty"),
+            ["periodMinutes"]=_careerPlayFixture?1:int.Parse(settings.Get("playPeriod"),CultureInfo.InvariantCulture),
+            ["penaltyClock"]=penalty is "2" or "4"?JsonValue.Create(int.Parse(penalty,CultureInfo.InvariantCulture)):JsonValue.Create(penalty),
+            ["autoSwitch"]=settings.Get("playAutoSwitch")=="true"};
+        string source = Godot.FileAccess.GetFileAsString("res://assets/runtime/career-play.js");
+        if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок матча не найден."); return false; }
+        _careerBusy = true; view.SetCareerBusy(true, "Подготовка льда… Это может занять несколько секунд.");
+        var repository = _careers; string text = request.ToJsonString(); uint seed = _quickSmokeSeed ?? CareerSimulationKernel.NewSeed();
+        InteractiveShootoutKernel? kernel = null; JsonObject? metadata = null, initial = null; CareerSaveRepository.Loaded? fresh = null; string? error = null;
+        try { await Task.Run(() => {
+            fresh = repository.Load(slot.Id);
+            if (fresh.Revision != slot.Revision) throw new InvalidOperationException("Карьера уже изменена; откройте её заново.");
+            kernel = InteractiveShootoutKernel.Career(source, fresh.State.ToJsonString(), text, seed); metadata = kernel.Metadata(); initial = kernel.Snapshot();
+        }); } catch (Exception e) { error = e.Message; }
+        var done = new TaskCompletionSource<bool>();
+        Callable.From(() =>
+        {
+            if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || IsQueuedForDeletion()) { done.TrySetResult(false); return; }
+            _careerBusy = false;
+            if (!GodotObject.IsInstanceValid(view) || _saveView != view) { done.TrySetResult(false); return; }
+            if (kernel == null || metadata == null || initial == null || fresh == null) { view.SetCareerBusy(false, "Не удалось подготовить матч: " + error); done.TrySetResult(false); return; }
+            try
+            {
+                _careerPlayKernel = kernel; _careerPlaySlot = fresh; _careerPlaySave = null; _careerPlayMessage = null;
+                _careerPeriod = new InteractivePeriod(kernel, metadata, initial, match: true, career: true);
+                _careerPeriod.Closed += CloseCareerPlay; _careerPeriod.CareerFinished += SaveCareerPlay;
+                view.SetCareerBusy(false, ""); view.Hide(); AddChild(_careerPeriod); done.TrySetResult(true);
+            }
+            catch (Exception e) { _careerPeriod = null; _careerPlayKernel = null; view.Show(); view.SetCareerBusy(false, "Не удалось открыть матч: " + e.Message); done.TrySetResult(false); }
+        }).CallDeferred();
+        return await done.Task;
+    }
+    /// <summary>The final siren: one atomic save through the original commitUserResult.</summary>
+    private void SaveCareerPlay()
+    {
+        if (_careerPlayKernel == null || _careerPlaySlot == null || _careerPlaySave != null) return;
+        var kernel = _careerPlayKernel; var slot = _careerPlaySlot; var repository = _careers; var period = _careerPeriod;
+        _careerBusy = true;
+        _careerPlaySave = Task.Run(() =>
+        {
+            CareerPlayedMatch.Saved? saved = null; string? error = null;
+            try { saved = CareerPlayedMatch.Commit(repository, slot.Id, slot.Revision, kernel, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }
+            catch (Exception e) { error = e.Message; }
+            Callable.From(() =>
+            {
+                if (!GodotObject.IsInstanceValid(this)) return;
+                _careerBusy = false;
+                _careerPlayMessage = saved != null ? "Матч и игровой день сохранены." + (saved.Recordings > 0 ? $" Записей голов с площадки: {saved.Recordings}." : "") : "Результат не сохранён: " + error;
+                if (period != null && GodotObject.IsInstanceValid(period)) period.SetCareerSaved(saved != null, saved != null ? "Результат сохранён в карьеру" : "Результат не сохранён: " + error);
+            }).CallDeferred();
+        });
+    }
+    private void CloseCareerPlay()
+    {
+        if (_careerPeriod == null || (_careerPlaySave != null && !_careerPlaySave.IsCompleted) || _careerBusy) return;
+        RemoveChild(_careerPeriod); _careerPeriod.QueueFree(); _careerPeriod = null;
+        var slot = _careerPlaySlot; string message = _careerPlayMessage ?? "Матч не завершён: результат не записан, сегодняшний матч можно сыграть снова.";
+        _careerPlayKernel = null; _careerPlaySlot = null; _careerPlaySave = null; _careerPlayMessage = null;
+        var view = _saveView; if (view == null) { RefreshCareers(); return; }
+        view.Show();
+        string page = view.CurrentPage, player = view.SelectedPlayer; int lineupSlot = view.SelectedLineupSlot, scroll = view.ScrollOffset; var form = view.ManagementForm; var leaders = view.LeadersView;
+        CloseSaveView(); RefreshCareers();
+        if (slot != null) OpenCareer(slot.Id);
+        _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, message, false);
     }
     private void DeleteCareer()
     {
@@ -896,7 +974,7 @@ public partial class LeagueScreen : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (!e.IsActionPressed("ui_cancel")) return;
-        if (_interactive != null || _period != null || (_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible || _deleteCopy.Visible || _renameCopy.Visible))) return;
+        if (_interactive != null || _period != null || _careerPeriod != null || (_saveDialog != null && _saveDialog.Visible) || _saveView != null || _generatedSchedule != null || (_kind == ScreenKind.Career && (_createCareerConfirm.Visible || _deleteCareerConfirm.Visible || _restoreCareerConfirm.Visible || _deleteCopy.Visible || _renameCopy.Visible))) return;
         // Esc first leaves the quick-match playback/result, not the whole screen.
         GetViewport()?.SetInputAsHandled();
         if (_quickPlayback != null) { CloseQuickPlayback(); return; }
@@ -994,6 +1072,35 @@ public partial class LeagueScreen : Control
             var afterLineup=_careers.Load(active.Id);if(afterLineup.State["teams"]![afterLineup.State["userTeamId"]!.GetValue<string>()]!["lineup"]!["F"]![0]![0]!.GetValue<string>()!=chosen || _saveView?.CurrentPage!="lineup")throw new Exception("Lineup edit not saved");
             CloseSaveView(); OpenCareer(active.Id);if(_careers.Load(active.Id).Revision!=afterLineup.Revision)throw new Exception("Decisions did not reopen");CloseSaveView();
             CareerPeriodPlayback.ShootoutSmoke(this);CareerPeriodPlayback.ReplayRevealSmoke(this);CareerPeriodPlayback.BenchRevealSmoke(this);CareerPeriodPlayback.ManpowerSmoke(this);CareerPeriodPlayback.ShotRevealSmoke(this);CareerPeriodPlayback.GoalieRevealSmoke(this);CareerPeriodPlayback.EventLogSmoke(this);CareerRevealedLog.Smoke(this);CareerMatchPanel.AdviceSmoke(this);CareerBreakStats.Smoke(this);await CareerMatchPanel.ShootoutReplaySmoke(this);
+            // Play today's user game on the ice; leaving before the siren saves nothing, the siren saves once.
+            {
+                var playSlot=_careers.Load(active.Id);string playUser=playSlot.State["userTeamId"]!.GetValue<string>();
+                int playDay=Enumerable.Range(playSlot.State["day"]!.GetValue<int>(),playSlot.State["schedule"]!.AsArray().Count-playSlot.State["day"]!.GetValue<int>()).First(i=>playSlot.State["schedule"]![i]!.AsArray().Any(g=>g!["played"]!.GetValue<bool>()==false&&(g["home"]!.GetValue<string>()==playUser||g["away"]!.GetValue<string>()==playUser)));
+                playSlot.State["day"]=playDay;playSlot.State["press"]=null;playSlot=_careers.Save(playSlot.Id,playSlot.Revision,playSlot.State);OpenCareer(playSlot.Id);
+                long playGame=playSlot.State["schedule"]![playDay]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==playUser||g!["away"]!.GetValue<string>()==playUser)!["id"]!.GetValue<long>();
+                if(_saveView?.FindChild("CareerMatchPlay2D",true,false) is not Godot.Button play2d||_saveView.FindChild("CareerMatchStart",true,false) is not Godot.Button)throw new Exception("Career 2D match choice missing");
+                _careerPlayFixture=true;_quickSmokeSeed=7;play2d.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
+                for(int i=0;i<600&&_careerPeriod==null;i++)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                if(_careerPeriod==null||_saveView==null||_saveView.Visible)throw new Exception("Career 2D match did not open");
+                // Leave before the siren: no write, the game stays unplayed and can be chosen again.
+                CloseCareerPlay();
+                if(_careerPeriod!=null||_careers.Load(active.Id).Revision!=playSlot.Revision||_saveView?.FindChild("CareerMatchPlay2D",true,false) is not Godot.Button again)throw new Exception("Leaving a career 2D match changed the save");
+                _quickSmokeSeed=7;again.EmitSignal(Godot.Button.SignalName.Pressed);_quickSmokeSeed=null;
+                for(int i=0;i<600&&_careerPeriod==null;i++)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                if(_careerPeriod==null)throw new Exception("Career 2D match did not reopen");
+                await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
+                if(!_careerPeriod.CareerPlayForSmoke())throw new Exception("Career 2D match did not reach the siren");
+                for(int i=0;i<1200&&(_careerBusy||_careerPeriod.CareerSaving);i++)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);
+                if(_careerPeriod.CareerSaving||_careerPeriod.FindChild("PeriodStatus",true,false) is not Godot.Label playStatus||!playStatus.Text.Contains("сохранён в карьеру"))throw new Exception("Career 2D match was not saved: "+_careerPlayMessage);
+                CloseCareerPlay();_careerPlayFixture=false;
+                var played=_careers.Load(active.Id);
+                var playedGame=played.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==playGame)!;
+                if(played.Revision!=playSlot.Revision+1||playedGame["played"]?.GetValue<bool>()!=true||played.State["godotMatch"]!=null||played.State["day"]!.GetValue<int>()<=playDay)throw new Exception("Career 2D match result not committed once");
+                int goals=(playedGame["result"]?["events"] as JsonArray)?.Count(e=>e?["type"]?.GetValue<string>()=="goal")??0;
+                if(goals>0&&(playedGame["godotGoalReplays"] is not JsonArray recorded||recorded.Count==0||recorded.Count>goals||playedGame["godotGoalReplaySource"]?.GetValue<string>()!="rink"))throw new Exception("Career 2D goal recordings do not match the goals");
+                if(_saveView==null||!_saveView.Visible)throw new Exception("Career view did not return after the 2D match");
+                CloseSaveView();
+            }
             // Play an actual user game through the period controls; reopen between blocks.
             var matchSlot=_careers.Load(active.Id);string user=matchSlot.State["userTeamId"]!.GetValue<string>();
             int matchDay=Enumerable.Range(matchSlot.State["day"]!.GetValue<int>(),matchSlot.State["schedule"]!.AsArray().Count-matchSlot.State["day"]!.GetValue<int>()).First(i=>matchSlot.State["schedule"]![i]!.AsArray().Any(g=>g!["played"]!.GetValue<bool>()==false&&(g["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)));

@@ -30,9 +30,14 @@ public partial class CareerMatchPanel : VBoxContainer
             foreach(var game in schedule[day].EnumerateArray())
             {
                 if(B(game,"played")||(S(game,"home")!=user&&S(game,"away")!=user))continue;
-                box.AddChild(Label("Решения доступны до игры, в перерывах и по ходу просмотра. Периоды рассчитываются целиком, без покадрового управления.",12,Muted));
+                box.AddChild(Label("Тренер: решения до игры, в перерывах и по ходу просмотра, периоды рассчитываются целиком. Или выйдите на лёд и сыграйте матч сами.",12,Muted));
                 if(state.TryGetProperty("press",out var press)&&press.ValueKind==JsonValueKind.Object)box.AddChild(Label("До матча проверьте пресс-конференцию во входящих.",12,Accent));
-                long id=game.GetProperty("id").GetInt64();var start=Button("Начать матч");start.Name="CareerMatchStart";box.AddChild(start);start.Pressed+=()=>ActionRequested?.Invoke("matchStart",new JsonObject{["gameId"]=id});return;
+                long id=game.GetProperty("id").GetInt64();
+                var choices=new VBoxContainer{Name="CareerMatchChoices"};choices.AddThemeConstantOverride("separation",6);box.AddChild(choices);
+                var start=Button("Начать матч · тренер");start.Name="CareerMatchStart";start.SizeFlagsHorizontal=SizeFlags.ExpandFill;choices.AddChild(start);start.Pressed+=()=>ActionRequested?.Invoke("matchStart",new JsonObject{["gameId"]=id});
+                var play=Button("Сыграть самому · 2D",true);play.Name="CareerMatchPlay2D";play.SizeFlagsHorizontal=SizeFlags.ExpandFill;choices.AddChild(play);play.Pressed+=()=>ActionRequested?.Invoke("matchPlay",new JsonObject{["gameId"]=id});
+                box.AddChild(Label("«Сыграть самому» — вы управляете хоккеистом на льду, остальных ведёт ИИ оригинала. Результат записывается в сезон после финальной сирены; выход до сирены оставляет матч несыгранным.",11,Muted));
+                return;
             }
             box.AddChild(Label("Сегодня матч вашей команды не запланирован.",12,Muted));return;
         }
