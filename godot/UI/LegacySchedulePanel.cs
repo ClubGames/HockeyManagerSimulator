@@ -12,10 +12,17 @@ namespace HockeyManagerSimulator.UI;
 // Read-only subset of Schedule: monthly calendar and filtered game list.
 internal partial class LegacySchedulePanel : VBoxContainer
 {
-    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result, JsonElement Replays, JsonElement ShootoutReplays);
+    private sealed record Game(int Day, int? Id, string Home, string Away, string Kind, bool Played, int? HomeScore, int? AwayScore, bool Ot, bool So, JsonElement Result, JsonElement Replays, JsonElement ShootoutReplays, bool RinkRecorded = false);
     private readonly JsonElement _players;
     private readonly List<List<Game>> _days = new();
     private readonly Dictionary<string, string> _names = new(), _short = new();
+    private readonly Dictionary<string, (string? Primary, string? Secondary)> _colors = new();
+    private RinkPainter.Kit[] Kits(Game g)
+    {
+        RinkPainter.Kit Kit(string id, int side) => _colors.TryGetValue(id, out var c) ? RinkPainter.ClubKit(c.Primary, c.Secondary, side) : side == 0 ? RinkPainter.DefaultHome : RinkPainter.DefaultAway;
+        return new[] { Kit(g.Home, 0), Kit(g.Away, 1) };
+    }
+    private string? ShirtNumber(string id) => _players.ValueKind == JsonValueKind.Object && _players.TryGetProperty(id, out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetRawText() : null;
     private readonly List<DateTime> _months = new();
     private readonly string _userId;
     private readonly bool _generated;
@@ -31,7 +38,8 @@ internal partial class LegacySchedulePanel : VBoxContainer
         _year = season.Length >= 4 && int.TryParse(season[..4], out int year) && year >= 1 && year <= 9900 ? year : 2025;
         var teams = Member(state, "teams");
         if (teams.ValueKind == JsonValueKind.Object) foreach (var entry in teams.EnumerateObject())
-        { _names[entry.Name] = GetText(entry.Value, "name", entry.Name); _short[entry.Name] = GetText(entry.Value, "short", _names[entry.Name]); }
+        { _names[entry.Name] = GetText(entry.Value, "name", entry.Name); _short[entry.Name] = GetText(entry.Value, "short", _names[entry.Name]);
+          string primary = GetText(entry.Value, "primaryColor", ""), secondary = GetText(entry.Value, "secondaryColor", ""); _colors[entry.Name] = (primary.Length > 0 ? primary : null, secondary.Length > 0 ? secondary : null); }
         var schedule = Member(state, "schedule");
         int firstPlayoff = -1;
         if (schedule.ValueKind == JsonValueKind.Array)
@@ -45,7 +53,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                     if (game.ValueKind != JsonValueKind.Object || games.Count >= 500) continue;
                     var result = Member(game, "result"); string kind = GetText(game, "kind", "regular");
                     if (kind == "playoff" && firstPlayoff < 0) firstPlayoff = _days.Count;
-                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result,Member(game,"godotGoalReplays"),Member(game,"godotShootoutReplays")));
+                    games.Add(new Game(_days.Count, Int(game,"id"), GetText(game, "home", ""), GetText(game, "away", ""), kind, Bool(game, "played"), Int(result, "homeScore"), Int(result, "awayScore"), Bool(result, "ot"), Bool(result, "so"),result,Member(game,"godotGoalReplays"),Member(game,"godotShootoutReplays"),GetText(game,"godotGoalReplaySource","")=="rink"));
                 }
                 _days.Add(games);
             }
@@ -171,7 +179,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var stars=Member(g.Result,"stars");if(stars.ValueKind==JsonValueKind.Array&&stars.GetArrayLength()>0)box.AddChild(Label("Звёзды: "+string.Join(", ",stars.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))),12,Muted));
         if(g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)
         {
-            var archive=PanelBox(box,"Сохранённые повторы голов");archive.AddChild(Label("Схематическая реконструкция, сохранённая при подтверждении тренерского матча. Старые и быстро симулированные матчи могут не содержать повторы.",11,Muted));
+            var archive=PanelBox(box,g.RinkRecorded?"Записи голов с площадки":"Сохранённые повторы голов");archive.AddChild(Label(g.RinkRecorded?"Реальные кадры PlayRink матча, сыгранного вами на льду (прорежены для сохранения, между кадрами интерполяция). Хранятся для четырёх последних таких матчей.":"Схематическая реконструкция, сохранённая при подтверждении тренерского матча. Старые и быстро симулированные матчи могут не содержать повторы.",11,Muted));
             var host=new VBoxContainer{Name="ArchivedReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
             foreach(var item in g.Replays.EnumerateArray().Take(30))
             {
@@ -179,7 +187,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Гол")}");button.Name="ArchivedReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
                 button.Pressed+=()=>{
                     foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
-                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Гол")}",true);host.AddChild(replay);var close=Button("Закрыть повтор");host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
+                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Гол")}",true,recorded:g.RinkRecorded,kits:Kits(g),number:ShirtNumber);host.AddChild(replay);var close=Button("Закрыть повтор");host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
                     catch(Exception){host.AddChild(Label("Данные повтора повреждены или недоступны.",12,Accent));}
                 };
             }
