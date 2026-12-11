@@ -258,7 +258,7 @@ public partial class SettingsPreview : Control
         var keyboard = _rows.FindChild("Device_keyboard", true, false) as Button;
         if (keyboard == null) throw new Exception("Keyboard device tab missing"); keyboard.EmitSignal(Button.SignalName.Pressed);
         if (_rows.FindChild("KeyBindingPanel", true, false) == null) throw new Exception("Key binding panel missing");
-        if (_rows.FindChild("NotApplicable_matchCamera", true, false) != null) throw new Exception("Controls tab shows match rows");
+        if (_rows.FindChild("NotApplicable_matchIntro", true, false) != null) throw new Exception("Controls tab shows match rows");
         PadBindings.Smoke();
         var gamepad = _rows.FindChild("Device_gamepad", true, false) as Button;
         if (gamepad == null) throw new Exception("Gamepad device tab missing"); gamepad.EmitSignal(Button.SignalName.Pressed);

@@ -13,6 +13,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>An isolated 2D period or experimental friendly, never a career save.</summary>
 internal partial class InteractivePeriod : Control
 {
+    private Rink3DView rink3d=null!;private Godot.Button viewButton=null!;private bool view3d;
     private readonly InteractiveShootoutKernel game;
     private readonly bool match, career;
     private bool careerRequested, careerSaving, wasBreak;
@@ -134,6 +135,7 @@ internal partial class InteractivePeriod : Control
             DialogText="Остаток текущего периода доиграет ИИ площадки за обе команды, остальное рассчитает движок оригинала"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки остаются, остальные досчитывает движок."};
         AddChild(simRestConfirm);GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
         simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();simRestConfirm.PopupCentered();};
+        viewButton=Button("3D");viewButton.Name="PeriodView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";statsRow.AddChild(viewButton);viewButton.Pressed+=ToggleView;
         benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
@@ -147,9 +149,9 @@ internal partial class InteractivePeriod : Control
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
-        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);rink.SetMetadata(metadata);
+        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
         touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
-        var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
+        var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost;UpdateState();
@@ -354,12 +356,41 @@ internal partial class InteractivePeriod : Control
         bool pulled=bench["pulled"]?.GetValue<bool>()==true;
         return pulled?(onIce?"Вратарь уходит":"Без вратаря"):(onIce?"":"Вратарь возвращается");
     }
+    /// <summary>matchView, matchCamera, matchZoom and matchMinimap: the 3D picture of the same frames, its camera and the 2D minimap over it.</summary>
+    private void ApplyViewSettings(PreviewSettingsStore settings)
+    {
+        rink3d.CameraMode=settings.Get("matchCamera");
+        rink3d.Zoom=double.TryParse(settings.Get("matchZoom"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double zoom)?zoom:1;
+        rink.Minimap=settings.Get("matchMinimap")=="true";SetView3D(settings.Get("matchView")=="3d");
+    }
+    internal bool View3D=>view3d;
+    private void SetView3D(bool on)
+    {
+        view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
+        if(on&&state!=null)PushFrame3D();
+        if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
+    }
+    /// <summary>Smoke: the 3D view over the same frame, the 2D layer reduced to HUD + minimap, and back to the chosen view.</summary>
+    private void View3DSmoke()
+    {
+        bool was=view3d;
+        SetView3D(true);if(!rink3d.Visible||!rink.Overlay3D||viewButton.Text!="2D")throw new Exception("3D view did not switch on");
+        rink3d.Smoke();PushFrame3D();if(rink3d.FigureCount==0)throw new Exception("3D view shows no players of the real frame");
+        SetView3D(false);if(rink3d.Visible||rink.Overlay3D||viewButton.Text!="3D")throw new Exception("3D view did not switch off");
+        SetView3D(was);
+    }
+    private void ToggleView(){SetView3D(!view3d);PreviewSettingsStore.Open().Set("matchView",view3d?"3d":"2d");}
+    private void PushFrame3D()
+    {
+        int side=metadata["userSide"]?.GetValue<int>()??0;bool flip=state["flip"] is JsonValue fv&&fv.TryGetValue<bool>(out bool f)&&f;
+        rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+    }
     private void UpdateState()
     {
-        rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+        rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);if(view3d)PushFrame3D();
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
-        title.Text=shootout?"БУЛЛИТЫ · 2D":kind is "ot3" or "ot5"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
+        string dim=view3d?"3D":"2D";title.Text=shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}";
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
         benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
@@ -852,6 +883,7 @@ internal partial class InteractivePeriod : Control
     }
     internal void Smoke()
     {
+        View3DSmoke();
         if(GoalClock(null)!="время неизвестно"||GoalClock(JsonValue.Create(0.0))!="00:00 до конца по табло"||GoalClock(JsonValue.Create(.01))!="00:01 до конца по табло"||GoalClock(JsonValue.Create(60.0))!="01:00 до конца по табло"||GoalClock(JsonValue.Create(60.01))!="01:01 до конца по табло"||GoalClock(JsonValue.Create(1200.0))!="20:00 до конца по табло")throw new Exception("Goal clock formatting incorrect");
         var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
         if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");

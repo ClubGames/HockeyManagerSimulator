@@ -52,14 +52,16 @@ internal static class SettingsRows
 internal static class SettingsGodot
 {
     private const string No3D = "В Godot-версии нет 3D: значение сохраняется, но сейчас ни на что не влияет.";
+    private const string NoShow = "В 3D-матче Godot-версии нет заставок и 3D-повторов: значение сохраняется, но сейчас ни на что не влияет.";
     private const string NoVideo = "В Godot-версии нет скачивания видео: значение сохраняется, но ни на что не влияет.";
     /// <summary>Where each setting acts in the Godot build (true) or why it cannot (false) — shown under the row.</summary>
     internal static readonly System.Collections.Generic.IReadOnlyDictionary<string, (bool Applies, string Note)> Notes = new System.Collections.Generic.Dictionary<string, (bool, string)>
     {
         ["showFps"] = (true, "Godot: счётчик поверх всех экранов, по отрисованным кадрам."),
-        ["matchView"] = (false, "Матч в Godot всегда показывается на 2D-площадке. " + No3D),
-        ["matchCamera"] = (false, No3D), ["matchZoom"] = (false, No3D), ["matchMinimap"] = (false, No3D + " Сама 2D-площадка — настройка «Площадка под матч-центром»."),
-        ["matchIntro"] = (false, No3D), ["matchReplays"] = (false, No3D + " Повторы голов в 2D-матче — настройка «Автоповтор голов»."), ["matchOutro"] = (false, No3D),
+        ["matchView"] = (true, "Godot (эксперимент): матч, который играете сами, — в 3D-арене по тем же кадрам, что 2D-площадка; во время игры переключается кнопкой 2D/3D. Игроки — простые фигуры в цветах формы, без анимаций оригинала. Просмотр карьеры, отдельная серия буллитов и повторы — пока только 2D."),
+        ["matchCamera"] = (true, "Godot: камеры 3D-матча перенесены из оригинала (те же позиции и углы, сверено автотестом)."), ["matchZoom"] = (true, "Godot: зум камер 3D-матча."),
+        ["matchMinimap"] = (true, "Godot: 2D-площадка в правом нижнем углу 3D-матча (если окно не слишком маленькое)."),
+        ["matchIntro"] = (false, NoShow), ["matchReplays"] = (false, NoShow + " Повторы голов в 2D-матче — настройка «Автоповтор голов»."), ["matchOutro"] = (false, NoShow),
         ["matchSpeed"] = (true, "Godot: начальная скорость просмотра отрезков карьеры и быстрой игры."),
         ["matchRink2d"] = (true, "Godot: площадка в просмотре карьерного и быстрого матча; во время просмотра её можно скрыть или показать кнопкой."),
         ["matchAdvice"] = (true, "Godot: в просмотре своего матча с решениями тренера — пауза на голе или удалении и совет (вернуть или снять вратаря, сменить вратаря, тайм-аут), 15 с на ответ. Тайм-аут и снятие вратаря — отдельными кнопками, каждое решение пересчитывает остаток периода."),

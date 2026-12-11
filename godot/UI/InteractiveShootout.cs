@@ -661,10 +661,21 @@ internal partial class LiveShootoutRink : Control
             DrawRect(box,hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1]?new Color(Color.FromHtml("#e5323e"),.85f):new Color(.04f,.08f,.13f,.78f));
             DrawString(font,box.Position+new Vector2(7,16),hudMen,HorizontalAlignment.Left,-1,13,Colors.White);}
     }
+    /// <summary>Over the 3D view (matchView 3d): no ice of its own, only the HUD, the banner and, with matchMinimap, a small 2D rink in the corner.</summary>
+    internal bool Overlay3D{get=>overlay3D;set{overlay3D=value;QueueRedraw();}}
+    internal bool Minimap{get=>minimap;set{minimap=value;QueueRedraw();}}
+    private bool overlay3D,minimap=true;
+    internal Rect2 MinimapRect{get{float w=Math.Clamp(Size.X*.24f,110,240);return new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
     public override void _Draw()
     {
-        DrawRect(new Rect2(Vector2.Zero,Size),Color.FromHtml("#0a1828"));
-        var r=RinkPainter.Fit(Size,4);if(r.Size.X<8)return;
+        Rect2 r;
+        if(overlay3D)
+        {
+            if(!minimap||Size.X<260||Size.Y<150){DrawHud();DrawFlash();return;}
+            r=MinimapRect;DrawRect(r.Grow(3),new Color(.04f,.08f,.13f,.72f));
+        }
+        else{DrawRect(new Rect2(Vector2.Zero,Size),Color.FromHtml("#0a1828"));r=RinkPainter.Fit(Size,4);}
+        if(r.Size.X<8)return;
         RinkPainter.Markings(this,r);
         string? carrier=frame?["carrier"]?.GetValue<string>();
         if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters)
