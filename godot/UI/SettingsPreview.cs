@@ -114,7 +114,7 @@ public partial class SettingsPreview : Control
             AddRow(group!, row.Key, row.Label, row.Hint); count++;
         }
         if (_tab == "controls" && _query.Length == 0 && _device != "touch")
-        { if (_device == "keyboard") { var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(Panel2, Line, 10)); _rows.AddChild(box); box.AddChild(new KeyBindingPanel()); } ControlReference.Add(_rows, _device == "gamepad"); count++; }
+        { if (_device is "keyboard" or "gamepad") { var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(Panel2, Line, 10)); _rows.AddChild(box); box.AddChild(_device == "keyboard" ? new KeyBindingPanel() : new PadBindingPanel()); } ControlReference.Add(_rows, _device == "gamepad"); count++; }
         if (_tab == "controls" && _query.Length == 0 && _device == "touch")
         { AddTouchPreview(); count++; }
         if (count == 0) _rows.AddChild(TextLabel("Ничего не найдено", 13, Muted));
@@ -259,6 +259,10 @@ public partial class SettingsPreview : Control
         if (keyboard == null) throw new Exception("Keyboard device tab missing"); keyboard.EmitSignal(Button.SignalName.Pressed);
         if (_rows.FindChild("KeyBindingPanel", true, false) == null) throw new Exception("Key binding panel missing");
         if (_rows.FindChild("NotApplicable_matchCamera", true, false) != null) throw new Exception("Controls tab shows match rows");
+        PadBindings.Smoke();
+        var gamepad = _rows.FindChild("Device_gamepad", true, false) as Button;
+        if (gamepad == null) throw new Exception("Gamepad device tab missing"); gamepad.EmitSignal(Button.SignalName.Pressed);
+        if (_rows.FindChild("PadBindingPanel", true, false) == null) throw new Exception("Pad binding panel missing");
         var testPath = "user://preview-settings-smoke.cfg";
         var original = _settings;
         var store = new PreviewSettingsStore(testPath, false); store.Reset();

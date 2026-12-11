@@ -154,3 +154,148 @@ internal partial class KeyBindingPanel : VBoxContainer
         Refresh();
     }
 }
+
+/// <summary>
+/// Gamepad buttons of the six on-ice actions (the original keeps them in Controls.pad). Start, Back and the
+/// d-pad up/down stay fixed (pause, help, bench, goal replay); triggers are axes in Godot and are not offered.
+/// </summary>
+internal static class PadBindings
+{
+    internal const int Slots = 2;
+    internal static readonly (string Id, string Label, JoyButton[] Defaults)[] Actions =
+    {
+        ("sprint", "Рывок", new[] { JoyButton.LeftShoulder }), ("shoot", "Бросок", new[] { JoyButton.A }),
+        ("deke", "Финт / отбор", new[] { JoyButton.X }), ("pass", "Пас", new[] { JoyButton.B }),
+        ("swap", "Сменить игрока", new[] { JoyButton.Y }), ("faceoff", "Вбрасывание", new[] { JoyButton.RightShoulder }),
+    };
+    internal static readonly JoyButton[] Reserved = { JoyButton.Start, JoyButton.Back, JoyButton.Guide, JoyButton.DpadUp, JoyButton.DpadDown };
+    internal static string FilePath { get; set; } = "user://pad-bindings.cfg";
+    private static Dictionary<string, JoyButton[]>? _cache;
+    private static Dictionary<string, JoyButton[]> Load()
+    {
+        if (_cache != null) return _cache;
+        var map = Actions.ToDictionary(a => a.Id, a => a.Defaults);
+        var config = new ConfigFile();
+        if (config.Load(FilePath) == Error.Ok)
+            foreach (var (id, _, _) in Actions)
+            {
+                var raw = config.GetValue("pad", id, "");
+                if (raw.VariantType != Variant.Type.String) continue;
+                var list = new List<JoyButton>();
+                foreach (var part in raw.AsString().Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    if (Enum.TryParse<JoyButton>(part.Trim(), out var b) && Allowed(b) && !list.Contains(b)) list.Add(b);
+                map[id] = list.Take(Slots).ToArray();
+            }
+        var seen = new HashSet<JoyButton>();
+        foreach (var (id, _, _) in Actions) map[id] = map[id].Where(seen.Add).ToArray();
+        return _cache = map;
+    }
+    private static bool Allowed(JoyButton b) => b > JoyButton.Invalid && b < JoyButton.SdlMax && !Reserved.Contains(b);
+    private static void Save(Dictionary<string, JoyButton[]> map)
+    {
+        var config = new ConfigFile();
+        foreach (var (id, list) in map) config.SetValue("pad", id, string.Join(",", list.Select(b => b.ToString())));
+        config.Save(FilePath); _cache = map;
+    }
+    internal static JoyButton[] Get(string id) => Load().TryGetValue(id, out var b) ? b : Array.Empty<JoyButton>();
+    /// <summary>InteractiveInput action index (0 Sprint … 5 Faceoff) of a button, −1 when it acts on nothing.</summary>
+    internal static int ActionOf(JoyButton b)
+    {
+        for (int i = 0; i < Actions.Length; i++) if (Get(Actions[i].Id).Contains(b)) return i;
+        return -1;
+    }
+    internal static bool IsDefault => Actions.All(a => Get(a.Id).SequenceEqual(a.Defaults));
+    internal static bool Assign(string id, int slot, JoyButton b, out string? movedFrom)
+    {
+        movedFrom = null;
+        if (!Allowed(b) || slot < 0 || slot >= Slots || Actions.All(a => a.Id != id)) return false;
+        var map = new Dictionary<string, JoyButton[]>(Load());
+        foreach (var (other, list) in map.ToArray()) if (other != id && list.Contains(b)) { movedFrom = other; map[other] = list.Where(x => x != b).ToArray(); }
+        var mine = map[id].Where(x => x != b).ToList();
+        if (slot < mine.Count) mine[slot] = b; else mine.Add(b);
+        map[id] = mine.Distinct().Take(Slots).ToArray(); Save(map); return true;
+    }
+    internal static void Clear(string id, int slot)
+    {
+        var map = new Dictionary<string, JoyButton[]>(Load());
+        if (!map.TryGetValue(id, out var list) || slot < 0 || slot >= list.Length) return;
+        map[id] = list.Where((_, i) => i != slot).ToArray(); Save(map);
+    }
+    internal static void Reset() => Save(Actions.ToDictionary(a => a.Id, a => a.Defaults));
+    internal static string Label(string id) => Actions.First(a => a.Id == id).Label;
+    internal static string Name(JoyButton b) => b switch
+    {
+        JoyButton.A => "A", JoyButton.B => "B", JoyButton.X => "X", JoyButton.Y => "Y", JoyButton.LeftShoulder => "LB", JoyButton.RightShoulder => "RB",
+        JoyButton.LeftStick => "L3", JoyButton.RightStick => "R3", JoyButton.DpadLeft => "← крестовины", JoyButton.DpadRight => "→ крестовины",
+        JoyButton.Misc1 => "Share", JoyButton.Paddle1 => "P1", JoyButton.Paddle2 => "P2", JoyButton.Paddle3 => "P3", JoyButton.Paddle4 => "P4", JoyButton.Touchpad => "Тачпад",
+        _ => b.ToString(),
+    };
+    internal static string Describe(string id) => Get(id) is { Length: > 0 } list ? string.Join(" / ", list.Select(Name)) : "не назначено";
+    internal static void Smoke()
+    {
+        string old = FilePath; FilePath = "user://pad-bindings-smoke.cfg"; _cache = null;
+        try
+        {
+            Reset();
+            if (!IsDefault || ActionOf(JoyButton.A) != 1 || ActionOf(JoyButton.RightShoulder) != 5 || ActionOf(JoyButton.LeftStick) != -1) throw new Exception("Default pad bindings differ");
+            if (Assign("shoot", 0, JoyButton.Start, out _) || Assign("shoot", 0, JoyButton.DpadUp, out _)) throw new Exception("Reserved pad button was bindable");
+            if (!Assign("shoot", 1, JoyButton.RightShoulder, out var from) || from != "faceoff" || ActionOf(JoyButton.RightShoulder) != 1 || Get("faceoff").Length != 0) throw new Exception("Pad button did not move");
+            _cache = null; if (ActionOf(JoyButton.RightShoulder) != 1) throw new Exception("Pad bindings not persisted");
+            Reset(); if (!IsDefault) throw new Exception("Pad reset failed");
+        }
+        finally { DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(FilePath)); FilePath = old; _cache = null; }
+    }
+}
+
+/// <summary>The gamepad tab of the settings: six on-ice actions; a slot listens for the next button.</summary>
+internal partial class PadBindingPanel : VBoxContainer
+{
+    private string? _listenId; private int _listenSlot; private Label _status = null!; private VBoxContainer _rows = null!;
+    public PadBindingPanel() { Name = "PadBindingPanel"; }
+    private JoyButton _swallow = JoyButton.Invalid;
+    public override void _Ready()
+    {
+        AddThemeConstantOverride("separation", 6);
+        AddChild(PreviewUi.Label("КНОПКИ 2D-МАТЧА И БУЛЛИТОВ", 14, PreviewUi.Text, true));
+        AddChild(PreviewUi.Label("Выберите ячейку и нажмите кнопку геймпада. Start, Back и крестовина вверх/вниз закреплены (пауза, справка, скамейка, повтор); курки в Godot — оси, их назначить нельзя. Движение — левый стик. Действует сразу и хранится на этом устройстве.", 11, PreviewUi.Muted));
+        _status = PreviewUi.Label("", 11, PreviewUi.Ice); _status.Name = "PadBindingStatus"; AddChild(_status);
+        _rows = new VBoxContainer(); AddChild(_rows);
+        var reset = PreviewUi.Button("Кнопки по умолчанию"); reset.Name = "PadBindingsReset"; AddChild(reset);
+        reset.Pressed += () => { PadBindings.Reset(); _listenId = null; _status.Text = "Кнопки возвращены по умолчанию."; Refresh(); };
+        Refresh();
+    }
+    private void Refresh()
+    {
+        foreach (Node child in _rows.GetChildren()) { _rows.RemoveChild(child); child.QueueFree(); }
+        foreach (var (id, label, _) in PadBindings.Actions)
+        {
+            var row = new HBoxContainer { Name = "Pad_" + id }; _rows.AddChild(row);
+            var name = PreviewUi.Label(label, 12); name.SizeFlagsHorizontal = SizeFlags.ExpandFill; row.AddChild(name);
+            var list = PadBindings.Get(id);
+            for (int slot = 0; slot < PadBindings.Slots; slot++)
+            {
+                if (slot > list.Length) continue;
+                int s = slot; bool listening = _listenId == id && _listenSlot == slot;
+                var b = PreviewUi.Button(listening ? "…" : slot < list.Length ? PadBindings.Name(list[slot]) : "+"); b.Name = $"PadKey_{id}_{slot}"; b.CustomMinimumSize = new Vector2(64, 0);
+                b.TooltipText = slot < list.Length ? "Нажмите, чтобы заменить; правая кнопка мыши — убрать" : "Добавить кнопку";
+                b.Pressed += () => { _listenId = id; _listenSlot = s; _status.Text = $"«{label}»: нажмите кнопку геймпада (Esc — отмена)"; Refresh(); };
+                b.GuiInput += e => { if (e is InputEventMouseButton m && m.Pressed && m.ButtonIndex == MouseButton.Right && s < PadBindings.Get(id).Length) { PadBindings.Clear(id, s); _status.Text = $"«{label}»: кнопка убрана."; Refresh(); } };
+                row.AddChild(b);
+            }
+        }
+    }
+    public override void _Input(InputEvent e)
+    {
+        if (_listenId == null && !(e is InputEventJoypadButton { Pressed: false } r && r.ButtonIndex == _swallow)) return;
+        if (_listenId != null && e is InputEventKey { Pressed: true, Echo: false } key && (key.Keycode == Key.Escape || key.PhysicalKeycode == Key.Escape)) { GetViewport().SetInputAsHandled(); _listenId = null; _status.Text = "Отменено."; Refresh(); return; }
+        if (e is InputEventJoypadButton { Pressed: false } up && up.ButtonIndex == _swallow) { _swallow = JoyButton.Invalid; GetViewport().SetInputAsHandled(); return; }
+        if (e is not InputEventJoypadButton { Pressed: true } pad) return;
+        // Taken before the GUI bridge turns A/B into accept/cancel; its release is swallowed too.
+        _swallow = pad.ButtonIndex;
+        GetViewport().SetInputAsHandled();
+        string id = _listenId!; _listenId = null;
+        if (!PadBindings.Assign(id, _listenSlot, pad.ButtonIndex, out var from)) { _status.Text = $"{PadBindings.Name(pad.ButtonIndex)} закреплена за меню и не назначается."; Refresh(); return; }
+        _status.Text = $"«{PadBindings.Label(id)}»: {PadBindings.Name(pad.ButtonIndex)}" + (from != null ? $" (снята с «{PadBindings.Label(from)}»)" : "");
+        Refresh();
+    }
+}
