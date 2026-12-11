@@ -249,7 +249,8 @@ public partial class LegacyStandingsPreview : Control
     /// <summary>After a live coach decision: the rebuilt period continues by itself.</summary>
     internal void ResumeMatchPlayback(){if(FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel)panel.AutoPlay=true;}
     /// <summary>simOpenReport: the report of a game the fast simulation has just played.</summary>
-    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);if(ok&&_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);return ok;}
+    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);if(ok&&_calendar.ReportOf(gameId) is Control target)_scroll.EnsureControlVisible(target);return ok;}
+    internal bool GameReportOpenForSmoke(long gameId)=>_page=="schedule"&&_calendar.ReportOf(gameId)!=null;
     internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
     internal void ScrollReportForSmoke(){if(_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void OpenShotMapForSmoke()

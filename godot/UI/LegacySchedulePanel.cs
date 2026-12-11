@@ -90,6 +90,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private void Refresh()
     {
         foreach (Node child in _body.GetChildren()) { _body.RemoveChild(child); child.QueueFree(); }
+        _reports.Clear();
         if (_days.Count == 0) { _body.AddChild(Label("В сохранении нет календаря", 13, Muted)); return; }
         var views = new HFlowContainer(); _body.AddChild(views);
         foreach (var (id, text) in new[] { ("grid", "Календарь по дням недели"), ("list", "Список матчей") })
@@ -145,6 +146,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         if(g.Played && g.Result.ValueKind==JsonValueKind.Object)
         {
             var report=new VBoxContainer { Name="CalendarReportDetail",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false };parent.AddChild(report);
+            if(g.Id is int reportId)_reports[reportId]=report;
             var open=Button("Протокол");open.Name="CalendarReport_"+(g.Id?.ToString()??$"{g.Day}_{g.Home}_{g.Away}");parent.AddChild(open);
             open.Pressed+=()=>{if(report.Visible){report.Visible=false;return;}foreach(Node child in report.GetChildren()){report.RemoveChild(child);child.QueueFree();}DrawReport(report,g);report.Visible=true;};
         }
@@ -226,12 +228,17 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var scorers=Member(game.Result,"scorers");
         if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!texts.Any(x=>x.Contains(name)&&x.Contains(GetText(scorer,"time",""))))throw new Exception("Report scoring play differs");}
     }
+    // Every played game of the shown day has its own detail box (Godot renames same-named siblings), so they are kept by game id.
+    private readonly Dictionary<long,Control> _reports=new();
+    /// <summary>The opened report box of a game, or null.</summary>
+    internal Control? ReportOf(long gameId)=>_reports.TryGetValue(gameId,out var r)&&GodotObject.IsInstanceValid(r)&&r.IsInsideTree()&&r.Visible?r:null;
     internal bool OpenReport(long gameId)
     {
         var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Result.ValueKind==JsonValueKind.Object&&g.Id==gameId);if(game==null)return false;
         ShowGameForSmoke(game);
-        if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)return false;button.EmitSignal(Godot.Button.SignalName.Pressed);
-        return FindChild("CalendarReportDetail",true,false) is Control report&&report.Visible;
+        if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)return false;
+        if(ReportOf(gameId)==null)button.EmitSignal(Godot.Button.SignalName.Pressed);
+        return ReportOf(gameId)!=null;
     }
     private void ShowGameForSmoke(Game game)
     {
