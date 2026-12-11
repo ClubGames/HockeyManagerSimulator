@@ -101,12 +101,24 @@ public partial class LegacyStandingsPreview : Control
             {
                 bool pendingPress = _state.TryGetProperty("press",out var press) && press.ValueKind==JsonValueKind.Object;
                 bool preseasonOpen = day==0 && _state.TryGetProperty("preseason",out var pre) && pre.ValueKind==JsonValueKind.Object && (!pre.TryGetProperty("done",out var done) || done.ValueKind!=JsonValueKind.True);
+                // «Подтверждать быструю симуляцию» (simConfirm, Dashboard.tsx guarded/simGame): with it on, open inbox
+                // tasks are named before a fast simulation and a match day asks before playing the match unseen;
+                // with it off, the simulation starts at once.
+                bool confirmSim = PreviewSettingsStore.Open().Get("simConfirm") == "true";
+                int open=0; foreach(string key in new[]{"roomEvents","offers","rfaOffers"}) if(_state.TryGetProperty(key,out var tasks) && tasks.ValueKind==JsonValueKind.Array)open+=tasks.GetArrayLength();
+                if(pendingPress)open++;
+                bool userGameToday = _state.TryGetProperty("schedule",out var sched)&&sched.ValueKind==JsonValueKind.Array&&day>=0&&day<sched.GetArrayLength()&&sched[day].ValueKind==JsonValueKind.Array&&sched[day].EnumerateArray().Any(g=>(Str(g,"home")==_userId||Str(g,"away")==_userId)&&!(g.TryGetProperty("played",out var pl)&&pl.ValueKind==JsonValueKind.True));
                 void BindAdvance(Button b,string command)
                 {
-                    string warning = pendingPress ? "Пресс-конференция ещё не завершена: при следующем матче она может быть заменена. Проверьте вкладку «Входящие»." : "";
+                    string label = command switch { "toGame" => "Симулировать до следующего матча", "days" => "Симулировать 5 дней", _ => userGameToday ? "Симулировать матч по текущим звеньям" : "Симулировать день" };
+                    string warning = confirmSim && open>0 ? $"Во входящих нерешённых задач: {open}. {label}?" : "";
+                    // Press and preseason notes protect data a fast simulation can replace, so they stay regardless of simConfirm.
+                    if(pendingPress) warning += (warning.Length>0?" ":"")+"Пресс-конференция ещё не завершена: при следующем матче она может быть заменена.";
                     if(command=="toGame" && preseasonOpen) warning += " Переход к матчу может пропустить предсезонный турнир. Его можно сыграть на вкладке «Входящие».";
+                    string title = warning.Length>0 ? (confirmSim && open>0 ? "Есть нерешённые задачи" : "Продолжить симуляцию?") : "Симулировать матч?";
+                    if(confirmSim && warning.Length==0 && command=="day" && userGameToday) warning = "Результат будет рассчитан по текущим звеньям без просмотра матча.";
                     if(warning.Length==0) b.Pressed += () => CareerAction?.Invoke(command,new JsonObject());
-                    else { var confirm=new ConfirmationDialog{Title="Продолжить симуляцию?",DialogText=warning};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
+                    else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
                 }
                 BindAdvance(_stepButton,"day");
                 var fast = new HFlowContainer(); page.AddChild(fast);
@@ -234,6 +246,8 @@ public partial class LegacyStandingsPreview : Control
         if(p is Control body){parts.Add($"body={body.Size.X} min={body.GetCombinedMinimumSize().X}");foreach(Node n in body.GetChildren())if(n is Control c)parts.Add($"{c.GetType().Name}:{c.Size.X:0}/{c.GetCombinedMinimumSize().X:0}");}
         parts.Add($"scroll={_scroll.Size.X:0} standings={_standings.Size.X:0} button={panel.Size.X:0}");return string.Join(";",parts);
     }
+    /// <summary>simOpenReport: the report of a game the fast simulation has just played.</summary>
+    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);if(ok&&_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);return ok;}
     internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
     internal void ScrollReportForSmoke(){if(_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void OpenShotMapForSmoke()

@@ -226,6 +226,13 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var scorers=Member(game.Result,"scorers");
         if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!texts.Any(x=>x.Contains(name)&&x.Contains(GetText(scorer,"time",""))))throw new Exception("Report scoring play differs");}
     }
+    internal bool OpenReport(long gameId)
+    {
+        var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Result.ValueKind==JsonValueKind.Object&&g.Id==gameId);if(game==null)return false;
+        ShowGameForSmoke(game);
+        if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)return false;button.EmitSignal(Godot.Button.SignalName.Pressed);
+        return FindChild("CalendarReportDetail",true,false) is Control report&&report.Visible;
+    }
     private void ShowGameForSmoke(Game game)
     {
         _view="grid";_selected=game.Day;var date=Date(game.Day);_month=Math.Max(0,_months.FindIndex(m=>m.Year==date.Year&&m.Month==date.Month));Refresh();

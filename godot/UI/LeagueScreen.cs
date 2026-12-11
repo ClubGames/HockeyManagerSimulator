@@ -283,7 +283,7 @@ public partial class LeagueScreen : Control
         finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); }
     }
     /// <summary>What reading a mod can throw: the file errors, the importer's own errors (Jint), a bad archive.</summary>
-    private static bool ModError(Exception e) => CopyError(e) || e is Jint.Runtime.JintException or TimeoutException or System.IO.InvalidDataException;
+    private static bool ModError(Exception e) => CopyError(e) || e is TimeoutException or System.IO.InvalidDataException || (e.GetType().Namespace ?? "").Split('.')[0] is "Jint" or "Acornima" or "Esprima";
     private static bool CopyError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or FormatException or JsonException or InvalidOperationException or OverflowException;
     private void RefreshCareers()
     {
@@ -381,8 +381,25 @@ public partial class LeagueScreen : Control
                     form=form with { Trade=form.Trade with { Give=Array.Empty<string>(), Get=Array.Empty<string>(), Cash=0 } };
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
                 _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
+                // «Открывать протокол после симуляции» (simOpenReport, App.tsx track): when a fast simulation played
+                // exactly one of the user's games, its report opens on the calendar page.
+                if (action is "day" or "toGame" or "days" && step != null && PreviewSettingsStore.Open().Get("simOpenReport") == "true" && NewUserGames(slot.State, step.Slot.State) is [long played])
+                    _saveView?.OpenGameReport(played);
             }).CallDeferred();
         });
+    }
+    /// <summary>Ids of the user's games that are played in <paramref name="after"/> but were not in <paramref name="before"/>.</summary>
+    internal static List<long> NewUserGames(JsonNode before, JsonNode after)
+    {
+        static HashSet<long> Played(JsonNode state)
+        {
+            var set = new HashSet<long>(); string user = state?["userTeamId"]?.GetValue<string>() ?? "";
+            if (state?["schedule"] is not JsonArray days) return set;
+            foreach (var day in days) if (day is JsonArray games) foreach (var g in games)
+                if (g is JsonObject o && o["played"] is JsonValue p && p.TryGetValue<bool>(out bool done) && done && (o["home"]?.ToString() == user || o["away"]?.ToString() == user) && o["id"] is JsonValue id && id.TryGetValue<long>(out long gid)) set.Add(gid);
+            return set;
+        }
+        var old = Played(before); return Played(after).Where(id => !old.Contains(id)).ToList();
     }
     /// <summary>Opens today's career match on the ice. Nothing is saved until the final siren.</summary>
     private async Task<bool> RunCareerPlay(CareerSaveRepository.Loaded slot, LegacyStandingsPreview view, JsonObject args)
@@ -1094,6 +1111,12 @@ public partial class LeagueScreen : Control
     /// with games) is installed through the picker's path, selected, listed, used for a new career and a simulated
     /// match day, then removed — the built-in league comes back.
     /// </summary>
+    /// <summary>Presses a fast-simulation button the way a player does: confirms the simConfirm question if one opens.</summary>
+    private void PressSimulate(Godot.Button button)
+    {
+        button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (!_careerBusy && _saveView?.FindChild("SimConfirm_day", true, false) is ConfirmationDialog confirm && confirm.Visible) { confirm.Hide(); confirm.EmitSignal(AcceptDialog.SignalName.Confirmed); }
+    }
     internal async Task ModSmoke()
     {
         if (_kind != ScreenKind.Career) throw new Exception("Mod smoke requires career screen");
@@ -1140,7 +1163,7 @@ public partial class LeagueScreen : Control
             active.State["preseason"]!["done"] = true; int first = Enumerable.Range(0, schedule.Count).First(i => schedule[i]!.AsArray().Count > 0); active.State["day"] = first;
             active = _careers.Save(active.Id, active.Revision, active.State); OpenCareer(active.Id);
             if (_saveView?.FindChild("SimulateCareerDay", true, false) is not Godot.Button sim) throw new Exception("Simulate button missing in mod career");
-            sim.EmitSignal(Godot.Button.SignalName.Pressed);
+            PressSimulate(sim); if (!_careerBusy) throw new Exception("Mod career simulation did not start");
             while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
             var saved = _careers.Load(active.Id);
             if (saved.State["schedule"]![first]!.AsArray().Any(g => g!["played"]!.GetValue<bool>() != true)) throw new Exception("Mod career day not simulated");
@@ -1168,7 +1191,7 @@ public partial class LeagueScreen : Control
             var schedule = active.State["schedule"]!.AsArray(); int day = Enumerable.Range(0, schedule.Count).First(i => schedule[i]!.AsArray().Count > 0);
             active.State["day"] = day; active = _careers.Save(active.Id, active.Revision, active.State); OpenCareer(active.Id);
             if (_saveView?.FindChild("SimulateCareerDay", true, false) is not Godot.Button button) throw new Exception("Simulate button missing");
-            button.EmitSignal(Godot.Button.SignalName.Pressed); if (!_careerBusy) throw new Exception("Simulate button did not start work");
+            PressSimulate(button); if (!_careerBusy) throw new Exception("Simulate button did not start work");
             while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
             var saved = _careers.Load(active.Id); var games = saved.State["schedule"]![day]!.AsArray();
             if (saved.Revision != active.Revision + 1 || saved.State["day"]!.GetValue<int>() != day + 1 || games.Any(g => g!["played"]!.GetValue<bool>() != true || g["result"] == null))
