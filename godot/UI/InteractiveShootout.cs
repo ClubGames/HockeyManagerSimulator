@@ -515,7 +515,11 @@ internal partial class InteractiveShootout : Control
         // Simultaneous touch movement and shot, then release independently.
         Vector2 move=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.27f,touch.Size.Y*.5f);
         Vector2 fire=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.715f,touch.Size.Y*.5f);
-        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});_Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=true});
+        // The default floating stick centres where the finger lands (TouchSettings.tsx), so the finger then slides right.
+        Vector2 moveRight=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.33f,touch.Size.Y*.5f);
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});
+        using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(touch.Floating&&p.RootElement.GetProperty("mx").GetDouble()!=0)throw new Exception("Floating stick did not centre under the finger");
+        _Input(new InputEventScreenDrag{Index=7,Position=moveRight});_Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=true});
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch press failed");
         _Input(new InputEventScreenTouch{Index=8,Position=fire,Pressed=false});
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("shoot").GetBoolean()||p.RootElement.GetProperty("mx").GetDouble()<=0)throw new Exception("Multi-touch release failed");
@@ -523,7 +527,7 @@ internal partial class InteractiveShootout : Control
         // A full skill flick can occur between ticks, alongside movement, and a second finger cannot steal it.
         Vector2 skillCenter=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.445f,touch.Size.Y*.5f);
         Vector2 skillUp=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.445f,0);
-        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});_Input(new InputEventScreenDrag{Index=7,Position=moveRight});
         _Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});
         _Input(new InputEventScreenTouch{Index=10,Position=skillCenter,Pressed=true});
         _Input(new InputEventScreenDrag{Index=9,Position=skillUp});_Input(new InputEventScreenTouch{Index=9,Position=skillUp,Pressed=false});
