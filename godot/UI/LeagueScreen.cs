@@ -1139,6 +1139,14 @@ public partial class LeagueScreen : Control
             using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
             {
                 void Text(string name, string text) { using var w = new StreamWriter(archive.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false)); w.Write(text); }
+                // Emblems of the other clubs as shipped (SVG); an exported build keeps only imported textures, so there they go as PNG.
+                var logoFiles = new List<(string Name, byte[] Bytes)>();
+                for (int k = 1; k < logos.Length; k++)
+                {
+                    var bytes = Godot.FileAccess.GetFileAsBytes(LeagueCatalog.Base + logos[k]); string name = logos[k];
+                    if (bytes.Length == 0) { bytes = GD.Load<Texture2D>(LeagueCatalog.Base + logos[k]).GetImage().SavePngToBuffer(); name = System.IO.Path.ChangeExtension(logos[k], ".png"); teams[k]!["logo"] = name; }
+                    logoFiles.Add((name, bytes));
+                }
                 Text("SmokeLeague/roster.json", raw.ToJsonString());
                 Text("SmokeLeague/mod.json", "\ufeff" + new JsonObject { ["name"] = "Смоук-лига 2026/27", ["author"] = "CI", ["version"] = "1" }.ToJsonString());
                 Text("SmokeLeague/schedule.json", new JsonObject { ["season"] = "2026/27", ["games"] = games }.ToJsonString());
@@ -1147,7 +1155,7 @@ public partial class LeagueScreen : Control
                 foreach (var club in kitTeams.Select(kv => kv.Key).ToArray()) if (!ids.Contains(club)) kitTeams.Remove(club);
                 Text("SmokeLeague/uniforms.json", modKits.ToJsonString());
                 Text("__MACOSX/SmokeLeague/._roster.json", "junk");
-                foreach (var logo in logos.Skip(1)) { var bytes = Godot.FileAccess.GetFileAsBytes(LeagueCatalog.Base + logo); using var s = archive.CreateEntry("SmokeLeague/" + logo).Open(); s.Write(bytes); }
+                foreach (var (name, bytes) in logoFiles) { using var s = archive.CreateEntry("SmokeLeague/" + name).Open(); s.Write(bytes); }
                 // The first club's emblem as PNG (rendered from the built-in SVG): both readers are checked.
                 var png = GD.Load<Texture2D>(LeagueCatalog.Base + logos[0]).GetImage().SavePngToBuffer();
                 using (var s = archive.CreateEntry("SmokeLeague/logos/first.png").Open()) s.Write(png);
