@@ -17,6 +17,11 @@ public partial class CareerMatchPanel : VBoxContainer
     private JsonElement goalEvents;private Task<bool>? replayPending;private Task<bool>? periodPending;private Task<bool>? advicePending;private Task<bool>? statsPending;private JsonObject? pendingPp,pendingSwap;
     public event Action<string,JsonObject>? ActionRequested;
     private static string S(JsonElement e,string key,string fallback="") => e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??fallback:fallback;
+    private RinkPainter.Kit[] TeamKits(string homeKey,string awayKey)
+    {
+        RinkPainter.Kit Kit(string id,int side)=>state.TryGetProperty("teams",out var teams)&&teams.TryGetProperty(id,out var t)?RinkPainter.ClubKit(S(t,"primaryColor") is {Length:>0} p?p:null,S(t,"secondaryColor") is {Length:>0} q?q:null,side):side==0?RinkPainter.DefaultHome:RinkPainter.DefaultAway;
+        return new[]{Kit(homeKey,0),Kit(awayKey,1)};
+    }
     private static bool B(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True;
     public CareerMatchPanel(JsonElement state){this.state=state;SizeFlagsHorizontal=SizeFlags.ExpandFill;}
     public override void _Ready()
@@ -270,7 +275,7 @@ public partial class CareerMatchPanel : VBoxContainer
             try
             {
                 if(error!=null||result==null){status.Text="Не удалось подготовить просмотр: "+error+". Можно пропустить его или отменить матч.";done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,advanced:advanced,userHome:userHome,canSwapLines:canSwapLines,players:state.GetProperty("players"));host.AddChild(playback);if(playback.ReplayHost!=null){replayHost=playback.ReplayHost;replayStatus=playback.ReplayStatus;playback.ReplayRequested+=goal=>{replayPending=OpenReplay(goal);};}playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
+                using var doc=JsonDocument.Parse(result.ToJsonString());var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),home,away,homeKey,awayKey,cursor,canCoach,advanced:advanced,userHome:userHome,canSwapLines:canSwapLines,players:state.GetProperty("players"));playback.RinkKits=TeamKits(homeKey,awayKey);host.AddChild(playback);if(playback.ReplayHost!=null){replayHost=playback.ReplayHost;replayStatus=playback.ReplayStatus;playback.ReplayRequested+=goal=>{replayPending=OpenReplay(goal);};}playback.CoachingRequested+=(elapsed,kind)=>ActionRequested?.Invoke("matchLive",new JsonObject{["elapsed"]=elapsed,["kind"]=kind});playback.CheckpointRequested+=position=>ActionRequested?.Invoke("matchCheckpoint",new JsonObject{["position"]=position});playback.Completed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());status.Text="";done.TrySetResult(true);
             }
             catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message+". Можно пропустить его или отменить матч.";done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;

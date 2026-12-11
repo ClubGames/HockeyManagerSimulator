@@ -37,11 +37,17 @@ public sealed class InteractiveShootoutKernel
     /// <summary>Career only: {state, randomState, gameId, clips} after the final siren; at most once.</summary>
     public JsonObject Commit(uint randomState, long now)
     {
-        _engine.SetValue("__commitRandom", (double)randomState); _engine.SetValue("__commitNow", (double)now);
-        return Read("__rinkSession.commit(__commitRandom, __commitNow)");
+        lock (_gate)
+        {
+            _engine.SetValue("__commitRandom", (double)randomState); _engine.SetValue("__commitNow", (double)now);
+            return Read("__rinkSession.commit(__commitRandom, __commitNow)");
+        }
     }
-    private JsonObject Read(string expression) => JsonNode.Parse(_engine.Evaluate(expression).AsString()) as JsonObject
-        ?? throw new FormatException("Некорректное состояние серии.");
+    // Jint is single-threaded: the career save runs Commit off the main thread while the
+    // screen may still read the finished session (report, recordings).
+    private readonly object _gate = new();
+    private JsonObject Read(string expression) { lock (_gate) return JsonNode.Parse(_engine.Evaluate(expression).AsString()) as JsonObject
+        ?? throw new FormatException("Некорректное состояние серии."); }
     public JsonObject Metadata() => Read("__rinkSession.metadata()");
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
@@ -56,32 +62,47 @@ public sealed class InteractiveShootoutKernel
     public JsonObject LiveGoalList() => Read("__rinkSession.liveGoalList()");
     public JsonObject LiveGoalReplay(int index)
     {
-        _engine.SetValue("__liveGoalReplayIndex", index);
-        return Read("__rinkSession.liveGoalReplay(__liveGoalReplayIndex)");
+        lock (_gate)
+        {
+            _engine.SetValue("__liveGoalReplayIndex", index);
+            return Read("__rinkSession.liveGoalReplay(__liveGoalReplayIndex)");
+        }
     }
     /// <summary>Recorded goal availability and one clip, only at a match break or final.</summary>
     public JsonObject GoalReplays() => Read("__rinkSession.goalReplays()");
     public JsonObject GoalReplay(int index)
     {
-        _engine.SetValue("__goalReplayIndex", index);
-        return Read("__rinkSession.goalReplay(__goalReplayIndex)");
+        lock (_gate)
+        {
+            _engine.SetValue("__goalReplayIndex", index);
+            return Read("__rinkSession.goalReplay(__goalReplayIndex)");
+        }
     }
     /// <summary>Match-only, read-only shootout selection at the post-overtime break.</summary>
     public JsonObject Shooters() => Read("__rinkSession.shooters()");
     public JsonObject SetShooters(string idsJson)
     {
-        _engine.SetValue("__shooters", idsJson);
-        return Read("__rinkSession.setShooters(__shooters)");
+        lock (_gate)
+        {
+            _engine.SetValue("__shooters", idsJson);
+            return Read("__rinkSession.setShooters(__shooters)");
+        }
     }
     public JsonObject Command(string name)
     {
-        _engine.SetValue("__command",name);
-        return Read("__rinkSession.command(__command)");
+        lock (_gate)
+        {
+            _engine.SetValue("__command",name);
+            return Read("__rinkSession.command(__command)");
+        }
     }
     /// <summary>Advance exactly one 1/60-second step. Input contains held button states.</summary>
     public JsonObject Tick(string padJson)
     {
-        _engine.SetValue("__pad", padJson);
-        return Read("__rinkSession.tick(__pad)");
+        lock (_gate)
+        {
+            _engine.SetValue("__pad", padJson);
+            return Read("__rinkSession.tick(__pad)");
+        }
     }
 }

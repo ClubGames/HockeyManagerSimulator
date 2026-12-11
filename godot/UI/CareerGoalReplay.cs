@@ -16,8 +16,10 @@ internal partial class CareerGoalReplay : VBoxContainer
     private RecordedReplayAnnotations? recordedInfo;
     private readonly List<Button> replayButtons=new();
     private double time,duration,speed,releaseAt,goalAt;private bool playing,updating;
-    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null,bool shootout=false,bool recorded=false)
+    private readonly RinkPainter.Kit[]? kits;private readonly Func<string,string?>? number;
+    internal CareerGoalReplay(JsonElement clip,string description,bool archived=false,PreviewSettingsStore? settings=null,bool shootout=false,bool recorded=false,RinkPainter.Kit[]? kits=null,Func<string,string?>? number=null)
     {
+        this.kits=kits;this.number=number;
         speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("replaySpeed");
         var duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         if(recorded){
@@ -35,10 +37,11 @@ internal partial class CareerGoalReplay : VBoxContainer
         var disclaimer=Label(recorded?"Записанные позиции сыгранного матча, с интерполяцией между кадрами. Показаны игроки на льду в момент гола; вне записанного для игрока пути его крайняя позиция повторяется. Высота шайбы и анимации в 2D не отображаются.":shootout?"Условная реконструкция: в событии нет записи траектории. Путь шайбы не воспроизводит указанную в тексте причину незабитого броска — сейв, промах или штангу.":"Схематическая реконструкция по событию. Движение игроков не является записью реального матча; 3D пока недоступно.",11,Muted);disclaimer.Name="ReplayDisclaimer";AddChild(disclaimer);
         duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         recordedInfo=recorded?RecordedReplayAnnotations.Read(clip):null;
-        rink=new ReplayRink(clip,recordedInfo);rink.Name="ReplayRink";AddChild(rink);
-        string legend="Голубой — хозяева · красный — гости · белая точка — шайба";
-        if(recordedInfo?.Scorer!=null)legend+=" · золото — автор гола";
-        if(recordedInfo?.HasTouches==true)legend+=" · бирюза — записанное владение";
+        rink=new ReplayRink(clip,recordedInfo);rink.Name="ReplayRink";if(kits!=null)rink.Kits=kits;rink.Number=number;AddChild(rink);
+        string legend="Тёмная форма — хозяева, светлая — гости · кольцо — точка шайбы на льду, шайба поднята по высоте полёта";
+        if(kits!=null)legend="Форма команд как в матче · кольцо — точка шайбы на льду, шайба поднята по высоте полёта";
+        if(recordedInfo?.Scorer!=null)legend+=" · золотой ореол — автор гола";
+        if(recordedInfo?.HasTouches==true)legend+=" · бирюзовое кольцо — записанное владение";
         var legendLabel=Label(legend,11,Muted);legendLabel.Name="ReplayLegend";AddChild(legendLabel);
         if(recorded){annotation=Label("",11,Ice);annotation.Name="ReplayAnnotation";AddChild(annotation);}
         clock=Label("",12,Muted);clock.Name="ReplayClock";AddChild(clock);
@@ -124,21 +127,21 @@ internal partial class ReplayRink : Control
         puck=ReplayPaths.Read(clip.GetProperty("puck"));CustomMinimumSize=new Vector2(0,180);SizeFlagsHorizontal=SizeFlags.ExpandFill;
     }
     internal void SetTime(double t){time=t;QueueRedraw();}
+    /// <summary>Club kits and shirt numbers when the caller knows them; otherwise the default home/away kits.</summary>
+    internal RinkPainter.Kit[] Kits{get;set;}={RinkPainter.DefaultHome,RinkPainter.DefaultAway};
+    internal Func<string,string?>? Number{get;set;}
     public override void _Draw()
     {
-        float w=Math.Min(Size.X,Size.Y*2),h=w/2;if(w<1)return;var r=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);float scale=w/200;
-        Vector2 P(double x,double y)=>r.Position+new Vector2((float)(x/100*w),(float)(y/100*h));
-        DrawRect(r,Color.FromHtml("#0e1e32"));DrawRect(r,Color.FromHtml("#436280"),false,Math.Max(1,scale));
-        foreach(var (x,col) in new[]{(13.3,"#963c4a"),(75.7,"#256d8f"),(100.0,"#963c4a"),(124.3,"#256d8f"),(186.7,"#963c4a")})DrawLine(P(x/2,2),P(x/2,98),Color.FromHtml(col),Math.Max(1,scale));
-        foreach(var (x,y) in new[]{(33.3,26.7),(33.3,73.3),(166.7,26.7),(166.7,73.3),(100.0,50.0)})DrawArc(P(x/2,y),15*scale,0,Mathf.Tau,36,new Color(.55f,.65f,.75f,.45f),Math.Max(1,scale));
-        foreach(int x in new[]{7,93})DrawArc(P(x,50),6*scale,0,Mathf.Tau,24,new Color(.4f,.8f,1,.45f),Math.Max(1,scale));
+        DrawRect(new Rect2(Vector2.Zero,Size),Color.FromHtml("#0a1828"));
+        var r=RinkPainter.Fit(Size,4);if(r.Size.X<8)return;
+        RinkPainter.Markings(this,r);
         string? carrier=annotations?.CarrierAt(time);
         foreach(var t in tracks){
-            var v=ReplayPaths.Sample(t.Keys,time);var center=P(v.X,v.Y);var color=t.Side==0?Color.FromHtml("#38bdf8"):Color.FromHtml("#f87171");float radius=Math.Max(3,t.Goalie?3.4f*scale:2.8f*scale);
-            DrawCircle(center,radius,color);if(t.Goalie)DrawArc(center,radius+1,0,Mathf.Tau,16,Colors.White,1);
-            if(t.Id==annotations?.Scorer&&t.Side==annotations?.Attacking)DrawArc(center,radius+3,0,Mathf.Tau,24,Color.FromHtml("#fbbf24"),2);
-            if(t.Id==carrier)DrawArc(center,radius+6,0,Mathf.Tau,24,Color.FromHtml("#5eead4"),2);
+            var v=ReplayPaths.Sample(t.Keys,time);var next=ReplayPaths.Sample(t.Keys,Math.Min(1,time+.012));
+            var heading=new Vector2((float)(next.X-v.X),(float)(next.Y-v.Y)/2);
+            bool scorer=t.Id==annotations?.Scorer&&t.Side==annotations?.Attacking;
+            RinkPainter.Skater(this,r,v.X,v.Y,Kits[t.Side==1?1:0],t.Side,t.Goalie,Number?.Invoke(t.Id),t.Id==carrier,false,0,heading.LengthSquared()>.000025f?heading:null,scorer?Color.FromHtml("#fbbf24"):null);
         }
-        var point=ReplayPaths.Sample(puck,time);DrawCircle(P(point.X,point.Y),Math.Max(2,1.6f*scale),Colors.White);
+        var point=ReplayPaths.Sample(puck,time);RinkPainter.Puck(this,r,point.X,point.Y,point.H);
     }
 }

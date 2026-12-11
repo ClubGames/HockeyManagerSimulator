@@ -9,8 +9,8 @@ import {spawnSync} from 'node:child_process';
 const dir=mkdtempSync(join(tmpdir(),'hms-interactive-'));
 try {
  const file=join(dir,'original.mjs');
- await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {soNext} from './src/game/shootout';export {archivedGoalReplay,goalClipBounds,goalReplayIndex,goalReplayList,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
- const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,archivedGoalReplay,goalClipBounds,goalReplayIndex,goalReplayList,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT}=await import(pathToFileURL(file));
+ await build({stdin:{contents:"export {packTeam,matchTeam} from './src/net/teamPack';export {GameSim} from './src/game/engine';export {PlayRink,NO_PAD} from './src/game/playRink';export {resolveUniform} from './src/game/uniforms';export {soNext} from './src/game/shootout';export {archivedGoalReplay,goalClipBounds,goalReplayIndex,goalReplayList,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT} from './godot/runtime/goal-replay-archive';",resolveDir:resolve('.')},bundle:true,platform:'node',format:'esm',outfile:file,logLevel:'silent'});
+ const {packTeam,matchTeam,GameSim,PlayRink,NO_PAD,soNext,archivedGoalReplay,goalClipBounds,goalReplayIndex,goalReplayList,goalReplayWindow,keepGoalClips,GOAL_REPLAY_LIMIT,resolveUniform}=await import(pathToFileURL(file));
  // Exercise the retention boundary and missing/short recordings without changing the rink.
  const fake=(period,tau)=>({period,tau,scorer:'0~player',side:0,clockRemaining:60-tau,clip:null,shortStart:false,shortEnd:false,reason:'unavailable'});
  const missing=fake(1,3);assert.deepEqual(archivedGoalReplay(missing),{available:false,period:1,scorer:'0~player',side:0,clockRemaining:57,clip:null,shortStart:false,shortEnd:false});
@@ -73,7 +73,7 @@ try {
   sim.soOrder[side]=shooters.map(id=>`${side}~${id}`);
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'so',periodMinutes:20,seed,difficulty:request.difficulty,so:{order:sim.soOrders()}});
   const session=ctx.HockeyInteractiveShootout.create(rosterText,JSON.stringify(request),seed);
-  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players})));
+  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,kits:[resolveUniform(h.team,0),resolveUniform(a.team,1)]})));
   const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,ended:rink.ended,frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),shootout:rink.shootout,attempts:rink.soAttempts,events}));
   assert.deepEqual(JSON.parse(session.snapshot()),get());
   const pads=[],samples=[];let ownStart=-1, beforeControlled=null, moved=false, events=[];
@@ -149,7 +149,7 @@ try {
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:1,penaltyClock:'period',autoSwitch:true,difficulty:request.difficulty,seed});
   const session=ctx.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify(request),seed);
   const get=(events=[])=>JSON.parse(JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),pulled:rink.pulled[side],forecheck:rink.forecheck[side],breakout:rink.breakout[side],timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events}));
-  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));assert.deepEqual(JSON.parse(session.snapshot()),get());
+  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side,kits:[resolveUniform(h.team,0),resolveUniform(a.team,1)]})));assert.deepEqual(JSON.parse(session.snapshot()),get());
   assert.deepEqual(JSON.parse(session.lastGoalReplay()),{goal:null});
   assert.deepEqual(JSON.parse(session.liveGoalCount()),{count:0,omitted:0});assert.deepEqual(JSON.parse(session.liveGoalList()),{omitted:0,goals:[]});assert.throws(()=>session.liveGoalReplay(0));
   const pads=[],samples=[],tally=[0,0];let carryAge=0,carryCount=0,controlled=0,releaseCount=0,goalStep=-1;
@@ -254,7 +254,7 @@ try {
    phase='playing';
   }
   function get(events=[]) {return JSON.parse(JSON.stringify({phase,kind,period:kind==='so'&&phase!=='done'?sim.period+1:sim.period,flip:kind!=='so'&&sim.period%2===0,tau:rink.tau,clock:rink.clock,length:rink.len,ended:phase==='done',score:phase==='done'?sim.score:rink.score,shots:sim.shots,hits:[sim.stats[0].hits,sim.stats[1].hits],periodScores:sim.periodScores,men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:kind==='so'?null:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),pulled:rink.pulled[side],forecheck:rink.forecheck[side],breakout:rink.breakout[side],timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},shootout:rink.shootout,attempts:rink.soAttempts,events}));}
-  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side})));
+  assert.deepEqual(JSON.parse(session.metadata()),JSON.parse(JSON.stringify({home:h.team,away:a.team,players,userSide:side,kits:[resolveUniform(h.team,0),resolveUniform(a.team,1)]})));
   start();assert.deepEqual(JSON.parse(session.snapshot()),get());assert.deepEqual(JSON.parse(session.lastGoalReplay()),{goal:null});assert.deepEqual(JSON.parse(session.liveGoalCount()),{count:0,omitted:0});assert.deepEqual(JSON.parse(session.liveGoalList()),{omitted:0,goals:[]});assert.throws(()=>session.liveGoalReplay(0));assert.throws(()=>session.next());assert.throws(()=>session.report());assert.throws(()=>session.goalReplays());assert.throws(()=>session.goalReplay(0));
   assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
   function getReport(){return JSON.parse(JSON.stringify({phase,period:sim.period,score:sim.score,periodScores:sim.periodScores,stats:sim.stats,shotMap:sim.shotMap,

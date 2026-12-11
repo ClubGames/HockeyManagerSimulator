@@ -76,7 +76,7 @@ internal partial class InteractiveShootout : Control
         exitConfirm.WindowInput+=e=>HandleDialogGamepad(exitConfirm,e);GamepadUiBridge.MarkExplicit(exitConfirm);
         restartConfirm=new ConfirmationDialog{Name="InteractiveRestartConfirm",Title="Начать новую серию?",OkButtonText="Начать заново",CancelButtonText="Отмена",DialogText="Текущий результат и записи попыток не сохранятся. Начать заново с теми же клубами и настройками?"};AddChild(restartConfirm);restartConfirm.Confirmed+=ConfirmRestart;
         restartConfirm.WindowInput+=e=>HandleDialogGamepad(restartConfirm,e);GamepadUiBridge.MarkExplicit(restartConfirm);
-        rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);
+        rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);rink.SetMetadata(metadata);
         replayNav=new HBoxContainer{Name="InteractiveReplayNavigation",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replayNav);
         replayPrev=Button("◀");replayPrev.Name="InteractiveReplayPrevious";replayPrev.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayPrev);replayPrev.Pressed+=()=>SelectReplay(replayIndex-1);
         replayCount=Label("",11,Ice);replayCount.Name="InteractiveReplayCount";replayCount.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;replayNav.AddChild(replayCount);
@@ -207,6 +207,7 @@ internal partial class InteractiveShootout : Control
     }
     private static string Str(JsonNode? n,string fallback="") => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : fallback;
     private string PlayerName(string id) => Str(metadata["players"]?[id]?["name"],id);
+    private int shownAttempts=-1;
     private void UpdateState()
     {
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
@@ -217,6 +218,10 @@ internal partial class InteractiveShootout : Control
         var attempts=state["attempts"] as JsonArray;
         string last="";
         if(attempts is { Count: > 0 }) {var x=attempts[^1]!;last=$" · {PlayerName(Str(x["shooter"]))}: {(x["goal"]?.GetValue<bool>()==true?"гол":"не забит")}";}
+        int seen=attempts?.Count??0;
+        if(shownAttempts>=0&&seen>shownAttempts&&!replaying&&attempts![^1] is JsonNode done){bool scored=done["goal"]?.GetValue<bool>()==true;int side=done["side"]?.GetValue<int>()??0;
+            rink.Flash(scored?"ГОЛ!":"НЕ ЗАБИТ",$"{PlayerName(Str(done["shooter"]))} · {h}:{a}",scored?(rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey):Color.FromHtml("#93a4bc"),1.6);}
+        shownAttempts=seen;
         var live=state["shootout"]?["live"];
         string player=Str(live?["shooter"]);
         int liveSide=live?["side"]?.GetValue<int>()??-1;
@@ -602,37 +607,77 @@ internal partial class LiveShootoutRink : Control
         if(marker?["x"] is not JsonValue xv||marker["z"] is not JsonValue zv||!xv.TryGetValue<double>(out double x)||!zv.TryGetValue<double>(out double z)||!double.IsFinite(x)||!double.IsFinite(z)||Math.Abs(x)>RinkGeometry.Length/2||Math.Abs(z)>RinkGeometry.Width/2)return null;
         return new Vector2((float)(50+x/RinkGeometry.Length*100),(float)(50+z/RinkGeometry.Width*100));
     }
+    private RinkPainter.Kit[] kits={RinkPainter.DefaultHome,RinkPainter.DefaultAway};
+    private readonly Dictionary<string,string> numbers=new();
+    /// <summary>Kits (metadata.kits) and shirt numbers (metadata.players) of the two clubs.</summary>
+    internal void SetMetadata(JsonObject? metadata)
+    {
+        kits=RinkPainter.KitsFrom(metadata);numbers.Clear();
+        if(metadata?["players"] is JsonObject players)foreach(var (id,p) in players)if(p?["number"] is JsonValue n)numbers[id]=n.ToJsonString().Trim('"');
+        QueueRedraw();
+    }
+    internal RinkPainter.Kit KitFor(int side)=>kits[side==1?1:0];
+    private string hudName="",hudMen="";private double hudEnergy=-1,hudPower;private int hudSide;
+    /// <summary>On-ice HUD: the controlled player with his energy and shot charge, and the manpower.</summary>
+    internal void SetHud(string name,int side,double energy,double power,string men){if(name==hudName&&side==hudSide&&Math.Abs(energy-hudEnergy)<.005&&Math.Abs(power-hudPower)<.005&&men==hudMen)return;hudName=name;hudSide=side;hudEnergy=energy;hudPower=power;hudMen=men;QueueRedraw();}
+    internal string HudText=>hudName;
+    private string flash="",flashSub="";private Color flashColor;private double flashLeft;
+    /// <summary>A short broadcast banner over the ice (goal, end of period).</summary>
+    internal void Flash(string text,string sub,Color color,double seconds=2.2){flash=text;flashSub=sub;flashColor=color;flashLeft=seconds;QueueRedraw();}
+    internal string FlashText=>flashLeft>0?flash:"";
+    public override void _Process(double delta){if(flashLeft<=0)return;flashLeft-=Math.Clamp(delta,0,.25);QueueRedraw();}
+    private void DrawFlash()
+    {
+        if(flashLeft<=0||flash.Length==0||Size.X<160||Size.Y<70)return;
+        var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2")??ThemeDB.FallbackFont;
+        float a=(float)Math.Clamp(Math.Min(flashLeft/.35,1),0,1),grow=(float)Math.Clamp((2.2-flashLeft)/.18,0,1);
+        int big=(int)Math.Clamp(Size.Y*.16f,18,44),small=Math.Max(11,big/3);float h=big+small+18,w=Math.Min(Size.X-24,Math.Max(260,big*7))*(.6f+.4f*grow);
+        var box=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);
+        DrawRect(new Rect2(box.Position+new Vector2(0,3),box.Size),new Color(0,0,0,.35f*a));
+        DrawRect(box,new Color(.04f,.08f,.13f,.9f*a));DrawRect(new Rect2(box.Position,new Vector2(w,4)),new Color(flashColor,a));DrawRect(new Rect2(box.Position+new Vector2(0,h-2),new Vector2(w,2)),new Color(flashColor,.6f*a));
+        DrawString(font,box.Position+new Vector2(0,big+4),flash,HorizontalAlignment.Center,w,big,new Color(1,1,1,a));
+        if(flashSub.Length>0)DrawString(font,box.Position+new Vector2(0,big+small+10),flashSub,HorizontalAlignment.Center,w,small,new Color(Color.FromHtml("#cfe6f5"),a));
+    }
+    private void DrawHud()
+    {
+        var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
+        if(hudName.Length>0&&Size.X>=220&&Size.Y>=90)
+        {
+            float w=Math.Min(190,Size.X*.42f);var box=new Rect2(6,6,w,hudPower>.01?40:30);
+            DrawRect(box,new Color(.04f,.08f,.13f,.78f));DrawRect(new Rect2(box.Position,new Vector2(3,box.Size.Y)),KitFor(hudSide).Jersey);
+            DrawString(font,box.Position+new Vector2(9,14),hudName,HorizontalAlignment.Left,w-14,12,Colors.White);
+            if(hudEnergy>=0){var bar=new Rect2(box.Position+new Vector2(9,20),new Vector2(w-16,5));float e=(float)Math.Clamp(hudEnergy,0,1);
+                DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*e,bar.Size.Y)),e>.6f?Color.FromHtml("#3ddc84"):e>.3f?Color.FromHtml("#ffd23f"):Color.FromHtml("#ff5a4f"));}
+            if(hudPower>.01){var bar=new Rect2(box.Position+new Vector2(9,30),new Vector2(w-16,5));float pw=(float)Math.Clamp(hudPower,0,1);
+                DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*pw,bar.Size.Y)),pw>.6f?Color.FromHtml("#ff3b30"):Color.FromHtml("#ffd23f"));}
+        }
+        if(hudMen.Length>0&&Size.X>=220){var size=font.GetStringSize(hudMen,HorizontalAlignment.Left,-1,13);var box=new Rect2(Size.X-size.X-20,6,size.X+14,22);
+            DrawRect(box,hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1]?new Color(Color.FromHtml("#e5323e"),.85f):new Color(.04f,.08f,.13f,.78f));
+            DrawString(font,box.Position+new Vector2(7,16),hudMen,HorizontalAlignment.Left,-1,13,Colors.White);}
+    }
     public override void _Draw()
     {
-        float w=Math.Min(Size.X,Size.Y*2),h=w/2;if(w<1)return;var r=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);float scale=w/200;
-        Vector2 P(double x,double y)=>r.Position+new Vector2((float)(x/100*w),(float)(y/100*h));
-        DrawRect(r,Color.FromHtml("#dceef4"));DrawRect(r,Color.FromHtml("#436280"),false,Math.Max(1,scale));
-        foreach(var (x,col) in new[]{(6.67,"#b64955"),(37.85,"#357fb1"),(50.0,"#b64955"),(62.15,"#357fb1"),(93.33,"#b64955")})DrawLine(P(x,0),P(x,100),Color.FromHtml(col),Math.Max(1,scale));
-        foreach(var (x,y) in new[]{(16.67,26.7),(16.67,73.3),(83.33,26.7),(83.33,73.3),(50.0,50.0)})DrawArc(P(x,y),15*scale,0,Mathf.Tau,36,new Color(.5f,.35f,.4f,.65f),Math.Max(1,scale));
-        foreach(int x in new[]{7,93})DrawArc(P(x,50),6*scale,0,Mathf.Tau,24,Color.FromHtml("#357fb1"),Math.Max(1,scale));
-        foreach(var (x1,x2) in new[]{(4.8,6.67),(93.33,95.2)}){var a=P(x1,46.95);var b=P(x2,53.05);DrawRect(new Rect2(a,b-a),Color.FromHtml("#b64955"),false,Math.Max(1,scale));}
+        DrawRect(new Rect2(Vector2.Zero,Size),Color.FromHtml("#0a1828"));
+        var r=RinkPainter.Fit(Size,4);if(r.Size.X<8)return;
+        RinkPainter.Markings(this,r);
         string? carrier=frame?["carrier"]?.GetValue<string>();
         if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters)
         {
             if(s?["box"]?.GetValue<bool>()==true||s?["pos"] is not JsonObject p)continue;
-            double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;var center=P(x,y);
-            bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true,hasPuck=carrier!=null&&carrier==s["id"]?.GetValue<string>();
-            int side=s["side"]?.GetValue<int>()??0;float radius=Math.Max(4,goalie?3.8f*scale:3.2f*scale);
-            var color=side==0?Color.FromHtml("#1269ab"):Color.FromHtml("#cb3144");
-            if(goalie){var rect=new Rect2(center-new Vector2(radius,radius*.75f),new Vector2(radius*2,radius*1.5f));DrawRect(rect,color);DrawRect(rect,Colors.White,false,1);}
-            else DrawCircle(center,radius,color);
-            if(hasPuck)DrawArc(center,radius+5,0,Mathf.Tau,24,Color.FromHtml("#00c9dc"),2);
-            if(ctrl)DrawArc(center,radius+2,0,Mathf.Tau,24,Colors.Gold,2);
-            if(s["dir"] is JsonObject d){float dx=(float)(d["x"]?.GetValue<double>()??0),dy=(float)(d["y"]?.GetValue<double>()??0);DrawLine(center,center+new Vector2(dx,dy)*(radius+5),Colors.White,Math.Max(1,scale));}
+            double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;string id=s["id"]?.GetValue<string>()??"";
+            bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true,hasPuck=carrier!=null&&carrier==id;
+            int side=s["side"]?.GetValue<int>()??0;double fall=s["fall"] is JsonValue fv&&fv.TryGetValue<double>(out double f)?f:0;
+            Vector2? heading=s["dir"] is JsonObject d?new Vector2((float)(d["x"]?.GetValue<double>()??0),(float)(d["y"]?.GetValue<double>()??0)):null;
+            RinkPainter.Skater(this,r,x,y,KitFor(side),side,goalie,numbers.GetValueOrDefault(id),hasPuck,ctrl,fall,heading);
         }
-        if(PositionForAim(aim) is Vector2 target)
+        if(frame?["faceoff"]?.GetValue<bool>()==true)
         {
-            var at=P(target.X,target.Y);double power=aim?["charge"]?.GetValue<double>()??0;
-            Color color=power>.6?Color.FromHtml("#ff453a"):Color.FromHtml("#ffd23f");
-            DrawCircle(at,Math.Max(4,2.2f*scale),Color.FromHtml("#172632"));
-            DrawArc(at,Math.Max(3,1.7f*scale),0,Mathf.Tau,24,color,2);DrawCircle(at,Math.Max(1,scale*.45f),color);
+            if(frame["official"] is JsonObject o)RinkPainter.Official(this,r,o["x"]?.GetValue<double>()??50,o["y"]?.GetValue<double>()??50);
+            else if(frame["puck"] is JsonObject fp)RinkPainter.Official(this,r,(fp["x"]?.GetValue<double>()??50)+1,(fp["y"]?.GetValue<double>()??50)+6);
         }
-        if(frame?["puck"] is JsonObject puck){var at=P(puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50);float rad=Math.Max(2,1.7f*scale);DrawCircle(at,rad+1,Colors.White);DrawCircle(at,rad,Color.FromHtml("#101820"));}
+        if(PositionForAim(aim) is Vector2 target)RinkPainter.Aim(this,r,target,aim?["charge"]?.GetValue<double>()??0);
+        if(frame?["puck"] is JsonObject puck)RinkPainter.Puck(this,r,puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50,puck["h"] is JsonValue hv&&hv.TryGetValue<double>(out double ph)?ph:0);
+        DrawHud();DrawFlash();
     }
 }
 

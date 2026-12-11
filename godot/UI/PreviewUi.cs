@@ -10,7 +10,7 @@ internal static class PreviewUi
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
     {
         var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = pad, ContentMarginRight = pad, ContentMarginTop = pad, ContentMarginBottom = pad };
-        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(5); return box;
+        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(6); box.AntiAliasing = true; return box;
     }
     internal static Label Label(string text, int size = 14, Color? color = null, bool heading = false)
     {
@@ -22,17 +22,31 @@ internal static class PreviewUi
     internal static Button Button(string text, bool selected = false)
     {
         var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.All };
-        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", Text);
-        b.AddThemeStyleboxOverride("normal", Box(selected ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, selected ? Ice : Line));
-        b.AddThemeStyleboxOverride("hover", Box(Panel, Ice));
-        b.AddThemeStyleboxOverride("focus", Box(new Color(0, 0, 0, 0), Ice));
+        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", selected ? Color.FromHtml("#dff6ff") : Text);
+        b.AddThemeColorOverride("font_hover_color", Colors.White); b.AddThemeColorOverride("font_pressed_color", Ice); b.AddThemeColorOverride("font_focus_color", selected ? Color.FromHtml("#dff6ff") : Text);
+        b.AddThemeColorOverride("font_disabled_color", new Color(Muted, .55f));
+        // Same 1 px borders and padding in every state, so no state changes the layout.
+        b.AddThemeStyleboxOverride("normal", Box(selected ? new Color(Ice.R, Ice.G, Ice.B, .16f) : Panel2, selected ? Ice : Line));
+        b.AddThemeStyleboxOverride("hover", Box(selected ? new Color(Ice.R, Ice.G, Ice.B, .26f) : Color.FromHtml("#20324a"), Ice));
+        b.AddThemeStyleboxOverride("pressed", Box(new Color(Ice.R, Ice.G, Ice.B, .32f), Ice));
+        b.AddThemeStyleboxOverride("disabled", Box(new Color(Panel.R, Panel.G, Panel.B, .7f), new Color(Line, .6f)));
+        var focus = Box(new Color(0, 0, 0, 0), Ice); focus.SetBorderWidthAll(2); focus.ExpandMarginLeft = focus.ExpandMarginRight = focus.ExpandMarginTop = focus.ExpandMarginBottom = 1;
+        b.AddThemeStyleboxOverride("focus", focus);
         return b;
     }
     internal static VBoxContainer PanelBox(Control parent, string title)
     {
-        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", Box(Panel, Line, 12)); parent.AddChild(panel);
+        var style = Box(Panel, Line, 12); style.ShadowColor = new Color(0, 0, 0, .28f); style.ShadowSize = 6; style.ShadowOffset = new Vector2(0, 2);
+        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", style); parent.AddChild(panel);
         var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; body.AddThemeConstantOverride("separation", 8); panel.AddChild(body);
-        if (title.Length > 0) { body.AddChild(Label(title.ToUpperInvariant(), 17, Text, true)); body.AddChild(new HSeparator()); }
+        if (title.Length > 0)
+        {
+            // Title with the red-line accent of the web panels.
+            var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 8); body.AddChild(head);
+            head.AddChild(new ColorRect { Color = Accent, CustomMinimumSize = new Vector2(3, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore });
+            head.AddChild(Label(title.ToUpperInvariant(), 17, Text, true));
+            var line = new HSeparator(); line.AddThemeStyleboxOverride("separator", new StyleBoxLine { Color = Line, Thickness = 1 }); body.AddChild(line);
+        }
         return body;
     }
     internal static TextureRect Logo(LeagueCatalog.Team team, int size)

@@ -14,7 +14,8 @@ internal partial class InteractivePeriod : Control
 {
     private readonly InteractiveShootoutKernel game;
     private readonly bool match, career;
-    private bool careerRequested, careerSaving;
+    private bool careerRequested, careerSaving, wasBreak;
+    private (int H,int A)? shownScore;
     private string careerMessage = "";
     /// <summary>Career only: raised once at the final siren; the owner saves and calls <see cref="SetCareerSaved"/>.</summary>
     internal event Action? CareerFinished;
@@ -85,7 +86,13 @@ internal partial class InteractivePeriod : Control
         pause=Button("Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
         touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
         var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
-        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;body.AddChild(score);
+        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;score.VerticalAlignment=VerticalAlignment.Center;
+        // Broadcast-style scoreboard: both kits around the score and the clock.
+        var board=new PanelContainer{Name="PeriodScoreboard"};var boardStyle=new StyleBoxFlat{BgColor=Color.FromHtml("#0f1b2b"),BorderColor=Color.FromHtml("#2b4262"),ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=3,ContentMarginBottom=3};
+        boardStyle.SetBorderWidthAll(1);boardStyle.BorderWidthBottom=2;boardStyle.BorderColor=Color.FromHtml("#2b4262");boardStyle.SetCornerRadiusAll(6);board.AddThemeStyleboxOverride("panel",boardStyle);body.AddChild(board);
+        var boardRow=new HBoxContainer();boardRow.AddThemeConstantOverride("separation",6);board.AddChild(boardRow);
+        var kits=RinkPainter.KitsFrom(metadata);var homeKit=new KitSwatch(kits[0],0){Name="ScoreboardHomeKit"};var awayKit=new KitSwatch(kits[1],1){Name="ScoreboardAwayKit"};
+        boardRow.AddChild(homeKit);boardRow.AddChild(score);boardRow.AddChild(awayKit);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
@@ -129,7 +136,7 @@ internal partial class InteractivePeriod : Control
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
-        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);
+        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};body.AddChild(rink);rink.SetMetadata(metadata);
         touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
         var settings=PreviewSettingsStore.Open();touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");
         SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
@@ -192,7 +199,7 @@ internal partial class InteractivePeriod : Control
                 string scorer=Player(Str(goal["scorer"])),team=Str(metadata[side==0?"home":"away"]?["short"]);
                 return $"{(period<=3?$"{period} период":"ОТ")} · {GoalClock(goal["clockRemaining"])} · {(side==0?"Х":"Г")} {team} · {scorer}";
             }
-            liveGoalReplay=new LiveGoalReplay(goals,omitted,game.LiveGoalReplay,Description,Ended);
+            liveGoalReplay=new LiveGoalReplay(goals,omitted,game.LiveGoalReplay,Description,Ended){Metadata=metadata};
             liveGoalReplay.Closed+=CloseLiveGoalReplay;AddChild(liveGoalReplay);
         }catch(Exception ex){if(liveGoalReplay!=null){liveGoalReplay.QueueFree();liveGoalReplay=null;}status.Text="Не удалось открыть запись: "+ex.Message;}
     }
@@ -316,10 +323,15 @@ internal partial class InteractivePeriod : Control
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
-        title.Text=shootout?"БУЛЛИТЫ · 2D":kind=="ot3"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
+        title.Text=shootout?"БУЛЛИТЫ · 2D":kind is "ot3" or "ot5"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
         benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
+        if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
+        {int side=home>shownScore.Value.H?0:1;string team=Str(metadata[side==0?"home":"away"]?["name"],side==0?"Хозяева":"Гости");
+         rink.Flash("ГОЛ!",$"{team} · {home}:{away}",rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey);}
+        else if(Break&&!wasBreak)rink.Flash(kind=="ot3"||kind=="ot5"?"КОНЕЦ ОВЕРТАЙМА":$"КОНЕЦ {period} ПЕРИОДА",$"{home}:{away}",Ice,1.8);
+        shownScore=(home,away);wasBreak=Break;
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
@@ -336,6 +348,9 @@ internal partial class InteractivePeriod : Control
         string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
         detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:Hint;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
+        {int userSide=metadata["userSide"]?.GetValue<int>()??0;string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
+         double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;
+         rink.SetHud(id.Length>0&&!shootout&&!Ended?number+Player(id):"",userSide,energy,power,!shootout&&!Ended&&men!=null?$"{men[0]}×{men[1]}":"");}
         if(shootout){var attempts=state["attempts"] as JsonArray;
             string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
             totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");

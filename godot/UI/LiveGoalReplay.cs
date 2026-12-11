@@ -10,6 +10,8 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>Read-only, lazy playback of already-seen goals in the live, unsaved rink.</summary>
 internal partial class LiveGoalReplay : Control
 {
+    /// <summary>The match metadata (kits, shirt numbers) for the rink; optional.</summary>
+    internal JsonObject? Metadata { get; set; }
     private readonly int count, omitted;
     private readonly JsonArray goals;
     private readonly Func<int,JsonObject> load;
@@ -83,7 +85,7 @@ internal partial class LiveGoalReplay : Control
             string warning=shortStart&&shortEnd?"Начало и конец записи сокращены.":shortStart?"Начало записи сокращено.":shortEnd?"Конец записи сокращён; будущие кадры не показываются.":"";
             if(warning.Length>0){var label=Label(warning,12,Ice);label.Name="LiveGoalReplayWarning";content.AddChild(label);}
             using var doc=JsonDocument.Parse(clip.ToJsonString());
-            playback=new CareerGoalReplay(doc.RootElement.Clone(),describe(goal),recorded:true);content.AddChild(playback);
+            playback=new CareerGoalReplay(doc.RootElement.Clone(),describe(goal),recorded:true,kits:Metadata!=null?RinkPainter.KitsFrom(Metadata):null,number:Metadata==null?null:new Func<string,string?>(id=>Metadata["players"]?[id]?["number"] is JsonValue n?n.ToJsonString().Trim('"'):null));content.AddChild(playback);
         } catch(Exception ex) {
             var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="LiveGoalReplayUnavailable";content.AddChild(error);
         }

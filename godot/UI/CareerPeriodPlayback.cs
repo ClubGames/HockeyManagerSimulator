@@ -59,12 +59,15 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(ppFirstLabel!=null&&activeLineup.TryGetProperty("pp1",out var pp1)&&pp1.ValueKind==JsonValueKind.Array)ppFirstLabel.Text="Большинство 1: "+Players(pp1);
         if(ppSecondLabel!=null&&activeLineup.TryGetProperty("pp2",out var pp2)&&pp2.ValueKind==JsonValueKind.Array)ppSecondLabel.Text="Большинство 2: "+Players(pp2);
     }
+    /// <summary>Club kits for the rink (set before the playback enters the tree).</summary>
+    internal RinkPainter.Kit[]? RinkKits{get;set;}
+    private string? ShirtNumber(string id)=>players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(id,out var p)&&p.ValueKind==JsonValueKind.Object&&p.TryGetProperty("number",out var n)&&n.ValueKind==JsonValueKind.Number?n.GetRawText():null;
     public override void _Ready()
     {
         AddThemeConstantOverride("separation",8);scoreLabel=Label("",20,Ice,true);scoreLabel.Name="PeriodScore";AddChild(scoreLabel);
         clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";AddChild(clockLabel);
         AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":standalone?"Схематическая реконструкция по событиям; это не управление игроком и не запись матча.":"Схематическая реконструкция по событиям; для старого журнала решения доступны в перерыве.",11,Muted));
-        if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";AddChild(rink);AddChild(Label("Голубой — хозяева · красный — гости · белая точка — шайба",11,Muted));}
+        if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";rink.Number=ShirtNumber;if(RinkKits!=null)rink.Kits=RinkKits;AddChild(rink);AddChild(Label("Тёмная форма — хозяева, светлая — гости · номера на игроках · кольцо — точка шайбы на льду",11,Muted));}
         liveLabel=Label("",12,Text);liveLabel.Name="PeriodLiveStats";AddChild(liveLabel);
         if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";AddChild(manpowerLabel);}
         if(!shootout){liveGoalies=Label("",11,Muted);liveGoalies.Name="PeriodGoalieStats";AddChild(liveGoalies);}
@@ -402,15 +405,16 @@ internal partial class PeriodRink : Control
     internal bool HasFrame=>frame!=null;
     internal PeriodRink(){CustomMinimumSize=new Vector2(0,180);SizeFlagsHorizontal=SizeFlags.ExpandFill;}
     internal void SetFrame(RinkTimeline.Frame? value){frame=value;QueueRedraw();}
+    internal RinkPainter.Kit[] Kits{get;set;}={RinkPainter.DefaultHome,RinkPainter.DefaultAway};
+    internal Func<string,string?>? Number{get;set;}
     public override void _Draw()
     {
-        float w=Math.Min(Size.X,Size.Y*2),h=w/2;if(w<1)return;var r=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);float scale=w/200;
-        Vector2 P(double x,double y)=>r.Position+new Vector2((float)(x/100*w),(float)(y/100*h));
-        DrawRect(r,Color.FromHtml("#0e1e32"));DrawRect(r,Color.FromHtml("#436280"),false,Math.Max(1,scale));
-        foreach(var (x,col) in new[]{(13.3,"#963c4a"),(75.7,"#256d8f"),(100.0,"#963c4a"),(124.3,"#256d8f"),(186.7,"#963c4a")})DrawLine(P(x/2,2),P(x/2,98),Color.FromHtml(col),Math.Max(1,scale));
-        foreach(var (x,y) in new[]{(33.3,26.7),(33.3,73.3),(166.7,26.7),(166.7,73.3),(100.0,50.0)})DrawArc(P(x/2,y),15*scale,0,Mathf.Tau,36,new Color(.55f,.65f,.75f,.45f),Math.Max(1,scale));
-        foreach(int x in new[]{7,93})DrawArc(P(x,50),6*scale,0,Mathf.Tau,24,new Color(.4f,.8f,1,.45f),Math.Max(1,scale));
-        if(frame==null)return;foreach(var t in frame.Skaters){var center=P(t.Pos.X,t.Pos.Y);var color=t.Side==0?Color.FromHtml("#38bdf8"):Color.FromHtml("#f87171");float radius=Math.Max(3,t.Goalie?3.4f*scale:2.8f*scale);DrawCircle(center,radius,color);if(t.Goalie)DrawArc(center,radius+1,0,Mathf.Tau,16,Colors.White,1);}
-        DrawCircle(P(frame.Puck.X,frame.Puck.Y),Math.Max(2,1.6f*scale),Colors.White);
+        DrawRect(new Rect2(Vector2.Zero,Size),Color.FromHtml("#0a1828"));
+        var r=RinkPainter.Fit(Size,4);if(r.Size.X<8)return;
+        RinkPainter.Markings(this,r);
+        if(frame==null)return;
+        foreach(var t in frame.Skaters)RinkPainter.Skater(this,r,t.Pos.X,t.Pos.Y,Kits[t.Side==1?1:0],t.Side,t.Goalie,Number?.Invoke(t.Id));
+        if(frame.Faceoff)RinkPainter.Official(this,r,frame.Puck.X+1,frame.Puck.Y+6);
+        RinkPainter.Puck(this,r,frame.Puck.X,frame.Puck.Y,frame.Puck.H);
     }
 }
