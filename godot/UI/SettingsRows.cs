@@ -67,6 +67,7 @@ internal static class SettingsGodot
         ["playPenaltyClock"] = (true, "Godot: 2D-матч на льду."), ["playAutoSwitch"] = (true, "Godot: 2D-матч на льду."),
         ["playTouch"] = (true, "Godot: экранные кнопки 2D-матча и буллитов."),
         ["touchSize"] = (true, "Godot: экранные кнопки."), ["touchAlpha"] = (true, "Godot: экранные кнопки."), ["touchLefty"] = (true, "Godot: экранные кнопки."),
+        ["touchShiftX"] = (true, "Godot: отступ экранных кнопок от краёв (схема «Расположение»)."), ["touchShiftY"] = (true, "Godot: подъём экранных кнопок над нижним краем; в 2D-матче не больше 60 px, чтобы осталась площадка."),
         ["touchStick"] = (true, "Godot: стик катания."), ["touchSkill"] = (true, "Godot: стик клюшки."), ["touchHaptics"] = (true, "Godot: вибрация на Android, если устройство её поддерживает."),
         ["replay3d"] = (false, "Повторы в Godot всегда на 2D-схеме площадки — как при выключенной настройке. " + No3D),
         ["autoReplay"] = (true, "Godot: во время просмотра матча карьеры и быстрой игры гол сам открывает свой 2D-повтор и ставит просмотр на паузу."),
