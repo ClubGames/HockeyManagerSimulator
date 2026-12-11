@@ -203,7 +203,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}");button.Name="ArchivedShootoutReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
                 button.Pressed+=()=>{
                     foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
-                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}",true,shootout:true);host.AddChild(replay);var close=Button("Закрыть повтор");close.Name="ArchivedShootoutReplayClose";host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
+                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}",true,shootout:true,kits:Kits(g),number:ShirtNumber);host.AddChild(replay);var close=Button("Закрыть повтор");close.Name="ArchivedShootoutReplayClose";host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
                     catch(Exception){host.AddChild(Label("Данные повтора повреждены или недоступны.",12,Accent));}
                 };
             }

@@ -108,7 +108,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
         if(canCoach&&!shootout)
         {
-            AddChild(Label("Решения тренера · сохраняются сразу, просмотр продолжится с паузы",11,Muted));var bench=new HFlowContainer();AddChild(bench);
+            AddChild(Label("Решения тренера · сохраняются сразу; после пересчёта остатка периода просмотр продолжится сам",11,Muted));var bench=new HFlowContainer();AddChild(bench);
             void Coach(string command)=>RequestCoach(command);
             foreach(var (command,title) in new[]{("press","Все вперёд"),("protect","Удержать счёт"),("timeout","Тайм-аут")})
             {
@@ -246,6 +246,9 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(shootout)soClock+=delta*speed/3;else clock=Math.Min(end,timeline.Advance(clock,delta,speed));
         liveTick=true;try{Refresh();}finally{liveTick=false;}
     }
+    /// <summary>Continues the view on its own (after a coach decision was saved and the period recalculated).</summary>
+    internal void Resume(){if(finished)return;playing=true;if(play!=null)play.Text="Пауза";}
+    internal bool Playing=>playing;
     private void RequestCoach(string command){if(finished)return;CloseAdvice();playing=false;play.Text="Продолжить просмотр";CoachingRequested?.Invoke(Math.Max(0,clock-start),command);}
     private int UserSide=>userHome?0:1;
     /// <summary>The bench advice of Match.tsx (adviceCheck), in its order, at a whistle of the live view.</summary>
@@ -332,7 +335,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             bool replay=false;playback.ReplayRequested+=_=>replay=true;
             for(int i=0;i<4000&&!playback.finished&&playback.playing;i++)playback._Process(.25);
             if(replay)throw new Exception("autoReplay=off opened a replay");
-            if(playback.advicePanel?.Visible!=true||playback.FindChild("PeriodAdvice_timeout",true,false) is not Button)throw new Exception("matchAdvice did not offer the timeout");
+            if(playback.advicePanel?.Visible!=true||playback.FindChild("PeriodAdvice_timeout",true,false) is not Godot.Button)throw new Exception("matchAdvice did not offer the timeout");
             if(playback.FindChild("PeriodAdviceSkip",true,false) is not Button skip)throw new Exception("Advice skip missing");skip.EmitSignal(Godot.Button.SignalName.Pressed);
             if(!playback.playing||playback.advicePanel.Visible)throw new Exception("Advice skip did not resume");
             playback.QueueFree();

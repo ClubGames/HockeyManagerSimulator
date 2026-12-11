@@ -19,6 +19,9 @@ internal partial class QuickSimulationResult : Control
     internal QuickSimulationResult(JsonElement data){this.data=data;Name="QuickSimulationResult";}
     private static string TextOf(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
     private static int Number(JsonElement e,string key)=>e.TryGetProperty(key,out var v)&&v.TryGetInt32(out int n)?n:0;
+    /// <summary>The clubs' kits and the players' shirt numbers for the 2D rink and replays.</summary>
+    private RinkPainter.Kit[] ClubKits()=>new[]{RinkPainter.ClubKit(JsonNode.Parse(data.GetProperty("home").GetRawText()),0),RinkPainter.ClubKit(JsonNode.Parse(data.GetProperty("away").GetRawText()),1)};
+    private string? ShirtNumber(string id)=>data.TryGetProperty("players",out var all)&&all.ValueKind==JsonValueKind.Object&&all.TryGetProperty(id,out var p)&&p.ValueKind==JsonValueKind.Object&&p.TryGetProperty("number",out var n)&&n.ValueKind==JsonValueKind.Number?n.GetRawText():null;
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -74,7 +77,7 @@ internal partial class QuickSimulationResult : Control
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=replayRequest){done.TrySetResult(false);return;}
             try{foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
                 if(clip==null){replayStatus.Text=error==null?"Недостаточно данных для повтора.":"Не удалось построить повтор: "+error;done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(clip.ToJsonString());replayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),TextOf(goal,"time")+" · "+TextOf(goal,"text"),shootout:shootout));replayStatus.Text="";
+                using var doc=JsonDocument.Parse(clip.ToJsonString());replayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),TextOf(goal,"time")+" · "+TextOf(goal,"text"),shootout:shootout,kits:ClubKits(),number:ShirtNumber));replayStatus.Text="";
                 var close=Button("Закрыть повтор");close.Name="QuickReplayClose";replayHost.AddChild(close);close.Pressed+=()=>{replayRequest++;foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}};done.TrySetResult(true);
             }catch(Exception e){replayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;

@@ -383,6 +383,7 @@ public partial class LeagueScreen : Control
                 _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
                 // «Открывать протокол после симуляции» (simOpenReport, App.tsx track): when a fast simulation played
                 // exactly one of the user's games, its report opens on the calendar page.
+                if (action == "matchLive") _saveView?.ResumeMatchPlayback();
                 if (action is "day" or "toGame" or "days" && step != null && PreviewSettingsStore.Open().Get("simOpenReport") == "true" && NewUserGames(slot.State, step.Slot.State) is [long played])
                     _saveView?.OpenGameReport(played);
             }).CallDeferred();
@@ -992,6 +993,10 @@ public partial class LeagueScreen : Control
             _matchStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
             if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Played match did not start: "+_hint.Text);
             if(!_period.MatchForSmoke())throw new Exception("Played match transition failed");
+            ClosePeriod();
+            _periodFixture=true;_quickSmokeSeed=200;_matchStart.EmitSignal(Godot.Button.SignalName.Pressed);_periodFixture=false;_quickSmokeSeed=null;
+            if(_quickTask==null||!await _quickTask||_period==null)throw new Exception("Played match did not restart: "+_hint.Text);
+            if(!await _period.SimRestSmoke())throw new Exception("«Досимулировать» did not finish the played match");
             ClosePeriod();
             foreach(bool fullMatch in new[]{false,true}){
                 if(!await LiveGoalForCapture(fullMatch)||!LiveGoalResumeSmoke())throw new Exception("Live goal replay did not pause, close or extend");

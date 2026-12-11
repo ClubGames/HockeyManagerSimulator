@@ -12,7 +12,8 @@ try{
  const chosen=[roster.teams[0],roster.teams[1],roster.teams[12],roster.teams[13]];roster.teams=chosen;roster.gamesPerTeam=8;delete roster.calendarEvents;
  const source=readFileSync('godot/assets/runtime/career-play.js','utf8');
  let total=0;const fixtures=[];
- for(const [userIdx,seed,minutes] of [[0,11,1],[1,29,1],[2,7,3]]){
+ // The fourth match is left to «Досимулировать» after 900 ticks (rink AI to the end of the period, then the engine).
+ for(const [userIdx,seed,minutes,simAfter] of [[0,11,1],[1,29,1],[2,7,3],[3,41,1,900]]){
   const state=game.createGameState(roster,chosen[userIdx].id);state.preseason.done=true;
   const day=state.schedule.findIndex(d=>d.some(g=>g.home===state.userTeamId||g.away===state.userTeamId));state.day=day;
   const g=state.schedule[day].find(x=>x.home===state.userTeamId||x.away===state.userTeamId);
@@ -29,20 +30,21 @@ try{
   let snap=JSON.parse(s.snapshot()),ticks=0,blocks=1;
   while(!snap.ended){
    if(snap.phase==='break'){snap=JSON.parse(s.next());blocks++;continue;}
+   if(ticks===simAfter){snap=JSON.parse(s.simRest());assert.ok(snap.ended&&snap.phase==='done','simRest ends the match');assert.throws(()=>s.simRest(),/завершён/);continue;}
    snap=JSON.parse(s.tick(NEUTRAL));if(++ticks>400000)throw new Error('match did not end');
   }
   const {result,clips}=JSON.parse(JSON.stringify(s.finished()));
   // Determinism: the same seed and inputs replay to the same books on any host generator
   // (AI goalie rotation and hit actors draw on Math.random). The host's Math.random is restored.
   {const hostRandom=vm.runInContext('Math.random',ctx);const again=ctx.HockeyCareerPlay.createCareerMatch(text,JSON.stringify(request),seed);let a=JSON.parse(again.snapshot());
-   while(!a.ended)a=JSON.parse(a.phase==='break'?again.next():again.tick(NEUTRAL));
+   let n=0;while(!a.ended)a=JSON.parse(a.phase==='break'?again.next():n===simAfter?again.simRest():(n++,again.tick(NEUTRAL)));
    assert.equal(JSON.stringify(again.finished()),JSON.stringify({result,clips}),'same seed, same played match');assert.equal(vm.runInContext('Math.random',ctx),hostRandom,'host Math.random restored');}
   const goals=result.events.filter(e=>e.type==='goal');
   assert.equal(clips.length,goals.length,'one recording slot per goal event');
   assert.deepEqual([result.homeScore,result.awayScore],snap.score);
   const seedRandom=(userIdx*7919+101)>>>0,now=1700000000000;
   const committed=s.commit(seedRandom,now),out=JSON.parse(committed);
-  fixtures.push({state:text,request,seed,randomState:seedRandom,now,gameId:g.id,score:snap.score,expected:committed});
+  fixtures.push({state:text,request,seed,randomState:seedRandom,now,gameId:g.id,score:snap.score,expected:committed,...(simAfter?{simAfter}:{})});
   assert.throws(()=>s.commit(seedRandom,now),/уже сохранён/);
   // The original transaction on a fresh copy with the same result.
   let x=seedRandom;const old=Math.random,time=Date.now;Math.random=()=>{x=(Math.imul(x,1664525)+1013904223)>>>0;return x/4294967296};Date.now=()=>now;let expected;
@@ -69,5 +71,5 @@ try{
  }
  const fixture=join(dir,'cases.json');writeFileSync(fixture,JSON.stringify(fixtures));
  const run=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/career-play/CareerPlay.csproj','--',resolve('godot/assets/runtime/career-play.js'),fixture],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
- console.log(`::notice title=Career played match::3 career matches played on the original rink (${total} ticks) and committed identically to commitUserResult`);
+ console.log(`::notice title=Career played match::4 career matches played on the original rink (${total} ticks; one finished by «Досимулировать») and committed identically to commitUserResult`);
 }finally{rmSync(dir,{recursive:true,force:true});}

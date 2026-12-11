@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Threading.Tasks;
 using Godot;
 using HockeyManagerSimulator.Game;
 using static HockeyManagerSimulator.UI.PreviewUi;
@@ -42,6 +43,8 @@ internal partial class InteractivePeriod : Control
     private AcceptDialog help = null!;
     private RichTextLabel helpText = null!;
     private ConfirmationDialog exit = null!;
+    // «Досимулировать» (PlayMatch simRest): the rest of the period by the rink AI, the rest of the match by the engine.
+    private Button simRestButton = null!; private ConfirmationDialog simRestConfirm = null!; private bool simBusy;
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
     private int gamepadDevice = -1;
@@ -97,6 +100,7 @@ internal partial class InteractivePeriod : Control
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
         helpCopy+="\n\nПовторы голов: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        if(match)helpCopy+="\n\n«Досимулировать» (на паузе и в перерыве): остаток периода доигрывает ИИ площадки за обе команды, остальное рассчитывает движок оригинала — как в оригинальной игре.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
@@ -123,6 +127,11 @@ internal partial class InteractivePeriod : Control
         var statsRow=new HBoxContainer();statsRow.AddThemeConstantOverride("separation",4);body.AddChild(statsRow);
         totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
         replayButton=Button("Повтор");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
+        simRestButton=Button("Досимулировать");simRestButton.Name="MatchSimRest";simRestButton.FocusMode=FocusModeEnum.None;simRestButton.Visible=false;statsRow.AddChild(simRestButton);
+        simRestConfirm=new ConfirmationDialog{Name="MatchSimRestConfirm",Title="Досимулировать матч?",OkButtonText="Досимулировать",CancelButtonText="Отмена",
+            DialogText="Остаток текущего периода доиграет ИИ площадки за обе команды, остальное рассчитает движок оригинала"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки остаются, остальные досчитывает движок."};
+        AddChild(simRestConfirm);GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
+        simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();simRestConfirm.PopupCentered();};
         benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
@@ -148,8 +157,8 @@ internal partial class InteractivePeriod : Control
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";}
     private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
-    private void TogglePause(){if(Ended||failed||Break)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
-    private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible;
+    private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
+    private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
     private void HandleHelpGamepad(InputEvent e)
     {
         if(e is not InputEventJoypadButton nav||!nav.Pressed)return;
@@ -172,10 +181,10 @@ internal partial class InteractivePeriod : Control
         }
         if(HandleDialogGamepad(shootersDialog,e))GetViewport()?.SetInputAsHandled();
     }
-    private void RequestExit(){if(ModalOpen||careerSaving)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
+    private void RequestExit(){if(ModalOpen||careerSaving||simBusy)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
-        if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
+        if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);}if(count>0||Ended)UpdateState();}
@@ -227,6 +236,30 @@ internal partial class InteractivePeriod : Control
     {
         if(report==null)return;RemoveChild(report);report.QueueFree();report=null;
         ClearInput();if(Break)next.GrabFocus();else if(Ended||paused)reportButton.GrabFocus();
+    }
+    /// <summary>Runs simRest off the main thread (the rink AI may need a few hundred thousand steps).</summary>
+    private async Task<bool> SimRest()
+    {
+        if(!match||Ended||failed||simBusy||report!=null)return false;
+        simBusy=true;ClearInput();accumulator=0;simRestButton.Disabled=true;next.Disabled=true;status.Text="Симуляция остатка матча…";
+        JsonObject? result=null;string? error=null;
+        try{result=await Task.Run(()=>game.SimRest());}catch(Exception e){error=e.Message;}
+        if(!GodotObject.IsInstanceValid(this))return false;
+        simBusy=false;simRestButton.Disabled=false;next.Disabled=false;
+        if(result==null){failed=true;pause.Disabled=true;status.Text="Ошибка движка: "+error;return false;}
+        paused=false;pause.Text="Пауза";state=result;UpdateState();return Ended;
+    }
+    /// <summary>Smoke: a few seconds of play, then «Досимулировать» through its confirmation ends the match.</summary>
+    internal async Task<bool> SimRestSmoke()
+    {
+        if(!match)return false;if(paused)TogglePause();
+        for(int i=0;i<240&&!Ended&&!failed&&!Break;i++)_Process(1.0/60+.00000001);
+        if(!paused&&!Break)TogglePause();UpdateState();
+        if(!simRestButton.Visible||simRestButton.Disabled)throw new Exception("«Досимулировать» unavailable on pause");
+        simRestButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!simRestConfirm.Visible)throw new Exception("simRest confirmation missing");
+        simRestConfirm.Hide();
+        bool ended=await SimRest();
+        return ended&&!failed&&Ended&&Str(state["phase"])=="done"&&(!career||careerRequested);
     }
     private void NextBlock()
     {
@@ -327,6 +360,7 @@ internal partial class InteractivePeriod : Control
         title.Text=shootout?"БУЛЛИТЫ · 2D":kind is "ot3" or "ot5"?"ОВЕРТАЙМ · 2D":$"{period} ПЕРИОД · 2D";
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
         benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
         {int side=home>shownScore.Value.H?0:1;string team=Str(metadata[side==0?"home":"away"]?["name"],side==0?"Хозяева":"Гости");

@@ -19,6 +19,9 @@ internal partial class QuickPlayback : Control
         this.data=data;input=data.GetRawText();home=data.GetProperty("home").GetProperty("name").GetString()??"";away=data.GetProperty("away").GetProperty("name").GetString()??"";
         homeId=data.GetProperty("home").GetProperty("id").GetString()??"";awayId=data.GetProperty("away").GetProperty("id").GetString()??"";Name="QuickPlayback";
     }
+    /// <summary>The clubs' kits and the players' shirt numbers for the 2D rink and replays.</summary>
+    private RinkPainter.Kit[] ClubKits()=>new[]{RinkPainter.ClubKit(JsonNode.Parse(data.GetProperty("home").GetRawText()),0),RinkPainter.ClubKit(JsonNode.Parse(data.GetProperty("away").GetRawText()),1)};
+    private string? ShirtNumber(string id)=>data.TryGetProperty("players",out var all)&&all.ValueKind==JsonValueKind.Object&&all.TryGetProperty(id,out var p)&&p.ValueKind==JsonValueKind.Object&&p.TryGetProperty("number",out var n)&&n.ValueKind==JsonValueKind.Number?n.GetRawText():null;
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -42,7 +45,7 @@ internal partial class QuickPlayback : Control
             try{
                 using var doc=JsonDocument.Parse(result.ToJsonString());var prepared=doc.RootElement.Clone();int count=prepared.GetProperty("count").GetInt32();block=next;
                 foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
-                var playback=new CareerPeriodPlayback(prepared,home,away,homeId,awayId,position:0,players:data.GetProperty("players"),standalone:true);host.AddChild(playback);
+                var playback=new CareerPeriodPlayback(prepared,home,away,homeId,awayId,position:0,players:data.GetProperty("players"),standalone:true);playback.RinkKits=ClubKits();host.AddChild(playback);
                 playback.Completed+=()=>{if(block+1<count)pending=LoadBlock(block+1);else{request++;ResultRequested?.Invoke();}};
                 playback.ReplayRequested+=goal=>{replayPending=OpenReplay(playback,goal);};status.Text="";done.TrySetResult(true);
             }catch(Exception e){status.Text="Не удалось показать отрезок: "+e.Message;done.TrySetResult(false);}
@@ -59,7 +62,7 @@ internal partial class QuickPlayback : Control
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token||!GodotObject.IsInstanceValid(playback)||!playback.IsInsideTree()){done.TrySetResult(false);return;}
             foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}
             if(clip==null){playback.ReplayStatus.Text=error==null?"Недостаточно данных для повтора.":"Не удалось построить повтор: "+error;done.TrySetResult(false);return;}
-            try{using var doc=JsonDocument.Parse(clip.ToJsonString());playback.ReplayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goal.GetProperty("time").GetString()+" · "+goal.GetProperty("text").GetString(),shootout:shootout));playback.ReplayStatus.Text="";
+            try{using var doc=JsonDocument.Parse(clip.ToJsonString());playback.ReplayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),goal.GetProperty("time").GetString()+" · "+goal.GetProperty("text").GetString(),shootout:shootout,kits:ClubKits(),number:ShirtNumber));playback.ReplayStatus.Text="";
                 var close=Button("Закрыть повтор");close.Name="QuickPlaybackReplayClose";playback.ReplayHost.AddChild(close);close.Pressed+=()=>{request++;foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}};done.TrySetResult(true);
             }catch(Exception e){playback.ReplayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;

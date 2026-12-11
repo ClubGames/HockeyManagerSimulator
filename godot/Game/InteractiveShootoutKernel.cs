@@ -51,6 +51,8 @@ public sealed class InteractiveShootoutKernel
     public JsonObject Metadata() => Read("__rinkSession.metadata()");
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
+    /// <summary>«Досимулировать»: the rest of the period by the rink AI, the rest of the match by the engine.</summary>
+    public JsonObject SimRest() => Read("__rinkSession.simRest()");
     public JsonObject Report() => Read("__rinkSession.report()");
     /// <summary>Already-booked match statistics and events during live regulation/overtime.</summary>
     public JsonObject LiveReport() => Read("__rinkSession.liveReport()");

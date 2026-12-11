@@ -342,6 +342,32 @@ export function playedMatchSession(setup: PlayedSetup) {
       } else if (name === 'breakout') { customizedTactics = true; plannedBreakout = rink.breakout[side]; }
       return result;
     },
+    // «Досимулировать» (PlayMatch simRest): the rest of this period by the rink AI (both benches on autopilot),
+    // the rest of the match by the engine; a shootout under way keeps the attempts taken, the engine takes the rest.
+    // Goals the engine adds have no rink recording: their slots stay empty so clips keep the goal-event order.
+    simRest: () => {
+      if (phase === 'done') throw new Error('Матч уже завершён');
+      let events: PlayOut[] = [];
+      if (phase === 'playing') {
+        if (kind === 'so') { rink.drain(); sim.applyShootout(rink.soAttempts); }
+        else {
+          rink.runToEnd(); events = rink.drain(); book(events);
+          if (rink.score[0] !== sim.score[0] || rink.score[1] !== sim.score[1]) throw new Error('Счёт льда и протокола не совпал');
+          keepGoalClips(replays, sim.period, tau => rink.goalClip(tau));
+          sim.endPlayed(rink.clock); carry = sim.playedBox(); timeouts = [rink.timeoutLeft[0],rink.timeoutLeft[1]];
+        }
+      }
+      for (let guard = 0; sim.status !== 'done' && guard < 12; guard++) {
+        if (sim.status === 'playing') sim.simPeriod();
+        else if (sim.status === 'ot') sim.simOT();
+        else sim.simShootout();
+      }
+      if (sim.status !== 'done') throw new Error('Матч не удалось досимулировать');
+      for (const e of sim.events.filter(x => x.type === 'goal').slice(replays.length))
+        replays.push({ period:e.period ?? sim.period, tau:0, scorer:e.player ?? '', side:e.team === away.id ? 1 : 0, clockRemaining:0, clip:null, shortStart:false, shortEnd:false, reason:'unavailable' });
+      phase = 'done';
+      return state(events);
+    },
     tick: (padText: string) => {
       const raw = JSON.parse(padText);
       if (!raw || typeof raw !== 'object' || Array.isArray(raw) ||

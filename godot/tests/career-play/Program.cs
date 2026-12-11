@@ -24,10 +24,12 @@ try
             InteractiveShootoutKernel Play()
             {
                 var kernel = InteractiveShootoutKernel.Career(source, state, request, seed);
-                var snap = kernel.Snapshot(); int ticks = 0;
+                var snap = kernel.Snapshot(); int ticks = 0, played = 0, simAfter = c["simAfter"]?.GetValue<int>() ?? -1;
                 while (snap["ended"]?.GetValue<bool>() != true)
                 {
-                    snap = snap["phase"]?.GetValue<string>() == "break" ? kernel.Next() : kernel.Tick(Neutral);
+                    if (snap["phase"]?.GetValue<string>() == "break") snap = kernel.Next();
+                    else if (played == simAfter) snap = kernel.SimRest(); // «Досимулировать», as in Node
+                    else { snap = kernel.Tick(Neutral); played++; }
                     if (++ticks > 400000) throw new Exception("match did not end");
                 }
                 if (snap["score"]!.ToJsonString() != c["score"]!.ToJsonString()) throw new Exception($"case {n}: score {snap["score"]!.ToJsonString()} != Node {c["score"]!.ToJsonString()}");
