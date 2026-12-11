@@ -1202,7 +1202,10 @@ public partial class LeagueScreen : Control
             if (saved.Revision != active.Revision + 1 || saved.State["day"]!.GetValue<int>() != day + 1 || games.Any(g => g!["played"]!.GetValue<bool>() != true || g["result"] == null))
                 throw new Exception("Simulated match day was not saved through the UI");
             if (_saveView == null || _saveView.FindChild("SimulateCareerDay", true, false) is not Godot.Button) throw new Exception("Career did not reopen after simulation");
-            if(_saveView.CurrentPage!="overview" || _saveView.FindChild("Overview_leaders",true,false) is not Godot.Button overviewLink)throw new Exception("Career overview missing");
+            // simOpenReport (on by default): a day that played the user's game opens its report on the calendar.
+            bool openReport = PreviewSettingsStore.Open().Get("simOpenReport") == "true" && NewUserGames(active.State, saved.State).Count == 1;
+            if (openReport) { if (_saveView.CurrentPage != "schedule" || _saveView.FindChild("CalendarReportDetail", true, false) is not Control { Visible: true }) throw new Exception("simOpenReport did not open the played game's report: " + _saveView.CurrentPage); _saveView.SetPage("overview"); }
+            if(_saveView.CurrentPage!="overview" || _saveView.FindChild("Overview_leaders",true,false) is not Godot.Button overviewLink)throw new Exception("Career overview missing: " + _saveView.CurrentPage);
             overviewLink.EmitSignal(Godot.Button.SignalName.Pressed);if(_saveView.CurrentPage!="leaders")throw new Exception("Overview navigation failed");
             _saveView.OpenCalendarReportForSmoke();
             _saveView!.SetPage("manage");
