@@ -36,7 +36,12 @@ try
             var first = Play();
             var output = first.Commit(random, now);
             var expected = JsonNode.Parse(c["expected"]!.GetValue<string>())!;
-            if (!JsonNode.DeepEquals(output, expected)) throw new Exception($"case {n}: Jint commit differs from Node");
+            if (!JsonNode.DeepEquals(output, expected))
+            {
+                var diffs = new System.Collections.Generic.List<string>(); Diff(output, expected, "$", diffs);
+                foreach (var d in diffs) Console.WriteLine("::error title=Career play diff::" + d);
+                throw new Exception($"case {n}: Jint commit differs from Node ({diffs.Count} shown): " + string.Join(" | ", diffs.Take(3)));
+            }
             bool again = false; try { first.Commit(random, now); } catch (Exception) { again = true; }
             if (!again) throw new Exception("commit ran twice");
             // Through the repository: wrong revision and a coach match are refused without a write.
@@ -62,3 +67,22 @@ try
     Console.WriteLine($"::notice title=Career played match (Jint)::{n} career matches played in Jint equal Node's commitUserResult and saved once with rink recordings");
 }
 catch (Exception e) { Console.WriteLine("::error title=Career played match::" + e.Message); Environment.Exit(1); }
+
+static string Short(JsonNode? n) { var t = n?.ToJsonString() ?? "null"; return t.Length > 160 ? t[..160] + "…" : t; }
+static void Diff(JsonNode? a, JsonNode? b, string path, System.Collections.Generic.List<string> output)
+{
+    if (output.Count >= 12 || JsonNode.DeepEquals(a, b)) return;
+    if (a is JsonObject oa && b is JsonObject ob)
+    {
+        foreach (var (k, v) in oa) if (!ob.ContainsKey(k)) output.Add($"{path}.{k}: only in Jint = {Short(v)}"); else Diff(v, ob[k], path + "." + k, output);
+        foreach (var (k, v) in ob) if (!oa.ContainsKey(k) && output.Count < 12) output.Add($"{path}.{k}: only in Node = {Short(v)}");
+        return;
+    }
+    if (a is JsonArray xa && b is JsonArray xb)
+    {
+        if (xa.Count != xb.Count) output.Add($"{path}: length Jint {xa.Count} vs Node {xb.Count}");
+        for (int i = 0; i < Math.Min(xa.Count, xb.Count); i++) Diff(xa[i], xb[i], $"{path}[{i}]", output);
+        return;
+    }
+    output.Add($"{path}: Jint {Short(a)} vs Node {Short(b)}");
+}
