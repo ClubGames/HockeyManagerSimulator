@@ -53,7 +53,12 @@ try
             var loaded = saves.Load(slot.Id);
             long gameId = c["gameId"]!.GetValue<long>();
             var game = loaded.State["schedule"]!.AsArray().SelectMany(d => d!.AsArray()).First(g => g!["id"]!.GetValue<long>() == gameId)!;
-            int goals = (game["result"]!["events"] as JsonArray)!.Count(e => e?["type"]?.GetValue<string>() == "goal");
+            // The saved snapshot is slimmed like the original save (result.events emptied), so goals
+            // are counted on the raw committed state; each attached recording carries its goal event.
+            var raw = expected["state"]!["schedule"]!.AsArray().SelectMany(d => d!.AsArray()).First(g => g!["id"]!.GetValue<long>() == gameId)!;
+            int goals = (raw["result"]!["events"] as JsonArray)!.Count(e => e?["type"]?.GetValue<string>() == "goal");
+            if (game["godotGoalReplays"] is JsonArray replays && (replays.Count > goals || replays.Any(r => r?["event"]?["type"]?.GetValue<string>() != "goal" || r?["clip"] is not JsonObject)))
+                throw new Exception($"case {n}: recording without its goal event");
             int clips = expected["clips"]!.AsArray().Count(x => x != null);
             if (loaded.Revision != slot.Revision + 1 || saved.GameId != gameId || game["played"]?.GetValue<bool>() != true || loaded.State["godotSimulationRandom"]!.GetValue<uint>() != expected["randomState"]!.GetValue<uint>())
                 throw new Exception($"case {n}: repository commit wrong");

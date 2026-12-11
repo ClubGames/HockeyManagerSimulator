@@ -1096,8 +1096,12 @@ public partial class LeagueScreen : Control
                 var played=_careers.Load(active.Id);
                 var playedGame=played.State["schedule"]!.AsArray().SelectMany(d=>d!.AsArray()).First(g=>g!["id"]!.GetValue<long>()==playGame)!;
                 if(played.Revision!=playSlot.Revision+1||playedGame["played"]?.GetValue<bool>()!=true||played.State["godotMatch"]!=null||played.State["day"]!.GetValue<int>()<=playDay)throw new Exception("Career 2D match result not committed once");
-                int goals=(playedGame["result"]?["events"] as JsonArray)?.Count(e=>e?["type"]?.GetValue<string>()=="goal")??0;
-                if(goals>0&&(playedGame["godotGoalReplays"] is not JsonArray recorded||recorded.Count==0||recorded.Count>goals||playedGame["godotGoalReplaySource"]?.GetValue<string>()!="rink"))throw new Exception("Career 2D goal recordings do not match the goals");
+                // The saved snapshot is slimmed like the original (result.events emptied): goals come
+                // from the score, minus the shootout winner's extra goal.
+                var playedResult=playedGame["result"]!;
+                int goals=playedResult["homeScore"]!.GetValue<int>()+playedResult["awayScore"]!.GetValue<int>()-(playedResult["so"]?.GetValue<bool>()==true?1:0);
+                if(goals>0&&(playedGame["godotGoalReplays"] is not JsonArray recorded||recorded.Count==0||recorded.Count>goals||recorded.Any(r=>r?["event"]?["type"]?.GetValue<string>()!="goal")||playedGame["godotGoalReplaySource"]?.GetValue<string>()!="rink"))throw new Exception("Career 2D goal recordings do not match the goals");
+                if(goals==0&&playedGame["godotGoalReplays"]!=null)throw new Exception("Career 2D recordings without goals");
                 if(_saveView==null||!_saveView.Visible)throw new Exception("Career view did not return after the 2D match");
                 CloseSaveView();
             }
