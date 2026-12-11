@@ -549,6 +549,7 @@ void fragment() {
             if (coachData?["staff"] is not System.Text.Json.Nodes.JsonObject staff || staff.Count == 0)
                 throw new Exception("Coach resource missing or empty");
             if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
+            if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             _items[0].EmitSignal(Button.SignalName.Pressed);
             if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");
             for (int i = 0; i < 3; i++)
@@ -557,7 +558,7 @@ void fragment() {
                 if (_screen is not LeagueScreen screen) throw new Exception("League screen did not open");
                 screen.Smoke();
                 if(i!=0)await screen.QuickFlowSmoke();
-                if (i == 0) { await screen.CareerFlowSmoke(); if(!screen.ShowMatchFixtureForSmoke()||!await screen.ReplaySmoke())throw new Exception("Replay UI smoke failed"); var close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Replay back missing");close.EmitSignal(Button.SignalName.Pressed); if(!screen.ShowArchivedReplayFixtureForSmoke())throw new Exception("Archived replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Archive back missing");close.EmitSignal(Button.SignalName.Pressed);if(!screen.ShowMatchFixtureForSmoke(true)||!await screen.ShowPeriodForCapture()||!await screen.PeriodReplaySmoke())throw new Exception("Live replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Live replay back missing");close.EmitSignal(Button.SignalName.Pressed); }
+                if (i == 0) { await screen.CareerFlowSmoke(); await screen.ModSmoke(); if(!screen.ShowMatchFixtureForSmoke()||!await screen.ReplaySmoke())throw new Exception("Replay UI smoke failed"); var close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Replay back missing");close.EmitSignal(Button.SignalName.Pressed); if(!screen.ShowArchivedReplayFixtureForSmoke())throw new Exception("Archived replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Archive back missing");close.EmitSignal(Button.SignalName.Pressed);if(!screen.ShowMatchFixtureForSmoke(true)||!await screen.ShowPeriodForCapture()||!await screen.PeriodReplaySmoke())throw new Exception("Live replay UI smoke failed");close=screen.FindChild("StandingsBack",true,false) as Button;if(close==null)throw new Exception("Live replay back missing");close.EmitSignal(Button.SignalName.Pressed); }
                 var back = screen.FindChild("Back", true, false) as Button;
                 if (back == null) throw new Exception("League back button missing");
                 back.EmitSignal(Button.SignalName.Pressed);

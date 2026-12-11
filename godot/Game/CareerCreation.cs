@@ -29,7 +29,7 @@ public static class CareerCreation
         }
         state["coachMarket"]=result;state["coachMarketVersion"]=2;
     }
-    private static (JsonArray Days,int Next) Schedule(JsonObject roster)
+    public static (JsonArray Days,int Next) Schedule(JsonObject roster)
     {
         if(roster["schedule"] is JsonObject predefined)return ((JsonArray)A(predefined["days"]).DeepClone(),(int)N(predefined,"nextId"));
         string season=S(roster,"season")!;var teams=A(roster["teams"]).Select(x=>O(x)).Select(t=>new SeasonSchedule.Team(S(t,"id")!,S(t,"conference"),S(t,"division"))).ToArray();List<(int,int)>? breaks=null;

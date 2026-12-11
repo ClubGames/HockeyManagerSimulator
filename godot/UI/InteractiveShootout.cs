@@ -693,7 +693,7 @@ internal partial class ShootoutTouch : Control
     private readonly bool[] active = new bool[6];
     private int[] Regions => skillEnabled ? (passEnabled ? new[]{0,1,2,3,4,5} : new[]{0,1,2,3,4}) : (passEnabled ? new[]{0,1,2,3,5} : new[]{0,1,2,3});
     private float scale=1,shiftX,shiftY,opacity=1;private bool solid,floating;private Vector2? stickOrigin;
-    internal float Scale=>scale;internal bool Floating=>floating;internal Vector2 Shift=>new(shiftX,shiftY);
+    internal float ButtonScale=>scale;internal bool Floating=>floating;internal Vector2 Shift=>new(shiftX,shiftY);
     /// <summary>The touch settings (TouchSettings.tsx): button size, opacity, a floating or fixed stick, the shift from the edges.</summary>
     internal void ApplySettings(PreviewSettingsStore settings,float baseHeight)
     {

@@ -4,7 +4,6 @@ name: Godot C# build
 # sound and mod tests pass. The full parity, preview and app workflows still run separately.
 on:
   push:
-  pull_request:
 
 jobs:
   build:
@@ -22,3 +21,6 @@ jobs:
         run: dotnet build godot/HockeyManagerSimulator.csproj
       - name: Synthesized sound
         run: dotnet run --project godot/tests/sound/Sound.csproj
+      - run: npm ci --no-audit --no-fund
+      - name: Mod loader (original loadMod in Node against Jint and ModLibrary)
+        run: node godot/tests/mods/parity.mjs

@@ -81,6 +81,14 @@ public partial class LeagueScreen : Control
         }; header.AddChild(fullscreen);
         content.AddChild(Label("ПРОТОТИП GODOT: карьера и управление реализованы частично; игровые режимы ещё не завершены", 12, Ice));
         try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
+        catch (Exception e) when (!LeagueCatalog.IsBuiltIn && ModError(e))
+        {
+            // The remembered mod broke (removed files, a bad edit): back to the built-in league, with the reason.
+            _leagueMessage = $"Мод «{LeagueCatalog.CurrentId}» не загружен: {e.Message}. Выбрана встроенная лига.";
+            LeagueCatalog.Select(LeagueCatalog.BuiltInId);
+            try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
+            catch (Exception inner) { content.AddChild(Label("Не удалось загрузить встроенную лигу: " + inner.Message, 14, Accent)); back.GrabFocus(); LayoutPage(); return; }
+        }
         catch (Exception e) { content.AddChild(Label("Не удалось загрузить встроенную лигу: " + e.Message, 14, Accent)); back.GrabFocus(); LayoutPage(); return; }
         if (_kind == ScreenKind.Career) BuildCareer(content); else BuildQuick(content);
         Resized += LayoutPage; LayoutPage(); back.GrabFocus();
@@ -125,15 +133,13 @@ public partial class LeagueScreen : Control
         content.AddChild(Label("НОВАЯ КАРЬЕРА", 22, Text, true));
         content.AddChild(Label("Выберите мод и клуб — новая карьера займёт отдельный слот и не затронет существующие сохранения.", 13, Muted));
         var mod = PanelBox(content, "Моды");
-        mod.AddChild(Label("ХЛ — Хоккейная Лига 2026/27 · ClubGames · 1.0", 14));
-        mod.AddChild(Label("Стандартная лига: 24 вымышленных клуба в двух конференциях.", 12, Muted));
-        mod.AddChild(Label("Пользовательские моды и импорт ростеров пока не перенесены.", 12, Ice));
-        content.AddChild(Label("Лига «ХЛ» · фарм-лига «ВЛ» · сезон 2026/27 · 24 команды · 648 игроков", 12, Muted));
+        BuildLeaguePicker(mod);
+        _leagueSummary = Label(LeagueSummary(), 12, Muted); _leagueSummary.Name = "LeagueSummary"; content.AddChild(_leagueSummary);
         var tools = new HFlowContainer(); content.AddChild(tools);
         var search = new LineEdit { Name = "TeamSearch", PlaceholderText = "Клуб или город", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(190, 32), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         search.TextChanged += text => { _query = text.Trim(); RefreshGrid(); }; tools.AddChild(search);
-        var conf = new OptionButton { Name = "Conference" }; conf.AddItem("Все"); conf.AddItem("Запад"); conf.AddItem("Восток");
-        conf.ItemSelected += i => { _conference = i == 1 ? "Запад" : i == 2 ? "Восток" : ""; RefreshGrid(); }; tools.AddChild(conf);
+        _conferenceChoice = new OptionButton { Name = "Conference" }; RebuildConferences();
+        _conferenceChoice.ItemSelected += i => { var list = Conferences(); _conference = i >= 1 && i <= list.Count ? list[(int)i - 1] : ""; RefreshGrid(); }; tools.AddChild(_conferenceChoice);
         var sort = new OptionButton { Name = "Sort" }; foreach (var text in new[] { "По конференциям", "По силе", "А–Я", "По бюджету" }) sort.AddItem(text);
         sort.ItemSelected += i => { _sort = new[] { "conf", "strength", "name", "budget" }[(int)i]; RefreshGrid(); }; tools.AddChild(sort);
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
@@ -276,6 +282,8 @@ public partial class LeagueScreen : Control
         try { _careers = new CareerSaveRepository(temp); _mine = _teams[0]; CreateCareer(); if (_saveView == null) return false; _saveView.SetPage("manage"); return true; }
         finally { _careers = previous; if (Directory.Exists(temp)) Directory.Delete(temp, true); }
     }
+    /// <summary>What reading a mod can throw: the file errors, the importer's own errors (Jint), a bad archive.</summary>
+    private static bool ModError(Exception e) => CopyError(e) || e is Jint.Runtime.JintException or TimeoutException or System.IO.InvalidDataException;
     private static bool CopyError(Exception e) => e is IOException or UnauthorizedAccessException or ArgumentException or FormatException or JsonException or InvalidOperationException or OverflowException;
     private void RefreshCareers()
     {
@@ -304,7 +312,7 @@ public partial class LeagueScreen : Control
         if (_mine == null) return;
         try
         {
-            var roster = JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"))!.AsObject();
+            var roster = LeagueCatalog.NormalizedRoster();
             var resources = new CoachingManagement.Resources(JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json"))!.AsObject());
             var state = CareerCreation.Create(roster, _mine.Id, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Random.Shared.NextDouble, resources);
             var slot = _careers.Create(state); RefreshCareers(); _hint.Text = "Карьера создана в отдельном слоте Godot."; OpenCareer(slot.Id);
@@ -573,8 +581,8 @@ public partial class LeagueScreen : Control
             ? "Серия буллитов вне карьеры: экспериментальное управление на 2D-льду или автоматический расчёт и схематический просмотр."
             : "Вне карьеры: экспериментальная игра на 2D-льду или автоматический расчёт. Это разные режимы.", 13, Muted));
         _selection = new VBoxContainer(); content.AddChild(_selection);
-        var picker = PanelBox(content, "Выберите клуб · ХЛ — Хоккейная Лига 2026/27");
-        picker.AddChild(Label("Доступна только встроенная лига; другие моды пока не перенесены.", 12, Muted));
+        var picker = PanelBox(content, "Выберите клуб");
+        BuildLeaguePicker(picker);
         BuildGrid(picker);
         var sides = new HBoxContainer(); content.AddChild(sides);
         var home = Button(_kind == ScreenKind.Shootout ? "Вы бьёте первыми" : "Вы дома", true);
@@ -597,6 +605,105 @@ public partial class LeagueScreen : Control
         content.AddChild(Label("Отдельная симуляция без управления и сохранения; форма на расчёт не влияет.",11,Muted));
         RefreshGrid(); RefreshSelection();
     }
+    /* ---- leagues: the built-in one and the user's mods (user://mods) ---- */
+    private VBoxContainer? _leagueBox; private Label? _leagueSummary, _leagueStatus; private OptionButton? _conferenceChoice;
+    private FileDialog? _modDialog; private ConfirmationDialog? _removeModConfirm; private string _leagueMessage = "";
+    private List<string> Conferences() => _teams.Select(t => t.Conference).Where(c => c.Length > 0).Distinct().ToList();
+    private void RebuildConferences()
+    {
+        if (_conferenceChoice == null) return;
+        _conferenceChoice.Clear(); _conferenceChoice.AddItem("Все"); foreach (var c in Conferences()) _conferenceChoice.AddItem(c);
+        _conference = ""; _conferenceChoice.Select(0);
+    }
+    private string LeagueSummary()
+    {
+        try
+        {
+            var r = LeagueCatalog.NormalizedRoster();
+            string league = (string?)r["leagueName"] ?? "", farm = (string?)r["farmName"] ?? "", season = (string?)r["season"] ?? "";
+            static string Plural(int n, string one, string few, string many) => n % 10 == 1 && n % 100 != 11 ? one : n % 10 is >= 2 and <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many;
+            int players = _teams.Sum(t => t.Players.Count);
+            return $"Лига «{league}» · фарм-лига «{farm}» · сезон {season} · {_teams.Count} {Plural(_teams.Count, "команда", "команды", "команд")} · {players} {Plural(players, "игрок", "игрока", "игроков")}";
+        }
+        catch (Exception e) when (ModError(e)) { return "Лига: " + e.Message; }
+    }
+    private void BuildLeaguePicker(VBoxContainer parent)
+    {
+        _leagueBox = new VBoxContainer { Name = "LeaguePicker", SizeFlagsHorizontal = SizeFlags.ExpandFill }; _leagueBox.AddThemeConstantOverride("separation", 4); parent.AddChild(_leagueBox);
+        _modDialog = new FileDialog { Title = "Мод игры (.zip)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = OS.HasFeature("mobile") };
+        _modDialog.AddFilter("*.zip", "Мод (ZIP)"); AddChild(_modDialog); _modDialog.FileSelected += InstallModArchive;
+        _removeModConfirm = new ConfirmationDialog { Title = "Удалить мод?", DialogText = "Файлы мода будут удалены из памяти приложения. Карьеры, начатые в нём, останутся, но без его эмблем.", OkButtonText = "Удалить", CancelButtonText = "Отмена" };
+        AddChild(_removeModConfirm); _removeModConfirm.Confirmed += RemoveCurrentMod;
+        RefreshLeaguePicker();
+    }
+    private void RefreshLeaguePicker()
+    {
+        if (_leagueBox == null) return;
+        foreach (Node child in _leagueBox.GetChildren()) { _leagueBox.RemoveChild(child); child.QueueFree(); }
+        var choices = LeagueCatalog.Choices(); string current = LeagueCatalog.CurrentId;
+        var row = new HFlowContainer(); _leagueBox.AddChild(row);
+        var option = new OptionButton { Name = "LeagueChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(220, 32), FitToLongestItem = false, ClipText = true };
+        for (int i = 0; i < choices.Count; i++) { option.AddItem(choices[i].BuiltIn ? choices[i].Name + " · встроенная" : choices[i].Name); if (choices[i].Id == current) option.Select(i); }
+        option.ItemSelected += i => { if (i < 0 || i >= choices.Count || choices[(int)i].Id == LeagueCatalog.CurrentId) return; LeagueCatalog.Select(choices[(int)i].Id); _leagueMessage = ""; ReloadLeague(); };
+        row.AddChild(option);
+        var install = Button("Установить мод (.zip)…"); install.Name = "InstallMod"; row.AddChild(install); install.Pressed += () => _modDialog?.PopupCenteredRatio(.85f);
+        var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => _removeModConfirm?.PopupCentered();
+        var choice = choices.FirstOrDefault(c => c.Id == current);
+        if (choice != null)
+        {
+            var meta = string.Join(" · ", new[] { choice.Name, choice.Author, choice.Version }.Where(x => !string.IsNullOrEmpty(x)));
+            var title = Label(meta, 14); title.Name = "LeagueTitle"; _leagueBox.AddChild(title);
+            if (!string.IsNullOrEmpty(choice.Description)) _leagueBox.AddChild(Label(choice.Description!, 12, Muted));
+        }
+        try
+        {
+            var warnings = LeagueCatalog.Warnings;
+            if (warnings.Count > 0) { var w = Label($"Предупреждения импорта ({warnings.Count}): " + string.Join("; ", warnings.Take(3)) + (warnings.Count > 3 ? "…" : ""), 11, Accent); w.Name = "LeagueWarnings"; _leagueBox.AddChild(w); }
+        }
+        catch (Exception e) when (ModError(e)) { _leagueMessage = "Мод не загружен: " + e.Message; }
+        _leagueBox.AddChild(Label("Мод — папка с roster.json (и, по желанию, mod.json, uniforms.json, schedule.json, logos/) в архиве .zip. Моды хранятся в памяти приложения; формат тот же, что у оригинала.", 11, Muted));
+        _leagueStatus = Label(_leagueMessage, 12, Ice); _leagueStatus.Name = "LeagueStatus"; _leagueStatus.Visible = _leagueMessage.Length > 0; _leagueBox.AddChild(_leagueStatus);
+    }
+    /// <summary>Re-reads the selected league; a mod that fails to import falls back to the built-in one with the reason shown.</summary>
+    private void ReloadLeague()
+    {
+        try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); if (_teams.Count < 2) throw new InvalidOperationException("в лиге меньше двух клубов"); }
+        catch (Exception e) when (ModError(e))
+        {
+            _leagueMessage = $"Мод «{LeagueCatalog.CurrentId}» не загружен: {e.Message}. Выбрана встроенная лига.";
+            LeagueCatalog.Select(LeagueCatalog.BuiltInId); _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms();
+        }
+        _mine = null; _opponent = null; _shooters.Clear(); _opponentTab = false; ResetKits();
+        RebuildConferences(); RefreshLeaguePicker(); if (_leagueSummary != null) _leagueSummary.Text = LeagueSummary();
+        RefreshGrid(); RefreshSelection();
+    }
+    private void InstallModArchive(string path)
+    {
+        string temp = ProjectSettings.GlobalizePath("user://mods-incoming.zip");
+        try
+        {
+            // Godot reads the picked file (also an Android document); the library unpacks a plain copy.
+            var bytes = Godot.FileAccess.GetFileAsBytes(path);
+            if (bytes.Length == 0) throw new System.IO.IOException(Godot.FileAccess.GetOpenError().ToString());
+            System.IO.File.WriteAllBytes(temp, bytes);
+            var result = LeagueCatalog.Library.InstallZip(temp, System.IO.Path.GetFileName(path));
+            LeagueCatalog.Invalidate();
+            var parts = result.Installed.Select(m => $"«{m.Name}»{(m.Replaced ? " (обновлён)" : "")}").ToList();
+            _leagueMessage = (parts.Count > 0 ? "Установлено: " + string.Join(", ", parts) : "Ничего не установлено") + (result.Errors.Count > 0 ? ". Ошибки: " + string.Join("; ", result.Errors) : "");
+            if (result.Installed.Count > 0) LeagueCatalog.Select(result.Installed[0].Id);
+        }
+        catch (Exception e) when (ModError(e)) { _leagueMessage = "Мод не установлен: " + e.Message; }
+        finally { if (System.IO.File.Exists(temp)) System.IO.File.Delete(temp); }
+        ReloadLeague();
+    }
+    private void RemoveCurrentMod()
+    {
+        if (LeagueCatalog.IsBuiltIn) return;
+        string id = LeagueCatalog.CurrentId;
+        try { LeagueCatalog.Library.Remove(id); _leagueMessage = $"Мод «{id}» удалён."; }
+        catch (Exception e) when (ModError(e)) { _leagueMessage = "Не удалось удалить мод: " + e.Message; }
+        LeagueCatalog.Invalidate(); LeagueCatalog.Select(LeagueCatalog.BuiltInId); ReloadLeague();
+    }
     private void BuildGrid(VBoxContainer parent)
     {
         _grid = new GridContainer { Name = "TeamGrid", Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -606,7 +713,7 @@ public partial class LeagueScreen : Control
     {
         foreach (Node child in _grid.GetChildren()) { _grid.RemoveChild(child); child.QueueFree(); }
         var teams = _teams.Where(t => (_conference.Length == 0 || t.Conference == _conference) && (_query.Length == 0 || $"{t.Name} {t.City} {t.Short}".Contains(_query, StringComparison.OrdinalIgnoreCase)));
-        teams = _sort switch { "strength" => teams.OrderByDescending(t => t.Strength), "name" => teams.OrderBy(t => t.Name, StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), false)), "budget" => teams.OrderByDescending(t => t.Budget), _ when _kind == ScreenKind.Career => teams.OrderBy(t => t.Conference == "Запад" ? 0 : 1), _ => teams.OrderBy(t => t.Name, StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), false)) };
+        teams = _sort switch { "strength" => teams.OrderByDescending(t => t.Strength), "name" => teams.OrderBy(t => t.Name, StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), false)), "budget" => teams.OrderByDescending(t => t.Budget), _ when _kind == ScreenKind.Career => teams.OrderBy(t => Conferences().IndexOf(t.Conference)), _ => teams.OrderBy(t => t.Name, StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), false)) };
         foreach (var team in teams)
         {
             bool selected = (_kind == ScreenKind.Career || !_opponentTab ? _mine : _opponent)?.Id == team.Id;
@@ -674,7 +781,7 @@ public partial class LeagueScreen : Control
         var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);
         var request=repeatRequest==null?new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters}:JsonNode.Parse(repeatRequest)!.AsObject();
         int side=request["side"]!.GetValue<int>();
-        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),text=request.ToJsonString();
+        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
         try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;}
@@ -694,7 +801,7 @@ public partial class LeagueScreen : Control
             ["periodMinutes"]=fixture?1:int.Parse(settings.Get("playPeriod"),CultureInfo.InvariantCulture),
             ["penaltyClock"]=penalty is "2" or "4"?JsonValue.Create(int.Parse(penalty,CultureInfo.InvariantCulture)):JsonValue.Create(penalty),
             ["autoSwitch"]=settings.Get("playAutoSwitch")=="true"};
-        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),text=request.ToJsonString();
+        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text=match?"Подготовка матча…":"Подготовка периода…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
         try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;}
@@ -719,7 +826,7 @@ public partial class LeagueScreen : Control
         if(_quickBusy||_mine==null||_opponent==null)return false;
         var shooters=new JsonArray();if(_kind==ScreenKind.Shootout)foreach(string id in _shooters)shooters.Add(id);
         var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["kind"]=_kind==ScreenKind.Shootout?"so":"match",["shooters"]=shooters};
-        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=Godot.FileAccess.GetFileAsString("res://assets/reference/builtin-career-roster.json"),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
+        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
         _quickBusy=true;if(_interactiveStart!=null)_interactiveStart.Disabled=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;if(_quickWatch!=null)_quickWatch.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
         try{output=await Task.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
@@ -969,7 +1076,7 @@ public partial class LeagueScreen : Control
         var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; b.AddChild(box); box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         box.AddChild(Label(title.ToUpperInvariant() + " · " + side, 11, active ? Ice : Muted));
         if (team == null) box.AddChild(Label("Выберите клуб ниже", 13, Muted));
-        else { box.AddChild(Logo(team, 56)); box.AddChild(Label(team.Name, 18, Text, true)); box.AddChild(Label($"ХЛ · сила {team.Strength}", 11, Muted)); }
+        else { box.AddChild(Logo(team, 56)); box.AddChild(Label(team.Name, 18, Text, true)); box.AddChild(Label($"{LeagueCatalog.LeagueShort} · сила {team.Strength}", 11, Muted)); }
     }
     public override void _UnhandledInput(InputEvent e)
     {
@@ -982,6 +1089,73 @@ public partial class LeagueScreen : Control
         Closed?.Invoke();
     }
     /// <summary>Headless UI-to-engine-to-disk smoke on a real built-in match day.</summary>
+    /// <summary>
+    /// A user mod end to end: a .zip built from four built-in clubs (renamed league, PNG/SVG emblems, a calendar
+    /// with games) is installed through the picker's path, selected, listed, used for a new career and a simulated
+    /// match day, then removed — the built-in league comes back.
+    /// </summary>
+    internal async Task ModSmoke()
+    {
+        if (_kind != ScreenKind.Career) throw new Exception("Mod smoke requires career screen");
+        string zip = Path.Combine(OS.GetUserDataDir(), "SmokeLeague.zip"), temp = Path.Combine(OS.GetUserDataDir(), "smoke-mod-" + Guid.NewGuid().ToString("N")); var previous = _careers;
+        try
+        {
+            var raw = JsonNode.Parse(Godot.FileAccess.GetFileAsString(LeagueCatalog.Base + "roster.json"))!.AsObject();
+            var teams = raw["teams"]!.AsArray(); while (teams.Count > 4) teams.RemoveAt(teams.Count - 1);
+            raw["league"]!["name"] = "Смоук-лига"; raw["league"]!["gamesPerTeam"] = 6; raw.Remove("freeAgents");
+            var ids = teams.Select(t => t!["id"]!.GetValue<string>()).ToArray(); var logos = teams.Select(t => t!["logo"]!.GetValue<string>()).ToArray();
+            teams[0]!["logo"] = "logos/first.png";
+            var games = new JsonArray(); int day = 4;
+            for (int round = 0; round < 2; round++) for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++) { games.Add(new JsonObject { ["date"] = new DateTime(2026, 9, 1).AddDays(day).ToString("yyyy-MM-dd"), ["home"] = ids[round == 0 ? i : j], ["away"] = ids[round == 0 ? j : i] }); day += 1; }
+            if (File.Exists(zip)) File.Delete(zip);
+            using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                void Text(string name, string text) { using var w = new StreamWriter(archive.CreateEntry(name).Open(), new System.Text.UTF8Encoding(false)); w.Write(text); }
+                Text("SmokeLeague/roster.json", raw.ToJsonString());
+                Text("SmokeLeague/mod.json", "\ufeff" + new JsonObject { ["name"] = "Смоук-лига 2026/27", ["author"] = "CI", ["version"] = "1" }.ToJsonString());
+                Text("SmokeLeague/schedule.json", new JsonObject { ["season"] = "2026/27", ["games"] = games }.ToJsonString());
+                Text("SmokeLeague/uniforms.json", Godot.FileAccess.GetFileAsString(LeagueCatalog.Base + "uniforms.json"));
+                Text("__MACOSX/SmokeLeague/._roster.json", "junk");
+                foreach (var logo in logos.Skip(1)) { var bytes = Godot.FileAccess.GetFileAsBytes(LeagueCatalog.Base + logo); using var s = archive.CreateEntry("SmokeLeague/" + logo).Open(); s.Write(bytes); }
+                // The first club's emblem as PNG (rendered from the built-in SVG): both readers are checked.
+                var png = GD.Load<Texture2D>(LeagueCatalog.Base + logos[0]).GetImage().SavePngToBuffer();
+                using (var s = archive.CreateEntry("SmokeLeague/logos/first.png").Open()) s.Write(png);
+            }
+            InstallModArchive(zip);
+            if (LeagueCatalog.CurrentId != "SmokeLeague" || LeagueCatalog.IsBuiltIn) throw new Exception("Installed mod not selected: " + _leagueMessage);
+            if (!_leagueMessage.Contains("Смоук-лига 2026/27", StringComparison.Ordinal)) throw new Exception("Install message: " + _leagueMessage);
+            if (_teams.Count != 4 || _teams.Any(t => t.Players.Count == 0) || _uniforms.Count != 4) throw new Exception($"Mod clubs not loaded: {_teams.Count} clubs, {_uniforms.Count} kits");
+            if (LeagueCatalog.LogoTexture(_teams[0]) == null || LeagueCatalog.LogoTexture(_teams[3]) == null) throw new Exception("Mod emblems not loaded from user://mods");
+            if (FindChild("LeagueChoice", true, false) is not OptionButton choice || choice.ItemCount < 2 || !choice.GetItemText(choice.Selected).Contains("Смоук", StringComparison.Ordinal)) throw new Exception("League picker does not show the mod");
+            if (_leagueSummary == null || !_leagueSummary.Text.Contains("Смоук-лига", StringComparison.Ordinal) || !_leagueSummary.Text.Contains("4 команды", StringComparison.Ordinal)) throw new Exception("League summary: " + _leagueSummary?.Text);
+            if (Conferences().Count == 0) throw new Exception("Mod conferences missing");
+            if (LeagueCatalog.Warnings.Count != 0) throw new Exception("Unexpected import warnings: " + string.Join("; ", LeagueCatalog.Warnings));
+            // A new career in the mod, and one simulated match day.
+            _careers = new CareerSaveRepository(temp); _mine = _teams[1]; CreateCareer();
+            if (_saveView == null || _careers.List().Count != 1) throw new Exception("Mod career create failed: " + _hint.Text);
+            CloseSaveView(); var active = _careers.Load(_careers.List()[0].Id);
+            if ((string?)active.State["mod"]?["id"] != "SmokeLeague" || (string?)active.State["mod"]?["name"] != "Смоук-лига 2026/27" || active.State["teams"]!.AsObject().Count != 4) throw new Exception("Mod career state wrong");
+            var schedule = active.State["schedule"]!.AsArray(); int gamesTotal = schedule.Sum(d => d!.AsArray().Count);
+            if (gamesTotal != games.Count) throw new Exception($"Mod calendar not used: {gamesTotal} games");
+            active.State["preseason"]!["done"] = true; int first = Enumerable.Range(0, schedule.Count).First(i => schedule[i]!.AsArray().Count > 0); active.State["day"] = first;
+            active = _careers.Save(active.Id, active.Revision, active.State); OpenCareer(active.Id);
+            if (_saveView?.FindChild("SimulateCareerDay", true, false) is not Godot.Button sim) throw new Exception("Simulate button missing in mod career");
+            sim.EmitSignal(Godot.Button.SignalName.Pressed);
+            while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
+            var saved = _careers.Load(active.Id);
+            if (saved.State["schedule"]![first]!.AsArray().Any(g => g!["played"]!.GetValue<bool>() != true)) throw new Exception("Mod career day not simulated");
+            CloseSaveView();
+            // Remove: the built-in league is back.
+            RemoveCurrentMod();
+            if (!LeagueCatalog.IsBuiltIn || _teams.Count != 24 || Directory.Exists(Path.Combine(LeagueCatalog.Library.Root, "SmokeLeague"))) throw new Exception("Mod removal failed: " + _leagueMessage);
+            GD.Print($"Mod smoke passed: installed a 4-club league from .zip, {gamesTotal}-game calendar, career created and a day simulated, removed.");
+        }
+        finally
+        {
+            _careers = previous; if (File.Exists(zip)) File.Delete(zip); if (Directory.Exists(temp)) Directory.Delete(temp, true);
+            if (!LeagueCatalog.IsBuiltIn) { LeagueCatalog.Select(LeagueCatalog.BuiltInId); ReloadLeague(); }
+        }
+    }
     internal async Task CareerFlowSmoke()
     {
         if (_kind != ScreenKind.Career) throw new Exception("Career flow requires career screen");

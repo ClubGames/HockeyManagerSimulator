@@ -51,10 +51,19 @@ internal static class PreviewUi
     }
     internal static TextureRect Logo(LeagueCatalog.Team team, int size)
     {
-        // Only paths shipped as local reference assets are accepted.
-        string path = LeagueCatalog.Base + team.Logo;
-        var image = new TextureRect { Texture = GD.Load<Texture2D>(path), CustomMinimumSize = new Vector2(size, size),
+        // The built-in league's emblems are imported resources; a mod's are read from its folder in user://mods.
+        var texture = LeagueCatalog.LogoTexture(team);
+        var image = new TextureRect { Texture = texture, CustomMinimumSize = new Vector2(size, size),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
+        if (texture == null)
+        {
+            // No emblem in the mod (or a format Godot cannot read): the club's short name on its colour.
+            var color = Color.FromString(team.PrimaryColor, Panel2);
+            var badge = new Label { Text = team.Short.Length > 3 ? team.Short[..3] : team.Short, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+            badge.AddThemeFontSizeOverride("font_size", System.Math.Max(9, size / 3)); badge.AddThemeColorOverride("font_color", color.Luminance > .6f ? Colors.Black : Colors.White);
+            var back = new StyleBoxFlat { BgColor = color }; back.SetCornerRadiusAll(size / 2); badge.AddThemeStyleboxOverride("normal", back);
+            image.AddChild(badge); badge.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        }
         return image;
     }
     internal static ColorRect Background()

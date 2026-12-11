@@ -11,7 +11,7 @@ namespace HockeyManagerSimulator.UI;
 internal partial class FpsOverlay : CanvasLayer
 {
     private Label _label = null!;
-    private double _elapsed; private ulong _frames0;
+    private double _elapsed; private long _frames0;
     internal bool Shown => _label.Visible;
     internal string Text => _label.Text;
 
@@ -39,7 +39,7 @@ internal partial class FpsOverlay : CanvasLayer
     public override void _Process(double delta)
     {
         _elapsed += delta; if (_elapsed < .5) return;
-        ulong frames = Engine.GetFramesDrawn();
+        long frames = Engine.GetFramesDrawn();
         bool match = GetTree().Root.FindChild("PeriodRink", true, false) != null || GetTree().Root.FindChild("InteractiveRink", true, false) != null;
         _label.Text = $"{Math.Round((frames - _frames0) / _elapsed)} FPS · {(match ? "2D" : "интерфейс")}";
         _elapsed = 0; _frames0 = frames;
