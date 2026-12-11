@@ -73,7 +73,9 @@ assert.deepEqual(got.zipPlan, plan, 'zip plan differs from modsInZip');
 for (const [, id] of cases) {
   const g = got.loaded[id]; assert.ok(g, 'mod not loaded: ' + id);
   const e = structuredClone(expected[id]); const warnings = e.warnings; delete e.warnings;
-  assert.deepEqual(g.warnings, warnings, id + ': warnings differ');
+  // JSON.parse error wording is the engine's own (V8 «Expected property name…», Jint «Unexpected token…»): compared without it.
+  const plain = (list) => list.map(w => w.replace(/не загружена: .*?\. Используются/, 'не загружена: <ошибка JSON>. Используются'));
+  assert.deepEqual(plain(g.warnings), plain(warnings), id + ': warnings differ');
   assert.equal(JSON.stringify(g.roster), JSON.stringify(e), id + ': normalized roster differs from loadMod');
 }
 assert.deepEqual(got.listed.map(x => x.id).sort(), cases.map(c => c[1]).sort());

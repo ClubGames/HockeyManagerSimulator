@@ -67,6 +67,7 @@ internal partial class InteractiveShootout : Control
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
         var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
         string helpCopy="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление, голубое кольцо — владелец шайбы. Жёлтая метка на воротах показывает исходный прицел до ошибки броска (не гарантию гола); в 2D высота не показана. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры недавних попыток, только в памяти; старые удаляются при достижении лимита. Повтор: R или крестовина вниз — открыть; пробел/A — пауза, стрелки или крестовина влево/вправо — перемотка, вверх/вниз — выбор попытки, Esc/Start/B — закрыть. F1 или Back открывает эту справку, крестовина прокручивает её. После закрытия справки игра остаётся на паузе. После завершения N или Y предлагает новую серию с подтверждением; Esc или B возвращает к выбору команд. Стрелки вверх/вниз или LB/RB прокручивают список попыток. Серия не сохраняется.";
+        helpCopy+="\n\nКлавиши переназначаются в настройках: Управление → Клавиатура"+(KeyBindings.IsDefault?".":" (сейчас своя раскладка: бросок — "+KeyBindings.Describe("shoot")+", финт — "+KeyBindings.Describe("deke")+").");
         help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="InteractiveHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
@@ -243,10 +244,10 @@ internal partial class InteractiveShootout : Control
     }
     private void UpdateDirection()
     {
-        int x=(keys.Contains(Key.D)||keys.Contains(Key.Right)?1:0)-(keys.Contains(Key.A)||keys.Contains(Key.Left)?1:0);
-        int y=(keys.Contains(Key.S)||keys.Contains(Key.Down)?1:0)-(keys.Contains(Key.W)||keys.Contains(Key.Up)?1:0);
+        bool H(string id)=>KeyBindings.Held(id,keys);
+        int x=(H("right")?1:0)-(H("left")?1:0),y=(H("down")?1:0)-(H("up")?1:0);
         input.SetKeyboardDirection(x,y);
-        input.SetAction(0,keys.Contains(Key.Shift));input.SetAction(1,keys.Contains(Key.Space)||keys.Contains(Key.J));input.SetAction(2,keys.Contains(Key.E)||keys.Contains(Key.Q)||keys.Contains(Key.L));
+        input.SetAction(0,H("sprint"));input.SetAction(1,H("shoot"));input.SetAction(2,H("deke"));
     }
     public override void _Input(InputEvent e)
     {
@@ -267,20 +268,20 @@ internal partial class InteractiveShootout : Control
         {
             Key k=key.PhysicalKeycode!=Key.None ? key.PhysicalKeycode : key.Keycode;
             if(k==Key.F1&&key.Pressed){OpenHelp();GetViewport().SetInputAsHandled();return;}
-            if(k==Key.R&&key.Pressed){ToggleReplay();GetViewport().SetInputAsHandled();return;}
+            if(KeyBindings.Is("replay",k)&&key.Pressed){ToggleReplay();GetViewport().SetInputAsHandled();return;}
             if((Ended||failed)&&!replaying&&key.Pressed)
             {
                 if(Ended&&k==Key.N){RequestRestart();GetViewport().SetInputAsHandled();return;}
                 if(k==Key.Escape){GetViewport()?.SetInputAsHandled();RequestExit();return;}
                 if(Ended&&k is Key.Up or Key.Down){ScrollResults(k==Key.Up?-1:1);GetViewport().SetInputAsHandled();return;}
             }
-            if((k==Key.Escape||k==Key.P) && key.Pressed){if(replaying)EndReplay();else TogglePause();GetViewport().SetInputAsHandled();return;}
+            if((k==Key.Escape||KeyBindings.Is("pause",k)) && key.Pressed){if(replaying)EndReplay();else TogglePause();GetViewport().SetInputAsHandled();return;}
             if(replaying && key.Pressed && (k is Key.Space or Key.Left or Key.Right or Key.Up or Key.Down))
             {
                 if(k==Key.Space)PauseControl();else if(k is Key.Up or Key.Down)SelectReplay(replayIndex+(k==Key.Up?-1:1));else SeekReplay(k==Key.Left?-2:2);
                 GetViewport().SetInputAsHandled();return;
             }
-            if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.E or Key.Q or Key.L)
+            if(KeyBindings.Is("up",k)||KeyBindings.Is("down",k)||KeyBindings.Is("left",k)||KeyBindings.Is("right",k)||KeyBindings.Is("sprint",k)||KeyBindings.Is("shoot",k)||KeyBindings.Is("deke",k))
             {
                 if(!paused&&!failed&&!Ended){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateDirection();}
                 GetViewport().SetInputAsHandled();return;

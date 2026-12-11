@@ -100,6 +100,8 @@ internal partial class InteractivePeriod : Control
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
         helpCopy+="\n\nПовторы голов: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        if(!KeyBindings.IsDefault)helpCopy+="\n\nВаша раскладка: "+string.Join(" · ",KeyBindings.Actions.Select(a=>a.Label+" — "+KeyBindings.Describe(a.Id)))+".";
+        helpCopy+="\n\nКлавиши переназначаются в настройках: Управление → Клавиатура.";
         if(match)helpCopy+="\n\n«Досимулировать» (на паузе и в перерыве): остаток периода доигрывает ИИ площадки за обе команды, остальное рассчитывает движок оригинала — как в оригинальной игре.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
@@ -396,10 +398,11 @@ internal partial class InteractivePeriod : Control
     }
     private void UpdateKeyboard()
     {
-        int x=(keys.Contains(Key.D)||keys.Contains(Key.Right)?1:0)-(keys.Contains(Key.A)||keys.Contains(Key.Left)?1:0);
-        int y=(keys.Contains(Key.S)||keys.Contains(Key.Down)?1:0)-(keys.Contains(Key.W)||keys.Contains(Key.Up)?1:0);
-        input.SetKeyboardDirection(x,y);input.SetAction(0,keys.Contains(Key.Shift));input.SetAction(1,keys.Contains(Key.Space)||keys.Contains(Key.J));
-        input.SetAction(2,keys.Contains(Key.Q)||keys.Contains(Key.E)||keys.Contains(Key.L));input.SetAction(3,keys.Contains(Key.K));input.SetAction(4,keys.Contains(Key.Tab));input.SetAction(5,keys.Contains(Key.F));
+        // The player's layout (KeyBindings, settings → Управление → Клавиатура).
+        bool H(string id)=>KeyBindings.Held(id,keys);
+        int x=(H("right")?1:0)-(H("left")?1:0),y=(H("down")?1:0)-(H("up")?1:0);
+        input.SetKeyboardDirection(x,y);input.SetAction(0,H("sprint"));input.SetAction(1,H("shoot"));
+        input.SetAction(2,H("deke"));input.SetAction(3,H("pass"));input.SetAction(4,H("swap"));input.SetAction(5,H("faceoff"));
     }
     public override void _Input(InputEvent e)
     {
@@ -429,12 +432,12 @@ internal partial class InteractivePeriod : Control
             if(k==Key.F1&&key.Pressed){OpenHelp();GetViewport().SetInputAsHandled();return;}
             // Mark handled before RequestExit: an ended/failed screen closes synchronously and leaves the tree.
             if(k==Key.Escape&&key.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
-            if((k==Key.Escape||k==Key.P)&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
-            if(k==Key.B&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
+            if((k==Key.Escape||KeyBindings.Is("pause",k))&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(KeyBindings.Is("bench",k)&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(match&&paused&&k==Key.T&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();return;}
-            if(match&&(Break||Ended)){if(k==Key.R&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
-            if(k==Key.R&&key.Pressed){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
-            if(k is Key.W or Key.A or Key.S or Key.D or Key.Up or Key.Down or Key.Left or Key.Right or Key.Shift or Key.Space or Key.J or Key.Q or Key.E or Key.L or Key.K or Key.Tab or Key.F)
+            if(match&&(Break||Ended)){if(KeyBindings.Is("replay",k)&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
+            if(KeyBindings.Is("replay",k)&&key.Pressed){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
+            if(KeyBindings.IsGameplay(k))
             {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
         }
         if(e is InputEventJoypadButton button)

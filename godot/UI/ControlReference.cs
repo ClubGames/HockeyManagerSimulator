@@ -3,7 +3,7 @@ using static HockeyManagerSimulator.UI.PreviewUi;
 
 namespace HockeyManagerSimulator.UI;
 
-// Default bindings from ControlsSettings.tsx / playInput.ts; rebinding is not yet wired.
+// Default bindings from ControlsSettings.tsx / playInput.ts, for reference; the 2D match keyboard is rebindable (KeyBindings).
 internal static class ControlReference
 {
     private static readonly (string Group, string Action, string Keys, string Pad)[] Rows = {
@@ -27,7 +27,8 @@ internal static class ControlReference
     internal static void Add(VBoxContainer parent, bool pad)
     {
         var body = PanelBox(parent, pad ? "Геймпад" : "Клавиатура");
-        body.AddChild(Label("Раскладка оригинальной игры. В 2D-буллитах работает сокращённая схема: WASD/стрелки, Shift, пробел/J и Q/L/E; геймпад — левый стик, A, X, LB, Start и правый стик для бросков и финтов. В отдельном 2D-периоде дополнительно: K — пас/смена, Tab — смена, F — вбрасывание; геймпад B — пас/смена, Y — смена, RB — вбрасывание. Сенсорная зона «Клюшка» поддерживает жесты для бросков и финтов, если она включена в настройках. Это не полная схема оригинала; переназначение и управление полным матчем ещё не перенесены.", 12, Ice));
+        if (!pad) body.AddChild(Label("Полная раскладка оригинальной игры для справки. В 2D-матче и буллитах действуют клавиши из раздела «Раскладка» выше; остальные действия оригинала в 2D-версии не используются.", 11, Muted));
+        else body.AddChild(Label("Раскладка оригинальной игры. В 2D-буллитах работает сокращённая схема: WASD/стрелки, Shift, пробел/J и Q/L/E; геймпад — левый стик, A, X, LB, Start и правый стик для бросков и финтов. В отдельном 2D-периоде дополнительно: K — пас/смена, Tab — смена, F — вбрасывание; геймпад B — пас/смена, Y — смена, RB — вбрасывание. Сенсорная зона «Клюшка» поддерживает жесты для бросков и финтов, если она включена в настройках. Это не полная схема оригинала; переназначение и управление полным матчем ещё не перенесены.", 12, Ice));
         if (pad) body.AddChild(Label("Меню и окна: крестовина или левый стик — выбор, A — нажать, B — назад или закрыть. Если ничего не выбрано, первое нажатие крестовины выбирает первую кнопку экрана.", 12, Muted));
         string group = "";
         foreach (var row in Rows)
