@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Godot;
 
@@ -40,7 +41,53 @@ internal partial class GamepadUiBridge : Node
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Translate(e)) GetViewport().SetInputAsHandled();
+        if (Translate(e)) { GetViewport().SetInputAsHandled(); return; }
+        // Godot ignores D-pad/stick navigation while nothing has focus (for example after the
+        // focused control was hidden), which strands a gamepad-only player. The first
+        // navigation press then focuses the first available control of the topmost screen.
+        // Controlled matches manage focus themselves (live play keeps no focused button).
+        if (IsGamepadNavigation(e) && GetViewport().GuiGetFocusOwner() == null && FirstFocusable() is Control first && !InControlledMode(first))
+        {
+            first.GrabFocus(); GetViewport().SetInputAsHandled();
+        }
+    }
+
+    private static readonly string[] NavigationActions = { "ui_up", "ui_down", "ui_left", "ui_right", "ui_focus_next", "ui_focus_prev" };
+    private static bool IsGamepadNavigation(InputEvent e) =>
+        (e is InputEventJoypadButton or InputEventJoypadMotion) && Array.Exists(NavigationActions, a => e.IsActionPressed(a));
+    private static bool InControlledMode(Node node)
+    {
+        for (Node? n = node; n != null; n = n.GetParent()) if (n is InteractivePeriod or InteractiveShootout) return true;
+        return false;
+    }
+
+    /// <summary>First focusable, enabled, visible control in tree order that no later
+    /// opaque sibling of it or its ancestors covers (full-screen overlays are added last).
+    /// Embedded windows keep their own focus and are skipped.</summary>
+    internal Control? FirstFocusable()
+    {
+        Control? found = null;
+        Visit(GetTree().Root);
+        return found;
+        void Visit(Node node)
+        {
+            foreach (Node child in node.GetChildren())
+            {
+                if (found != null) return;
+                if (child is Window || child is CanvasItem { Visible: false }) continue;
+                if (child is Control c && c.FocusMode == Control.FocusModeEnum.All && c.IsVisibleInTree() && c is not BaseButton { Disabled: true } && !Covered(c)) { found = c; return; }
+                Visit(child);
+            }
+        }
+    }
+
+    private static bool Covered(Control control)
+    {
+        var rect = control.GetGlobalRect();
+        for (Node node = control; node.GetParent() is Node parent; node = parent)
+            for (int i = node.GetIndex() + 1; i < parent.GetChildCount(); i++)
+                if (parent.GetChild(i) is Control { Visible: true } sibling && sibling.MouseFilter != Control.MouseFilterEnum.Ignore && sibling.GetGlobalRect().Encloses(rect)) return true;
+        return false;
     }
 
     /// <summary>

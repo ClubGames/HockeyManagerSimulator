@@ -24,7 +24,7 @@ internal partial class QuickPlayback : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var scroll=new ScrollContainer{HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);scroll.OffsetLeft=16;scroll.OffsetTop=16;scroll.OffsetRight=-16;scroll.OffsetBottom=-16;
         body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",10);scroll.AddChild(body);
-        var back=Button("← К выбору команд");back.Name="QuickPlaybackBack";body.AddChild(back);back.Pressed+=()=>{request++;Closed?.Invoke();};
+        var back=Button("← К выбору команд");back.Name="QuickPlaybackBack";body.AddChild(back);back.Pressed+=()=>{request++;Closed?.Invoke();};back.GrabFocus();
         body.AddChild(Label("ПРОСМОТР БЫСТРОЙ СИМУЛЯЦИИ",20,Ice,true));
         body.AddChild(Label("Матч уже рассчитан. Площадка и движения — схематическая реконструкция событий, не интерактивная игра. Матч и позиция просмотра не сохраняются.",12,Muted));
         var skip=Button("Пропустить до результата");skip.Name="QuickPlaybackSkip";body.AddChild(skip);

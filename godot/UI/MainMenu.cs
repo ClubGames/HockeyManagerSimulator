@@ -510,6 +510,8 @@ void fragment() {
     {
         for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         if (_play || _items.Count != 3) throw new Exception("Gamepad smoke needs the top menu");
+        GetViewport().GuiReleaseFocus(); await PadForSmoke(JoyButton.DpadDown);
+        if (GetViewport().GuiGetFocusOwner() != _items[0]) throw new Exception("D-pad did not restore focus to the first menu item");
         int translated = _gamepad.Translated;
         _items[0].GrabFocus(); await PadForSmoke(JoyButton.A);
         if (!_play || _items[0].Name.ToString() != "career" || _gamepad.Translated != translated + 2) throw new Exception("Gamepad A did not press the focused menu button");
@@ -522,7 +524,9 @@ void fragment() {
         _items[0].GrabFocus(); await PadForSmoke(JoyButton.A);
         var friendly = _items.Find(x => x.Name.ToString() == "friendly") ?? throw new Exception("Friendly menu item missing");
         friendly.GrabFocus(); await PadForSmoke(JoyButton.A);
-        if (_screen is not LeagueScreen) throw new Exception("Gamepad A did not open the friendly screen");
+        if (_screen is not LeagueScreen league) throw new Exception("Gamepad A did not open the friendly screen");
+        GetViewport().GuiReleaseFocus(); await PadForSmoke(JoyButton.DpadDown);
+        if (GetViewport().GuiGetFocusOwner() is not Control woke || !league.IsAncestorOf(woke)) throw new Exception("D-pad focus wake-up chose a control outside the open screen");
         await PadForSmoke(JoyButton.B);
         if (_screen != null || !_play) throw new Exception("Gamepad B did not leave the friendly screen");
         await PadForSmoke(JoyButton.B);
