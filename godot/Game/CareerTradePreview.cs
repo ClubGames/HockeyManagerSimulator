@@ -11,7 +11,7 @@ public sealed class CareerTradePreview
     public CareerTradePreview(string script)
     {
         if(string.IsNullOrWhiteSpace(script))throw new ArgumentException("Не найден движок оценки обменов.");
-        engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromSeconds(30)));engine.Execute(script);
+        engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromSeconds(30)));V8Math.Install(engine);engine.Execute(script);
     }
     private JsonObject Query(string state,string offer,string method)
     {

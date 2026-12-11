@@ -94,7 +94,8 @@ string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js")
     var portedResult=JsonNode.Parse(ported.Evaluate(check).AsString())!;
     var stock=new Engine();stock.SetValue("__mathVectors",vectors);
     var stockResult=JsonNode.Parse(stock.Evaluate(check).AsString())!;
-    Console.WriteLine($"V8 Math vectors: {portedResult["total"]} calls; ported mismatches {portedResult["bad"]}; stock Jint {Environment.OSVersion.Platform} mismatches {stockResult["bad"]}.");
+    string mathLine=$"V8 Math vectors: {portedResult["total"]} calls; ported mismatches {portedResult["bad"]}; stock Jint on {Environment.OSVersion.Platform} mismatches {stockResult["bad"]}.";
+    Console.WriteLine(mathLine);if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")Console.WriteLine("::notice title=V8 Math vectors::"+mathLine);
     if(portedResult["bad"]!.GetValue<int>()!=0||portedResult["total"]!.GetValue<int>()<1000)throw new Exception("V8Math differs from Node: "+portedResult["first"]);
 }
 // Minor, coincidental, misconduct and ejection display preserve original absolute box times.
@@ -269,7 +270,8 @@ Compare(played.Snapshot(),replayStable,"same-engine clip read changed state",0);
 Console.WriteLine($"Jint vs original rink: {referenceSteps} ticks, {goals.Count} direct goal clips.");
 watch.Stop();
 if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");
-Console.WriteLine($"Node/Jint bit-exact sampled frames: {exactFrames} of {checkedFrames}" + (firstInexact == null ? "." : $"; first difference {firstInexact}"));
+string exactLine=$"Node/Jint bit-exact sampled frames on {Environment.OSVersion.Platform}: {exactFrames} of {checkedFrames}" + (firstInexact == null ? "." : $"; first difference {firstInexact}");
+Console.WriteLine(exactLine);if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true")Console.WriteLine("::notice title=Node/Jint bit-exact frames::"+exactLine.Replace("\n"," ").Replace("\r"," "));
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Console.WriteLine($"::notice title=Interactive bridge timing::{steps} steps in {watch.Elapsed.TotalSeconds:F2}s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s); includes setup, JSON and comparisons; not Godot FPS or a device benchmark.");
 

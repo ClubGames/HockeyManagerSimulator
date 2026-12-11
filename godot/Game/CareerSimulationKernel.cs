@@ -19,6 +19,7 @@ public sealed class CareerSimulationKernel
     {
         if(string.IsNullOrWhiteSpace(source))throw new ArgumentException("Career simulation script is missing",nameof(source));
         engine=new Engine(options=>options.TimeoutInterval(timeout??TimeSpan.FromMinutes(5)));
+        V8Math.Install(engine);
         engine.Execute(source);
     }
     /// <summary>Works on a serialized copy; the supplied state is never modified on failure.</summary>

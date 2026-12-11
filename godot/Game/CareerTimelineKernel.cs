@@ -21,7 +21,7 @@ public static class CareerTimelineKernel
         if(statsOnly&&(journal["revealPending"]?.GetValue<bool>()==true||journal["view"]?["status"]?.GetValue<string>() is not ("playing" or "ot" or "so" or "done")))throw new InvalidOperationException("Статистика доступна только после просмотра отрезка.");
         if(adviceOnly&&statsOnly)throw new ArgumentException("Несовместимые режимы просмотра.");
         if(string.IsNullOrWhiteSpace(script))throw new InvalidOperationException("Движок просмотра периода не найден.");
-        var engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromMinutes(2)));engine.Execute(script);engine.SetValue("__state",input);
+        var engine=new Engine(o=>o.TimeoutInterval(TimeSpan.FromMinutes(2)));V8Math.Install(engine);engine.Execute(script);engine.SetValue("__state",input);
         string result=engine.Evaluate(statsOnly?"HockeyMatchTimeline.prepare(__state, false, true)":adviceOnly?"HockeyMatchTimeline.prepare(__state, true)":"HockeyMatchTimeline.prepare(__state)").AsString();var data=JsonNode.Parse(result) as JsonObject??throw new FormatException("Нет данных периода.");
         if(!JsonNode.DeepEquals(data["view"],journal["view"])||data["randomAfter"]?.GetValue<uint>()!=journal["randomAfter"]?.GetValue<uint>())throw new InvalidOperationException("Журнал не совпадает с исходной симуляцией. Просмотр заблокирован.");
         data.Remove("view");data.Remove("randomAfter");return data;
