@@ -14,14 +14,23 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     private readonly JsonElement data;private readonly string home,away,homeId,awayId;private readonly RinkTimeline timeline;private readonly JsonElement[] events;private readonly bool shootout,canCoach,advanced,userHome,canSwapLines,standalone;private bool timeoutUsed,pressActive,protectActive,shortBench;private string activeFore,activeStyle,backupName;private readonly JsonElement players;private JsonElement manualEmptyData,benchAfter,activeLineup,shotsAfter;private readonly List<JsonElement> shownShots=new();private VBoxContainer? shotHost;private CareerShotMap? shotMap;private CareerRevealedLog eventLog=null!;private bool manualEmpty,benchDirty=true,backupAvailable=true;private Button? pullButton,goalieButton,benchButton,timeoutButton,pressButton,protectButton;private OptionButton? foreChoice,styleChoice;private Label? goalieStatus,backupLabel,ppFirstLabel,ppSecondLabel,manpowerLabel,liveGoalies;private readonly List<Label> forwardLabels=new(),defenceLabels=new();private readonly List<Button> coachButtons=new();
     private readonly int[] score=new int[2];private readonly Dictionary<int,string>[] attempts={new(),new()};private JsonElement live,liveAfter;private double clock,start,end,blockDuration,soClock,speed;private int index;private bool playing=true,finished;
     private VBoxContainer replayArea=null!,replayButtons=null!;internal VBoxContainer ReplayHost {get;private set;}=null!;internal Label ReplayStatus {get;private set;}=null!;
-    private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;
+    // Device settings that shape the live view (settings.ts): autoReplay — which revealed goals open their replay by
+    // themselves; matchAdvice — at a whistle the view pauses with a bench recommendation; matchRink2d — the rink
+    // under the match centre (the toggle beside the playback buttons still shows or hides it).
+    private string autoReplay;private bool adviceOn;private bool rinkShown,liveTick;private JsonElement? autoGoal;private bool whistle;
+    private PanelContainer? advicePanel;private Label? adviceTitle,adviceText,adviceTimer;private HFlowContainer? adviceActions;private double adviceLeft;
+    /// <summary>Recommendations already offered, per match (survives the playback being rebuilt after a coach decision).</summary>
+    private static readonly HashSet<string> AdviceDone=new();
+    private const double AdviceSeconds=15;
+    private readonly Queue<string> recent=new();private Label scoreLabel=null!,clockLabel=null!,feed=null!,soLabel=null!,liveLabel=null!,periodsLabel=null!,homeAttempts=null!,awayAttempts=null!;private Button play=null!,continueButton=null!;private PeriodRink? rink;private Label? rinkNote;
     internal event Action? Completed;
     internal event Action<double>? CheckpointRequested;
     internal event Action<double,string>? CoachingRequested;
     internal event Action<JsonElement>? ReplayRequested;
     internal CareerPeriodPlayback(JsonElement data,string home,string away,string homeId,string awayId,double? position=null,bool canCoach=false,bool timeoutUsed=false,bool pressActive=false,bool protectActive=false,bool advanced=false,string activeFore="balanced",string activeStyle="balanced",bool shortBench=false,string backupName="",bool userHome=true,bool canSwapLines=false,JsonElement players=default,PreviewSettingsStore? settings=null,bool standalone=false)
     {
-        speed=(settings??PreviewSettingsStore.Open()).PlaybackSpeed("matchSpeed");
+        var store=settings??PreviewSettingsStore.Open();speed=store.PlaybackSpeed("matchSpeed");
+        autoReplay=store.Get("autoReplay");adviceOn=store.Get("matchAdvice")=="true";rinkShown=store.Get("matchRink2d")=="true";
         this.standalone=standalone;this.data=data;this.home=home;this.away=away;this.homeId=homeId;this.awayId=awayId;this.canCoach=canCoach;this.timeoutUsed=timeoutUsed;this.pressActive=pressActive;this.protectActive=protectActive;this.advanced=advanced;this.activeFore=activeFore;this.activeStyle=activeStyle;this.shortBench=shortBench;this.backupName=backupName;this.userHome=userHome;this.canSwapLines=canSwapLines;this.players=players;shootout=data.GetProperty("kind").GetString()=="so";
         start=data.GetProperty("start").GetDouble();end=data.GetProperty("end").GetDouble();blockDuration=data.TryGetProperty("blockDuration",out var dur)?dur.GetDouble():Math.Max(0,end-start);clock=start;
         if(data.TryGetProperty("liveBefore",out var initial))live=initial;if(data.TryGetProperty("liveAfter",out var after))liveAfter=after;
@@ -68,7 +77,9 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         AddThemeConstantOverride("separation",8);scoreLabel=Label("",20,Ice,true);scoreLabel.Name="PeriodScore";AddChild(scoreLabel);
         clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";AddChild(clockLabel);
         AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":standalone?"Схематическая реконструкция по событиям; это не управление игроком и не запись матча.":"Схематическая реконструкция по событиям; для старого журнала решения доступны в перерыве.",11,Muted));
-        if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";rink.Number=ShirtNumber;if(RinkKits!=null)rink.Kits=RinkKits;AddChild(rink);AddChild(Label("Тёмная форма — хозяева, светлая — гости · номера на игроках · кольцо — точка шайбы на льду",11,Muted));}
+        if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";rink.Number=ShirtNumber;if(RinkKits!=null)rink.Kits=RinkKits;rink.Visible=rinkShown;AddChild(rink);rinkNote=Label("Тёмная форма — хозяева, светлая — гости · номера на игроках · кольцо — точка шайбы на льду",11,Muted);rinkNote.Visible=rinkShown;AddChild(rinkNote);}
+        advicePanel=new PanelContainer{Name="PeriodAdvice",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(advicePanel);
+        {var box=new VBoxContainer();advicePanel.AddChild(box);box.AddChild(Label("СОВЕТ ШТАБА · МАТЧ НА ПАУЗЕ",11,Accent,true));adviceTitle=Label("",17,Text,true);box.AddChild(adviceTitle);adviceText=Label("",12,Text);box.AddChild(adviceText);adviceActions=new HFlowContainer{Name="PeriodAdviceActions"};box.AddChild(adviceActions);adviceTimer=Label("",11,Muted);box.AddChild(adviceTimer);}
         liveLabel=Label("",12,Text);liveLabel.Name="PeriodLiveStats";AddChild(liveLabel);
         if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";AddChild(manpowerLabel);}
         if(!shootout){liveGoalies=Label("",11,Muted);liveGoalies.Name="PeriodGoalieStats";AddChild(liveGoalies);}
@@ -92,12 +103,13 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             shotHost=new VBoxContainer{Name="PeriodShotMapHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(shotHost);
             toggle.Pressed+=()=>{if(shotHost.Visible){shotHost.Visible=false;return;}shotHost.Visible=true;SyncShotMap();};
         }
-        var controls=new HFlowContainer();AddChild(controls);play=Button(playing?"Пауза":"Продолжить просмотр");play.Name="PeriodPlay";controls.AddChild(play);play.Pressed+=()=>{playing=!playing;play.Text=playing?"Пауза":"Продолжить просмотр";};
+        var controls=new HFlowContainer();AddChild(controls);play=Button(playing?"Пауза":"Продолжить просмотр");play.Name="PeriodPlay";controls.AddChild(play);play.Pressed+=()=>{playing=!playing;if(playing)CloseAdvice();play.Text=playing?"Пауза":"Продолжить просмотр";};
+        if(rink!=null){var rinkToggle=Button(rinkShown?"Скрыть площадку":"Показать площадку");rinkToggle.Name="PeriodRinkToggle";controls.AddChild(rinkToggle);rinkToggle.Pressed+=()=>{rinkShown=!rinkShown;rink.Visible=rinkShown;if(rinkNote!=null)rinkNote.Visible=rinkShown;rinkToggle.Text=rinkShown?"Скрыть площадку":"Показать площадку";};}
         foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
         if(canCoach&&!shootout)
         {
             AddChild(Label("Решения тренера · сохраняются сразу, просмотр продолжится с паузы",11,Muted));var bench=new HFlowContainer();AddChild(bench);
-            void Coach(string command){if(finished)return;playing=false;play.Text="Продолжить просмотр";CoachingRequested?.Invoke(Math.Max(0,clock-start),command);}
+            void Coach(string command)=>RequestCoach(command);
             foreach(var (command,title) in new[]{("press","Все вперёд"),("protect","Удержать счёт"),("timeout","Тайм-аут")})
             {
                 var b=Button(title);b.Name="PeriodCoach_"+command;b.Disabled=command=="timeout"&&timeoutUsed||command=="press"&&pressActive||command=="protect"&&protectActive;bench.AddChild(b);coachButtons.Add(b);if(command=="timeout")timeoutButton=b;else if(command=="press")pressButton=b;else protectButton=b;
@@ -158,6 +170,12 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         if(manualEmptyData.ValueKind==JsonValueKind.Object&&manualEmptyData.GetProperty("after") is var values&&values.ValueKind==JsonValueKind.Array&&eventIndex<values.GetArrayLength())manualEmpty=values[eventIndex].GetBoolean();
         string type=S(e,"type");
         if(playing&&!finished)GameAudio.Instance?.SimulatedEvent(type);
+        if(liveTick&&playing&&!finished&&!shootout)
+        {
+            string team=S(e,"team");
+            if(type=="goal"&&S(e,"player").Length>0&&(autoReplay=="all"||autoReplay=="mine"&&team==(userHome?homeId:awayId)))autoGoal??=e.Clone();
+            if(type is "goal" or "penalty")whistle=true;
+        }
         if((!shootout&&type=="goal"||shootout&&(type is "so_goal" or "so_miss"))&&S(e,"player").Length>0)
         {
             var goal=e.Clone();var button=Button($"▶ {S(goal,"time")} · {S(goal,"text")}");button.Name=shootout?"PeriodShootoutReplayButton":"PeriodGoalReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.Alignment=HorizontalAlignment.Left;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayButtons.AddChild(button);replayArea.Visible=true;
@@ -178,6 +196,8 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         else
         {
             while(index<events.Length&&events[index].GetProperty("sec").GetDouble()<=clock){Apply(events[index],index);index++;}
+            if(autoGoal is JsonElement goal){autoGoal=null;whistle=false;playing=false;play.Text="Продолжить просмотр";ReplayRequested?.Invoke(goal);}
+            else if(whistle){whistle=false;if(adviceOn&&canCoach&&clock<end-1)CheckAdvice();}
             var frame=timeline.Sample(clock);if(frame!=null&&advanced&&manualEmpty)frame=frame with {Skaters=frame.Skaters.Where(p=>!p.Goalie||p.Side!=(userHome?0:1)).ToArray()};rink?.SetFrame(frame);
         }
         scoreLabel.Text=$"{home}  {score[0]} : {score[1]}  {away}";clockLabel.Text=ClockText();feed.Text=string.Join("\n",recent);UpdateStats();UpdateManpower();eventLog.Flush();RefreshBench();
@@ -224,7 +244,107 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     {
         if(!playing||finished)return;delta=Math.Clamp(delta,0,.25);
         if(shootout)soClock+=delta*speed/3;else clock=Math.Min(end,timeline.Advance(clock,delta,speed));
-        Refresh();
+        liveTick=true;try{Refresh();}finally{liveTick=false;}
+    }
+    private void RequestCoach(string command){if(finished)return;CloseAdvice();playing=false;play.Text="Продолжить просмотр";CoachingRequested?.Invoke(Math.Max(0,clock-start),command);}
+    private int UserSide=>userHome?0:1;
+    /// <summary>The bench advice of Match.tsx (adviceCheck), in its order, at a whistle of the live view.</summary>
+    private void CheckAdvice()
+    {
+        int me=UserSide,op=1-me;int diff=score[me]-score[op];double left=Math.Max(0,blockDuration-(clock-start));string scoreKey=$"{score[0]}:{score[1]}";
+        string mine=me==0?home:away,theirs=me==0?away:home,myId=me==0?homeId:awayId,oppId=me==0?awayId:homeId;
+        int period=1;for(int i=index-1;i>=0;i--)if(events[i].TryGetProperty("period",out var p)&&p.TryGetInt32(out int found)){period=found;break;}
+        bool regulation=data.GetProperty("kind").GetString()=="reg";
+        bool Ask(string id,string title,string text,params (string key,string label)[] actions)
+        {
+            string full=$"{homeId}:{awayId}:{id}";if(!AdviceDone.Add(full))return false;
+            ShowAdvice(title,text,actions);return true;
+        }
+        // 1. The goalie is out but the team is no longer behind.
+        if(advanced&&manualEmpty&&diff>=0&&Ask("return:"+scoreKey,"Верните вратаря",diff>0?$"«{mine}» впереди — пустые ворота больше не нужны.":$"Счёт сравнялся ({scoreKey}) — вратарь может вернуться в ворота.",("return","Вернуть вратаря")))return;
+        // 2. Late in the third, one or two goals down: the six-on-five.
+        if(advanced&&regulation&&period==3&&!manualEmpty&&diff<0&&diff>=-2&&left<=(diff==-1?150:210)&&left>25)
+        {
+            var actions=new List<(string,string)>{("pull","Снять вратаря")};if(!timeoutUsed)actions.Add(("timeout","Взять тайм-аут"));
+            if(Ask("pull:"+scoreKey,"Время для шестого полевого",$"До конца {(int)left/60}:{(int)left%60:00}, «{mine}» {(diff==-1?"проигрывает в одну шайбу":"проигрывает две шайбы")}. Штаб предлагает снять вратаря{(timeoutUsed?"":"; тайм-аут можно взять отдельно — каждое решение пересчитывает остаток периода")}.",actions.ToArray()))return;
+        }
+        // 3. The goalie is having a bad night.
+        if(advanced&&backupName.Length>0&&backupAvailable&&!(period>=3&&left<300)&&live.ValueKind==JsonValueKind.Object&&live.TryGetProperty("goalies",out var goalies)&&goalies.ValueKind==JsonValueKind.Object)
+        {
+            foreach(var g in goalies.EnumerateObject())
+            {
+                if(!(players.ValueKind==JsonValueKind.Object&&players.TryGetProperty(g.Name,out var info)&&S(info,"teamId")==myId))continue;
+                int saves=g.Value.TryGetProperty("saves",out var sv)?sv.GetInt32():0,shots=g.Value.TryGetProperty("shotsAgainst",out var sa)?sa.GetInt32():0,against=g.Value.TryGetProperty("goalsAgainst",out var ga)?ga.GetInt32():shots-saves;
+                if(against>=4||against>=3&&shots>0&&(double)saves/shots<.86)
+                {
+                    string name=S(info,"name");string pct=shots>0?((double)saves/shots*100).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+"%":"—";
+                    if(Ask("goalie:"+g.Name,"Замена вратаря?",$"{(name.Length>0?name:"Вратарь")}: {against} пропущенных, {saves}/{shots} ({pct}). Свежий вратарь может переломить игру.",("goalie","Выпустить: "+backupName)))return;
+                }
+            }
+        }
+        // 4. Two opponent goals in a row within five minutes: a timeout breaks the run.
+        var goals=events.Take(index).Where(x=>S(x,"type")=="goal").TakeLast(2).ToArray();
+        if(!timeoutUsed&&goals.Length==2&&goals.All(x=>S(x,"team")==oppId)&&goals[1].GetProperty("sec").GetDouble()-goals[0].GetProperty("sec").GetDouble()<=300&&clock-goals[1].GetProperty("sec").GetDouble()<=60&&diff<=0)
+        {
+            int minutes=Math.Max(1,(int)Math.Round((goals[1].GetProperty("sec").GetDouble()-goals[0].GetProperty("sec").GetDouble())/60));
+            Ask("timeout:"+scoreKey,"Соперник на кураже",$"Две шайбы подряд за {minutes} мин. Тайм-аут даст передохнуть и сбить темп «{theirs}».",("timeout","Взять тайм-аут"));
+        }
+    }
+    private void ShowAdvice(string title,string text,(string key,string label)[] actions)
+    {
+        if(advicePanel==null||adviceActions==null)return;
+        playing=false;play.Text="Продолжить просмотр";adviceTitle!.Text=title;adviceText!.Text=text;
+        foreach(var child in adviceActions.GetChildren())child.QueueFree();
+        foreach(var (key,label) in actions){var b=Button(label);b.Name="PeriodAdvice_"+key;string command=key;b.Pressed+=()=>RequestCoach(command);adviceActions.AddChild(b);}
+        var skip=Button("Продолжить без изменений");skip.Name="PeriodAdviceSkip";skip.Pressed+=ResumeAfterAdvice;adviceActions.AddChild(skip);
+        adviceLeft=AdviceSeconds;adviceTimer!.Text=$"Без ответа матч продолжится через {AdviceSeconds:0} с.";advicePanel.Visible=true;
+    }
+    private void CloseAdvice(){if(advicePanel!=null)advicePanel.Visible=false;adviceLeft=0;}
+    private void ResumeAfterAdvice(){CloseAdvice();if(finished)return;playing=true;play.Text="Пауза";}
+    public override void _PhysicsProcess(double delta)
+    {
+        if(advicePanel==null||!advicePanel.Visible||adviceLeft<=0)return;
+        adviceLeft-=delta;adviceTimer!.Text=$"Без ответа матч продолжится через {Math.Max(0,Math.Ceiling(adviceLeft)):0} с.";
+        if(adviceLeft<=0)ResumeAfterAdvice();
+    }
+    /// <summary>Smoke: autoReplay opens a revealed goal by itself; matchAdvice pauses with a recommendation.</summary>
+    internal static void SettingsSmoke(Node parent)
+    {
+        const string fixture="""{"kind":"reg","start":2400,"end":3600,"before":[0,0],"timeline":[{"start":2400,"end":3600,"duration":300,"from":{"puck":{"x":50,"y":50,"h":0},"skaters":[]},"to":{"puck":{"x":60,"y":50,"h":0},"skaters":[]}}],"events":[{"sec":2400,"period":3,"type":"period_start","text":"Начало"},{"sec":2410,"period":3,"type":"goal","player":"b","team":"a","text":"Гости","score":[0,1]},{"sec":2420,"period":3,"type":"goal","player":"d","team":"a","text":"Гости ещё","score":[0,2]},{"sec":2500,"period":3,"type":"goal","player":"c","team":"h","text":"Хозяева","score":[1,2]},{"sec":3600,"period":3,"type":"period_end","score":[1,2]}]}""";
+        const string path="user://playback-settings-smoke.cfg";
+        PreviewSettingsStore Store(string replay,string advice,string rink){var st=new PreviewSettingsStore(path,false);st.Reset();st.Set("autoReplay",replay);st.Set("matchAdvice",advice);st.Set("matchRink2d",rink);return new PreviewSettingsStore(path,false);}
+        // autoReplay=mine: the opponent's two goals pass, the user's goal opens its replay and pauses the view; matchRink2d off hides the rink.
+        using(var doc=JsonDocument.Parse(fixture))
+        {
+            var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),"Хозяева","Гости","h","a",settings:Store("mine","false","false"));parent.AddChild(playback);
+            if(playback.rink==null||playback.rink.Visible)throw new Exception("matchRink2d off still shows the rink");
+            if(playback.FindChild("PeriodRinkToggle",true,false) is not Button toggle)throw new Exception("Rink toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);if(!playback.rink.Visible)throw new Exception("Rink toggle failed");
+            JsonElement? opened=null;playback.ReplayRequested+=g=>opened=g;
+            for(int i=0;i<4000&&!playback.finished&&opened==null;i++)playback._Process(.25);
+            if(opened is not JsonElement goal||S(goal,"team")!="h")throw new Exception("autoReplay=mine did not open exactly the user's goal");
+            if(playback.playing)throw new Exception("Automatic replay did not pause the view");
+            playback.QueueFree();
+        }
+        // matchAdvice on, autoReplay off: two quick opponent goals → «Соперник на кураже» with a timeout; «Продолжить» resumes.
+        using(var doc=JsonDocument.Parse(fixture))
+        {
+            var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),"Хозяева","Гости","h","a",canCoach:true,settings:Store("off","true","true"));parent.AddChild(playback);
+            bool replay=false;playback.ReplayRequested+=_=>replay=true;
+            for(int i=0;i<4000&&!playback.finished&&playback.playing;i++)playback._Process(.25);
+            if(replay)throw new Exception("autoReplay=off opened a replay");
+            if(playback.advicePanel?.Visible!=true||playback.FindChild("PeriodAdvice_timeout",true,false) is not Button)throw new Exception("matchAdvice did not offer the timeout");
+            if(playback.FindChild("PeriodAdviceSkip",true,false) is not Button skip)throw new Exception("Advice skip missing");skip.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!playback.playing||playback.advicePanel.Visible)throw new Exception("Advice skip did not resume");
+            playback.QueueFree();
+        }
+        // matchAdvice off: no pause at all.
+        using(var doc=JsonDocument.Parse(fixture))
+        {
+            var playback=new CareerPeriodPlayback(doc.RootElement.Clone(),"Хозяева","Гости","h","a",canCoach:true,settings:Store("off","false","true"));parent.AddChild(playback);
+            for(int i=0;i<4000&&!playback.finished;i++){playback._Process(.25);if(!playback.playing&&!playback.finished)throw new Exception("matchAdvice off still paused");}
+            playback.QueueFree();
+        }
+        DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path));
     }
     internal static void ReplayRevealSmoke(Node parent)
     {
@@ -386,6 +506,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     internal void Smoke()
     {
         if(index<1||finished||continueButton.Disabled==false)throw new Exception("Playback initial state invalid");
+        autoReplay="off";adviceOn=false; // the run-through checks the reveal; SettingsSmoke covers the automatic pauses
         if(!playing)play.EmitSignal(Godot.Button.SignalName.Pressed);
         double beforeClock=clock;play.EmitSignal(Godot.Button.SignalName.Pressed);if(playing)throw new Exception("Period pause failed");_Process(.2);if(clock!=beforeClock)throw new Exception("Paused clock moved");
         play.EmitSignal(Godot.Button.SignalName.Pressed);if(!playing)throw new Exception("Period resume failed");

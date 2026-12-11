@@ -20,7 +20,7 @@ jobs:
       - name: Build Godot C# project
         run: dotnet build godot/HockeyManagerSimulator.csproj
       - name: Synthesized sound
-        run: dotnet run --project godot/tests/sound/Sound.csproj
+        run: bash godot/tests/annotate.sh dotnet run --project godot/tests/sound/Sound.csproj
       - run: npm ci --no-audit --no-fund
       - name: Mod loader (original loadMod in Node against Jint and ModLibrary)
-        run: node godot/tests/mods/parity.mjs
+        run: bash godot/tests/annotate.sh node godot/tests/mods/parity.mjs

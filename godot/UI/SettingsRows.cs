@@ -48,3 +48,34 @@ internal static class SettingsRows
         ("other", "Симуляция", "simConfirm", "Подтверждать быструю симуляцию", "Предупреждение о нерешённых задачах во входящих и вопрос перед симуляцией матча без просмотра."),
     };
 }
+
+internal static class SettingsGodot
+{
+    private const string No3D = "В Godot-версии нет 3D: значение сохраняется, но сейчас ни на что не влияет.";
+    private const string NoVideo = "В Godot-версии нет скачивания видео: значение сохраняется, но ни на что не влияет.";
+    /// <summary>Where each setting acts in the Godot build (true) or why it cannot (false) — shown under the row.</summary>
+    internal static readonly System.Collections.Generic.IReadOnlyDictionary<string, (bool Applies, string Note)> Notes = new System.Collections.Generic.Dictionary<string, (bool, string)>
+    {
+        ["showFps"] = (true, "Godot: счётчик поверх всех экранов, по отрисованным кадрам."),
+        ["matchView"] = (false, "Матч в Godot всегда показывается на 2D-площадке. " + No3D),
+        ["matchCamera"] = (false, No3D), ["matchZoom"] = (false, No3D), ["matchMinimap"] = (false, No3D + " Сама 2D-площадка — настройка «Площадка под матч-центром»."),
+        ["matchIntro"] = (false, No3D), ["matchReplays"] = (false, No3D + " Повторы голов в 2D-матче — настройка «Автоповтор голов»."), ["matchOutro"] = (false, No3D),
+        ["matchSpeed"] = (true, "Godot: начальная скорость просмотра отрезков карьеры и быстрой игры."),
+        ["matchRink2d"] = (true, "Godot: площадка в просмотре карьерного и быстрого матча; во время просмотра её можно скрыть или показать кнопкой."),
+        ["matchAdvice"] = (true, "Godot: в просмотре своего матча с решениями тренера — пауза на голе или удалении и совет (вернуть или снять вратаря, сменить вратаря, тайм-аут), 15 с на ответ. Тайм-аут и снятие вратаря — отдельными кнопками, каждое решение пересчитывает остаток периода."),
+        ["playPeriod"] = (true, "Godot: 2D-матч на льду и игровые эпизоды."), ["playDifficulty"] = (true, "Godot: 2D-матч на льду и буллиты."),
+        ["playPenaltyClock"] = (true, "Godot: 2D-матч на льду."), ["playAutoSwitch"] = (true, "Godot: 2D-матч на льду."),
+        ["playTouch"] = (true, "Godot: экранные кнопки 2D-матча и буллитов."),
+        ["touchSize"] = (true, "Godot: экранные кнопки."), ["touchAlpha"] = (true, "Godot: экранные кнопки."), ["touchLefty"] = (true, "Godot: экранные кнопки."),
+        ["touchStick"] = (true, "Godot: стик катания."), ["touchSkill"] = (true, "Godot: стик клюшки."), ["touchHaptics"] = (true, "Godot: вибрация на Android, если устройство её поддерживает."),
+        ["replay3d"] = (false, "Повторы в Godot всегда на 2D-схеме площадки — как при выключенной настройке. " + No3D),
+        ["autoReplay"] = (true, "Godot: во время просмотра матча карьеры и быстрой игры гол сам открывает свой 2D-повтор и ставит просмотр на паузу."),
+        ["replayQuality"] = (false, No3D), ["replayCamera"] = (false, No3D), ["replayPrewarm"] = (false, No3D),
+        ["replaySpeed"] = (true, "Godot: начальная скорость 2D-повтора."),
+        ["videoHeight"] = (false, NoVideo), ["videoFps"] = (false, NoVideo), ["videoQuality"] = (false, NoVideo), ["videoSlowmo"] = (false, NoVideo), ["videoGraphics"] = (false, NoVideo),
+        ["sound"] = (true, "Godot: весь синтезированный звук."), ["soundVolume"] = (true, "Godot: общая громкость."), ["soundCrowd"] = (true, "Godot: трибуны в матчах."),
+        ["musicVolume"] = (true, "Godot: музыка меню."), ["uiSounds"] = (true, "Godot: щелчки интерфейса."), ["soundOrgan"] = (true, "Godot: орган на остановках и после гола."),
+        ["simOpenReport"] = (true, "Godot: после быстрой симуляции, сыгравшей один матч вашей команды, открывается его протокол в календаре."),
+        ["simConfirm"] = (true, "Godot: вопрос перед «Симулировать день / до матча / 5 дней» при задачах во входящих и перед матчем без просмотра."),
+    };
+}

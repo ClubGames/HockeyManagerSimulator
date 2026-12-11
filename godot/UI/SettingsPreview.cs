@@ -175,6 +175,7 @@ public partial class SettingsPreview : Control
         var heading = new HBoxContainer(); row.AddChild(heading); heading.AddChild(TextLabel(label, 14, Text));
         var reset = StyledButton("↺"); reset.Visible = _settings.Changed(key); reset.TooltipText = "Вернуть как было по умолчанию"; reset.Pressed += () => { _settings.Set(key, _settings.Default(key)); Refresh(); }; heading.AddChild(reset);
         if (hint.Length > 0) row.AddChild(TextLabel(hint, 11, Muted));
+        if (SettingsGodot.Notes.TryGetValue(key, out var godot)) { var note = TextLabel(godot.Note, 11, godot.Applies ? Ice : Color.FromHtml("#f0b45a")); note.Name = (godot.Applies ? "Applies_" : "NotApplicable_") + key; row.AddChild(note); }
         var spec = PreviewSettingsStore.Specs[key];
         bool disabled = (key is "replayQuality" or "replayCamera" or "replayPrewarm") && _settings.Get("replay3d") == "false" || (key is "soundVolume" or "soundCrowd" or "musicVolume" or "uiSounds" or "soundOrgan") && _settings.Get("sound") == "false";
         if (spec.Slider)
@@ -215,6 +216,7 @@ public partial class SettingsPreview : Control
     {
         var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(new Color(Panel2.R, Panel2.G, Panel2.B, .4f), Line, 10)); _rows.AddChild(box);
         var body = new VBoxContainer(); box.AddChild(body); body.AddChild(TextLabel("БЫСТРАЯ НАСТРОЙКА ГРАФИКИ", 15, Text));
+        body.AddChild(TextLabel("Профили меняют и 3D-настройки оригинала; в Godot-версии из них действует только то, что относится к 2D. Строки, которые сейчас ни на что не влияют, отмечены оранжевым.", 11, Muted));
         var buttons = new HFlowContainer(); body.AddChild(buttons);
         foreach (var profile in new[] { ("Максимум", "high", true), ("Баланс", "auto", true), ("Экономия", "standard", false) })
         {
@@ -251,6 +253,7 @@ public partial class SettingsPreview : Control
         if (touch == null) throw new Exception("Control device tabs missing"); touch.EmitSignal(Button.SignalName.Pressed);
         if (_rows.FindChild("Control_touchSize", true, false) == null || _rows.FindChild("TouchMap", true, false) == null) throw new Exception("Touch settings missing");
         foreach (var row in SettingsRows.All) if (!PreviewSettingsStore.Specs.ContainsKey(row.Key)) throw new Exception("Missing setting spec: " + row.Key);
+        foreach (var key in PreviewSettingsStore.Specs.Keys) if (!SettingsGodot.Notes.ContainsKey(key)) throw new Exception("Setting without a Godot note: " + key);
         var testPath = "user://preview-settings-smoke.cfg";
         var original = _settings;
         var store = new PreviewSettingsStore(testPath, false); store.Reset();

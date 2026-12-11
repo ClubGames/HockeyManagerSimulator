@@ -24,7 +24,7 @@ jobs:
       - run: node godot/tests/standings/parity.mjs
       - run: node godot/tests/legacy-save/parity.mjs
       - run: node godot/tests/reference-assets.mjs
-      - run: node godot/tests/mods/parity.mjs
+      - run: bash godot/tests/annotate.sh node godot/tests/mods/parity.mjs
       - run: dotnet run --project godot/tests/sound/Sound.csproj
       - run: node godot/tests/club-ratings-reference.mjs
       - run: node godot/tests/standings-ui-reference.mjs
