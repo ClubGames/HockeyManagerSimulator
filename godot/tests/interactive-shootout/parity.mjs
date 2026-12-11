@@ -398,12 +398,10 @@ try {
   for(const shot of report.shotMap)assert([0,1].includes(shot.t)&&shot.x>=0&&shot.x<=100&&shot.y>=0&&shot.y<=100&&shot.xg>=0&&shot.xg<=1&&['goal','save','miss'].includes(shot.outcome),'invalid shot map point');
   if(kind==='so'){const tally=[0,0];for(const a of report.attempts){if(a.goal)tally[a.side]++;if(a.side===side&&a.round<=3)assert.equal(a.shooter,sim.soOrder[side][a.round-1],'selected shooter not used');}assert.deepEqual(report.shootout,tally);assert.deepEqual(report.periodScores.at(-1),tally);assert.equal(report.score[tally[0]>tally[1]?0:1],rink.score[tally[0]>tally[1]?0:1]+1,'shootout winner point missing');}
   assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));
-  // The full seed 1 match is checked above against original Node PlayRink.
-  // Node and Jint drift later in this fixture (first sampled mismatch at step
-  // 14889); retain its first 14000 cross-runtime steps and test the first rink
-  // directly against the original *within Jint* below, without relaxing tolerance.
-  const crossSteps=seed===1?14000:pads.length;
-  cases.push({mode:'match',request,seed,pads:pads.slice(0,crossSteps),samples:samples.filter(s=>s.step<crossSteps)});
+  // The full seed 1 match used to drift between Node and stock Jint (first sampled
+  // mismatch at step 14889: platform libm vs V8 fdlibm). With V8Math installed in
+  // Jint every match, including seed 1, is compared over all of its steps.
+  cases.push({mode:'match',request,seed,pads,samples});
  }
  assert(matchGoals>0&&matchPens>0&&matchOT>0&&matchOTGoal>0&&matchSO>0&&matchShotPoints>0&&otBench>0&&otTactics===1&&otTimeoutEvents===1&&selectedSides.size===2,'match fixtures missed goals, penalties, shot map, overtime, bench tactics or shootout selections for both sides');
  assert(replayFull>0&&replayShortEnd>0&&replayCarried>0&&liveMatchReads>0&&historyMulti>0,'recordings missed full, shortened overtime, live, carried or multiple goal clips');
@@ -667,7 +665,28 @@ try {
   return {tick:text=>{rink.advance(1/60,{...NO_PAD,...JSON.parse(text)});return state(rink.drain());},
    goals:()=>JSON.stringify({goals:rink.goalsFor}),clip:i=>JSON.stringify({clip:rink.goalClip(rink.goalsFor[i].tau)})};
  }`,resolveDir:resolve('.')},bundle:true,platform:'browser',format:'iife',globalName:'HockeyOriginal',target:'es2020',outfile:reference,logLevel:'silent'});
- const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({roster,cases}));
+ // Math vectors for V8Math: real arguments recorded from the rink in Node, plus edges.
+ const math=(()=>{
+  const names=['sin','cos','acos','exp','log','log2','atan2','pow','hypot'],limit={sin:4000,cos:4000,atan2:4000,hypot:4000};
+  const enc=x=>Object.is(x,-0)?'-0':String(x),seen=Object.fromEntries(names.map(f=>[f,new Map()]));
+  const rec=vm.createContext({__seen:seen,__limit:limit,__enc:enc});
+  vm.runInContext(`for(const f of ${JSON.stringify(names)}){const o=Math[f],m=__seen[f],cap=__limit[f]??1e9;Math[f]=function(...a){const r=o.apply(Math,a);if(m.size<cap){const k=a.map(__enc).join(',');if(!m.has(k))m.set(k,[a.map(__enc),__enc(r)]);}return r;};}`,rec);
+  vm.runInContext(readFileSync('godot/assets/runtime/interactive-shootout.js','utf8'),rec);
+  const s=rec.HockeyInteractiveShootout.createPeriod(rosterText,JSON.stringify({mine,theirs,side:0,difficulty:'pro',periodMinutes:20,penaltyClock:'period',autoSwitch:true}),1);
+  let q=12345;const rnd=()=>((q=(Math.imul(q,1103515245)+12345)>>>0)/4294967296);
+  for(let i=0;i<12000;i++)s.tick(JSON.stringify({mx:Math.round(rnd()*2-1),my:Math.round(rnd()*2-1),sprint:rnd()<.3,shoot:rnd()<.02,deke:false,pass:rnd()<.02,swap:false,faceoff:false}));
+  const out=Object.fromEntries(names.map(f=>[f,[...seen[f].values()]]));
+  const add=(f,...a)=>out[f].push([a.map(enc),enc(Math[f](...a))]);
+  const one=[0,-0,NaN,Infinity,-Infinity,1,-1,.5,-.5,1e-9,-1e-9,1e-300,5e-324,-5e-324,Math.PI/4,0.7853981633974484,3*Math.PI/4,Math.PI/2,-Math.PI/2,Math.PI,2*Math.PI,10,-37.5,1e5,-1e5,823549.6,709.78,710,-745.1,-746,0.3,2.5,-20,1+2**-30,1-2**-30,3,0.1,1e308,0.9,-0.7,0.4,1.1,-1.1];
+  for(const f of ['sin','cos','acos','exp','log','log2'])for(const x of one)add(f,x);
+  const pairs=[[0,0],[-0,0],[0,-0],[-0,-0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,-1],[Infinity,Infinity],[-Infinity,Infinity],[Infinity,-Infinity],[-Infinity,-Infinity],[1,Infinity],[1,-Infinity],[Infinity,3],[NaN,1],[1,NaN],[1e300,1e-300],[-1e-300,-1e300],[3,-4],[-2.5,0.1]];
+  for(const [a,b] of pairs)add('atan2',a,b);
+  for(const [a,b] of [[2,.5],[-8,1/3],[-2,3],[-2,2],[0,-1],[-0,-1],[-0,-3],[1,Infinity],[-1,-Infinity],[.5,Infinity],[2,-Infinity],[NaN,0],[1,NaN],[2,1024],[2,1023.5],[2,-1074],[2,-1075],[10,308],[10,309],[10,-5],[1.0000001,1e10],[0.9999999,-1e10],[-1.5,2**53],[-1.5,2**53+2],[3,0.5],[7.5,-2],[0.21042080639685934,2],[Infinity,-2],[-Infinity,3],[1e-310,0.5],[1.1,-1]])add('pow',a,b);
+  for(const a of [[],[3],[3,4],[NaN,Infinity],[NaN,1],[0,-0],[1e300,1e300],[1e-300,1e-300],[1,2,3],[1,2,3,4],[-6.800000000000001,3.6000000000000014],[5e-324,5e-324]])add('hypot',...a);
+  return out;
+ })();
+ console.log(`Math vectors for Jint: ${Object.entries(math).map(([f,r])=>f+' '+r.length).join(', ')}.`);
+ const fixture=join(dir,'fixture.json');writeFileSync(fixture,JSON.stringify({roster,cases,math}));
  const run=spawnSync(process.env.DOTNET||'dotnet',['run','--project','godot/tests/interactive-shootout/InteractiveShootout.csproj','--',fixture,reference],{stdio:'inherit'});if(run.error)throw run.error;if(run.status!==0)process.exitCode=run.status||1;
  console.log(`Original PlayRink parity: ${total} steps, ${seenAttempts} attempts, ${controlFrames} controlled frames.`);
 } finally {rmSync(dir,{recursive:true,force:true});}

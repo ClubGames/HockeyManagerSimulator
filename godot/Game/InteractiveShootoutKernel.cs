@@ -13,6 +13,7 @@ public sealed class InteractiveShootoutKernel
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(roster))
             throw new ArgumentException("Нет данных встроенной лиги или движка.");
         _engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+        V8Math.Install(_engine); // bit-identical Math with Node/V8, see V8Math
         _engine.Execute(source);
         _engine.SetValue("__roster", roster); _engine.SetValue("__request", request); _engine.SetValue("__seed", (double)seed);
         _engine.Execute(match ? "var __rinkSession = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);" : period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");

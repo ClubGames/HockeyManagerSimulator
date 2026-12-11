@@ -84,11 +84,24 @@ if(history.Attempt?["shooter"]?.GetValue<string>()!=previous)throw new Exception
 if (args.Length != 2) throw new ArgumentException("Fixture and original rink bundle required");
 var root = JsonNode.Parse(File.ReadAllText(args[0]))!.AsObject();
 string source = File.ReadAllText("godot/assets/runtime/interactive-shootout.js"), roster = root["roster"]!.ToJsonString();
+// Math vectors recorded from Node 22 (real PlayRink arguments plus edge cases) must
+// come back bit-identical through JavaScript in Jint once V8Math is installed.
+{
+    const string check="(function(v){var bad=0,first=null,total=0;for(var f in v){var rows=v[f];for(var i=0;i<rows.length;i++){var r=rows[i],a=r[0].map(Number),want=r[1],got=Math[f].apply(Math,a);" +
+        "var text=Object.is(got,-0)?'-0':String(got);total++;if(text!==want){bad++;if(first===null)first=f+'('+r[0].join(',')+') = '+text+', V8 '+want;}}}return JSON.stringify({bad:bad,total:total,first:first});})(JSON.parse(__mathVectors))";
+    string vectors=root["math"]!.ToJsonString();
+    var ported=new Engine();V8Math.Install(ported);ported.SetValue("__mathVectors",vectors);
+    var portedResult=JsonNode.Parse(ported.Evaluate(check).AsString())!;
+    var stock=new Engine();stock.SetValue("__mathVectors",vectors);
+    var stockResult=JsonNode.Parse(stock.Evaluate(check).AsString())!;
+    Console.WriteLine($"V8 Math vectors: {portedResult["total"]} calls; ported mismatches {portedResult["bad"]}; stock Jint {Environment.OSVersion.Platform} mismatches {stockResult["bad"]}.");
+    if(portedResult["bad"]!.GetValue<int>()!=0||portedResult["total"]!.GetValue<int>()<1000)throw new Exception("V8Math differs from Node: "+portedResult["first"]);
+}
 // Minor, coincidental, misconduct and ejection display preserve original absolute box times.
 var carryEngine=new Jint.Engine();carryEngine.Execute(source);
 var carry=JsonNode.Parse(carryEngine.Evaluate("JSON.stringify(HockeyInteractiveShootout.playedCarryReport([[['minor',1250],['coincidental',1300,true]],[['misconduct',1600,true],['ejected',10000000,true]]],1200))").AsString());
 Compare(carry,JsonNode.Parse("[[{\"id\":\"minor\",\"left\":50,\"fullStrength\":false,\"ejected\":false},{\"id\":\"coincidental\",\"left\":100,\"fullStrength\":true,\"ejected\":false}],[{\"id\":\"misconduct\",\"left\":400,\"fullStrength\":true,\"ejected\":false},{\"id\":\"ejected\",\"left\":9998800,\"fullStrength\":true,\"ejected\":true}]]"),"penalty carry report",0);
-int steps = 0, checkedFrames = 0, liveRecordings = 0;
+int steps = 0, checkedFrames = 0, liveRecordings = 0, exactFrames = 0; string? firstInexact = null;
 var watch = Stopwatch.StartNew();
 foreach (var item in root["cases"]!.AsArray())
 {
@@ -180,6 +193,8 @@ foreach (var item in root["cases"]!.AsArray())
         }
         if (n < samples.Count && samples[n]!["step"]!.GetValue<int>() == i)
         {
+            try{Compare(actual, samples[n]!["expected"]!, "$", 0);exactFrames++;}
+            catch(Exception e){firstInexact??=$"mode={item["mode"]} seed={item["seed"]} step={i}: {e.Message}";}
             try{Compare(actual, samples[n]!["expected"]!, "$", 1e-5);}
             catch(Exception e){throw new Exception($"Fixture mode={item["mode"]} seed={item["seed"]} step={i} action={pads[i]}: {e.Message}",e);}
             n++; checkedFrames++;
@@ -214,7 +229,7 @@ JsonNode? referenceRequest=null;
 foreach(var item in root["cases"]!.AsArray())if(item?["mode"]?.GetValue<string>()=="match"&&item["seed"]?.GetValue<int>()==200){referenceRequest=item["request"];break;}
 if(referenceRequest==null)throw new Exception("Original rink fixture request missing");
 var played=new InteractiveShootoutKernel(source,roster,referenceRequest.ToJsonString(),1,match:true);
-var original=new Engine(options=>options.TimeoutInterval(TimeSpan.FromMinutes(2)));original.Execute(File.ReadAllText(args[1]));
+var original=new Engine(options=>options.TimeoutInterval(TimeSpan.FromMinutes(2)));V8Math.Install(original);original.Execute(File.ReadAllText(args[1]));
 original.SetValue("__meta",played.Metadata().ToJsonString());original.Execute("var __original = HockeyOriginal.make(__meta, 1);");
 const string neutralPad="{\"mx\":0,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false,\"pass\":false,\"swap\":false,\"faceoff\":false}";
 original.SetValue("__neutral",neutralPad);JsonObject current=played.Snapshot();int referenceSteps=0,firstGoalStep=-1;double earlyDuration=0;bool checkedLater=false;
@@ -254,6 +269,7 @@ Compare(played.Snapshot(),replayStable,"same-engine clip read changed state",0);
 Console.WriteLine($"Jint vs original rink: {referenceSteps} ticks, {goals.Count} direct goal clips.");
 watch.Stop();
 if(liveRecordings==0)throw new Exception("No real PlayRink attempt recorded");
+Console.WriteLine($"Node/Jint bit-exact sampled frames: {exactFrames} of {checkedFrames}" + (firstInexact == null ? "." : $"; first difference {firstInexact}"));
 Console.WriteLine($"Jint interactive: {steps} steps, {checkedFrames} frames; {watch.Elapsed.TotalSeconds:F2} s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s, includes JSON and comparisons). Not a device benchmark.");
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true") Console.WriteLine($"::notice title=Interactive bridge timing::{steps} steps in {watch.Elapsed.TotalSeconds:F2}s ({steps / watch.Elapsed.TotalSeconds:F1} steps/s); includes setup, JSON and comparisons; not Godot FPS or a device benchmark.");
 
