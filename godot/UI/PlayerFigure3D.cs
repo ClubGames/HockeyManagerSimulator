@@ -441,8 +441,8 @@ internal sealed class PlayerFigure3D
                     // the bottom elbow bent (a hockey player's never locks it): first where that arm reaches with ~130° at the
                     // elbow, else the reachable grip nearest that shoulder
                     float hb = lperp < RBent ? Mathf.Sqrt(RBent * RBent - lperp * lperp) : -1, ab = Math.Max(a, lpr - hb), bb = Math.Min(b, lpr + hb);
-                    float low = hb >= 0 && ab <= bb ? Mathf.Clamp(topT - gap, ab, bb) : Mathf.Clamp(lpr, a, b);
-                    return new StickFit { Heel = heel, Dir = d, Top = topT, Low = low, LowFree = 0, TopMiss = miss };
+                    float grip = hb >= 0 && ab <= bb ? Mathf.Clamp(topT - gap, ab, bb) : Mathf.Clamp(lpr, a, b);
+                    return new StickFit { Heel = heel, Dir = d, Top = topT, Low = grip, LowFree = 0, TopMiss = miss };
                 }
             }
             float low = Mathf.Clamp(lpr, lo, hi), shortBy = (heel + d * low).DistanceTo(sL) - R;
