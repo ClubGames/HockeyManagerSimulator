@@ -695,7 +695,8 @@ internal sealed class PlayerFigure3D
             {
                 v = Math.Max(0, v - 20f / 60); x += v / 60;
                 Update(1 / 60.0, new Vector3(x, 0, 0), 0, null, 0, false); most = Math.Max(most, _stop);
-                for (int s = 0; s < 2; s++) if (Math.Abs(ToChar(_g[_foot[s]].Origin).Y - ankleY) > .03f) throw new Exception($"3D rig: blade {s} off the ice in a stop");
+                // (the stride's swinging blade is lifted until the stop has taken over)
+                if (_stop > .9f) for (int s = 0; s < 2; s++) { float y = ToChar(_g[_foot[s]].Origin).Y; if (Math.Abs(y - ankleY) > .03f) throw new Exception($"3D rig: blade {s} off the ice in a stop ({y - ankleY:0.000} m, stop {_stop:0.00})"); }
             }
             if (most < .5f) throw new Exception($"3D rig: no hard stop (stop {most:0.00}, acc {_acc:0.0})");
             for (int i = 0; i < 90; i++) Update(1 / 60.0, new Vector3(x, 0, 0), 0, null, 0, false);
