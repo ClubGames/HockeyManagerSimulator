@@ -802,13 +802,13 @@ public partial class LeagueScreen : Control
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
-        GD.Print($"Shootout start: engine {source.Length} chars");
-        try{await JsThread.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);GD.Print("Shootout start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Shootout start failed: "+e);}
+        SessionTrail.Say($"Shootout start: engine {source.Length} chars");
+        try{await JsThread.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);SessionTrail.Say("Shootout start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Shootout start failed: "+e);}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
             if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить серию: "+error;done.TrySetResult(false);return;}
-            try{GD.Print("Shootout start: building the screen");_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_interactive.RestartRequested+=()=>{CloseInteractive();_quickTask=RunInteractive(text);};_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
+            try{SessionTrail.Say("Shootout start: building the screen");_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_interactive.RestartRequested+=()=>{CloseInteractive();_quickTask=RunInteractive(text);};_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось открыть серию: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
@@ -823,14 +823,14 @@ public partial class LeagueScreen : Control
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text=match?"Подготовка матча…":"Подготовка периода…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
-        GD.Print($"Match start: {(match?"match":"period")}, engine {source.Length} chars, roster {roster.Length} chars");
-        try{await JsThread.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);GD.Print("Match start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Match start failed: "+e);}
-        GD.Print("Match start: first frame ready");
+        SessionTrail.Say($"Match start: {(match?"match":"period")}, engine {source.Length} chars, roster {roster.Length} chars");
+        try{await JsThread.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);SessionTrail.Say("Match start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Match start failed: "+e);}
+        SessionTrail.Say("Match start: first frame ready");
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
             if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить период: "+error;done.TrySetResult(false);return;}
-            try{GD.Print("Match start: building the screen");_period=new InteractivePeriod(kernel,metadata,initial,match);_period.Closed+=ClosePeriod;_scroll.Hide();AddChild(_period);GD.Print("Match start: on the ice");done.TrySetResult(true);}
+            try{SessionTrail.Say("Match start: building the screen");_period=new InteractivePeriod(kernel,metadata,initial,match);_period.Closed+=ClosePeriod;_scroll.Hide();AddChild(_period);SessionTrail.Say("Match start: on the ice");done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось открыть период: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }

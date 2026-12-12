@@ -43,6 +43,7 @@ public partial class MainMenu : Control
 
     public override void _Ready()
     {
+        SessionTrail.Begin();
         GcMark("menu _Ready entered");
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
         _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
@@ -112,7 +113,8 @@ void fragment() {
         CreateTween().TweenProperty(_brand, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
         FadeNavigation();
         GcMark("menu built");
-        GD.Print("Main menu ready");
+        SessionTrail.Say("Main menu ready");
+        if (SessionTrail.PreviousCrash is string crash && OS.GetCmdlineUserArgs().Length == 0) CallDeferred(MethodName.ShowPreviousCrash, crash);
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--layout-capture")) RunLayoutCapture();
@@ -429,9 +431,32 @@ void fragment() {
         _navFade = CreateTween();
         _navFade.TweenProperty(_nav, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
     }
+    public override void _Notification(int what)
+    {
+        if (what == NotificationApplicationPaused) SessionTrail.ToBackground();
+        else if (what == NotificationApplicationResumed) SessionTrail.Resumed();
+        else if (what == NotificationWMCloseRequest || what == NotificationExitTree) SessionTrail.Closed();
+    }
+
+    /// <summary>The previous session stopped without closing or going to the background: show its last steps.</summary>
+    private void ShowPreviousCrash(string trail)
+    {
+        var dialog = new AcceptDialog
+        {
+            Title = "Прошлый запуск завершился аварийно",
+            DialogText = "Игра закрылась сама. Последние шаги перед этим:\n\n" + trail + "\n\nЕсли это повторяется, скопируйте текст и приложите его к сообщению об ошибке.",
+            OkButtonText = "Закрыть", DialogAutowrap = true,
+        };
+        dialog.AddButton("Скопировать", true, "copy");
+        dialog.CustomAction += action => { if (action == "copy") DisplayServer.ClipboardSet(trail); };
+        AddChild(dialog);
+        dialog.PopupCentered(new Vector2I(Math.Min(720, (int)GetViewportRect().Size.X - 24), 0));
+    }
+
     private void OpenLeague(LeagueScreen.ScreenKind kind)
     {
         if (_screen != null || _settings != null) return;
+        SessionTrail.Mark("экран " + kind);
         var screen = new LeagueScreen(kind) { Name = "LeagueScreen" };
         _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
         _fullscreen.FocusMode = FocusModeEnum.None; _fullscreen.Hide(); _nav.Hide(); AddChild(screen); screen.Closed += CloseScreen;
@@ -439,6 +464,7 @@ void fragment() {
     private void OpenOnline()
     {
         if (_screen != null || _settings != null) return;
+        SessionTrail.Mark("экран сети");
         var screen = new OnlinePreview { Name = "OnlineScreen" };
         _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
         _fullscreen.FocusMode = FocusModeEnum.None; _fullscreen.Hide(); _nav.Hide(); AddChild(screen); screen.Closed += CloseScreen;
@@ -446,6 +472,7 @@ void fragment() {
     private void CloseScreen()
     {
         if (_screen == null) return;
+        SessionTrail.Mark("главное меню");
         RemoveChild(_screen); _screen.QueueFree(); _screen = null;
         foreach (var item in _items) item.FocusMode = FocusModeEnum.All;
         _fullscreen.FocusMode = FocusModeEnum.All; _nav.Show(); _fullscreen.Show();

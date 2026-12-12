@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- One Jint version for the game and every test project. Not the newest: Jint 4.18.2 corrupts the Mono heap
+         on Android, where Godot runs C# on Mono (a script run, then the next full GC aborts in
+         sgen-scan-object.h, which crashed every match). CI may override it (environment JintVersion). -->
+    <JintVersion Condition="'$(JintVersion)' == ''">4.17.0</JintVersion>
+  </PropertyGroup>
+</Project>

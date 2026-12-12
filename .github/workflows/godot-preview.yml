@@ -148,7 +148,7 @@ jobs:
         if: matrix.platform == 'android'
         continue-on-error: true
         run: |
-          for v in 4.14.0 4.16.4 4.17.0 4.18.2; do
+          for v in 4.14.0 4.16.4 4.18.2; do
             JintVersion=$v "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/jint-$v.apk" || echo "::warning title=Jint $v export failed::see the log"
           done
           ls -la "$RUNNER_TEMP/emulator"
