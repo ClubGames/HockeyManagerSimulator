@@ -162,9 +162,9 @@ void fragment() {
                 case "jint-exec":
                 {
                     var e = new Jint.Engine(); e.Execute("var a = []; for (var i = 0; i < 1000; i++) a.push({ i: i, s: 'x' + i }); var j = JSON.stringify(a);");
-                    keep = e.Evaluate("j.length").AsNumber(); GD.Print($"Step probe: {keep}"); break;
+                    keep = e.Evaluate("j.length").ToString(); GD.Print($"Step probe: {keep}"); break;
                 }
-                case "jint-v8math": { var e = new Jint.Engine(); HockeyManagerSimulator.Game.V8Math.Install(e); keep = e.Evaluate("Math.sin(1) + Math.pow(2, .5)").AsNumber(); break; }
+                case "jint-v8math": { var e = new Jint.Engine(); HockeyManagerSimulator.Game.V8Math.Install(e); keep = e.Evaluate("Math.sin(1) + Math.pow(2, .5)").ToString(); break; }
                 case "modkernel": keep = LeagueCatalog.Kernel; break;
                 case "mods-list": keep = LeagueCatalog.Library.List(); break;
                 case "load": keep = LeagueCatalog.Load(); break;
