@@ -295,6 +295,8 @@ internal sealed class PlayerFigure3D
         else if (_releaseKind == 0 && puckHeight > .08f) _releaseKind = 5;
         _windPeak = 0;
     }
+    /// <summary>A loose puck deflected off his blade: a short tip follow-through (playerModel.ts kind 'tip').</summary>
+    internal void Tip() { _release = .7f; _releaseKind = 6; _windPeak = 0; }
     /// <summary>Where the puck last was on (or by) his blade, and how long ago (s).</summary>
     private Vector3 _lastCarry; private float _carrySince = 9;
     internal int ReleaseKind => _releaseKind;
@@ -706,6 +708,8 @@ internal sealed class PlayerFigure3D
                 // lifted (the puck flips up and spins)
                 4 => (new Vector3(.8f, 1.05f, 1.0f), new Vector3(-.18f, 1.0f, .5f)),
                 5 => (new Vector3(-.22f, .5f, 1.3f), new Vector3(.26f, 1.0f, .58f)),
+                // a tip: the blade turned up a little out front, the puck redirected
+                6 => (new Vector3(-.35f, .35f, 1.3f), new Vector3(.15f, 1.0f, .5f)),
                 _ => (new Vector3(-.2f, .1f, 1.35f), new Vector3(.24f, .95f, .6f)),
             };
             heelO = heelO.Lerp(fh, through); topO = topO.Lerp(ft, through);
@@ -883,12 +887,14 @@ internal sealed class PlayerFigure3D
         var a = _act; var (dive, gPitch) = GoalieDive(a.Move, C01(a.MoveT));
         float hw = a.Move is "glove" or "cover" or "clutch" or "lie" ? Smooth(C01(a.MoveT > 0 ? a.MoveT * 1.25f : 1)) : 0;
         float gHold = a.Move == "glove" ? hw : 0, cHold = a.Move == "cover" ? hw : 0, clHold = a.Move == "clutch" ? hw : 0, lHold = a.Move == "lie" ? hw : 0;
-        want = Math.Max(want, Math.Max(cHold, Math.Max(clHold, lHold))) * (1 - dive);
+        // playing the puck out of his crease (behind the net, in the corner): up on his skates, the paddle out on it
+        float gPlay = a.Move == "gplay" ? Smooth(C01(a.MoveT)) * (1 - dive) : 0;
+        want = Math.Max(want, Math.Max(cHold, Math.Max(clHold, lHold))) * (1 - dive) * (1 - gPlay);
         _drop += (want - _drop) * Math.Min(1, dt * 6); float d = Smooth(_drop);
         float gCrouch = .2f + .3f * d - (gSave + bSave) * (1 - d) * .04f + lHold * .04f;
         // (laid out after the puck: the body straight, the head up)
         gCrouch = Mathf.Lerp(gCrouch, .05f, dive);
-        Body(gCrouch, (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f, 0, 0, 0, clHold * .06f);
+        Body(gCrouch, (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f + gPlay * .14f, 0, 0, 0, clHold * .06f);
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? 1 : -1;
@@ -926,6 +932,11 @@ internal sealed class PlayerFigure3D
         // pressed to his chest: the blocker in over the glove, the blade on the ice in front; lain on: the stick flat beside him
         if (clHold > 0) { heel = heel.Lerp(new Vector3(-gs * .32f, .02f, .5f), clHold); blockAt = blockAt.Lerp(new Vector3(-gs * .04f, .92f - gCrouch * .4f, .26f), clHold); }
         if (lHold > 0) { heel = heel.Lerp(new Vector3(-gs * .55f, .02f, .62f), lHold); blockAt = blockAt.Lerp(new Vector3(-gs * .12f, .3f, .42f), lHold); }
+        if (gPlay > 0)
+        {
+            var tgt = puckChar is Vector3 pk ? new Vector3(Mathf.Clamp(pk.X, -.9f, .9f), .02f, Mathf.Clamp(pk.Z, .6f, 1.5f)) : new Vector3(-gs * .1f, .02f, 1.2f);
+            heel = heel.Lerp(tgt, .9f * gPlay); blockAt = blockAt.Lerp(new Vector3(-gs * .16f + tgt.X * .3f, .8f - gCrouch * .3f, .42f), gPlay);
+        }
         if (reachOut > 0) { heel = heel.Lerp(OnIce(-gs * .32f, 2.0f, .02f), reachOut); blockAt = blockAt.Lerp(OnIce(-gs * .26f, 1.3f, .35f), reachOut); }
         HoldOn(blocker, blockAt, new Vector3(-gs, -.5f, -.5f));
         var bw = ToChar(_g[_hand[blocker]].Origin); var grip = bw + (bw - ToChar(_g[_lowerArm[blocker]].Origin)).Normalized() * Fist;
@@ -1030,6 +1041,10 @@ internal sealed class PlayerFigure3D
             for (int i = 0; i < 30; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, new Action { Move = "gdown", MoveT = .3f });
             var outGlove = ToChar(_g[_hand[gl]].Origin);
             if (outGlove.Y < 1.5f || LastBlade.Y < 1.6f || !float.IsFinite(outGlove.X + LastBlade.X)) throw new Exception($"3D rig: goalie not laid out (glove {outGlove}, paddle {LastBlade})");
+            // playing the puck behind his net: standing, the paddle on it
+            var played = new Vector3(.3f, .0125f, 1.2f);
+            for (int i = 0; i < 40; i++) Update(1 / 60.0, Vector3.Zero, 0, played, 0, false, new Action { Move = "gplay", MoveT = 1 });
+            if (_drop > .3f || LastBlade.DistanceTo(new Vector3(played.X, .02f, played.Z)) > .3f) throw new Exception($"3D rig: goalie not playing the puck (paddle {LastBlade}, drop {_drop:0.00})");
             _act = default;
             for (int i = 0; i < 90; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false);
             if (_drop > .2f) throw new Exception("3D rig: goalie stays down after covering");
@@ -1091,6 +1106,9 @@ internal sealed class PlayerFigure3D
         for (int i = 0; i < 20; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, backhand, 0, false);
         Release(20f); for (int i = 0; i < 10; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
         if (_releaseKind != 4 || LastBlade.X * _bladeSide > 0 || LastBlade.Y < .5f) throw new Exception($"3D rig: a backhand followed through as kind {_releaseKind} ({LastBlade})");
+        for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        Tip(); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        if (_releaseKind != 6 || _release <= 0 || LastBlade.Y < .1f || LastBlade.Y > .7f || LastBlade.Z < .8f) throw new Exception($"3D rig: a tip followed through as kind {_releaseKind} ({LastBlade})");
         for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
         // the match's acts: a poke shoots the blade out, a celebration raises the stick, a block lays it on the ice low
         // down; every stance and move keeps the rig finite

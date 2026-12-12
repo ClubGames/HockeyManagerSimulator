@@ -24,7 +24,7 @@ internal partial class Rink3DView : SubViewportContainer
     private readonly Dictionary<string, string> _numbers = new();
     private Kit3D[] _kits3d = { Kit3D.From(null, RinkPainter.DefaultHome), Kit3D.From(null, RinkPainter.DefaultAway) };
     private readonly Dictionary<string, char> _hands = new();
-    private string? _carrier; private Vector3 _puckWorld, _puckPrev; private double _puckSpeed; private ulong _puckAt; private bool _faceoff;
+    private string? _carrier; private Vector3 _puckWorld, _puckPrev; private Vector2 _puckVel; private double _puckSpeed; private ulong _puckAt; private bool _faceoff;
     private string? _released; private int _releaseFrames;
     // the last goal: the side that scored, how long ago (s of drawn time), the man who last had the puck for them
     private int _goalSide = -1; private double _goalT; private string? _lastCarrier, _scorer;
@@ -188,7 +188,13 @@ internal partial class Rink3DView : SubViewportContainer
             // the puck's speed over the last frames: a carrier losing it fast has shot (hard) or passed
             ulong now = Time.GetTicksUsec(); double gap = _puckAt == 0 ? 0 : (now - _puckAt) / 1e6;
             _puckPrev = _puckWorld; _puckWorld = _puck.Position;
-            if (gap > 1e-4 && gap < .5) _puckSpeed = new Vector2(_puckWorld.X - _puckPrev.X, _puckWorld.Z - _puckPrev.Z).Length() / gap;
+            if (gap > 1e-4 && gap < .5)
+            {
+                var vel = new Vector2(_puckWorld.X - _puckPrev.X, _puckWorld.Z - _puckPrev.Z) / (float)gap; _puckSpeed = vel.Length();
+                // a loose fast puck turned sharply by a skater's blade: a deflection — he tips it (not the goalie's save)
+                if (carrier == null && _released == null && IsDeflection(_puckVel, vel) && _puckWorld.Y < 1.2f && TipperNear(_puckWorld) is Figure tipper) tipper.Rig?.Tip();
+                _puckVel = vel;
+            }
             _puckAt = now;
             if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
             {
@@ -457,6 +463,24 @@ internal partial class Rink3DView : SubViewportContainer
         }
     }
 
+    /// <summary>A fast puck (over 8 m/s) turned by more than 20° from one match frame to the next, still moving (a tip).</summary>
+    internal static bool IsDeflection(Vector2 before, Vector2 after)
+    {
+        if (before.Length() < 8 || after.Length() < 5) return false;
+        return before.Normalized().Dot(after.Normalized()) < Mathf.Cos(Mathf.DegToRad(20));
+    }
+    /// <summary>The skater (not a goalie) whose blade could have turned the puck: the nearest within 1.8 m of it.</summary>
+    private Figure? TipperNear(Vector3 puck)
+    {
+        Figure? best = null; float bestD = 1.8f;
+        foreach (var f in _figures.Values)
+        {
+            if (!f.Node.Visible || f.Rig == null || f.Rig.Goalie || f.Rig.ReleaseLeft > 0) continue;
+            float d = new Vector2(f.World.X - puck.X, f.World.Z - puck.Z).Length(); if (d < bestD) { bestD = d; best = f; }
+        }
+        return best;
+    }
+
     /// <summary>Smoke: the arena, a frame with skaters, the puck and every camera stays finite and inside the building.</summary>
     internal void Smoke()
     {
@@ -486,6 +510,12 @@ internal partial class Rink3DView : SubViewportContainer
             var side = FallTrack.Tilt("side", 1, 1, new FallTrack.State(1, 0, 0, 1, .5f), false);
             if (bounceMax < .05f || upMax < .9f || Math.Abs(pitchDown - 1.42f) > .05f || side.Roll < 1.2f || side.Right > -.4f)
                 throw new Exception($"3D fall: rebound {bounceMax:0.00}, up {upMax:0.00}, face down {pitchDown:0.00}, side roll {side.Roll:0.00}");
+        }
+        // a deflection: a fast puck turned 35° (not a slow one, not a straight one, not a gentle bend)
+        {
+            var v = new Vector2(20, 0);
+            if (!IsDeflection(v, v.Rotated(.61f)) || IsDeflection(new Vector2(6, 0), new Vector2(5, 3)) || IsDeflection(v, v) || IsDeflection(v, v.Rotated(.2f)))
+                throw new Exception("3D tip: deflection detection");
         }
         // a goal for side 0 with a1 last on the puck: a1 the scorer, celebrating, then over
         Goal(0);
