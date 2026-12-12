@@ -99,6 +99,23 @@ internal partial class Rink3DView : SubViewportContainer
         if (_official?.Node.Visible == true) _official.Animate(dt, null, false, 0, false);
     }
 
+    /// <summary>What the frame says he is doing besides skating (liveFrame in career-play.js): a body check, a poke, a deke,
+    /// knocked off balance (and which way, into his own frame), a held stance, a named move with its progress.</summary>
+    private static PlayerFigure3D.Action ActionOf(JsonObject o, float heading)
+    {
+        static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
+        var a = new PlayerFigure3D.Action
+        {
+            Check = (float)D(o["check"]), Poke = (float)D(o["poke"]), Deke = (float)D(o["deke"]), Stagger = (float)D(o["stagger"]),
+            Stance = S(o["stance"]), StanceT = (float)D(o["stanceT"]), Move = S(o["move"]), MoveT = (float)D(o["moveT"]),
+        };
+        if (o["staggerDir"] is JsonObject j)
+        {
+            a.Jolt = PlayerFigure3D.ToCharSpace(new Vector3((float)D(j["x"]), 0, (float)D(j["y"])), heading);
+            a.JoltK = (float)D(o["staggerK"]);
+        }
+        return a;
+    }
     private static double D(JsonNode? n, double fallback = 0) => n is JsonValue v && v.TryGetValue<double>(out double d) && double.IsFinite(d) ? d : fallback;
 
     private void Sync()
@@ -126,6 +143,7 @@ internal partial class Rink3DView : SubViewportContainer
                 var w = LiveCameras.ToWorld(D(p["x"], 50), D(p["y"], 50), 0);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id);
+                fig.Act = ActionOf(o, fig.Heading);
             }
         foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
         // The linesman with the puck at a faceoff.
@@ -323,6 +341,7 @@ internal partial class Rink3DView : SubViewportContainer
         internal float Heading { get; private set; }
         internal bool Controlled { get; private set; }
         internal bool Down { get; private set; }
+        internal PlayerFigure3D.Action Act;
         internal Figure(RinkPainter.Kit kit, Kit3D kit3d, bool goalie, string number, char hand = 'L', bool official = false)
         {
             Node.AddChild(_body);
@@ -386,7 +405,7 @@ internal partial class Rink3DView : SubViewportContainer
                 var rel = PlayerFigure3D.ToCharSpace(pw - World, Heading);
                 if (carrier || rel.Length() < (Rig.Goalie ? 4 : 1.6f)) puck = rel;
             }
-            Rig.Update(dt, World, Heading, puck, windup, faceoff);
+            Rig.Update(dt, World, Heading, puck, windup, faceoff, Act);
         }
     }
 

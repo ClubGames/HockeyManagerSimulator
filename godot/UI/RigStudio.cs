@@ -6,7 +6,8 @@ namespace HockeyManagerSimulator.UI;
 
 /// <summary>
 /// Review only (layout capture): the player rig in a row of fixed poses, rendered by Godot itself — a left and a
-/// right shot with the puck, skating, a full windup, a follow-through, a goalie — from the front three-quarter and
+/// right shot with the puck, skating, a full windup, a slap shot's follow-through, a poke check, a shot block, a goal
+/// celebration, a goalie — from the front three-quarter and
 /// from the side, so the grip on the stick can be judged on the real renderer.
 /// </summary>
 internal sealed partial class RigStudio : Node
@@ -22,7 +23,7 @@ internal sealed partial class RigStudio : Node
         var env = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Color.FromHtml("#e8eef4"), AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Colors.White, AmbientLightEnergy = .55f };
         _world.AddChild(new WorldEnvironment { Environment = env });
         _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, 30, 0), LightEnergy = 1.1f });
-        _world.AddChild(Rink3DView.Mesh(new PlaneMesh { Size = new Vector2(14, 6) }, Color.FromHtml("#f4f8fb"), Vector3.Zero));
+        _world.AddChild(Rink3DView.Mesh(new PlaneMesh { Size = new Vector2(16, 6) }, Color.FromHtml("#f4f8fb"), Vector3.Zero));
         if (PlayerFigure3D.Template() is not PackedScene template) throw new Exception("rig studio: model missing: " + PlayerFigure3D.LoadError);
         var home = Kit3D.From(null, RinkPainter.DefaultHome); var away = Kit3D.From(null, RinkPainter.DefaultAway);
         void Add(float x, Kit3D kit, bool goalie, char hand, string number, Action<PlayerFigure3D> pose, Vector3? puck = null)
@@ -38,12 +39,16 @@ internal sealed partial class RigStudio : Node
             for (int i = 0; i < frames; i++) r.Update(1 / 60.0, new Vector3(i * speed / 60, 0, 0), 0, puck, windup, false);
         }
         var puckL = new Vector3(.35f, .0125f, .95f); var puckR = new Vector3(-.35f, .0125f, .95f);
-        Add(-4.2f, home, false, 'L', "17", r => Hold(r, 40, puckL, 0), puckL);
-        Add(-2.5f, away, false, 'R', "8", r => Hold(r, 40, puckR, 0), puckR);
-        Add(-.8f, home, false, 'L', "91", r => Hold(r, 80, null, 0, 6));
-        Add(.9f, away, false, 'R', "44", r => Hold(r, 40, null, 1));
-        Add(2.6f, home, false, 'L', "29", r => { Hold(r, 30, null, 1); r.Release(40f); Hold(r, 9, null, 0); });
-        Add(4.3f, away, true, 'L', "1", r => Hold(r, 40, null, 0));
+        static void Act(PlayerFigure3D r, PlayerFigure3D.Action act) { for (int i = 0; i < 40; i++) r.Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, act); }
+        Add(-6.2f, home, false, 'L', "17", r => Hold(r, 40, puckL, 0), puckL);
+        Add(-4.65f, away, false, 'R', "8", r => Hold(r, 40, puckR, 0), puckR);
+        Add(-3.1f, home, false, 'L', "91", r => Hold(r, 80, null, 0, 6));
+        Add(-1.55f, away, false, 'R', "44", r => Hold(r, 40, null, 1));
+        Add(0, home, false, 'L', "29", r => { Hold(r, 30, null, 1); r.Release(40f); Hold(r, 9, null, 0); });
+        Add(1.55f, away, false, 'R', "5", r => Act(r, new PlayerFigure3D.Action { Poke = 1 }));
+        Add(3.1f, home, false, 'L', "3", r => Act(r, new PlayerFigure3D.Action { Stance = "block", StanceT = 1 }));
+        Add(4.65f, away, false, 'R', "97", r => Act(r, new PlayerFigure3D.Action { Move = "cel1", MoveT = .5f }));
+        Add(6.2f, away, true, 'L', "1", r => Hold(r, 40, null, 0));
         View(false);
     }
     /// <summary>The front three-quarter view, or (side) from the players' right.</summary>
