@@ -192,7 +192,7 @@ internal partial class Rink3DView : SubViewportContainer
             _puckAt = now;
             if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
             {
-                if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter)) shooter.Rig?.Release((float)_puckSpeed);
+                if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter)) shooter.Rig?.Release((float)_puckSpeed, _puckWorld.Y);
                 _released = null;
             }
         }

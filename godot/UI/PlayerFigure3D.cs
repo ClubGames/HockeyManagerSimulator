@@ -285,12 +285,18 @@ internal sealed class PlayerFigure3D
     /// The puck has left his blade at `puckSpeed` m/s: the follow-through it gets (playerModel.ts) — a slap shot's (high,
     /// the shaft rising to the blade) after a full windup or a very hard shot, a snap shot's, a wrist shot's, a pass's low and long.
     /// </summary>
-    internal void Release(float puckSpeed)
+    /// <param name="puckHeight">How high the puck is a moment after (m): a pass in the air is a saucer pass.</param>
+    internal void Release(float puckSpeed, float puckHeight = 0)
     {
         _release = 1;
         _releaseKind = _windPeak > .75f || puckSpeed > 34 ? 3 : puckSpeed > 24 ? 2 : puckSpeed > 15 ? 1 : 0;
+        // off the backhand: the puck was last on the far side of his blade (not after a slap shot's windup)
+        if (_releaseKind != 3 && _carrySince < .5f && _lastCarry.X * _bladeSide < -.05f) _releaseKind = 4;
+        else if (_releaseKind == 0 && puckHeight > .08f) _releaseKind = 5;
         _windPeak = 0;
     }
+    /// <summary>Where the puck last was on (or by) his blade, and how long ago (s).</summary>
+    private Vector3 _lastCarry; private float _carrySince = 9;
     internal int ReleaseKind => _releaseKind;
 
     /// <param name="world">Where he is (world metres, on the ice).</param>
@@ -371,6 +377,7 @@ internal sealed class PlayerFigure3D
         float rate = (1 + 1.5f * _burst + .6f * Math.Abs(_shuffle) + .25f * Math.Abs(_cross)) * (1 - .9f * _stop);
         _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f ? 1 : 0) * rate;
         _release = Math.Max(0, _release - dt / .45f);
+        if (puckChar is Vector3 pc && pc.Y < .2f && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f) { _lastCarry = pc; _carrySince = 0; } else _carrySince += dt;
         _bank += (Mathf.Clamp(-_turn * speed * .05f, -.32f, .32f) - _bank) * Math.Min(1, dt * 4);
         // (knocked sideways: the body goes with the hit)
         float jw = _act.JoltK > 0 ? C01(_act.JoltK) * Smooth(C01(_act.Stagger * 1.8f)) : 0;
@@ -590,7 +597,7 @@ internal sealed class PlayerFigure3D
         float bob = .02f * amp * Mathf.Cos((float)_phase * 2), sway = .045f * amp * Mathf.Cos((float)_phase);
         _dribbleT += dt;
         // the shoulders: the bottom hand's one a little forward carrying it, turned back in the windup, round through the release
-        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + .45f * through);
+        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + (_releaseKind == 4 ? -.4f : .45f) * through);
         float st = _official ? 0 : _stop;
         // what the match has him doing (playerModel.ts pose: the same weights and targets, simplified)
         var a = _act;
@@ -694,6 +701,10 @@ internal sealed class PlayerFigure3D
                 3 => (new Vector3(.05f, 1.3f, 1.15f), new Vector3(.42f, 1.05f, .55f)),
                 2 => (new Vector3(-.15f, .7f, 1.3f), new Vector3(.32f, .98f, .6f)),
                 1 => (new Vector3(-.08f, 1.0f, 1.25f), new Vector3(.36f, .98f, .6f)),
+                // off the backhand: the blade through across to the other side, high; a saucer pass: the blade opened and
+                // lifted (the puck flips up and spins)
+                4 => (new Vector3(.8f, 1.05f, 1.0f), new Vector3(-.18f, 1.0f, .5f)),
+                5 => (new Vector3(-.22f, .5f, 1.3f), new Vector3(.26f, 1.0f, .58f)),
                 _ => (new Vector3(-.2f, .1f, 1.35f), new Vector3(.24f, .95f, .6f)),
             };
             heelO = heelO.Lerp(fh, through); topO = topO.Lerp(ft, through);
@@ -1010,6 +1021,16 @@ internal sealed class PlayerFigure3D
         for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
         Release(8f); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
         if (_releaseKind != 0 || LastBlade.Y > .5f || LastBlade.Z < .8f) throw new Exception($"3D rig: a pass followed through as kind {_releaseKind} ({LastBlade})");
+        // a saucer pass (the puck in the air after): the blade lifted; off the backhand: through across to the other side
+        for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        Release(9f, .2f); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        if (_releaseKind != 5 || LastBlade.Y < .2f || LastBlade.Y > .9f) throw new Exception($"3D rig: a saucer pass followed through as kind {_releaseKind} ({LastBlade})");
+        for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        var backhand = new Vector3(-.3f * _bladeSide, .0125f, .8f);
+        for (int i = 0; i < 20; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, backhand, 0, false);
+        Release(20f); for (int i = 0; i < 10; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        if (_releaseKind != 4 || LastBlade.X * _bladeSide > 0 || LastBlade.Y < .5f) throw new Exception($"3D rig: a backhand followed through as kind {_releaseKind} ({LastBlade})");
+        for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
         // the match's acts: a poke shoots the blade out, a celebration raises the stick, a block lays it on the ice low
         // down; every stance and move keeps the rig finite
         var here = new Vector3(12, 0, 0);
