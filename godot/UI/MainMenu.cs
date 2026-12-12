@@ -448,8 +448,11 @@ void fragment() {
     private Label? _backToast;
     private void BackRequested()
     {
-        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true, Device = BackDevice });
-        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false, Device = BackDevice });
+        // straight into the root viewport (its embedded dialogs included), not through Input's buffer: that is only
+        // flushed by a platform's event loop (never in a headless smoke)
+        var root = GetTree().Root;
+        root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true, Device = BackDevice });
+        root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false, Device = BackDevice });
     }
     private void BackAtTop()
     {
