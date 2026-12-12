@@ -312,6 +312,8 @@ internal sealed class PlayerFigure3D
         public float Fall; public string? FallKind; public int FallSide;
         /// <summary>The manager's own stickhandling: where he has the puck across, −1…1 (+ his left).</summary>
         public float Handle;
+        /// <summary>A goal of his team (Rink3DView): the celebration 0…1, the scorer's fist pump 0…1.</summary>
+        public float Cheer, Pump;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -598,6 +600,7 @@ internal sealed class PlayerFigure3D
         float toe = Mv("toe"), btw = Mv("between"), spin = Mv("spin"), hip = Mv("hip"), pin = Mv("pin"), lift = Mv("lift"), shove = Mv("push"), rch = Mv("reach");
         // a goal celebration (moveT over the whole of it): in quickly, held, out at the end — the stick raised
         float cheer = a.Move != null && a.Move.StartsWith("cel") ? Smooth(mu / .25f) * (1 - Smooth((mu - .7f) / .3f)) : 0;
+        cheer = Math.Max(cheer, Smooth(C01(a.Cheer))); // (a goal of his team)
         float stw = Smooth(C01(a.StanceT));
         float Sk(string k) => a.Stance == k ? stw : 0;
         float blk = Sk("block"), ot = Sk("oneTimer"), call = Sk("call"), vis = Sk("vision"), hus = Sk("hustle"), prot = Sk("protect"), brd = Sk("board"), swp = Sk("sweep");
@@ -706,7 +709,15 @@ internal sealed class PlayerFigure3D
         SetStick(fit.Heel, fit.Dir, SkaterStick, false);
         LastGrip[top] = topC; LastGrip[bottom] = lowC;
         _stick.Visible = fgt < .5f;
-        float one = Smooth(C01(_oneHand)) * (1 - w) * (1 - through) * (1 - chk) * (1 - poke) * (1 - fArm) * (1 - lay);
+        float pump = Smooth(C01(a.Pump)) * (1 - fArm);
+        if (pump > .01f)
+        {
+            // the scorer's fist pump: the bottom hand off the stick, punched up beside his head again and again
+            float fx = bottom == 1 ? 1 : -1, up = Mathf.Pow(Math.Max(0, Mathf.Sin(now * 6.5f)), .6f);
+            Limb(_upperArm[bottom], _lowerArm[bottom], _hand[bottom], lowC.Lerp(new Vector3(-.3f * fx, 1.42f - crouch + .36f * up, .22f), pump), new Vector3(-fx, -.2f, -.6f));
+            LastGrip[bottom] = ToChar(_g[_hand[bottom]].Origin); LowFree = Math.Max(LowFree, pump);
+        }
+        float one = Smooth(C01(_oneHand)) * (1 - pump) * (1 - w) * (1 - through) * (1 - chk) * (1 - poke) * (1 - fArm) * (1 - lay);
         if (one > .01f)
         {
             // the bottom hand off the stick, swinging with the strides (backwards: out to the side)
@@ -1009,6 +1020,10 @@ internal sealed class PlayerFigure3D
         if (LastBlade.Z < 1.4f || LastBlade.Y > .05f) throw new Exception($"3D rig: a poke check left the blade at {LastBlade}");
         Hold(new Action { Move = "cel1", MoveT = .5f }, 30);
         if (LastBlade.Y < 1.4f) throw new Exception($"3D rig: a celebration kept the stick down ({LastBlade})");
+        // a goal of his team: the stick up; the scorer's free fist pumped up beside his head
+        Hold(new Action { Cheer = 1, Pump = 1 }, 40);
+        var pumpFist = ToChar(_g[_hand[_bladeSide > 0 ? 0 : 1]].Origin);
+        if (LastBlade.Y < 1.2f || pumpFist.Y < 1.15f) throw new Exception($"3D rig: no goal celebration (blade {LastBlade}, free fist {pumpFist})");
         Hold(new Action { Stance = "block", StanceT = 1 }, 30);
         if (LastBlade.Y > .06f || ToChar(_g[_hips].Origin).Y > standHips - .15f) throw new Exception($"3D rig: no block (blade {LastBlade}, hips {ToChar(_g[_hips].Origin).Y - standHips:0.00})");
         foreach (var act in new[]

@@ -397,7 +397,7 @@ internal partial class InteractivePeriod : Control
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
         {int side=home>shownScore.Value.H?0:1;string team=Str(metadata[side==0?"home":"away"]?["name"],side==0?"Хозяева":"Гости");
-         rink.Flash("ГОЛ!",$"{team} · {home}:{away}",rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey);}
+         rink.Flash("ГОЛ!",$"{team} · {home}:{away}",rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey);rink3d.Goal(side);}
         else if(Break&&!wasBreak)rink.Flash(kind=="ot3"||kind=="ot5"?"КОНЕЦ ОВЕРТАЙМА":$"КОНЕЦ {period} ПЕРИОДА",$"{home}:{away}",Ice,1.8);
         shownScore=(home,away);wasBreak=Break;
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
