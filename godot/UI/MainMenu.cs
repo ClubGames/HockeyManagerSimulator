@@ -109,9 +109,42 @@ void fragment() {
         _brand.Modulate = new Color(1, 1, 1, 0);
         CreateTween().TweenProperty(_brand, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
         FadeNavigation();
+        GD.Print("Main menu ready");
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--layout-capture")) RunLayoutCapture();
+        if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--device-match-smoke")) RunDeviceMatchSmoke();
+    }
+
+    /// <summary>
+    /// CI on an Android emulator: the played match, the single period and the shootout opened the way their buttons
+    /// open them (the device's own settings), then some seconds on the ice each. Progress goes to the log (logcat).
+    /// </summary>
+    private async void RunDeviceMatchSmoke()
+    {
+        try
+        {
+            GD.Print($"Device smoke: menu up, GPU {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterApiVersion()}), {OS.GetName()} {OS.GetVersion()}, {OS.GetProcessorName()}");
+            await ToSignal(GetTree().CreateTimer(2), SceneTreeTimer.SignalName.Timeout);
+            if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
+            foreach (string what in new[] { "match", "period", "shootout" })
+            {
+                OpenLeague(what == "shootout" ? LeagueScreen.ScreenKind.Shootout : LeagueScreen.ScreenKind.Friendly);
+                if (_screen is not LeagueScreen league) throw new Exception("league screen missing");
+                GD.Print($"Device smoke: starting the {what}");
+                string error = what == "shootout" ? await league.DeviceShootoutSmoke() : await league.DeviceMatchSmoke(what == "match");
+                if (error.Length > 0) throw new Exception($"{what}: {error}");
+                for (int i = 1; i <= 8; i++)
+                {
+                    await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
+                    GD.Print($"Device smoke: {what} on the ice {i} s, {Godot.Engine.GetFramesPerSecond():0} fps");
+                }
+                CloseScreen();
+                await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
+            }
+            GD.Print("Device match smoke passed"); GetTree().Quit(0);
+        }
+        catch (Exception e) { GD.PrintErr("Device match smoke failed: " + e); GetTree().Quit(1); }
     }
 
     // Android reports density in mdpi buckets; use logical pixels so controls stay usable on high-DPI screens.

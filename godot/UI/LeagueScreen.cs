@@ -802,12 +802,13 @@ public partial class LeagueScreen : Control
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
-        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;}
+        GD.Print($"Shootout start: engine {source.Length} chars");
+        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);GD.Print("Shootout start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Shootout start failed: "+e);}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
             if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить серию: "+error;done.TrySetResult(false);return;}
-            try{_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_interactive.RestartRequested+=()=>{CloseInteractive();_quickTask=RunInteractive(text);};_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
+            try{GD.Print("Shootout start: building the screen");_interactive=new InteractiveShootout(kernel,metadata,initial,side);_interactive.Closed+=CloseInteractive;_interactive.RestartRequested+=()=>{CloseInteractive();_quickTask=RunInteractive(text);};_scroll.Hide();AddChild(_interactive);done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось открыть серию: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
@@ -822,12 +823,14 @@ public partial class LeagueScreen : Control
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text=match?"Подготовка матча…":"Подготовка периода…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
-        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;}
+        GD.Print($"Match start: {(match?"match":"period")}, engine {source.Length} chars, roster {roster.Length} chars");
+        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);GD.Print("Match start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Match start failed: "+e);}
+        GD.Print("Match start: first frame ready");
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
             if(kernel==null||metadata==null||initial==null){_hint.Text="Не удалось подготовить период: "+error;done.TrySetResult(false);return;}
-            try{_period=new InteractivePeriod(kernel,metadata,initial,match);_period.Closed+=ClosePeriod;_scroll.Hide();AddChild(_period);done.TrySetResult(true);}
+            try{GD.Print("Match start: building the screen");_period=new InteractivePeriod(kernel,metadata,initial,match);_period.Closed+=ClosePeriod;_scroll.Hide();AddChild(_period);GD.Print("Match start: on the ice");done.TrySetResult(true);}
             catch(Exception e){_hint.Text="Не удалось открыть период: "+e.Message;_scroll.Show();done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
     }
@@ -941,6 +944,17 @@ public partial class LeagueScreen : Control
         bool ok=await RunInteractive();_quickSmokeSeed=null;if(ok&&_interactive!=null)_interactive.PrepareForSmoke();return ok&&_interactive!=null;
     }
     internal bool InteractiveLayoutForCapture()=>_interactive?.LayoutForCapture()==true;
+    /// <summary>Android emulator smoke: the played match/period started exactly as from its button (real settings, real seed).</summary>
+    internal async Task<string> DeviceMatchSmoke(bool match)
+    {
+        if(_kind!=ScreenKind.Friendly||_teams.Count<2)return "not the friendly screen";_mine=_teams[0];_opponent=_teams[1];_away=false;RefreshSelection();
+        bool ok=await RunPeriod(false,match);return ok&&_period!=null?"":"did not open: "+_hint.Text;
+    }
+    internal async Task<string> DeviceShootoutSmoke()
+    {
+        if(_kind!=ScreenKind.Shootout||_teams.Count<2)return "not the shootout screen";_mine=_teams[0];_opponent=_teams[1];_away=false;RefreshSelection();
+        bool ok=await RunInteractive();return ok&&_interactive!=null?"":"did not open: "+_hint.Text;
+    }
     internal bool InteractiveHelpForCapture()=>_interactive?.HelpForCapture()==true;
     internal bool InteractiveHelpLayoutForCapture()=>_interactive?.HelpLayoutForCapture()==true;
     internal bool InteractiveHelpScrollForCapture()=>_interactive?.HelpScrollForCapture()==true;
