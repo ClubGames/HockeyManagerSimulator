@@ -308,6 +308,8 @@ internal sealed class PlayerFigure3D
         public float Check, Poke, Deke, Stagger, JoltK, StanceT, MoveT;
         public Vector3 Jolt;
         public string? Stance, Move;
+        /// <summary>Knocked down 0…1 (the frame's fall), which way ("front", "back", "side") and to which side (+1 his left).</summary>
+        public float Fall; public string? FallKind; public int FallSide;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -377,9 +379,25 @@ internal sealed class PlayerFigure3D
                 ankle = ankle.Lerp(new Vector3((front ? -.02f : .06f) * _stopSide, Lift + .023f, front ? .46f : 0), _stop);
                 yaw = Mathf.Lerp(yaw, _stopSide * 1.45f, _stop);
             }
-            Limb(_upperLeg[s], _lowerLeg[s], _foot[s], ankle, new Vector3(side * .25f, 0, 1));
+            var pole = new Vector3(side * .25f, 0, 1);
+            if (_legW[s] > 0)
+            {
+                // an act's leg (a kick of the puck, a knee, laid out in a dive, thrown about in a fall)
+                ankle = ankle.Lerp(_legAt[s], _legW[s]); yaw = Mathf.Lerp(yaw, _legYaw[s], _legW[s]); pole = pole.Lerp(_legPole[s], _legW[s]).Normalized();
+            }
+            Limb(_upperLeg[s], _lowerLeg[s], _foot[s], ankle, pole);
             SetCharRot(_foot[s], Yaw(yaw));
         }
+        _legW[0] = _legW[1] = 0;
+    }
+    private readonly Vector3[] _legAt = new Vector3[2], _legPole = new Vector3[2];
+    private readonly float[] _legW = new float[2], _legYaw = new float[2];
+    private void Leg(int s, Vector3 at, float yaw, float w, Vector3? pole = null)
+    {
+        if (w <= 0) return;
+        float k = _legW[s] <= 0 ? 1 : w / (_legW[s] + w); // two at once: weighted together
+        _legAt[s] = _legW[s] <= 0 ? at : _legAt[s].Lerp(at, k); _legYaw[s] = _legW[s] <= 0 ? yaw : Mathf.Lerp(_legYaw[s], yaw, k);
+        _legPole[s] = pole ?? new Vector3(s == 0 ? .25f : -.25f, 0, 1); _legW[s] = Math.Min(1, Math.Max(_legW[s], w));
     }
 
     /// <param name="hipYaw">The hips (and the legs with them) turned across, the shoulders kept square: a stop.</param>
@@ -544,10 +562,43 @@ internal sealed class PlayerFigure3D
         float Sk(string k) => a.Stance == k ? stw : 0;
         float blk = Sk("block"), ot = Sk("oneTimer"), call = Sk("call"), vis = Sk("vision"), hus = Sk("hustle"), prot = Sk("protect"), brd = Sk("board"), swp = Sk("sweep");
         float stag = C01(a.Stagger), jw = a.JoltK > 0 ? C01(a.JoltK) * Smooth(C01(stag * 1.8f)) : 0, wob = stag * Mathf.Sin(stag * 18) * (1 - .7f * C01(a.JoltK));
+        // infractions (rinkPlayback.ts FoulMove), acted by the man who commits it: a quick rise into the act, held, out
+        float Fw(string f) => a.Move == f ? Smooth(mu / .22f) * (1 - Smooth((mu - .72f) / .28f)) : 0;
+        float fHead = Fw("fHead"), fElbow = Fw("fElbow"), fKnee = Fw("fKnee"), fSlash = Fw("fSlash"), fTrip = Fw("fTrip"), fHook = Fw("fHook");
+        float fHold = Fw("fHold"), fCross = Fw("fCross"), fBoard = Fw("fBoard"), fRough = Fw("fRough");
+        // a fight: the gloves and the stick dropped, the fists up and punches (the original's loop, without its choreography)
+        float fgt = a.Move == "fight" ? Smooth(mu / .08f) : 0; fRough = Math.Max(fRough, fgt);
+        float fArm = Math.Max(Math.Max(fHead, fElbow), Math.Max(fHold, fRough)), now = _dribbleT;
+        // a kick of the puck off the skate; a dive to block (laid out once he is down); knocked down, which way
+        float kick = Mv("kick"), dive = a.Move == "dive" ? Smooth(mu / .2f) : 0, down = Smooth(C01(a.Fall)), lay = dive * down;
+        string? fkd = down > 0 && lay < .01f ? a.FallKind : null;
+        float fF = fkd == "front" ? down : 0, fB = fkd == "back" ? down : 0, fS = fkd == "side" ? down : 0;
+        blk = Math.Max(blk, dive * (1 - down));
         crouch += Math.Abs(deke) * .06f + chk * .1f + poke * .07f + ot * .06f + vis * .08f + hus * .04f + shove * .05f + prot * .1f + brd * .2f + swp * .12f
-            + blk * .3f - cheer * .1f;
+            + blk * .3f - cheer * .1f
+            - fHead * .05f + fTrip * .14f + fKnee * .05f + fHook * .05f + fCross * .04f + fBoard * .06f - fRough * .03f + fgt * .06f - kick * .04f + down * .22f * (1 - lay);
         lean += chk * .22f + poke * .28f + btw * .25f + spin * .2f + toe * .1f - pin * .05f + lift * .18f - stag * .35f + rch * .42f - blk * .2f
-            + vis * .06f + hus * .16f + shove * .22f + prot * .12f + brd * .3f + swp * .2f - cheer * .35f;
+            + vis * .06f + hus * .16f + shove * .22f + prot * .12f + brd * .3f + swp * .2f - cheer * .35f
+            + fHead * .12f + fElbow * .06f + fTrip * .3f + fHook * .14f + fCross * .24f + fBoard * .3f - fHold * .04f + fRough * .04f + fSlash * .1f
+            - (fkd != null ? fF * .2f + fS * .3f - fB * .3f : down * .45f) * (1 - lay);
+        // laid out flat (the whole figure is pitched forward by Rink3DView): the body and legs straight
+        crouch = Mathf.Lerp(crouch, .04f, lay); lean = Mathf.Lerp(lean, 0, lay);
+        // the free arm's shoulder driven into the man (head, elbow, punches), the stick swung across (slash, trip)
+        twist -= m * (-(fHead * .55f + fElbow * .5f + fRough * (.3f + .25f * Mathf.Sin(now * 9))) + fSlash * .3f + fTrip * .35f - fHook * .2f);
+        // the legs: the right skate swung forward and across under him (kick), out knee first (a knee), straight out behind
+        // (laid out); in a fall face first the skates fly up behind, on his back up in front, over the hip scissored
+        Leg(1, new Vector3(-.02f, Lift + .07f, .48f), .7f, kick);
+        Leg(1, new Vector3(-.46f, Lift + .3f, .22f), -.6f, fKnee, new Vector3(-1, .1f, .7f));
+        for (int s = 0; s < 2; s++)
+        {
+            float side = s == 0 ? 1 : -1, hi = (side > 0) == (bs > 0) ? 1 : .55f;
+            Leg(s, new Vector3(side * .2f, Lift * .3f + .03f, -.12f), side * .15f, lay);
+            float yawF = side * (.25f + .2f * hi);
+            Leg(s, new Vector3(side * (.19f + .06f * hi), Lift + .34f + .16f * hi, -.4f - .14f * hi), yawF, fF);
+            Leg(s, new Vector3(side * (.22f + .06f * hi), Lift + .3f, .66f), yawF, fB);
+            bool upper = side == a.FallSide;
+            Leg(s, new Vector3(side * .14f, Lift + .22f + (upper ? .1f : 0), upper ? .38f : -.18f), yawF, fS);
+        }
         // the lead shoulder into a check, the top hand reaching in a poke, the shoulders selling a deke; turned back
         // with a one-timer loaded, the shoulder into the man protecting the puck (this frame's twist has the opposite sign)
         twist -= m * (deke * .5f + chk * .5f - poke * .3f - ot * .4f - prot * .55f + brd * .25f);
@@ -609,6 +660,29 @@ internal sealed class PlayerFigure3D
         _stickDir = fit.Dir; LowFree = free;
         SetStick(fit.Heel, fit.Dir, SkaterStick, false);
         LastGrip[top] = topC; LastGrip[bottom] = lowC;
+        _stick.Visible = fgt < .5f;
+        if (fArm > 0)
+        {
+            // a forearm / elbow up into his head, an elbow out, a glove grabbing his jersey, punches (with the stick: the
+            // bottom hand; in a fight, the stick gone: the right, the left holding on to the man's jersey)
+            float drive = Smooth(mu / .3f);
+            var hand = fHead == fArm ? new Vector3(Mathf.Lerp(-.4f, -.02f, drive), Mathf.Lerp(1.25f, 1.66f, drive) - crouch, Mathf.Lerp(.1f, .42f, drive))
+                : fElbow == fArm ? new Vector3(-.08f, 1.42f - crouch, .1f + .08f * drive)
+                : fHold == fArm ? new Vector3(-.12f, 1.18f - crouch, Mathf.Lerp(.72f, .5f, Smooth((mu - .3f) / .5f)))
+                : new Vector3(-.06f, 1.5f - crouch, .3f + .32f * Mathf.Pow(Math.Max(0, Mathf.Sin(now * 9)), .7f));
+            var pole = fHead == fArm || fElbow == fArm ? new Vector3(-1, .55f, .35f) : fHold == fArm ? new Vector3(-1, -.6f, -.2f) : new Vector3(-1, -.3f, -.4f);
+            int fs = fgt > .5f ? 1 : bottom; float fx = fs == 1 ? 1 : -1; // (the original's right-shot frame, the free hand's side)
+            var from = ToChar(_g[_hand[fs]].Origin);
+            Limb(_upperArm[fs], _lowerArm[fs], _hand[fs], from.Lerp(new Vector3(hand.X * fx, hand.Y, hand.Z), fArm), new Vector3(pole.X * fx, pole.Y, pole.Z));
+            LastGrip[fs] = ToChar(_g[_hand[fs]].Origin);
+            if (fs == bottom) LowFree = Math.Max(LowFree, fArm);
+            if (fgt > 0)
+            {
+                var hold = ToChar(_g[_hand[0]].Origin).Lerp(new Vector3(.14f, 1.2f - crouch, .55f), fgt);
+                Limb(_upperArm[0], _lowerArm[0], _hand[0], hold, new Vector3(1, -.6f, -.2f));
+                LastGrip[0] = ToChar(_g[_hand[0]].Origin);
+            }
+        }
     }
     /// <summary>The blade and top-hand targets of the match's acts (playerModel.ts, the original's right-shot frame).</summary>
     private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float mu, float bell,
@@ -665,6 +739,38 @@ internal sealed class PlayerFigure3D
             heel = heel.Lerp(V(-.35f + .8f * sw, 0, 1.25f - .25f * Math.Abs(sw)), swp); top = top.Lerp(V(.05f + .1f * sw, .9f - crouch, .45f), swp);
         }
         if (cheer > 0) { heel = heel.Lerp(V(-.2f, 2.25f, .45f), cheer); top = top.Lerp(V(.2f, 1.12f, .3f), cheer); }
+        // the stick fouls: raised over the shoulder and chopped down (slash), the blade at face height swinging across
+        // (high stick), swept low into his skates (trip), round his waist and pulled back (hook), the shaft across in both
+        // hands shoved into him at the chest (cross-check; into the boards from behind lower and harder)
+        string? move = a.Move; // (an `in` parameter cannot be captured by a local function)
+        float Fw(string f) => move == f ? Smooth(mu / .22f) * (1 - Smooth((mu - .72f) / .28f)) : 0;
+        float fSlash = Fw("fSlash"), fHigh = Fw("fHigh"), fTrip = Fw("fTrip"), fHook = Fw("fHook"), fCross = Fw("fCross"), fBoard = Fw("fBoard");
+        if (fSlash > 0)
+        {
+            float chop = Smooth((mu - .35f) / .18f);
+            heel = heel.Lerp(V(-.55f, 1.45f, .35f).Lerp(V(-.25f, .45f, 1.25f), chop), fSlash); top = top.Lerp(V(.1f, 1.12f - crouch, .32f + .12f * chop), fSlash);
+        }
+        if (fHigh > 0) { heel = heel.Lerp(V(-.35f + .35f * Mathf.Sin(mu * Mathf.Pi * 2), 1.65f, 1.15f), fHigh); top = top.Lerp(V(.12f, 1.12f - crouch, .38f), fHigh); }
+        if (fTrip > 0) { heel = heel.Lerp(V(Mathf.Lerp(-1.05f, .35f, Smooth(mu)), .03f, .95f), fTrip); top = top.Lerp(V(.1f, .8f - crouch, .38f), fTrip); }
+        if (fHook > 0) { heel = heel.Lerp(V(-.25f, .9f, Mathf.Lerp(1.45f, .85f, Smooth((mu - .2f) / .6f))), fHook); top = top.Lerp(V(.12f, 1.02f - crouch, .3f), fHook); }
+        if (fCross > 0 || fBoard > 0)
+        {
+            float k = Math.Max(fCross, fBoard), thrust = Smooth((mu - .1f) / .25f), lo = fBoard > fCross ? .12f : 0;
+            heel = heel.Lerp(V(-.95f, 1.08f - crouch - lo, .45f + .5f * thrust), k); top = top.Lerp(V(.4f, 1.1f - crouch - lo, .45f + .5f * thrust), k);
+        }
+        if (a.Move == "kick") heel = heel.Lerp(V(-.6f, .02f, .7f), bell * .7f);
+        float down = Smooth(C01(a.Fall)), lay = a.Move == "dive" ? Smooth(mu / .2f) * down : 0;
+        if (lay > 0)
+        {
+            // laid out in a dive: the top hand out past his helmet just off the ice, the blade flat a stick's length ahead,
+            // swept in an arc from the forehand across to the backhand and back (in the frame of the figure pitched forward)
+            float th = Mathf.DegToRad(84) * down, c = Mathf.Cos(th), sn = Mathf.Sin(th), hh = .2f, hf = 1.6f;
+            var hand = V(-.08f, c * hh + sn * hf, -sn * hh + c * hf);
+            float reach = Mathf.Sqrt(Math.Max(.2f, SkaterStick * .97f * SkaterStick * .97f - hh * hh));
+            float phi = .62f * Mathf.Sin((mu - .12f) * Mathf.Pi * 2 * 1.25f) - .1f;
+            float bx = hand.X - reach * Mathf.Sin(phi), bf = hf + reach * Mathf.Cos(phi), bh = .01f;
+            heel = heel.Lerp(V(bx, c * bh + sn * bf, -sn * bh + c * bf), lay); top = top.Lerp(hand, lay);
+        }
     }
     /// <summary>How far the bottom hand is off the stick (0 on it … 1 down by his side).</summary>
     internal float LowFree { get; private set; }
@@ -829,6 +935,10 @@ internal sealed class PlayerFigure3D
             new Action { Stance = "hustle", StanceT = 1 }, new Action { Stance = "protect", StanceT = 1 }, new Action { Stance = "board", StanceT = 1 },
             new Action { Stance = "sweep", StanceT = 1 }, new Action { Move = "toe", MoveT = .5f }, new Action { Move = "between", MoveT = .5f },
             new Action { Move = "spin", MoveT = .5f }, new Action { Move = "pin", MoveT = .5f }, new Action { Move = "lift", MoveT = .5f }, new Action { Move = "push", MoveT = .5f },
+            new Action { Move = "fHead", MoveT = .5f }, new Action { Move = "fElbow", MoveT = .5f }, new Action { Move = "fKnee", MoveT = .5f }, new Action { Move = "fHigh", MoveT = .5f },
+            new Action { Move = "fHook", MoveT = .5f }, new Action { Move = "fHold", MoveT = .5f }, new Action { Move = "fCross", MoveT = .5f }, new Action { Move = "fRough", MoveT = .5f },
+            new Action { Move = "fBoard", MoveT = .5f }, new Action { Move = "kick", MoveT = .5f }, new Action { Move = "dive", MoveT = .5f, Fall = 1, FallKind = "front" },
+            new Action { Fall = 1, FallKind = "front" }, new Action { Fall = 1, FallKind = "back" }, new Action { Fall = 1, FallKind = "side", FallSide = -1 },
         })
         {
             Hold(act, 20);
@@ -836,7 +946,18 @@ internal sealed class PlayerFigure3D
             for (int s = 0; s < 2; s++) { var h = ToChar(_g[_hand[s]].Origin); finite &= float.IsFinite(h.X + h.Y + h.Z) && h.Length() < 3; }
             if (!finite) throw new Exception($"3D rig: {act.Stance ?? act.Move ?? "an act"} broke the pose (blade {LastBlade})");
         }
+        // a slash raised before the chop, a trip swept along the ice, a fight with the stick dropped and the right fist up
+        Hold(new Action { Move = "fSlash", MoveT = .3f }, 20);
+        if (LastBlade.Y < .7f) throw new Exception($"3D rig: a slash kept the stick down ({LastBlade})");
+        Hold(new Action { Move = "fTrip", MoveT = .5f }, 20);
+        if (LastBlade.Y > .15f) throw new Exception($"3D rig: a trip lifted the blade ({LastBlade})");
+        Hold(new Action { Move = "fight", MoveT = .5f }, 20);
+        var fist = ToChar(_g[_hand[1]].Origin);
+        if (_stick.Visible || fist.Y < 1.0f || !float.IsFinite(fist.X + fist.Y + fist.Z)) throw new Exception($"3D rig: no fight (stick shown {_stick.Visible}, right fist {fist})");
+        Hold(new Action { Move = "kick", MoveT = .5f }, 20);
+        if (ToChar(_g[_foot[1]].Origin).Z < .25f) throw new Exception($"3D rig: a kick left the skate at {ToChar(_g[_foot[1]].Origin)}");
         for (int i = 0; i < 30; i++) Update(1 / 60.0, here, 0, null, 0, false);
+        if (!_stick.Visible) throw new Exception("3D rig: the stick stayed hidden after a fight");
         return $"skater ok, legs {_legLen:0.00} m, reach {_armReach:0.00} m, stride {minY:0.000}…{maxY:0.000}, bottom elbow {bottomElbow:0}°";
     }
 
