@@ -112,7 +112,7 @@ internal sealed class PlayerFigure3D
         }
         ResetPose(); Solve();
         Array.Copy(_g, _restG, count);
-        _armReach = (Dist(_upperArm[0], _lowerArm[0]) + Dist(_lowerArm[0], _hand[0])) * ScaleChar() + .05f;
+        _armReach = (Dist(_upperArm[0], _lowerArm[0]) + Dist(_lowerArm[0], _hand[0])) * ScaleChar();
         _legLen = (Dist(_upperLeg[0], _lowerLeg[0]) + Dist(_lowerLeg[0], _foot[0])) * ScaleChar();
 
         // kit materials on the imported sections (by section material: Jersey/Skin/Pants/Skate…)
@@ -153,7 +153,12 @@ internal sealed class PlayerFigure3D
             if (official) _gloves[s].AddChild(Rink3DView.Mesh(new SphereMesh { Radius = .05f, Height = .1f, RadialSegments = 8, Rings = 4 }, Color.FromHtml("#e0b48c"), Vector3.Zero));
             else if (goalie && (s == 0) == (_bladeSide > 0)) { var c = Rink3DView.Mesh(new SphereMesh { Radius = .13f, Height = .26f, RadialSegments = 10, Rings = 6 }, kit.Pads, Vector3.Zero); c.Scale = new Vector3(1.25f, 1.15f, .75f); _gloves[s].AddChild(c); }
             else if (goalie) _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.22f, .32f, .05f) }, kit.Pads, Vector3.Zero));
-            else _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.17f, .12f, .11f) }, kit.Glove, Vector3.Zero));
+            else
+            {
+                // the fist round the shaft (the glove's z along the forearm, x along the stick) and the cuff behind it
+                _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.1f, .11f, .12f) }, kit.Glove, Vector3.Zero));
+                _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.115f, .115f, .12f) }, kit.Glove.Darkened(.15f), new Vector3(0, 0, -.11f)));
+            }
             _blades[s] = new Node3D(); Model.AddChild(_blades[s]);
             _blades[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.012f, .045f, .31f) }, Color.FromHtml("#c9d6de"), new Vector3(0, .0225f, .03f)));
             if (goalie) { _pads[s] = new Node3D(); Model.AddChild(_pads[s]); _pads[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.27f, 1, .19f) }, kit.Pads, Vector3.Zero)); }
@@ -322,16 +327,133 @@ internal sealed class PlayerFigure3D
         SetCharRot(_head, Pitch(lean * .15f) * Yaw(twist * .3f));
     }
 
+    /* ---------------- the stick in both hands (a smaller port of the original's grip / fitStick / holdOn) ---------------- */
+
+    /// <summary>From the wrist to the middle of the fist round the shaft (playerModel.ts FIST).</summary>
+    private const float Fist = .07f;
+    private const float SkaterStick = 1.48f, GoalieStick = 1.32f, GripNear = .16f, GripFar = .5f, StickRise = .78f;
+    private static readonly float[] Pulls = { .9f, .84f, .78f };
+    private readonly (Vector3 A, Vector3 B, float R)[] _caps = new (Vector3, Vector3, float)[6];
+    /// <summary>This frame's shaft: from the blade's heel up to the knob (character space).</summary>
+    private Vector3 _stickDir = Vector3.Up;
+    internal Vector3 StickDir => _stickDir;
+    internal float StickRiseNow => _stickDir.Y;
+    private struct StickFit { public Vector3 Heel, Dir; public float Top, Low, LowFree, TopMiss; }
+
+    /// <summary>One hand onto the stick at `at`: the arm solved, then again with the fist's middle (not the wrist) on the shaft.</summary>
+    private void HoldOn(int s, Vector3 at, Vector3 pole)
+    {
+        Limb(_upperArm[s], _lowerArm[s], _hand[s], at, pole);
+        for (int i = 0; i < 2; i++)
+        {
+            var f = (ToChar(_g[_hand[s]].Origin) - ToChar(_g[_lowerArm[s]].Origin)).Normalized();
+            Limb(_upperArm[s], _lowerArm[s], _hand[s], at - f * Fist, pole);
+        }
+    }
+
+    /// <summary>The closest points of two segments.</summary>
+    private static (Vector3 P, Vector3 Q, float D) SegSeg(Vector3 p1, Vector3 p2, Vector3 q1, Vector3 q2)
+    {
+        Vector3 d1 = p2 - p1, d2 = q2 - q1, r = p1 - q1; float a = d1.Dot(d1), e = d2.Dot(d2), f = d2.Dot(r), s, t;
+        if (a <= 1e-9f && e <= 1e-9f) { s = t = 0; }
+        else if (a <= 1e-9f) { s = 0; t = Mathf.Clamp(f / e, 0, 1); }
+        else
+        {
+            float c = d1.Dot(r);
+            if (e <= 1e-9f) { t = 0; s = Mathf.Clamp(-c / a, 0, 1); }
+            else
+            {
+                float b = d1.Dot(d2), den = a * e - b * b; s = den != 0 ? Mathf.Clamp((b * f - c * e) / den, 0, 1) : 0; t = (b * s + f) / e;
+                if (t < 0) { t = 0; s = Mathf.Clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = Mathf.Clamp((b - c) / a, 0, 1); }
+            }
+        }
+        Vector3 p = p1 + d1 * s, q = q1 + d2 * t; return (p, q, p.DistanceTo(q));
+    }
+
+    /// <summary>
+    /// The stick from the blade's heel toward the authored top-hand target: never steeper than ~51° with the blade on the
+    /// ice, swung out of the torso and the legs, then where each hand gets on it — the top hand as high up the shaft as
+    /// its arm reaches (on the knob, or choked down it), the bottom one 16–50 cm lower (the profile gap if it can), off
+    /// the stick (LowFree) when it is out of that arm's reach; the shaft swung in toward the bottom shoulder first.
+    /// </summary>
+    private StickFit FitStick(Vector3 heel, Vector3 top, float gap)
+    {
+        const float L = SkaterStick; int m = -_bladeSide;
+        heel.Y = Math.Max(heel.Y, .018f);
+        Vector3 Flatten(Vector3 d)
+        {
+            if (heel.Y >= .7f || d.Y <= StickRise) return d;
+            float hx = d.X, hz = d.Z, hl = Mathf.Sqrt(hx * hx + hz * hz);
+            if (hl < .12f) { float k = hl / .12f; hx = hx * k - m * .8f * (1 - k); hz = hz * k - .3f * (1 - k); }
+            float n = Mathf.Sqrt(hx * hx + hz * hz); if (n < 1e-6f) n = 1; float fl = Mathf.Sqrt(1 - StickRise * StickRise);
+            return new Vector3(hx / n * fl, StickRise, hz / n * fl);
+        }
+        var chest = ToChar(_g[_chest].Origin);
+        _caps[0] = (ToChar(_g[_hips].Origin), chest, .17f); _caps[1] = (chest, ToChar(_g[_neck].Origin), .15f);
+        for (int s = 0; s < 2; s++) { var knee = ToChar(_g[_lowerLeg[s]].Origin); _caps[2 + 2 * s] = (ToChar(_g[_upperLeg[s]].Origin), knee, .095f); _caps[3 + 2 * s] = (knee, ToChar(_g[_foot[s]].Origin), .07f); }
+        Vector3 Clear(Vector3 d)
+        {
+            for (int it = 0; it < 4; it++) for (int ci = _caps.Length - 1; ci >= 0; ci--)
+            {
+                var (a, b, r) = _caps[ci];
+                var (p, q, dd) = SegSeg(heel + d * (ci < 2 ? 0 : .12f), heel + d * L, a, b);
+                float need = r + .03f - dd; if (need <= 0) continue;
+                var push = p - q; if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
+                push -= d * push.Dot(d); if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
+                d = (p + push.Normalized() * (need + .002f) - heel).Normalized();
+            }
+            return Flatten(d);
+        }
+        float R = _armReach * .99f + Fist; int topS = _bladeSide > 0 ? 1 : 0, lowS = 1 - topS;
+        Vector3 sT = ToChar(_g[_upperArm[topS]].Origin), sL = ToChar(_g[_upperArm[lowS]].Origin);
+        (float pr, float perp) Reach(Vector3 sh, Vector3 d) { var q = sh - heel; float pr = q.Dot(d); return (pr, (q - d * pr).Length()); }
+        StickFit Place(Vector3 d)
+        {
+            var (tpr, tperp) = Reach(sT, d); float ht = Mathf.Sqrt(Math.Max(0, R * R - tperp * tperp));
+            var (lpr, lperp) = Reach(sL, d); float hl = lperp < R ? Mathf.Sqrt(R * R - lperp * lperp) : -1;
+            float topT = Math.Min(L * .97f, tperp < R ? tpr + ht : tpr), floor = tperp < R ? tpr - ht : -1e9f;
+            if (hl >= 0) { topT = Math.Min(topT, lpr + hl + GripFar); floor = Math.Max(floor, lpr - hl + GripNear); }
+            // not tucked in at the shoulder, the elbow folded flat: down the shaft a little way
+            float h6 = tperp < R * .6f ? Mathf.Sqrt(R * R * .36f - tperp * tperp) : -1;
+            if (h6 >= 0 && topT > tpr - h6 && topT < tpr + h6) topT = Math.Min(topT, Math.Max(tpr - h6, floor));
+            topT = Math.Max(L * .5f, topT);
+            float lo = topT - GripFar, hi = topT - GripNear, miss = Math.Max(0, tperp - R);
+            if (hl >= 0)
+            {
+                float a = Math.Max(lo, lpr - hl), b = Math.Min(hi, lpr + hl);
+                if (a <= b) return new StickFit { Heel = heel, Dir = d, Top = topT, Low = Mathf.Clamp(topT - gap, a, b), LowFree = 0, TopMiss = miss };
+            }
+            float low = Mathf.Clamp(lpr, lo, hi), shortBy = (heel + d * low).DistanceTo(sL) - R;
+            return new StickFit { Heel = heel, Dir = d, Top = topT, Low = low, LowFree = Smooth(shortBy / .12f), TopMiss = miss };
+        }
+        var best = Place(Clear(Flatten((top - heel).Normalized())));
+        bool GapMiss(StickFit f) => f.LowFree <= 0 && f.Top - f.Low < gap * .85f;
+        if (best.LowFree > 0 || GapMiss(best)) foreach (float k in Pulls)
+        {
+            var p = heel + best.Dir * (best.Top - .3f);
+            if (p.DistanceTo(sL) <= k * R) continue;
+            var q = sL + (p - sL).Normalized() * (k * R);
+            var again = Place(Clear((q - heel).Normalized()));
+            bool better = again.LowFree < best.LowFree || (best.LowFree <= 0 && again.LowFree <= 0 && again.Top - again.Low > best.Top - best.Low + .01f);
+            if (better && again.TopMiss <= 0) { best = again; if (best.LowFree <= 0 && !GapMiss(best)) break; }
+        }
+        return best;
+    }
+
     private void PoseSkater(float amp, bool backward, Vector3? puckChar, float windup, bool faceoff, float dt)
     {
-        float idle = 1 - amp, w = Smooth(windup), rel = _release > 0 ? Smooth(_release) : 0;
-        float crouch = _official ? .03f + .04f * amp : .07f + .08f * amp + (faceoff ? .12f : 0) + .05f * w;
-        float lean = _official ? .08f + .18f * amp : (backward ? .16f : .3f + .32f * amp) + (faceoff ? .25f : 0);
+        int bs = _bladeSide, m = -bs; // m: the original's right-shot frame → his
+        float idle = 1 - amp, w = Smooth(windup);
+        float done = 1 - _release, through = _release > 0 ? Smooth(done / .3f) * (1 - Smooth((done - .5f) / .5f)) : 0;
+        // a hockey stance: knees well bent, the chest leant out over them, the head up (Body keeps the face forward)
+        float crouch = _official ? .03f + .04f * amp : .15f + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
+        float lean = _official ? .08f + .18f * amp : (backward ? .36f : .6f + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
         float bob = .02f * amp * Mathf.Cos((float)_phase * 2), sway = .045f * amp * Mathf.Cos((float)_phase);
         _dribbleT += dt;
-        float twist = _official ? 0 : -_bladeSide * (.12f + .35f * w - .25f * rel * _releaseHard);
+        // the shoulders: the bottom hand's one a little forward carrying it, turned back in the windup, round through the release
+        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + .45f * through);
         Body(crouch + bob, lean, twist, sway);
-        Stride(amp, backward, crouch, .14f + .04f * idle);
+        Stride(amp, backward, crouch, .15f + .03f * idle);
         if (_official)
         {
             for (int s = 0; s < 2; s++)
@@ -342,25 +464,43 @@ internal sealed class PlayerFigure3D
             }
             return;
         }
-        // the blade: on the puck when he has it close, otherwise out in front on the ice; back for a windup, through for the release
-        int bs = _bladeSide;
-        var heel = new Vector3(bs * .3f, .02f, .74f + .1f * amp);
-        if (puckChar is Vector3 p && p.Z > .15f && p.Z < 1.4f && Math.Abs(p.X) < .9f) heel = new Vector3(p.X - bs * .08f, .02f, p.Z - .06f);
-        else heel.X += .1f * Mathf.Sin(_dribbleT * 4.2f) * idle * .5f;
-        if (w > 0) heel = heel.Lerp(new Vector3(bs * .62f, .32f + .3f * w, -.25f), w);
-        if (_release > 0) { float done = 1 - _release, through = Smooth(done / .3f) * (1 - Smooth((done - .5f) / .5f)); heel = heel.Lerp(new Vector3(-bs * .05f, .25f + .55f * _releaseHard, 1.05f), through); }
-        int top = bs > 0 ? 1 : 0, bottom = 1 - top; // a left shot: left hand low, right hand on top
-        var topShoulder = ToChar(_g[_upperArm[top]].Origin); var bottomShoulder = ToChar(_g[_upperArm[bottom]].Origin);
-        // the lower glove where his (short) arm reaches down and ahead; the top glove up the same line from the blade
-        var bottomHand = bottomShoulder + new Vector3(-bs * .02f, -.36f + .12f * w, .24f);
-        var dir = (bottomHand - heel).Normalized();
-        var topHand = bottomHand + dir * .32f;
-        if (topHand.DistanceTo(topShoulder) > _armReach) topHand = topShoulder + (topHand - topShoulder).Normalized() * _armReach;
-        Limb(_upperArm[top], _lowerArm[top], _hand[top], topHand, new Vector3(-bs * .3f, -.4f, -1));
-        Limb(_upperArm[bottom], _lowerArm[bottom], _hand[bottom], bottomHand, new Vector3(bs, -.5f, -.3f));
-        SetStick(ToChar(_g[_hand[top]].Origin), heel, false);
-        LastGrip[top] = ToChar(_g[_hand[top]].Origin); LastGrip[bottom] = ToChar(_g[_hand[bottom]].Origin);
+        // where the blade and the top hand go, in the original's right-shot frame (playerModel.ts skate): the blade on the
+        // ice about a metre ahead and half a metre out on the forehand, the top hand at the waist a little in front
+        var heelO = new Vector3(-.52f + .07f * Mathf.Sin((float)_phase) * amp, 0, .98f); var topO = new Vector3(.1f, 1.02f - crouch, .3f);
+        if (puckChar is Vector3 pc && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f)
+        {
+            var tgt = new Vector3(Mathf.Clamp(pc.X * m - .04f, -1.05f, .6f), 0, Mathf.Clamp(pc.Z - .1f, .35f, 1.45f));
+            heelO = tgt; topO = topO.Lerp(new Vector3(.1f + tgt.X * .25f, 1.02f - crouch, .22f + tgt.Z * .1f), .6f);
+        }
+        else heelO.X += .05f * Mathf.Sin(_dribbleT * 4.2f) * idle;
+        if (faceoff) { heelO = new Vector3(-.3f, 0, .9f); topO = new Vector3(.24f, .94f - crouch, .4f); }
+        if (w > 0)
+        {
+            // a short drag back on the forehand side, then (charged further) the full backswing over the shoulder
+            var drag = new Vector3(Math.Min(heelO.X - .08f, -.64f), .04f, Math.Max(.55f, heelO.Z - .3f)); var dragTop = topO.Lerp(new Vector3(.12f, 1.12f, .02f), .5f);
+            float sw = Smooth((w - .6f) / .4f);
+            heelO = heelO.Lerp(drag.Lerp(new Vector3(-.65f, 1.75f, -.6f), sw), w); topO = topO.Lerp(dragTop.Lerp(new Vector3(.12f, 1.0f, .3f), sw), w);
+        }
+        if (through > 0)
+        {
+            // through toward the target: high for a shot, low and long for a pass
+            bool hard = _releaseHard > .5f;
+            heelO = heelO.Lerp(hard ? new Vector3(-.08f, 1.0f, 1.25f) : new Vector3(-.2f, .1f, 1.35f), through);
+            topO = topO.Lerp(hard ? new Vector3(.36f, .98f, .6f) : new Vector3(.24f, .95f, .6f), through);
+        }
+        var fit = FitStick(new Vector3(heelO.X * m, heelO.Y, heelO.Z), new Vector3(topO.X * m, topO.Y, topO.Z), faceoff ? .44f : w > 0 ? .4f : .36f);
+        int top = bs > 0 ? 1 : 0, bottom = 1 - top; // a left shot: right hand on the knob, left hand low
+        var topC = fit.Heel + fit.Dir * fit.Top; var lowC = fit.Heel + fit.Dir * fit.Low;
+        float free = Smooth((fit.LowFree - .35f) / .65f);
+        if (free > 0) lowC = lowC.Lerp(ToChar(_g[_upperArm[bottom]].Origin) + new Vector3((bottom == 0 ? 1 : -1) * .12f, -.46f, .14f), free);
+        HoldOn(top, topC, new Vector3(m, -.6f, -.6f));
+        HoldOn(bottom, lowC, new Vector3(-m, -.8f, -.3f));
+        _stickDir = fit.Dir; LowFree = free;
+        SetStick(fit.Heel, fit.Dir, SkaterStick, false);
+        LastGrip[top] = topC; LastGrip[bottom] = lowC;
     }
+    /// <summary>How far the bottom hand is off the stick (0 on it … 1 down by his side).</summary>
+    internal float LowFree { get; private set; }
 
     private void PoseGoalie(float dt, Vector3? puckChar)
     {
@@ -378,24 +518,24 @@ internal sealed class PlayerFigure3D
         int glove = _bladeSide > 0 ? 0 : 1, blocker = 1 - glove; float gs = glove == 0 ? 1 : -1;
         var gloveSh = ToChar(_g[_upperArm[glove]].Origin); var blockSh = ToChar(_g[_upperArm[blocker]].Origin);
         Limb(_upperArm[glove], _lowerArm[glove], _hand[glove], gloveSh + new Vector3(gs * .3f, -.42f, .3f), new Vector3(gs, -.5f, -.5f));
-        var blockHand = blockSh + new Vector3(-gs * .2f, -.48f, .3f);
-        Limb(_upperArm[blocker], _lowerArm[blocker], _hand[blocker], blockHand, new Vector3(-gs, -.5f, -.5f));
-        SetStick(ToChar(_g[_hand[blocker]].Origin), new Vector3(-gs * .08f, .02f, .5f + .05f * d), true);
-        LastGrip[glove] = ToChar(_g[_hand[glove]].Origin); LastGrip[blocker] = ToChar(_g[_hand[blocker]].Origin);
+        // the stick flat on the ice in front of his skates, the blocker on the shaft just above the paddle
+        var heel = new Vector3(-gs * .08f, .02f, .5f + .05f * d); var hold = blockSh + new Vector3(-gs * .2f, -.48f, .3f);
+        var dir = (hold - heel).Normalized(); float t = Math.Min(heel.DistanceTo(hold), GoalieStick * .8f);
+        HoldOn(blocker, heel + dir * t, new Vector3(-gs, -.5f, -.5f));
+        _stickDir = dir; SetStick(heel, dir, GoalieStick, true);
+        LastGrip[glove] = ToChar(_g[_hand[glove]].Origin); LastGrip[blocker] = heel + dir * t;
     }
 
     /// <summary>Character-space length of one skeleton-space metre (the armature may be scaled by the importer).</summary>
     private float ScaleChar() => _k.Basis.Scale.X;
 
-    private void SetStick(Vector3 grip, Vector3 heel, bool goalie)
+    /// <summary>The stick from the blade's heel along `dir` (up to the knob); the blade on its edge on the ice, its toe out along the shaft's line.</summary>
+    private void SetStick(Vector3 heel, Vector3 dir, float length, bool goalie)
     {
-        var axis = heel - grip; float len = axis.Length(); if (len < .05f) return;
-        var dir = axis / len; var top = grip - dir * .1f; float shaft = len + .1f;
-        _shaft.Transform = new Transform3D(Basis.LookingAt(dir, Math.Abs(dir.Y) > .98f ? Vector3.Forward : Vector3.Up), top + dir * (shaft / 2)).ScaledLocal(new Vector3(1, 1, shaft));
-        // the blade continues the shaft's line along the ice (the lie), flat on its edge
-        var flat = new Vector3(dir.X, 0, dir.Z); if (flat.LengthSquared() < 1e-4f) flat = new Vector3(0, 0, 1); flat = flat.Normalized();
+        _shaft.Transform = new Transform3D(Basis.LookingAt(dir, Math.Abs(dir.Y) > .98f ? Vector3.Forward : Vector3.Up), heel + dir * (length / 2)).ScaledLocal(new Vector3(1, 1, length));
+        var toe = new Vector3(-dir.X, 0, -dir.Z); if (toe.LengthSquared() < 1e-4f) toe = new Vector3(0, 0, 1); toe = toe.Normalized();
         float bladeLen = goalie ? .38f : .32f;
-        _blade.Transform = new Transform3D(Basis.LookingAt(flat, Vector3.Up), heel + flat * (bladeLen / 2 - .02f) + new Vector3(0, (goalie ? .045f : .035f) - .02f, 0));
+        _blade.Transform = new Transform3D(Basis.LookingAt(toe, Vector3.Up), heel + toe * (bladeLen / 2 - .02f) + new Vector3(0, (goalie ? .045f : .035f) - .02f, 0));
         LastBlade = heel;
     }
 
@@ -408,7 +548,12 @@ internal sealed class PlayerFigure3D
         {
             var hand = _g[_hand[s]]; var fore = ToChar(hand.Origin) - ToChar(_g[_lowerArm[s]].Origin);
             var hb = CharOf(_hand[s]);
-            _gloves[s].Transform = new Transform3D(hb.Basis, ToChar(hand.Origin) + fore.Normalized() * .05f);
+            if (_goalie || _official) _gloves[s].Transform = new Transform3D(hb.Basis, ToChar(hand.Origin) + fore.Normalized() * .05f);
+            else
+            {
+                var f = fore.Normalized(); var x = _stickDir - f * _stickDir.Dot(f); x = x.LengthSquared() < 1e-6f ? Vector3.Right : x.Normalized();
+                _gloves[s].Transform = new Transform3D(new Basis(x, f.Cross(x), f), ToChar(hand.Origin) + f * Fist);
+            }
             var foot = CharOf(_foot[s]);
             var ankle = foot.Origin; _blades[s].Transform = new Transform3D(foot.Basis, new Vector3(ankle.X, ankle.Y - Lift - .023f, ankle.Z));
             if (_pads[s] != null)
@@ -453,11 +598,15 @@ internal sealed class PlayerFigure3D
         if (Speed < 4.5f || Speed > 7.5f) throw new Exception($"3D rig: speed estimate {Speed:0.0} m/s for 6");
         if (minY < ankleY - .015f || maxY > ankleY + .12f || maxY - minY < .02f) throw new Exception($"3D rig: stride blades {minY:0.000}…{maxY:0.000}");
         if (ToChar(_g[_hips].Origin).Y > restHips - .08f) throw new Exception("3D rig: no skating crouch");
-        int top = _bladeSide > 0 ? 1 : 0, bottom = 1 - top;
-        var grip = ToChar(_g[_hand[top]].Origin);
-        float gap = LineDistance(ToChar(_g[_hand[bottom]].Origin), grip, LastBlade);
-        if (gap > .09f) throw new Exception($"3D rig: lower glove {gap:0.00} m off the stick");
-        if (Math.Abs(LastBlade.Y - .02f) > .01f || LastBlade.Z < .4f) throw new Exception($"3D rig: blade not on the ice ahead ({LastBlade})");
+        // both fists round the shaft (the middle of the fist, FIST past the wrist), the stick at a skater's angle, the blade on the ice ahead
+        for (int s = 0; s < 2; s++)
+        {
+            var wrist = ToChar(_g[_hand[s]].Origin); var fist = wrist + (wrist - ToChar(_g[_lowerArm[s]].Origin)).Normalized() * Fist;
+            float off = LineDistance(fist, LastBlade, LastBlade + _stickDir * SkaterStick);
+            if (off > .03f) throw new Exception($"3D rig: glove {s} {off:0.000} m off the shaft (bottom hand free {LowFree:0.00})");
+        }
+        if (_stickDir.Y > StickRise + .01f || _stickDir.Y < .45f) throw new Exception($"3D rig: stick at {Mathf.RadToDeg(Mathf.Asin(_stickDir.Y)):0}°");
+        if (Math.Abs(LastBlade.Y - .018f) > .01f || LastBlade.Z < .6f || Math.Abs(LastBlade.X) < .25f || Math.Sign(LastBlade.X) != _bladeSide) throw new Exception($"3D rig: blade not on the ice ahead on his forehand ({LastBlade})");
         for (int i = 0; i < 20; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 1, false);
         if (LastBlade.Y < .45f || LastBlade.Z > .2f) throw new Exception($"3D rig: no windup ({LastBlade})");
         Release(true); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);

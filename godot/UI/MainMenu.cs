@@ -424,6 +424,14 @@ void fragment() {
                     close=close.GetRegion(rect);close.Resize(480,Math.Max(1,rect.Size.Y*480/rect.Size.X),Image.Interpolation.Bilinear);
                     if(close.SaveJpg(preview3d+"-close.jpg",.5f)!=Error.Ok)throw new Exception("3D close preview failed");
                     friendly.Period3DCameraForCapture(null,0);await Wait();
+                    // the rig itself in fixed poses on Godot's renderer: front three-quarter, then side
+                    var studio=new RigStudio();AddChild(studio);await Wait();await Wait();
+                    var front=studio.Snapshot();studio.View(true);await Wait();await Wait();var sideView=studio.Snapshot();
+                    var sheet=Image.CreateEmpty(front.GetWidth(),front.GetHeight()*2,false,front.GetFormat());
+                    sheet.BlitRect(front,new Rect2I(Vector2I.Zero,front.GetSize()),Vector2I.Zero);sheet.BlitRect(sideView,new Rect2I(Vector2I.Zero,sideView.GetSize()),new Vector2I(0,front.GetHeight()));
+                    sheet.Resize(960,630,Image.Interpolation.Bilinear);
+                    if(sheet.SaveJpg(preview3d+"-rig.jpg",.62f)!=Error.Ok)throw new Exception("rig studio picture failed");
+                    studio.QueueFree();await Wait();
                 }
                 if(!friendly.BenchForCapture())throw new Exception("Bench capture fixture missing");await Wait();
                 if(!friendly.BenchLayoutForCapture())throw new Exception("Bench layout exceeds viewport or controls missing");await Capture("interactive_bench_"+suffix);
