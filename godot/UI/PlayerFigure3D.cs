@@ -82,7 +82,7 @@ internal sealed class PlayerFigure3D
     /// A hard stop (skateGait.ts): a big drop in speed going forward, held a moment while the blades dig in. _stopSide
     /// is the way his hips and toes turn in it (+1 to his left), each player's own.
     /// </summary>
-    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove; private Vector2 _velSample; private readonly int _stopSide;
+    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle; private Vector2 _velSample; private readonly int _stopSide;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
     internal float LegLength => _legLen;
@@ -347,7 +347,19 @@ internal sealed class PlayerFigure3D
         if (speed < .5f || busy) _stopHold = 0;
         float stopT = _stopHold > 0 ? 1 : 0;
         _stop += (stopT - _stop) * (1 - Mathf.Exp(-(stopT > _stop ? 16 : 5) * dt));
-        _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f ? 1 : 0) * (1 - .9f * _stop);
+        // the rest of the gait (skateGait.ts): an explosive start, crossovers through a turn, a lateral shuffle — not while
+        // the match has him doing something else
+        var a = _act;
+        bool acting = busy || a.Move != null || a.Check > 0 || a.Poke > 0 || a.Fall > 0 || a.Stagger > 0 || (a.Stance != null && a.Stance != "hustle");
+        float vl = _vel.Dot(new Vector2(-Mathf.Sin(heading), -Mathf.Cos(heading))); // to his left
+        float burstT = acting || stopT > 0 ? 0 : _acc > 3.4f && vf > .5f ? Smooth((_acc - 3.4f) / 2.5f) * (1 - Smooth((speed - 4.5f) / 1.5f)) : 0;
+        float crossT = acting || stopT > 0 || vf <= 0 || _acc < -2.5f ? 0 : Math.Sign(_turn) * Smooth((Math.Abs(_turn) - .45f) / .8f) * Smooth((speed - 3.2f) / 1.5f);
+        float shufT = acting || speed > 4.5f ? 0 : Math.Abs(vl) > .7f && Math.Abs(vl) > Math.Abs(vf) * 1.3f ? Math.Sign(vl) * Smooth((Math.Abs(vl) - .7f) / 1f) : 0;
+        _burst += (burstT - _burst) * (1 - Mathf.Exp(-(burstT > _burst ? 9 : 4) * dt));
+        _cross += (crossT - _cross) * (1 - Mathf.Exp(-6 * dt)); _shuffle += (shufT - _shuffle) * (1 - Mathf.Exp(-6 * dt));
+        // strides per metre: short quick ones in a start, steps in a shuffle, none in a stop (a shuffle steps even slowly)
+        float rate = (1 + 1.5f * _burst + .6f * Math.Abs(_shuffle) + .25f * Math.Abs(_cross)) * (1 - .9f * _stop);
+        _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f ? 1 : 0) * rate;
         _release = Math.Max(0, _release - dt / .45f);
         _bank += (Mathf.Clamp(-_turn * speed * .05f, -.32f, .32f) - _bank) * Math.Min(1, dt * 4);
         // (knocked sideways: the body goes with the hit)
@@ -371,6 +383,26 @@ internal sealed class PlayerFigure3D
             if (u < .62f) { float k = u / .62f; x = side * (width + outX * k); z = Mathf.Lerp(startZ, endZ, k); }
             else { float k = Smooth((u - .62f) / .38f); x = side * (width + outX * (1 - k)); z = Mathf.Lerp(endZ, startZ, k); y = .09f * amp * Mathf.Sin(Mathf.Pi * k); }
             yaw = side * (backward ? -.2f : .18f + .3f * amp) * (u < .62f ? 1 : .4f);
+            float push = (float)Math.Max(0, Math.Sin(psi)), backS = (float)Math.Sin(psi);
+            if (_burst > .01f)
+            {
+                // the start: short, quick, V-shaped pushes on the toes, the skates turned well out, high off the ice coming back
+                float b = Smooth(_burst), up = Smooth((float)Math.Max(0, -Math.Sin(psi + .5)));
+                x = Mathf.Lerp(x, side * (.21f + .12f * push), b); y = Mathf.Lerp(y, .1f * up, b); z = Mathf.Lerp(z, .02f - .2f * backS, b); yaw = Mathf.Lerp(yaw, side * (.6f + .2f * push), b);
+            }
+            if (Math.Abs(_cross) > .01f)
+            {
+                // crossovers: the outside skate lifted over in front of the inside one, the inside one pushing out under him
+                float c = Math.Sign(_cross), cw = Math.Abs(_cross), rec = Smooth((float)Math.Max(0, -Math.Sin(psi + .3)));
+                var to = side == -c ? new Vector3(side * .17f + c * .32f * rec, .1f * rec, .1f + .12f * rec - .2f * push) : new Vector3(side * .16f - c * .3f * push, .03f * rec, .1f - .1f * backS);
+                x = Mathf.Lerp(x, to.X, cw) - c * .08f * cw; y = Mathf.Lerp(y, to.Y, cw); z = Mathf.Lerp(z, to.Z, cw); yaw = Mathf.Lerp(yaw, c * .35f, cw);
+            }
+            if (Math.Abs(_shuffle) > .01f)
+            {
+                // a shuffle: wide, low side steps, the skates never crossing
+                float sw = Math.Abs(_shuffle);
+                x = Mathf.Lerp(x, side * (.25f + .07f * backS), sw); y = Mathf.Lerp(y, .06f * push, sw); z = Mathf.Lerp(z, .06f, sw); yaw = Mathf.Lerp(yaw, side * .2f, sw);
+            }
             var ankle = new Vector3(x, Lift + .023f + y, z + .03f);
             if (_stop > 0)
             {
@@ -604,6 +636,8 @@ internal sealed class PlayerFigure3D
         twist -= m * (deke * .5f + chk * .5f - poke * .3f - ot * .4f - prot * .55f + brd * .25f);
         sway = sway * (1 - cheer) + a.Deke * .12f + wob * .08f + a.Jolt.X * jw * .1f;
         // a stop: lower, back against it, the hips turned across the way he slides, no sway
+        // a start: low, far forward over the toes; a shuffle: low, the hips carried the way he steps
+        crouch += _burst * .08f + Math.Abs(_shuffle) * .07f; lean += _burst * .5f; sway += _shuffle * .05f;
         Body(crouch + bob + .14f * st, lean - .3f * st, twist, sway * (1 - st), _stopSide * st * .8f, .06f * st - a.Jolt.Z * jw * .08f);
         Stride(amp, backward, crouch, .15f + .03f * idle);
         if (_official)
@@ -952,12 +986,30 @@ internal sealed class PlayerFigure3D
         Hold(new Action { Move = "fTrip", MoveT = .5f }, 20);
         if (LastBlade.Y > .15f) throw new Exception($"3D rig: a trip lifted the blade ({LastBlade})");
         Hold(new Action { Move = "fight", MoveT = .5f }, 20);
-        var fist = ToChar(_g[_hand[1]].Origin);
-        if (_stick.Visible || fist.Y < 1.0f || !float.IsFinite(fist.X + fist.Y + fist.Z)) throw new Exception($"3D rig: no fight (stick shown {_stick.Visible}, right fist {fist})");
+        var punch = ToChar(_g[_hand[1]].Origin);
+        if (_stick.Visible || punch.Y < 1.0f || !float.IsFinite(punch.X + punch.Y + punch.Z)) throw new Exception($"3D rig: no fight (stick shown {_stick.Visible}, right punch {punch})");
         Hold(new Action { Move = "kick", MoveT = .5f }, 20);
         if (ToChar(_g[_foot[1]].Origin).Z < .25f) throw new Exception($"3D rig: a kick left the skate at {ToChar(_g[_foot[1]].Origin)}");
         for (int i = 0; i < 30; i++) Update(1 / 60.0, here, 0, null, 0, false);
         if (!_stick.Visible) throw new Exception("3D rig: the stick stayed hidden after a fight");
+        // the gait: an explosive start from standing, a shuffle to his left (the skates never crossing), crossovers
+        // through a left turn at speed
+        var go = new Vector3(30, 0, 0); float vNow = 0, burstPeak = 0, shufPeak = 0, crossPeak = 0;
+        for (int i = 0; i < 60; i++) Update(1 / 60.0, go, 0, null, 0, false);
+        for (int i = 0; i < 36; i++) { vNow += 6f / 60; go.X += vNow / 60; Update(1 / 60.0, go, 0, null, 0, false); burstPeak = Math.Max(burstPeak, _burst); }
+        for (int i = 0; i < 90; i++) Update(1 / 60.0, go, 0, null, 0, false);
+        for (int i = 0; i < 60; i++)
+        {
+            go.Z -= 2f / 60; Update(1 / 60.0, go, 0, null, 0, false); shufPeak = Math.Max(shufPeak, _shuffle);
+            float lx = ToChar(_g[_foot[0]].Origin).X, rx = ToChar(_g[_foot[1]].Origin).X;
+            if (_shuffle > .5f && lx < rx + .1f) throw new Exception($"3D rig: the skates crossed in a shuffle ({lx:0.00} / {rx:0.00})");
+        }
+        for (int i = 0; i < 90; i++) Update(1 / 60.0, go, 0, null, 0, false);
+        float turnH = 0;
+        for (int i = 0; i < 90; i++) { turnH += 1.4f / 60; go += new Vector3(Mathf.Cos(turnH), 0, -Mathf.Sin(turnH)) * 5f / 60; Update(1 / 60.0, go, turnH, null, 0, false); crossPeak = Math.Max(crossPeak, _cross); }
+        if (burstPeak < .4f || shufPeak < .4f || crossPeak < .3f || !float.IsFinite(LastBlade.X + LastBlade.Y + LastBlade.Z))
+            throw new Exception($"3D rig: the gait missed a start {burstPeak:0.00}, a shuffle {shufPeak:0.00} or crossovers {crossPeak:0.00}");
+        for (int i = 0; i < 90; i++) Update(1 / 60.0, go, turnH, null, 0, false);
         return $"skater ok, legs {_legLen:0.00} m, reach {_armReach:0.00} m, stride {minY:0.000}…{maxY:0.000}, bottom elbow {bottomElbow:0}°";
     }
 
