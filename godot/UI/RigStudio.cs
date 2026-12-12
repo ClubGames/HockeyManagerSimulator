@@ -31,7 +31,7 @@ internal sealed partial class RigStudio : Node
             var holder = new Node3D { Position = new Vector3(x, 0, 0) }; _world.AddChild(holder); _holders.Add(holder);
             var rig = new PlayerFigure3D(template, kit, goalie, false, hand, number);
             // (laid out: tipped forward over his skates, as Rink3DView does with a fall)
-            var tilt = new Node3D { Basis = new Basis(Vector3.Back, -pitch) }; // (he faces +x) holder.AddChild(tilt);
+            var tilt = new Node3D { Basis = new Basis(Vector3.Back, -pitch) }; holder.AddChild(tilt); // (he faces +x)
             tilt.AddChild(rig.Model);
             pose(rig);
             if (puck is Vector3 p) holder.AddChild(Rink3DView.Mesh(new CylinderMesh { TopRadius = .038f, BottomRadius = .038f, Height = .025f }, Colors.Black, new Vector3(p.Z, .0125f, -p.X)));
