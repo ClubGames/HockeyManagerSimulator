@@ -4,7 +4,8 @@
 OUT="$RUNNER_TEMP/android-logs"; mkdir -p "$OUT"
 bash godot/tools/android-emulator-smoke.sh emulator/HockeyManagerGodotEmulator-x86_64.apk x86_64 "$OUT"; echo "x86_64=$?" >> "$RUNNER_TEMP/android-status"
 if adb shell getprop ro.product.cpu.abilist | grep -q arm64; then
-  bash godot/tools/android-emulator-smoke.sh preview/HockeyManagerGodotPreview-Android-arm64.apk arm64-translated "$OUT"; echo "arm64=$?" >> "$RUNNER_TEMP/android-status"
+  # Vulkan does not survive the translator (VkThread aborts at start), so this run uses OpenGL
+  ENGINE_ARGS=--rendering-driver,opengl3 bash godot/tools/android-emulator-smoke.sh preview/HockeyManagerGodotPreview-Android-arm64.apk arm64-translated "$OUT"; echo "arm64=$?" >> "$RUNNER_TEMP/android-status"
 else
   echo "::warning title=Android arm64::this emulator image has no ARM translation; only the x86_64 build ran"
 fi

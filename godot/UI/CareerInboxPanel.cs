@@ -92,7 +92,7 @@ internal partial class CareerInboxPanel : VBoxContainer
     private async Task LoadTasks(VBoxContainer host,Label status)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/inbox-kernel.js"),input=_state.GetRawText();JsonArray? tasks=null;string? error=null;
-        try{tasks=await Task.Run(()=>new CareerInboxKernel(script).List(input));}catch(Exception e){error=e.Message;}
+        try{tasks=await JsThread.Run(()=>new CareerInboxKernel(script).List(input));}catch(Exception e){error=e.Message;}
         Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)){_tasksReady.TrySetResult(false);return;}
             try

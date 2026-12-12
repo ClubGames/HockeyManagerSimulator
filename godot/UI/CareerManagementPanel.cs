@@ -187,7 +187,7 @@ public partial class CareerManagementPanel : VBoxContainer
             if(!IsVisibleInTree())return;int request=Interlocked.Increment(ref _tradeRequest);string offer=Offer().ToJsonString();verdict.Text="Оценка предложения…";verdict.RemoveMeta("verdict");propose.Disabled=true;
             _=Task.Run(async ()=>{
                 await Task.Delay(250);await _tradeGate.WaitAsync();JsonObject? result=null,details=null;string? error=null;
-                try{if(request!=Volatile.Read(ref _tradeRequest))return;_tradeEngine??=new CareerTradePreview(script);result=_tradeEngine.Evaluate(stateText,offer);details=_tradeEngine.Details(stateText,offer);}catch(Exception e){_tradeEngine=null;error=e.Message;}finally{_tradeGate.Release();}
+                try{if(request!=Volatile.Read(ref _tradeRequest))return;await JsThread.Run(()=>{_tradeEngine??=new CareerTradePreview(script);result=_tradeEngine.Evaluate(stateText,offer);details=_tradeEngine.Details(stateText,offer);});}catch(Exception e){_tradeEngine=null;error=e.Message;}finally{_tradeGate.Release();}
                 Callable.From(()=>{
                     if(!GodotObject.IsInstanceValid(this)||request!=Volatile.Read(ref _tradeRequest))return;
                     if(error!=null||result==null||details==null){verdict.Text="Не удалось оценить предложение: "+error;tradeDetails.Text="";tradeWindows.Text="";propose.Disabled=true;return;}

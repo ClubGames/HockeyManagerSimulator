@@ -204,7 +204,7 @@ public partial class CareerMatchPanel : VBoxContainer
     private async Task<bool> PrepareAdvice(VBoxContainer host,Label status,VBoxContainer statsHost,Label statsStatus,string homeName,string awayName,OptionButton fore,OptionButton style,CheckButton shortBench,CheckButton swap,bool allowPp,Action<string,string> stagePp,bool allowSwap,Action<string,string> stageSwap)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),live3Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),live4Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),live5Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),live6Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),live7Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
-        try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,adviceOnly:true,live6Source:live6Source,live7Source:live7Source));}catch(Exception e){error=e.Message;}
+        try{result=await JsThread.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,adviceOnly:true,live6Source:live6Source,live7Source:live7Source));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             try
@@ -230,7 +230,7 @@ public partial class CareerMatchPanel : VBoxContainer
     private async Task<bool> PrepareStats(VBoxContainer host,Label status,string homeName,string awayName)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),live=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),v3=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),v4=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),v5=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),v6=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),v7=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
-        try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,live,v3,v4,v5,live6Source:v6,statsOnly:true,live7Source:v7));}catch(Exception e){error=e.Message;}
+        try{result=await JsThread.Run(()=>CareerTimelineKernel.Prepare(script,career,input,live,v3,v4,v5,live6Source:v6,statsOnly:true,live7Source:v7));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             try{if(error!=null||result==null){status.Text="Статистика недоступна: "+error;done.TrySetResult(false);return;}
@@ -273,7 +273,7 @@ public partial class CareerMatchPanel : VBoxContainer
     private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor,bool canCoach,bool advanced,bool canSwapLines,bool userHome)
     {
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),live3Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),live4Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),live5Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),live6Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),live7Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
-        try{result=await Task.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,live6Source:live6Source,live7Source:live7Source));}catch(Exception e){error=e.Message;}
+        try{result=await JsThread.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,live6Source:live6Source,live7Source:live7Source));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)){done.TrySetResult(false);return;}
             try
@@ -311,7 +311,7 @@ public partial class CareerMatchPanel : VBoxContainer
         if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),stateText=state.GetRawText(),eventText=goal.GetRawText();
         replayStatus.Text="Подготовка повтора…";string? error=null;JsonObject? result=null;
         bool shootout=S(goal,"type") is "so_goal" or "so_miss";
-        try{result=await Task.Run(()=>shootout?ShootoutReplay.Create(goal,state.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        try{result=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,state.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
         var completion=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||request!=replayRequest){completion.TrySetResult(false);return;}
             try

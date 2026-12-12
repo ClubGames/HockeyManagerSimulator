@@ -8,17 +8,30 @@ namespace HockeyManagerSimulator.Game;
 public sealed class InteractiveShootoutKernel
 {
     private readonly Engine _engine;
+    // Jint runs on this session's own big-stack thread (see JsThread): on Android the default stacks are too
+    // small for building a rink session, and a stack overflow kills the process.
+    private readonly JsThread.Worker _js;
     public InteractiveShootoutKernel(string source, string roster, string request, uint seed, bool period = false, bool match = false)
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(roster))
             throw new ArgumentException("Нет данных встроенной лиги или движка.");
-        _engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
-        V8Math.Install(_engine); // bit-identical Math with Node/V8, see V8Math
-        _engine.Execute(source);
-        _engine.SetValue("__roster", roster); _engine.SetValue("__request", request); _engine.SetValue("__seed", (double)seed);
-        _engine.Execute(match ? "var __rinkSession = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);" : period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
+        _js = new JsThread.Worker("Jint rink");
+        try
+        {
+            _engine = _js.Invoke(() =>
+            {
+                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                V8Math.Install(engine); // bit-identical Math with Node/V8, see V8Math
+                engine.Execute(source);
+                engine.SetValue("__roster", roster); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
+                engine.Execute(match ? "var __rinkSession = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);" : period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
+                return engine;
+            });
+        }
+        catch { _js.Dispose(); throw; }
     }
-    private InteractiveShootoutKernel(Engine engine) { _engine = engine; }
+    private InteractiveShootoutKernel(Engine engine, JsThread.Worker js) { _engine = engine; _js = js; }
+    ~InteractiveShootoutKernel() { _js.Dispose(); }
     /// <summary>
     /// A career match played on the ice (career-play.js). Same session API as the friendly match;
     /// <see cref="Commit"/> runs the original career transaction once the match has ended.
@@ -27,27 +40,35 @@ public sealed class InteractiveShootoutKernel
     {
         if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(state))
             throw new ArgumentException("Нет данных карьеры или движка.");
-        var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
-        V8Math.Install(engine);
-        engine.Execute(source);
-        engine.SetValue("__careerState", state); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
-        engine.Execute("var __rinkSession = HockeyCareerPlay.createCareerMatch(__careerState, __request, __seed); __careerState = null;");
-        return new InteractiveShootoutKernel(engine);
+        var js = new JsThread.Worker("Jint career rink");
+        try
+        {
+            var engine = js.Invoke(() =>
+            {
+                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                V8Math.Install(engine);
+                engine.Execute(source);
+                engine.SetValue("__careerState", state); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
+                engine.Execute("var __rinkSession = HockeyCareerPlay.createCareerMatch(__careerState, __request, __seed); __careerState = null;");
+                return engine;
+            });
+            return new InteractiveShootoutKernel(engine, js);
+        }
+        catch { js.Dispose(); throw; }
     }
     /// <summary>Career only: {state, randomState, gameId, clips} after the final siren; at most once.</summary>
     public JsonObject Commit(uint randomState, long now)
     {
-        lock (_gate)
-        {
-            _engine.SetValue("__commitRandom", (double)randomState); _engine.SetValue("__commitNow", (double)now);
-            return Read("__rinkSession.commit(__commitRandom, __commitNow)");
-        }
+        return Read("__rinkSession.commit(__commitRandom, __commitNow)", e => { e.SetValue("__commitRandom", (double)randomState); e.SetValue("__commitNow", (double)now); });
     }
     // Jint is single-threaded: the career save runs Commit off the main thread while the
     // screen may still read the finished session (report, recordings).
     private readonly object _gate = new();
-    private JsonObject Read(string expression) { lock (_gate) return JsonNode.Parse(_engine.Evaluate(expression).AsString()) as JsonObject
-        ?? throw new FormatException("Некорректное состояние серии."); }
+    private JsonObject Read(string expression, Action<Engine>? setup = null)
+    {
+        string json; lock (_gate) json = _js.Invoke(() => { setup?.Invoke(_engine); return _engine.Evaluate(expression).AsString(); });
+        return JsonNode.Parse(json) as JsonObject ?? throw new FormatException("Некорректное состояние серии.");
+    }
     public JsonObject Metadata() => Read("__rinkSession.metadata()");
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
@@ -64,47 +85,27 @@ public sealed class InteractiveShootoutKernel
     public JsonObject LiveGoalList() => Read("__rinkSession.liveGoalList()");
     public JsonObject LiveGoalReplay(int index)
     {
-        lock (_gate)
-        {
-            _engine.SetValue("__liveGoalReplayIndex", index);
-            return Read("__rinkSession.liveGoalReplay(__liveGoalReplayIndex)");
-        }
+        return Read("__rinkSession.liveGoalReplay(__liveGoalReplayIndex)", e => { e.SetValue("__liveGoalReplayIndex", index); });
     }
     /// <summary>Recorded goal availability and one clip, only at a match break or final.</summary>
     public JsonObject GoalReplays() => Read("__rinkSession.goalReplays()");
     public JsonObject GoalReplay(int index)
     {
-        lock (_gate)
-        {
-            _engine.SetValue("__goalReplayIndex", index);
-            return Read("__rinkSession.goalReplay(__goalReplayIndex)");
-        }
+        return Read("__rinkSession.goalReplay(__goalReplayIndex)", e => { e.SetValue("__goalReplayIndex", index); });
     }
     /// <summary>Match-only, read-only shootout selection at the post-overtime break.</summary>
     public JsonObject Shooters() => Read("__rinkSession.shooters()");
     public JsonObject SetShooters(string idsJson)
     {
-        lock (_gate)
-        {
-            _engine.SetValue("__shooters", idsJson);
-            return Read("__rinkSession.setShooters(__shooters)");
-        }
+        return Read("__rinkSession.setShooters(__shooters)", e => { e.SetValue("__shooters", idsJson); });
     }
     public JsonObject Command(string name)
     {
-        lock (_gate)
-        {
-            _engine.SetValue("__command",name);
-            return Read("__rinkSession.command(__command)");
-        }
+        return Read("__rinkSession.command(__command)", e => { e.SetValue("__command",name); });
     }
     /// <summary>Advance exactly one 1/60-second step. Input contains held button states.</summary>
     public JsonObject Tick(string padJson)
     {
-        lock (_gate)
-        {
-            _engine.SetValue("__pad", padJson);
-            return Read("__rinkSession.tick(__pad)");
-        }
+        return Read("__rinkSession.tick(__pad)", e => { e.SetValue("__pad", padJson); });
     }
 }

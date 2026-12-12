@@ -38,7 +38,7 @@ internal partial class QuickPlayback : Control
     {
         if(busy)return false;busy=true;int token=++request;status.Text="Подготовка отрезка…";
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-playback.js");JsonObject? result=null;string? error=null;
-        try{result=await Task.Run(()=>QuickSimulationKernel.PreparePlayback(source,input,next));}catch(Exception e){error=e.Message;}
+        try{result=await JsThread.Run(()=>QuickSimulationKernel.PreparePlayback(source,input,next));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token){done.TrySetResult(false);return;}
             busy=false;if(result==null){status.Text="Не удалось подготовить просмотр: "+error;done.TrySetResult(false);return;}
@@ -57,7 +57,7 @@ internal partial class QuickPlayback : Control
         var state=new JsonObject{["teams"]=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())},["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};
         string stateText=state.ToJsonString(),eventText=goal.GetRawText();playback.ReplayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
         bool shootout=goal.TryGetProperty("type",out var type)&&type.GetString() is "so_goal" or "so_miss";
-        try{clip=await Task.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        try{clip=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token||!GodotObject.IsInstanceValid(playback)||!playback.IsInsideTree()){done.TrySetResult(false);return;}
             foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}

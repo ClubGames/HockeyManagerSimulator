@@ -335,7 +335,7 @@ public partial class LeagueScreen : Control
         string inboxSource=action=="dismissInbox"?Godot.FileAccess.GetFileAsString("res://assets/runtime/inbox-kernel.js"):"";
         string replaySource=action=="matchCommit"?Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"):"";
         string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"",live6Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"):"",live7Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"):"";
-        _ = Task.Run(() =>
+        _ = JsThread.Run(()=>
         {
             CareerSimulationService.Step? step = null; string? error = null;
             try
@@ -416,7 +416,7 @@ public partial class LeagueScreen : Control
         _careerBusy = true; view.SetCareerBusy(true, "Подготовка льда… Это может занять несколько секунд.");
         var repository = _careers; string text = request.ToJsonString(); uint seed = _quickSmokeSeed ?? CareerSimulationKernel.NewSeed();
         InteractiveShootoutKernel? kernel = null; JsonObject? metadata = null, initial = null; CareerSaveRepository.Loaded? fresh = null; string? error = null;
-        try { await Task.Run(() => {
+        try { await JsThread.Run(()=> {
             fresh = repository.Load(slot.Id);
             if (fresh.Revision != slot.Revision) throw new InvalidOperationException("Карьера уже изменена; откройте её заново.");
             kernel = InteractiveShootoutKernel.Career(source, fresh.State.ToJsonString(), text, seed); metadata = kernel.Metadata(); initial = kernel.Snapshot();
@@ -445,7 +445,7 @@ public partial class LeagueScreen : Control
         if (_careerPlayKernel == null || _careerPlaySlot == null || _careerPlaySave != null) return;
         var kernel = _careerPlayKernel; var slot = _careerPlaySlot; var repository = _careers; var period = _careerPeriod;
         _careerBusy = true;
-        _careerPlaySave = Task.Run(() =>
+        _careerPlaySave = JsThread.Run(()=>
         {
             CareerPlayedMatch.Saved? saved = null; string? error = null;
             try { saved = CareerPlayedMatch.Commit(repository, slot.Id, slot.Revision, kernel, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); }
@@ -803,7 +803,7 @@ public partial class LeagueScreen : Control
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
         GD.Print($"Shootout start: engine {source.Length} chars");
-        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);GD.Print("Shootout start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Shootout start failed: "+e);}
+        try{await JsThread.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed);GD.Print("Shootout start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Shootout start failed: "+e);}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;RefreshSelection();
@@ -824,7 +824,7 @@ public partial class LeagueScreen : Control
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text=match?"Подготовка матча…":"Подготовка периода…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
         GD.Print($"Match start: {(match?"match":"period")}, engine {source.Length} chars, roster {roster.Length} chars");
-        try{await Task.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);GD.Print("Match start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Match start failed: "+e);}
+        try{await JsThread.Run(()=>{kernel=new InteractiveShootoutKernel(source,roster,text,seed,period:!match,match:match);GD.Print("Match start: rink session created");metadata=kernel.Metadata();initial=kernel.Snapshot();});}catch(Exception e){error=e.Message;GD.PrintErr("Match start failed: "+e);}
         GD.Print("Match start: first frame ready");
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
@@ -849,7 +849,7 @@ public partial class LeagueScreen : Control
         var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["kind"]=_kind==ScreenKind.Shootout?"so":"match",["shooters"]=shooters};
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
         _quickBusy=true;if(_interactiveStart!=null)_interactiveStart.Disabled=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;if(_quickWatch!=null)_quickWatch.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
-        try{output=await Task.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
+        try{output=await JsThread.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
             _quickBusy=false;if(_interactiveStart!=null)_interactiveStart.Disabled=_mine==null||_opponent==null;if(_quickSimulate!=null)_quickSimulate.Disabled=_mine==null||_opponent==null;if(_quickWatch!=null)_quickWatch.Disabled=_mine==null||_opponent==null;

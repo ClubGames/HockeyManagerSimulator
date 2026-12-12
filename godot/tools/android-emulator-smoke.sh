@@ -15,36 +15,42 @@ if ! adb install -r -g "$APK" > "$OUT/$LABEL-install.txt" 2>&1; then
   exit 1
 fi
 failed=0
+# ENGINE_ARGS: comma-separated engine options put before the user's (e.g. --rendering-driver,opengl3)
 run() {
   local name="$1" limit="$2" expected="$3"; shift 3
-  local log="$OUT/$LABEL-$name.log"
+  local log="$OUT/$LABEL-$name.log" params="${ENGINE_ARGS:-}"
+  for a in "$@"; do params="${params:+$params,}$a"; done
   adb shell am force-stop "$PKG"; adb logcat -c
-  if [ $# -gt 0 ]; then
-    adb shell am start -n "$ACTIVITY" --esa command_line_params "$(IFS=,; echo "$*")" > /dev/null
+  if [ -n "$params" ]; then
+    adb shell am start -n "$ACTIVITY" --esa command_line_params "$params" > /dev/null
   else
     adb shell am start -n "$ACTIVITY" > /dev/null
   fi
-  local t=0 status=timeout
+  local t=0 status=timeout pids="" pid
   while [ "$t" -lt "$limit" ]; do
     sleep 5; t=$((t + 5))
+    pid=$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r ')
+    if [ -n "$pid" ] && ! echo " $pids " | grep -q " $pid "; then pids="$pids $pid"; fi
     adb logcat -d -v brief > "$log" 2>/dev/null
     if grep -q "$expected" "$log"; then status=passed; break; fi
-    if [ "$t" -gt 10 ] && ! adb shell pidof "$PKG" > /dev/null 2>&1; then
+    if [ "$t" -gt 10 ] && [ -z "$pid" ]; then
       sleep 2; adb logcat -d -v brief > "$log" 2>/dev/null
       grep -q "$expected" "$log" && status=passed || status=died
       break
     fi
   done
-  echo "== $LABEL $name: $status after ${t}s"
-  # the app's own lines and anything fatal around it
-  grep -E "godot|mono|DOTNET|Godot|FATAL|AndroidRuntime|DEBUG  |libc  |crash|SIGSEGV|SIGABRT|backtrace|Exception|ActivityManager: (Process|Force)" "$log" | tail -n 120
+  adb logcat -d -v brief > "$log" 2>/dev/null
+  local alt; alt=$(echo $pids | tr ' ' '|'); [ -n "$alt" ] || alt=none
+  # the game's own lines (by pid) and the crash dump, without Godot's leak report at exit
+  grep -E "\( *($alt)\)|F/DEBUG|F/libc" "$log" | grep -v -E "Unreferenced static string|Pages in use exist|were leaked at exit|ObjectDB instances leaked|resources still in use" > "$log.app"
+  echo "== $LABEL $name: $status after ${t}s (pids:$pids)"
+  tail -n 150 "$log.app"
+  local detail; detail=$(tail -n 45 "$log.app" | cut -c1-200 | tr '\n' '|' | cut -c1-3900)
   if [ "$status" != passed ]; then
     failed=1
-    local detail
-    detail=$(grep -E "Device smoke|Match start|Shootout start|Exception|FATAL|SIGSEGV|SIGABRT|Abort|signal [0-9]+|#0[0-9] pc|ERROR|died|ANR" "$log" | tail -n 40 | cut -c1-220 | tr '\n' '|' | cut -c1-3900)
     echo "::error title=Android $LABEL $name: $status after ${t}s::$detail"
   else
-    echo "::notice title=Android $LABEL $name passed::$(grep -E "Device smoke" "$log" | tail -n 30 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)"
+    echo "::notice title=Android $LABEL $name passed after ${t}s::$(grep -E "Device smoke|Match start|Shootout start" "$log.app" | tail -n 30 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)"
   fi
 }
 run start 120 "Main menu ready"

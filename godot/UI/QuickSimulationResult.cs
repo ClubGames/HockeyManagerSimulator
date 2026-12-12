@@ -72,7 +72,7 @@ internal partial class QuickSimulationResult : Control
         var teams=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())};
         var state=new JsonObject{["teams"]=teams,["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};string stateText=state.ToJsonString(),eventText=goal.GetRawText();replayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
         bool shootout=TextOf(goal,"type") is "so_goal" or "so_miss";
-        try{clip=await Task.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        try{clip=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=replayRequest){done.TrySetResult(false);return;}
             try{foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
