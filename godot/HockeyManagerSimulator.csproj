@@ -3,8 +3,10 @@
     <TargetFramework>net8.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
-    <!-- CI overrides it (environment JintVersion) to try other Jint builds on the Android emulator -->
-    <JintVersion Condition="'$(JintVersion)' == ''">4.18.2</JintVersion>
+    <!-- Jint 4.10.1: newer builds (4.18.2 checked) corrupt the Mono heap on Android, where Godot runs C# on Mono
+         (a script run, then the next full GC asserts in sgen-scan-object.h). CI may override it (environment
+         JintVersion) to try another build on the Android emulator. -->
+    <JintVersion Condition="'$(JintVersion)' == ''">4.10.1</JintVersion>
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Jint" Version="$(JintVersion)" /></ItemGroup>
   <ItemGroup>

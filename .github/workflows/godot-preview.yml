@@ -143,12 +143,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/emulator"
           "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
           test -s "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
-      # Diagnosis of the Mono heap corruption on Android: the same APK with older Jint builds.
+      # The same APK with newer Jint builds, to see whether one of them is safe on Mono (heap probes only).
       - name: Export x86_64 APKs with other Jint versions
         if: matrix.platform == 'android'
         continue-on-error: true
         run: |
-          for v in 4.4.2 4.10.1; do
+          for v in 4.14.0 4.16.4 4.17.0 4.18.2; do
             JintVersion=$v "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/jint-$v.apk" || echo "::warning title=Jint $v export failed::see the log"
           done
           ls -la "$RUNNER_TEMP/emulator"

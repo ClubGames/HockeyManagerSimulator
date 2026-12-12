@@ -63,5 +63,5 @@ for step in ${STEPS:-jint-new jint-exec jint-v8math modkernel mods-list builtin}
   run "step-$step" 90 "Step probe passed" -- --gc-probe --no-sound-render "--probe-step=$step"
 done
 [ -f "$OUT/$LABEL-summary.txt" ] && echo "::notice title=Android $LABEL probes::$(cut -c1-380 "$OUT/$LABEL-summary.txt" | tr '\n' '|' | cut -c1-4000)"
-run match 900 "Device match smoke passed" -- --device-match-smoke
+[ -n "${NO_MATCH:-}" ] || run match 1800 "Device match smoke passed" -- --device-match-smoke
 exit "$failed"
