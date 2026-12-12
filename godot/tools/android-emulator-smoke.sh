@@ -46,6 +46,11 @@ run() {
   echo "== $LABEL $name: $status after ${t}s (pids:$pids)"
   tail -n 150 "$log.app"
   local detail; detail=$(grep -v -E "^F/DEBUG.*(    r|rax|rdi|rbp|r8 |r12)" "$log.app" | tail -n 45 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)
+  case "$name" in step-*|load-*)
+    # probes: one summary line each (annotations are capped at 10 per type and step)
+    echo "$name: $status after ${t}s; $(grep -E "GC probe|Step probe|Assertion|FORTIFY|Fatal signal" "$log.app" | tail -n 5 | sed -E 's/^[A-Z]\/[^:]*: //' | cut -c1-110 | tr '\n' ';')" >> "$OUT/$LABEL-summary.txt"
+    return ;;
+  esac
   if [ "$status" != passed ]; then
     failed=1
     echo "::error title=Android $LABEL $name: $status after ${t}s::$detail"
@@ -54,13 +59,17 @@ run() {
   fi
 }
 run start 120 "Main menu ready"
-run probe 600 "Jint probe passed" -- --jint-probe --gc-probe
-run probe-quiet 600 "Jint probe passed" -- --jint-probe --gc-probe --no-sound-render
-# Diagnosis: the same probe with Mono's GC switched to non-concurrent mark (wrap.<pkg> sets the environment of a
-# debuggable app's process; needs root, which the google_apis emulator image grants).
-if adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device && adb shell setprop "wrap.$PKG" "'MONO_GC_PARAMS=major=marksweep logwrapper'"; then
-  run probe-serial-gc 600 "Jint probe passed" -- --jint-probe --gc-probe
+for step in string bytes utf8 utf32 document document-bytes node builtin load simd; do
+  run "step-$step" 90 "Step probe passed" -- --gc-probe --no-sound-render "--probe-step=$step"
+done
+# Diagnosis: Mono options through the process environment (wrap.<pkg> on a debuggable app; root on google_apis).
+if adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device; then
+  for env in "MONO_ENV_OPTIONS=--optimize=-simd" "MONO_ENV_OPTIONS=--interpreter" "MONO_GC_PARAMS=major=marksweep"; do
+    adb shell setprop "wrap.$PKG" "'$env logwrapper'"
+    run "load-${env//[^a-z-]/}" 120 "Step probe passed" -- --gc-probe --no-sound-render --probe-step=load
+  done
   adb shell setprop "wrap.$PKG" "''"
 fi
+[ -f "$OUT/$LABEL-summary.txt" ] && echo "::notice title=Android $LABEL probes::$(cut -c1-380 "$OUT/$LABEL-summary.txt" | tr '\n' '|' | cut -c1-4000)"
 run match 900 "Device match smoke passed" -- --device-match-smoke
 exit "$failed"

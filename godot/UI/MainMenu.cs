@@ -118,6 +118,63 @@ void fragment() {
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--layout-capture")) RunLayoutCapture();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--device-match-smoke")) RunDeviceMatchSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--jint-probe")) RunJintProbe();
+        if (Array.Find(OS.GetCmdlineUserArgs(), x => x.StartsWith("--probe-step=", StringComparison.Ordinal)) is string step) RunStepProbe(step["--probe-step=".Length..]);
+    }
+
+    /// <summary>
+    /// CI on an Android emulator: one suspect operation per launch, then full collections. LeagueCatalog.Load()
+    /// leaves the Mono heap broken (the next major GC asserts in sgen-scan-object.h); this narrows it down.
+    /// </summary>
+    private async void RunStepProbe(string step)
+    {
+        await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
+        const string roster = LeagueCatalog.Base + "roster.json";
+        try
+        {
+            GD.Print($"Step probe: {step}");
+            object? keep = null;
+            switch (step)
+            {
+                case "string": keep = Godot.FileAccess.GetFileAsString(roster); break;
+                case "bytes": keep = Godot.FileAccess.GetFileAsBytes(roster); break;
+                case "utf8": keep = System.Text.Encoding.UTF8.GetString(Godot.FileAccess.GetFileAsBytes(roster)); break;
+                case "utf32":
+                {
+                    var b = System.Text.Encoding.UTF32.GetBytes(System.Text.Encoding.UTF8.GetString(Godot.FileAccess.GetFileAsBytes(roster)));
+                    GcMark("utf32 bytes"); keep = System.Text.Encoding.UTF32.GetString(b); break;
+                }
+                case "document":
+                {
+                    string text = System.Text.Encoding.UTF8.GetString(Godot.FileAccess.GetFileAsBytes(roster)); GcMark("text");
+                    using var doc = System.Text.Json.JsonDocument.Parse(text); GcMark("parsed");
+                    int n = 0; foreach (var t in doc.RootElement.GetProperty("teams").EnumerateArray()) foreach (var pl in t.GetProperty("players").EnumerateArray()) { n++; keep = pl.GetProperty("name").GetString(); }
+                    GD.Print($"Step probe: {n} players"); break;
+                }
+                case "document-bytes":
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsBytes(roster)); GcMark("parsed");
+                    int n = 0; foreach (var t in doc.RootElement.GetProperty("teams").EnumerateArray()) foreach (var pl in t.GetProperty("players").EnumerateArray()) { n++; keep = pl.GetProperty("name").GetString(); }
+                    GD.Print($"Step probe: {n} players"); break;
+                }
+                case "node": keep = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(Godot.FileAccess.GetFileAsBytes(roster))); break;
+                case "builtin": keep = LeagueCatalog.IsBuiltIn; break;
+                case "load": keep = LeagueCatalog.Load(); break;
+                case "simd":
+                {
+                    var sb = new System.Text.StringBuilder(); for (int i = 0; i < 200000; i++) sb.Append((char)('a' + i % 26));
+                    string big = sb.ToString(); int hits = 0;
+                    for (int i = 0; i < 200; i++) { hits += big.IndexOfAny(new[] { '"', '\\' }); hits += big.AsSpan().IndexOf("xyzq".AsSpan()); keep = big.Replace('q', 'Q'); }
+                    GD.Print($"Step probe: simd {hits}"); break;
+                }
+            }
+            GcMark(step + " done");
+            GC.KeepAlive(keep);
+            await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
+            GcMark(step + " again");
+            GD.Print("Step probe passed");
+        }
+        catch (Exception e) { GD.PrintErr("Step probe failed: " + e); }
+        GetTree().Quit();
     }
 
     /// <summary>With --gc-probe: a full collection and a log line, to find where the managed heap breaks on Android.</summary>
