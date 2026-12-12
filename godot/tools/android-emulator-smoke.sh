@@ -58,7 +58,7 @@ run probe 600 "Jint probe passed" -- --jint-probe --gc-probe
 run probe-quiet 600 "Jint probe passed" -- --jint-probe --gc-probe --no-sound-render
 # Diagnosis: the same probe with Mono's GC switched to non-concurrent mark (wrap.<pkg> sets the environment of a
 # debuggable app's process; needs root, which the google_apis emulator image grants).
-if adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device && adb shell setprop "wrap.$PKG" "MONO_GC_PARAMS=major=marksweep"; then
+if adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device && adb shell setprop "wrap.$PKG" "'MONO_GC_PARAMS=major=marksweep logwrapper'"; then
   run probe-serial-gc 600 "Jint probe passed" -- --jint-probe --gc-probe
   adb shell setprop "wrap.$PKG" "''"
 fi
