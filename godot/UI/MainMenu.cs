@@ -436,7 +436,41 @@ void fragment() {
         if (what == NotificationApplicationPaused) SessionTrail.ToBackground();
         else if (what == NotificationApplicationResumed) SessionTrail.Resumed();
         else if (what == NotificationWMCloseRequest || what == NotificationExitTree) SessionTrail.Closed();
+        else if (what == NotificationWMGoBackRequest) BackRequested();
     }
+
+    /* Android's back button / gesture. project.godot turns off quit_on_go_back (Godot's default quits the app on any
+       screen, mid-match included): the back press becomes an Escape key press (so ui_cancel too) that the open screen
+       handles as on a desktop — a match pauses, a dialog or panel closes; one nobody handles at the top of the main menu
+       asks for a second press within two seconds to leave the game. */
+    private const int BackDevice = -77;
+    private ulong _lastBack;
+    private Label? _backToast;
+    private void BackRequested()
+    {
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true, Device = BackDevice });
+        Input.ParseInputEvent(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false, Device = BackDevice });
+    }
+    private void BackAtTop()
+    {
+        ulong now = Time.GetTicksMsec();
+        if (_lastBack != 0 && now - _lastBack < 2000) { SessionTrail.Closed(); GetTree().Quit(); return; }
+        _lastBack = now;
+        if (_backToast == null)
+        {
+            _backToast = new Label { Name = "BackToast", Text = "Нажмите «Назад» ещё раз, чтобы выйти", HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = MouseFilterEnum.Ignore };
+            _backToast.AddThemeColorOverride("font_color", new Color(1, 1, 1));
+            _backToast.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, .85f));
+            _backToast.AddThemeConstantOverride("outline_size", 8);
+            _backToast.AddThemeFontSizeOverride("font_size", 20);
+            AddChild(_backToast);
+            _backToast.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterBottom); _backToast.GrowHorizontal = GrowDirection.Both;
+            _backToast.OffsetTop = -96; _backToast.OffsetBottom = -60;
+        }
+        _backToast.Modulate = Colors.White; _backToast.Visible = true; MoveChild(_backToast, -1);
+        var t = CreateTween(); t.TweenInterval(1.4); t.TweenProperty(_backToast, "modulate:a", 0f, .5f); t.TweenCallback(Callable.From(() => { if (_backToast != null) _backToast.Visible = false; }));
+    }
+    internal bool BackToastShown => _backToast?.Visible == true;
 
     /// <summary>The previous session stopped without closing or going to the background: show its last steps.</summary>
     private void ShowPreviousCrash(string trail)
@@ -505,6 +539,7 @@ void fragment() {
     public override void _UnhandledInput(InputEvent e)
     {
         if (_settings == null && _screen == null && _play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
+        else if (e is InputEventKey { Device: BackDevice, Pressed: true } && _settings == null && _screen == null && !_unavailable.Visible) { GetViewport().SetInputAsHandled(); BackAtTop(); }
     }
     // Wait several frames before exiting to exercise an exported build's real startup/render loop.
     private async void RunStartupSmoke()
@@ -753,11 +788,25 @@ void fragment() {
         await PadForSmoke(JoyButton.B);
         if (_play) throw new Exception("Gamepad B did not return to the top menu");
     }
+    /// <summary>Android back: the play submenu goes back to the top, the top shows the "press again" hint and stays open.</summary>
+    private async System.Threading.Tasks.Task BackButtonSmoke()
+    {
+        SetLevel(true);
+        _Notification((int)NotificationWMGoBackRequest);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (_play) throw new Exception("Android back did not leave the play submenu");
+        if (BackToastShown) throw new Exception("Android back hinted at quitting from the play submenu");
+        _Notification((int)NotificationWMGoBackRequest);
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        if (!BackToastShown) throw new Exception("Android back at the top did not ask for a second press");
+        _lastBack = 0; _backToast!.Visible = false;
+    }
     private async void RunSmoke()
     {
         try
         {
             await GamepadMenuSmoke();
+            await BackButtonSmoke();
             var juniorNames = System.Text.Json.Nodes.JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/junior-names.json")) as System.Text.Json.Nodes.JsonObject;
             if (juniorNames?["RU_FIRST"] is not System.Text.Json.Nodes.JsonArray names || names.Count == 0)
                 throw new Exception("Junior name resource missing or empty");

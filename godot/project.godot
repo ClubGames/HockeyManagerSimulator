@@ -6,6 +6,7 @@ config/name="Hockey Manager Simulator Godot Preview"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HockeyManagerSimulatorGodotPreview"
 run/main_scene="res://scenes/MainMenu.tscn"
+config/quit_on_go_back=false
 
 [dotnet]
 project/assembly_name="HockeyManagerSimulator"
