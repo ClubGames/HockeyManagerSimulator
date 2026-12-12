@@ -82,7 +82,7 @@ internal sealed class PlayerFigure3D
     /// A hard stop (skateGait.ts): a big drop in speed going forward, held a moment while the blades dig in. _stopSide
     /// is the way his hips and toes turn in it (+1 to his left), each player's own.
     /// </summary>
-    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle; private Vector2 _velSample; private readonly int _stopSide;
+    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle, _oneHand; private Vector2 _velSample; private readonly int _stopSide;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
     internal float LegLength => _legLen;
@@ -310,6 +310,8 @@ internal sealed class PlayerFigure3D
         public string? Stance, Move;
         /// <summary>Knocked down 0…1 (the frame's fall), which way ("front", "back", "side") and to which side (+1 his left).</summary>
         public float Fall; public string? FallKind; public int FallSide;
+        /// <summary>The manager's own stickhandling: where he has the puck across, −1…1 (+ his left).</summary>
+        public float Handle;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -357,6 +359,12 @@ internal sealed class PlayerFigure3D
         float shufT = acting || speed > 4.5f ? 0 : Math.Abs(vl) > .7f && Math.Abs(vl) > Math.Abs(vf) * 1.3f ? Math.Sign(vl) * Smooth((Math.Abs(vl) - .7f) / 1f) : 0;
         _burst += (burstT - _burst) * (1 - Mathf.Exp(-(burstT > _burst ? 9 : 4) * dt));
         _cross += (crossT - _cross) * (1 - Mathf.Exp(-6 * dt)); _shuffle += (shufT - _shuffle) * (1 - Mathf.Exp(-6 * dt));
+        // one hand off the stick: flying along at top speed without the puck the bottom hand lets go and swings with the
+        // strides (not in a turn nor speeding up; from a little faster than the original's 6 m/s, as the estimate here jitters); skating backwards it is held out to the side
+        float oneT = acting || stopT > 0 || puckChar != null ? 0
+            : vf > 0 ? Smooth((speed - 6.6f) / .8f) * (1 - Smooth((Math.Abs(_turn) - .25f) / .3f)) * (1 - Smooth((_acc - 1) / 1.5f))
+            : .6f * Smooth((-vf - .9f) / 1.2f);
+        _oneHand += (oneT - _oneHand) * (1 - Mathf.Exp(-3 * dt));
         // strides per metre: short quick ones in a start, steps in a shuffle, none in a stop (a shuffle steps even slowly)
         float rate = (1 + 1.5f * _burst + .6f * Math.Abs(_shuffle) + .25f * Math.Abs(_cross)) * (1 - .9f * _stop);
         _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f ? 1 : 0) * rate;
@@ -616,6 +624,9 @@ internal sealed class PlayerFigure3D
         // laid out flat (the whole figure is pitched forward by Rink3DView): the body and legs straight
         crouch = Mathf.Lerp(crouch, .04f, lay); lean = Mathf.Lerp(lean, 0, lay);
         // the free arm's shoulder driven into the man (head, elbow, punches), the stick swung across (slash, trip)
+        // the manager's stickhandling turns the shoulders with the puck (handle is his left +; the twist here the other way)
+        float hdl = Math.Clamp(a.Handle, -1, 1) * (1 - blk) * (1 - ot);
+        crouch += Math.Abs(hdl) * .05f; lean += Math.Abs(hdl) * .08f; twist -= hdl * .22f;
         twist -= m * (-(fHead * .55f + fElbow * .5f + fRough * (.3f + .25f * Mathf.Sin(now * 9))) + fSlash * .3f + fTrip * .35f - fHook * .2f);
         // the legs: the right skate swung forward and across under him (kick), out knee first (a knee), straight out behind
         // (laid out); in a fall face first the skates fly up behind, on his back up in front, over the hip scissored
@@ -695,6 +706,16 @@ internal sealed class PlayerFigure3D
         SetStick(fit.Heel, fit.Dir, SkaterStick, false);
         LastGrip[top] = topC; LastGrip[bottom] = lowC;
         _stick.Visible = fgt < .5f;
+        float one = Smooth(C01(_oneHand)) * (1 - w) * (1 - through) * (1 - chk) * (1 - poke) * (1 - fArm) * (1 - lay);
+        if (one > .01f)
+        {
+            // the bottom hand off the stick, swinging with the strides (backwards: out to the side)
+            float swing = Mathf.Sin((float)_phase) * .9f;
+            var tgt = backward ? new Vector3(-.4f, .9f - crouch, .3f) : new Vector3(-.3f, .98f - crouch + .05f * Math.Abs(swing), .12f + .34f * swing);
+            float fx = bottom == 1 ? 1 : -1;
+            Limb(_upperArm[bottom], _lowerArm[bottom], _hand[bottom], lowC.Lerp(new Vector3(tgt.X * fx, tgt.Y, tgt.Z), one), new Vector3(-fx, -.5f, -.3f));
+            LastGrip[bottom] = ToChar(_g[_hand[bottom]].Origin); LowFree = Math.Max(LowFree, one);
+        }
         if (fArm > 0)
         {
             // a forearm / elbow up into his head, an elbow out, a glove grabbing his jersey, punches (with the stick: the
@@ -1010,6 +1031,12 @@ internal sealed class PlayerFigure3D
         if (burstPeak < .4f || shufPeak < .4f || crossPeak < .3f || !float.IsFinite(LastBlade.X + LastBlade.Y + LastBlade.Z))
             throw new Exception($"3D rig: the gait missed a start {burstPeak:0.00}, a shuffle {shufPeak:0.00} or crossovers {crossPeak:0.00}");
         for (int i = 0; i < 90; i++) Update(1 / 60.0, go, turnH, null, 0, false);
+        // flying straight at 8.5 m/s without the puck: the bottom hand off the stick; with the puck on the blade: both on it
+        float flying = 0;
+        for (int i = 0; i < 150; i++) { go.X += 8.5f / 60; Update(1 / 60.0, go, 0, null, 0, false); if (i > 110) flying = Math.Max(flying, LowFree); }
+        for (int i = 0; i < 60; i++) { go.X += 8.5f / 60; Update(1 / 60.0, go, 0, new Vector3(.3f * _bladeSide, .0125f, .95f), 0, false); }
+        if (flying < .5f || _oneHand > .3f) throw new Exception($"3D rig: one hand off at top speed {flying:0.00}, still off with the puck {_oneHand:0.00}");
+        for (int i = 0; i < 120; i++) Update(1 / 60.0, go, 0, null, 0, false);
         return $"skater ok, legs {_legLen:0.00} m, reach {_armReach:0.00} m, stride {minY:0.000}…{maxY:0.000}, bottom elbow {bottomElbow:0}°";
     }
 

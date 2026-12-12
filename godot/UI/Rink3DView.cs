@@ -108,7 +108,7 @@ internal partial class Rink3DView : SubViewportContainer
         {
             Check = (float)D(o["check"]), Poke = (float)D(o["poke"]), Deke = (float)D(o["deke"]), Stagger = (float)D(o["stagger"]),
             Stance = S(o["stance"]), StanceT = (float)D(o["stanceT"]), Move = S(o["move"]), MoveT = (float)D(o["moveT"]),
-            Fall = (float)D(o["fall"]), FallKind = S(o["fallKind"]), FallSide = D(o["fallSide"], 1) < 0 ? -1 : 1,
+            Fall = (float)D(o["fall"]), FallKind = S(o["fallKind"]), FallSide = D(o["fallSide"], 1) < 0 ? -1 : 1, Handle = (float)D(o["handle"]),
         };
         if (o["staggerDir"] is JsonObject j)
         {
