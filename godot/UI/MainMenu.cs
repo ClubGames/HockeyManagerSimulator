@@ -443,16 +443,20 @@ void fragment() {
        screen, mid-match included): the back press becomes an Escape key press (so ui_cancel too) that the open screen
        handles as on a desktop — a match pauses, a dialog or panel closes; one nobody handles at the top of the main menu
        asks for a second press within two seconds to leave the game. */
-    private const int BackDevice = -77;
+    /// <summary>True while BackRequested pushes its Escape (synchronously) through the viewport.</summary>
+    private bool _backInFlight;
     private ulong _lastBack;
     private Label? _backToast;
     private void BackRequested()
     {
         // straight into the root viewport (its embedded dialogs included), not through Input's buffer: that is only
         // flushed by a platform's event loop (never in a headless smoke)
+        // (the default device: ui_cancel's Escape matches only its own device)
         var root = GetTree().Root;
-        root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true, Device = BackDevice });
-        root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false, Device = BackDevice });
+        _backInFlight = true;
+        try { root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = true }); }
+        finally { _backInFlight = false; }
+        root.PushInput(new InputEventKey { Keycode = Key.Escape, PhysicalKeycode = Key.Escape, Pressed = false });
     }
     private void BackAtTop()
     {
@@ -542,7 +546,7 @@ void fragment() {
     public override void _UnhandledInput(InputEvent e)
     {
         if (_settings == null && _screen == null && _play && !_unavailable.Visible && e.IsActionPressed("ui_cancel")) { SetLevel(false); GetViewport().SetInputAsHandled(); }
-        else if (e is InputEventKey { Device: BackDevice, Pressed: true } && _settings == null && _screen == null && !_unavailable.Visible) { GetViewport().SetInputAsHandled(); BackAtTop(); }
+        else if (_backInFlight && e is InputEventKey { Pressed: true } && _settings == null && _screen == null && !_unavailable.Visible) { GetViewport().SetInputAsHandled(); BackAtTop(); }
     }
     // Wait several frames before exiting to exercise an exported build's real startup/render loop.
     private async void RunStartupSmoke()
