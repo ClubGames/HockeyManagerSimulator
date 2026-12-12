@@ -75,7 +75,9 @@ internal sealed class PlayerFigure3D
 
     // motion state
     private Vector3 _lastWorld; private bool _hasLast; private Vector2 _vel; private float _heading, _turn; private double _phase;
-    private float _bank, _release, _releaseHard, _drop, _dribbleT;
+    private float _bank, _release, _drop, _dribbleT, _windPeak;
+    /// <summary>The last release's follow-through: 0 a pass, 1 a wrist shot, 2 a snap shot, 3 a slap shot.</summary>
+    private int _releaseKind;
     internal float Speed => _vel.Length();
     internal float LegLength => _legLen;
     internal float ArmReach => _armReach;
@@ -270,7 +272,18 @@ internal sealed class PlayerFigure3D
     private static Basis Roll(float a) => new(Vector3.Back, a);
 
     /// <summary>A shot or a pass left his stick: the follow-through (hard = a shot).</summary>
-    internal void Release(bool hard) { _release = 1; _releaseHard = hard ? 1 : 0; }
+    internal void Release(bool hard) => Release(hard ? 16f : 8f);
+    /// <summary>
+    /// The puck has left his blade at `puckSpeed` m/s: the follow-through it gets (playerModel.ts) — a slap shot's (high,
+    /// the shaft rising to the blade) after a full windup or a very hard shot, a snap shot's, a wrist shot's, a pass's low and long.
+    /// </summary>
+    internal void Release(float puckSpeed)
+    {
+        _release = 1;
+        _releaseKind = _windPeak > .75f || puckSpeed > 34 ? 3 : puckSpeed > 24 ? 2 : puckSpeed > 15 ? 1 : 0;
+        _windPeak = 0;
+    }
+    internal int ReleaseKind => _releaseKind;
 
     /// <param name="world">Where he is (world metres, on the ice).</param>
     /// <param name="heading">Facing, world yaw (rad) — the same as his node's.</param>
@@ -333,6 +346,8 @@ internal sealed class PlayerFigure3D
     private const float Fist = .07f;
     private const float SkaterStick = 1.48f, GoalieStick = 1.32f, GripNear = .16f, GripFar = .5f, StickRise = .78f;
     private static readonly float[] Pulls = { .9f, .84f, .78f };
+    /// <summary>Shoulder-to-wrist over the arm's length with the elbow at ~130° (sin 65°): where the bottom hand would rather hold.</summary>
+    private const float BentReach = .9f;
     private readonly (Vector3 A, Vector3 B, float R)[] _caps = new (Vector3, Vector3, float)[6];
     /// <summary>This frame's shaft: from the blade's heel up to the knob (character space).</summary>
     private Vector3 _stickDir = Vector3.Up;
@@ -404,7 +419,7 @@ internal sealed class PlayerFigure3D
             }
             return Flatten(d);
         }
-        float R = _armReach * .99f + Fist; int topS = _bladeSide > 0 ? 1 : 0, lowS = 1 - topS;
+        float R = _armReach * .99f + Fist, RBent = _armReach * BentReach + Fist; int topS = _bladeSide > 0 ? 1 : 0, lowS = 1 - topS;
         Vector3 sT = ToChar(_g[_upperArm[topS]].Origin), sL = ToChar(_g[_upperArm[lowS]].Origin);
         (float pr, float perp) Reach(Vector3 sh, Vector3 d) { var q = sh - heel; float pr = q.Dot(d); return (pr, (q - d * pr).Length()); }
         StickFit Place(Vector3 d)
@@ -421,7 +436,14 @@ internal sealed class PlayerFigure3D
             if (hl >= 0)
             {
                 float a = Math.Max(lo, lpr - hl), b = Math.Min(hi, lpr + hl);
-                if (a <= b) return new StickFit { Heel = heel, Dir = d, Top = topT, Low = Mathf.Clamp(topT - gap, a, b), LowFree = 0, TopMiss = miss };
+                if (a <= b)
+                {
+                    // the bottom elbow bent (a hockey player's never locks it): first where that arm reaches with ~130° at the
+                    // elbow, else the reachable grip nearest that shoulder
+                    float hb = lperp < RBent ? Mathf.Sqrt(RBent * RBent - lperp * lperp) : -1, ab = Math.Max(a, lpr - hb), bb = Math.Min(b, lpr + hb);
+                    float low = hb >= 0 && ab <= bb ? Mathf.Clamp(topT - gap, ab, bb) : Mathf.Clamp(lpr, a, b);
+                    return new StickFit { Heel = heel, Dir = d, Top = topT, Low = low, LowFree = 0, TopMiss = miss };
+                }
             }
             float low = Mathf.Clamp(lpr, lo, hi), shortBy = (heel + d * low).DistanceTo(sL) - R;
             return new StickFit { Heel = heel, Dir = d, Top = topT, Low = low, LowFree = Smooth(shortBy / .12f), TopMiss = miss };
@@ -444,6 +466,7 @@ internal sealed class PlayerFigure3D
     {
         int bs = _bladeSide, m = -bs; // m: the original's right-shot frame → his
         float idle = 1 - amp, w = Smooth(windup);
+        _windPeak = windup > 0 ? Math.Max(_windPeak, windup) : Math.Max(0, _windPeak - dt * 1.5f);
         float done = 1 - _release, through = _release > 0 ? Smooth(done / .3f) * (1 - Smooth((done - .5f) / .5f)) : 0;
         // a hockey stance: knees well bent, the chest leant out over them, the head up (Body keeps the face forward)
         float crouch = _official ? .03f + .04f * amp : .15f + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
@@ -483,10 +506,16 @@ internal sealed class PlayerFigure3D
         }
         if (through > 0)
         {
-            // through toward the target: high for a shot, low and long for a pass
-            bool hard = _releaseHard > .5f;
-            heelO = heelO.Lerp(hard ? new Vector3(-.08f, 1.0f, 1.25f) : new Vector3(-.2f, .1f, 1.35f), through);
-            topO = topO.Lerp(hard ? new Vector3(.36f, .98f, .6f) : new Vector3(.24f, .95f, .6f), through);
+            // through toward the target (playerModel.ts): high for a shot, the slap shot's blade highest with the knob back
+            // at the hip, low and long for a pass (the blade points where the puck goes)
+            var (fh, ft) = _releaseKind switch
+            {
+                3 => (new Vector3(.05f, 1.3f, 1.15f), new Vector3(.42f, 1.05f, .55f)),
+                2 => (new Vector3(-.15f, .7f, 1.3f), new Vector3(.32f, .98f, .6f)),
+                1 => (new Vector3(-.08f, 1.0f, 1.25f), new Vector3(.36f, .98f, .6f)),
+                _ => (new Vector3(-.2f, .1f, 1.35f), new Vector3(.24f, .95f, .6f)),
+            };
+            heelO = heelO.Lerp(fh, through); topO = topO.Lerp(ft, through);
         }
         var fit = FitStick(new Vector3(heelO.X * m, heelO.Y, heelO.Z), new Vector3(topO.X * m, topO.Y, topO.Z), faceoff ? .44f : w > 0 ? .4f : .36f);
         int top = bs > 0 ? 1 : 0, bottom = 1 - top; // a left shot: right hand on the knob, left hand low
@@ -571,6 +600,12 @@ internal sealed class PlayerFigure3D
     /* ---------------- self-test (smoke) ---------------- */
 
     private static float LineDistance(Vector3 p, Vector3 a, Vector3 b) { var ab = b - a; float t = Mathf.Clamp((p - a).Dot(ab) / Math.Max(ab.LengthSquared(), 1e-6f), 0, 1); return p.DistanceTo(a + ab * t); }
+    /// <summary>The angle at one elbow, degrees (180 = the arm straight).</summary>
+    private float Elbow(int s)
+    {
+        var e = ToChar(_g[_lowerArm[s]].Origin);
+        return Mathf.RadToDeg((ToChar(_g[_upperArm[s]].Origin) - e).AngleTo(ToChar(_g[_hand[s]].Origin) - e));
+    }
     /// <summary>The rig's geometry, not its looks: blades on the ice standing and skating, gloves on the stick, a windup, the butterfly.</summary>
     internal string SelfTest()
     {
@@ -610,13 +645,19 @@ internal sealed class PlayerFigure3D
             float off = LineDistance(fist, LastBlade, LastBlade + _stickDir * SkaterStick);
             if (off > .03f) throw new Exception($"3D rig: glove {s} {off:0.000} m off the shaft (bottom hand free {LowFree:0.00})");
         }
+        float bottomElbow = Elbow(_bladeSide > 0 ? 0 : 1);
+        if (LowFree <= 0 && bottomElbow > 158) throw new Exception($"3D rig: bottom elbow locked at {bottomElbow:0}° on the stick");
         if (_stickDir.Y > StickRise + .01f || _stickDir.Y < .45f) throw new Exception($"3D rig: stick at {Mathf.RadToDeg(Mathf.Asin(_stickDir.Y)):0}°");
         if (Math.Abs(LastBlade.Y - .018f) > .01f || LastBlade.Z < .6f || Math.Abs(LastBlade.X) < .25f || Math.Sign(LastBlade.X) != _bladeSide) throw new Exception($"3D rig: blade not on the ice ahead on his forehand ({LastBlade})");
         for (int i = 0; i < 20; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 1, false);
         if (LastBlade.Y < .45f || LastBlade.Z > .2f) throw new Exception($"3D rig: no windup ({LastBlade})");
         Release(true); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
         if (LastBlade.Z < .8f) throw new Exception($"3D rig: no follow-through ({LastBlade})");
-        return $"skater ok, legs {_legLen:0.00} m, reach {_armReach:0.00} m, stride {minY:0.000}…{maxY:0.000}";
+        if (_releaseKind != 3) throw new Exception($"3D rig: a full windup followed through as kind {_releaseKind}, not a slap shot");
+        for (int i = 0; i < 60; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        Release(8f); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
+        if (_releaseKind != 0 || LastBlade.Y > .5f || LastBlade.Z < .8f) throw new Exception($"3D rig: a pass followed through as kind {_releaseKind} ({LastBlade})");
+        return $"skater ok, legs {_legLen:0.00} m, reach {_armReach:0.00} m, stride {minY:0.000}…{maxY:0.000}, bottom elbow {bottomElbow:0}°";
     }
 
     /* ---------------- kit material ---------------- */

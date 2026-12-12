@@ -42,7 +42,7 @@ internal sealed partial class RigStudio : Node
         Add(-2.5f, away, false, 'R', "8", r => Hold(r, 40, puckR, 0), puckR);
         Add(-.8f, home, false, 'L', "91", r => Hold(r, 80, null, 0, 6));
         Add(.9f, away, false, 'R', "44", r => Hold(r, 40, null, 1));
-        Add(2.6f, home, false, 'L', "29", r => { Hold(r, 30, null, 0); r.Release(true); Hold(r, 9, null, 0); });
+        Add(2.6f, home, false, 'L', "29", r => { Hold(r, 30, null, 1); r.Release(40f); Hold(r, 9, null, 0); });
         Add(4.3f, away, true, 'L', "1", r => Hold(r, 40, null, 0));
         View(false);
     }
