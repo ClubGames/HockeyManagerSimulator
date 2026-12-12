@@ -142,7 +142,8 @@ internal partial class Rink3DView : SubViewportContainer
                 fig.Node.Visible = !inBox; if (inBox) continue;
                 var w = LiveCameras.ToWorld(D(p["x"], 50), D(p["y"], 50), 0);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
-                fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id);
+                fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
+                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1));
                 fig.Act = ActionOf(o, fig.Heading);
             }
         foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
@@ -387,12 +388,21 @@ internal partial class Rink3DView : SubViewportContainer
                 Node.AddChild(new Label3D { Text = number, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 64, PixelSize = .005f, OutlineSize = 12, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, Position = new Vector3(0, 2.15f, 0), NoDepthTest = true, FixedSize = false });
         }
         /// <param name="heading">Facing, a unit vector in metres (x along the rink, y across) — world (x, z).</param>
-        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier)
+        /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide + to his left).</param>
+        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1)
         {
             Node.Position = at; World = at; Controlled = controlled;
             if (heading is Vector2 h && h.LengthSquared() > .01f) Heading = Mathf.Atan2(-h.Y, h.X);
-            // A fallen player lies over on his side; the 2D rink shows it as a tilted disc.
-            _body.Rotation = new Vector3((float)(Math.Clamp(fall, 0, 1) * Mathf.DegToRad(80)), Heading, 0);
+            // A fallen player tips over about his skates the way he falls (the body faces +x here, his left is −z).
+            float f = (float)Math.Clamp(fall, 0, 1);
+            var tip = fallKind switch
+            {
+                "front" => new Basis(Vector3.Back, -f * Mathf.DegToRad(84)),
+                "back" => new Basis(Vector3.Back, f * Mathf.DegToRad(78)),
+                "side" => new Basis(Vector3.Right, -(fallSide < 0 ? -1 : 1) * f * Mathf.DegToRad(80)),
+                _ => new Basis(Vector3.Right, f * Mathf.DegToRad(80)),
+            };
+            _body.Basis = new Basis(Vector3.Up, Heading) * tip;
             Down = fall > .05; _ring.Visible = controlled;
             _ = carrier;
         }
