@@ -42,18 +42,25 @@ run() {
   adb logcat -d -v brief > "$log" 2>/dev/null
   local alt; alt=$(echo $pids | tr ' ' '|'); [ -n "$alt" ] || alt=none
   # the game's own lines (by pid) and the crash dump, without Godot's leak report at exit
-  grep -E "\( *($alt)\)|F/DEBUG|F/libc" "$log" | grep -v -E "Unreferenced static string|Pages in use exist|were leaked at exit|ObjectDB instances leaked|resources still in use" > "$log.app"
+  grep -E "\( *($alt)\)|F/DEBUG|F/libc" "$log" | grep -v -E "Unreferenced static string|Pages in use exist|were leaked at exit|ObjectDB instances leaked|resources still in use|string_name.cpp|paged_allocator.h|HostConnection|dequeueBuffer|QueuePresentKHR|command_queue_execute" > "$log.app"
   echo "== $LABEL $name: $status after ${t}s (pids:$pids)"
   tail -n 150 "$log.app"
-  local detail; detail=$(tail -n 45 "$log.app" | cut -c1-200 | tr '\n' '|' | cut -c1-3900)
+  local detail; detail=$(grep -v -E "^F/DEBUG.*(    r|rax|rdi|rbp|r8 |r12)" "$log.app" | tail -n 45 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)
   if [ "$status" != passed ]; then
     failed=1
     echo "::error title=Android $LABEL $name: $status after ${t}s::$detail"
   else
-    echo "::notice title=Android $LABEL $name passed after ${t}s::$(grep -E "Device smoke|Match start|Shootout start" "$log.app" | tail -n 30 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)"
+    echo "::notice title=Android $LABEL $name passed after ${t}s::$(grep -E "Device smoke|Match start|Shootout start|probe" "$log.app" | tail -n 30 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)"
   fi
 }
 run start 120 "Main menu ready"
-run probe 600 "Jint probe passed" -- --jint-probe
+run probe 600 "Jint probe passed" -- --jint-probe --gc-probe
+run probe-quiet 600 "Jint probe passed" -- --jint-probe --gc-probe --no-sound-render
+# Diagnosis: the same probe with Mono's GC switched to non-concurrent mark (wrap.<pkg> sets the environment of a
+# debuggable app's process; needs root, which the google_apis emulator image grants).
+if adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device && adb shell setprop "wrap.$PKG" "MONO_GC_PARAMS=major=marksweep"; then
+  run probe-serial-gc 600 "Jint probe passed" -- --jint-probe --gc-probe
+  adb shell setprop "wrap.$PKG" "''"
+fi
 run match 900 "Device match smoke passed" -- --device-match-smoke
 exit "$failed"

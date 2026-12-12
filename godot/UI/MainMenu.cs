@@ -43,10 +43,12 @@ public partial class MainMenu : Control
 
     public override void _Ready()
     {
+        GcMark("menu _Ready entered");
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
         _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
         // Sound (synthesized; follows the sound settings) and the FPS counter (showFps), both for the whole session.
         _audio = new GameAudio { Name = "GameAudio" }; AddChild(_audio);
+        GcMark("gamepad + audio nodes");
         _fps = new FpsOverlay(); AddChild(_fps);
         ConfigureMobileScale();
         _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
@@ -109,6 +111,7 @@ void fragment() {
         _brand.Modulate = new Color(1, 1, 1, 0);
         CreateTween().TweenProperty(_brand, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
         FadeNavigation();
+        GcMark("menu built");
         GD.Print("Main menu ready");
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--menu-smoke")) RunSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
@@ -116,6 +119,16 @@ void fragment() {
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--device-match-smoke")) RunDeviceMatchSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--jint-probe")) RunJintProbe();
     }
+
+    /// <summary>With --gc-probe: a full collection and a log line, to find where the managed heap breaks on Android.</summary>
+    internal static void GcMark(string where)
+    {
+        if (!GcProbe) return;
+        GD.Print($"GC probe: {where} …");
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        GD.Print($"GC probe: {where} ok (heap {GC.GetTotalMemory(false) / 1024} KB, gen2 {GC.CollectionCount(2)})");
+    }
+    internal static readonly bool GcProbe = Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--gc-probe");
 
     /// <summary>
     /// CI on an Android emulator: the steps of a rink session one by one, each followed by a full garbage
@@ -127,12 +140,19 @@ void fragment() {
         try
         {
             GD.Print($"Jint probe: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}, server GC {System.Runtime.GCSettings.IsServerGC}");
+            GcMark("probe start");
             await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
+            GcMark("one second later");
+            await ToSignal(GetTree().CreateTimer(4), SceneTreeTimer.SignalName.Timeout);
+            GcMark("five seconds later (sounds rendered)");
             if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             var teams = LeagueCatalog.Load();
+            GcMark("catalog loaded");
             string roster = LeagueCatalog.NormalizedRoster().ToJsonString();
+            GcMark("roster normalized");
             string rink = Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
             string quick = Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js");
+            GcMark("scripts read");
             string request = new System.Text.Json.Nodes.JsonObject { ["mine"] = teams[0].Id, ["theirs"] = teams[1].Id, ["side"] = 0, ["difficulty"] = "pro", ["periodMinutes"] = 1, ["penaltyClock"] = "period", ["autoSwitch"] = true }.ToJsonString();
             foreach (bool bigStack in new[] { false, true })
             {

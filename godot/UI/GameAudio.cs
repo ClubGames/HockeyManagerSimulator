@@ -53,6 +53,7 @@ internal partial class GameAudio : Node
         _crowd = new AudioStreamPlayer { Name = "CrowdBed", Bus = "Crowd", VolumeDb = -4 }; AddChild(_crowd);
         for (int i = 0; i < 14; i++) { var p = new AudioStreamPlayer { Name = "Voice" + i }; AddChild(p); _pool.Add(p); }
         // Render on a worker: the effects first (tens of milliseconds), the menu music last (it starts when ready).
+        if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--no-sound-render")) { GD.Print("GameAudio: rendering skipped"); return; }
         Task.Run(() =>
         {
             foreach (var name in SoundBank.Names) _rendered.TryAdd(name, SoundBank.Render(name));
