@@ -7,7 +7,8 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>
 /// Review only (layout capture): the player rig in a row of fixed poses, rendered by Godot itself — a left and a
 /// right shot with the puck, skating, a full windup, a slap shot's follow-through, a poke check, a shot block, a goal
-/// celebration, a slash, a fight, a dive laid out, a goalie — from the front three-quarter and
+/// celebration, a slash, a fight, a goalie, a goalie with the puck
+/// caught in his glove and one laid out after a loose puck — from the front three-quarter and
 /// from the side, so the grip on the stick can be judged on the real renderer.
 /// </summary>
 internal sealed partial class RigStudio : Node
@@ -40,11 +41,11 @@ internal sealed partial class RigStudio : Node
         {
             for (int i = 0; i < frames; i++) r.Update(1 / 60.0, new Vector3(i * speed / 60, 0, 0), 0, puck, windup, false);
         }
-        var puckL = new Vector3(.35f, .0125f, .95f); var puckR = new Vector3(-.35f, .0125f, .95f);
+        var puckL = new Vector3(.35f, .0125f, .95f);
         static void Act(PlayerFigure3D r, PlayerFigure3D.Action act) { for (int i = 0; i < 40; i++) r.Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, act); }
         float X(int i) => -7.7f + 1.4f * i;
         Add(X(0), home, false, 'L', "17", r => Hold(r, 40, puckL, 0), puckL);
-        Add(X(1), away, false, 'R', "8", r => Hold(r, 40, puckR, 0), puckR);
+        Add(X(1), away, true, 'R', "30", r => Act(r, new PlayerFigure3D.Action { Move = "glove", MoveT = 1 }));
         Add(X(2), home, false, 'L', "91", r => Hold(r, 80, null, 0, 6));
         Add(X(3), away, false, 'R', "44", r => Hold(r, 40, null, 1));
         Add(X(4), home, false, 'L', "29", r => { Hold(r, 30, null, 1); r.Release(40f); Hold(r, 9, null, 0); });
@@ -55,7 +56,7 @@ internal sealed partial class RigStudio : Node
         Add(X(9), away, false, 'R', "28", r => Act(r, new PlayerFigure3D.Action { Move = "fight", MoveT = .5f }));
         Add(X(10), away, true, 'L', "1", r => Hold(r, 40, null, 0));
         // (last: laid out he reaches well past his spot)
-        Add(X(11) - .5f, home, false, 'L', "6", r => Act(r, new PlayerFigure3D.Action { Move = "dive", MoveT = .45f, Fall = 1, FallKind = "front" }), null, 1.45f);
+        Add(X(11) - .5f, home, true, 'L', "31", r => Act(r, new PlayerFigure3D.Action { Move = "gdown", MoveT = .3f }), null, 1.3f);
         View(false);
     }
     /// <summary>The front three-quarter view, or (side) from the players' right.</summary>
