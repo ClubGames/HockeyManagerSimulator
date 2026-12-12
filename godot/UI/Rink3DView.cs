@@ -167,7 +167,9 @@ internal partial class Rink3DView : SubViewportContainer
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
                     o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive");
                 fig.Act = ActionOf(o, fig.Heading);
+                fig.FightWin = o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
             }
+        PairFighters();
         foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
         // The linesman with the puck at a faceoff.
         bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true; _faceoff = faceoff;
@@ -459,7 +461,45 @@ internal partial class Rink3DView : SubViewportContainer
                 var rel = PlayerFigure3D.ToCharSpace(pw - World, Heading);
                 if (carrier || rel.Length() < (Rig.Goalie ? 4 : 1.6f)) puck = rel;
             }
+            // a fight: its own clock between the match's frames (the punches are quicker than the frames come)
+            if (Act.Move == "fight" && FightMe != null && FightFoe != null)
+            {
+                float target = Math.Clamp(Act.MoveT, 0, 1) * FightMotion.Dur;
+                _fightS = _fightS < 0 || Math.Abs(target - _fightS) > .4f ? target : Math.Min(_fightS + (float)dt, target + .2f);
+                Act.Fight = FightMotion.PoseAt(FightMe, FightFoe, _fightS, FightWin);
+            }
+            else { _fightS = -1; Act.Fight = null; }
             Rig.Update(dt, World, Heading, puck, windup, faceoff, Act);
+        }
+        /// <summary>His fight (Rink3DView.PairFighters): his plan, the other man's, who that is, whether he wins.</summary>
+        internal FightMotion.Plan? FightMe, FightFoe; internal string? FightFoeId; internal bool FightWin, FightPlannedWin;
+        private float _fightS = -1;
+        /// <summary>Turned to face a point on the ice (world).</summary>
+        internal void FaceToward(Vector3 at) { var d = at - World; if (d.X * d.X + d.Z * d.Z > 1e-4f) Heading = Mathf.Atan2(-d.Z, d.X); }
+    }
+
+    /// <summary>
+    /// A fight: each man faces the nearest man of the other team in it, his choreography and the other man's
+    /// (FightMotion) from who the two are and who wins.
+    /// </summary>
+    private void PairFighters()
+    {
+        foreach (var (id, fig) in _figures)
+        {
+            if (fig.Act.Move != "fight" || !fig.Node.Visible) { fig.FightMe = null; continue; }
+            Figure? foe = null; string? foeId = null; float best = 4;
+            foreach (var (oid, o) in _figures)
+            {
+                if (o == fig || o.Side == fig.Side || o.Act.Move != "fight" || !o.Node.Visible) continue;
+                float d = new Vector2(o.World.X - fig.World.X, o.World.Z - fig.World.Z).Length(); if (d < best) { best = d; foe = o; foeId = oid; }
+            }
+            if (foe == null || foeId == null) { fig.FightMe = null; continue; }
+            if (fig.FightMe == null || fig.FightFoeId != foeId || fig.FightPlannedWin != fig.FightWin)
+            {
+                fig.FightMe = FightMotion.PlanFor(id, foeId, fig.FightWin); fig.FightFoe = FightMotion.PlanFor(foeId, id, !fig.FightWin);
+                fig.FightFoeId = foeId; fig.FightPlannedWin = fig.FightWin;
+            }
+            fig.Act.FoeAhead = best; fig.FaceToward(foe.World);
         }
     }
 
@@ -526,6 +566,22 @@ internal partial class Rink3DView : SubViewportContainer
         if (_figures["a1"].Act.Cheer <= 0) throw new Exception("3D goal: the scorer does not celebrate");
         _goalSide = -1;
         if (Math.Abs(_puck.Position.X - 12) > 1e-4 || Math.Abs(_puck.Position.Z + 3) > 1e-4 || Math.Abs(_puck.Position.Y - .3f) > 1e-4) throw new Exception("3D puck misplaced: " + _puck.Position);
+        // a fight: the two face each other, each with his choreography (the winner's and the loser's)
+        {
+            static JsonObject Fighter(string fid, int fsd, double fx, bool fwin)
+            {
+                var fo = new JsonObject { ["id"] = fid, ["side"] = fsd, ["pos"] = new JsonObject { ["x"] = fx, ["y"] = 50.0 }, ["dir"] = new JsonObject { ["x"] = 0.0, ["y"] = 1.0 }, ["move"] = "fight", ["moveT"] = .5 };
+                if (fwin) fo["fightWin"] = true;
+                return fo;
+            }
+            SetFrame(new JsonObject { ["skaters"] = new JsonArray(Fighter("f1", 0, 40, true), Fighter("f2", 1, 41.5, false)) }, null);
+            Animate(1 / 60.0);
+            var f1 = _figures["f1"]; var f2 = _figures["f2"];
+            if (f1.FightMe == null || f2.FightMe == null || f1.FightFoeId != "f2" || !f1.FightWin || f2.FightWin || (f1.Rig != null && f1.Act.Fight == null)
+                || Math.Abs(Mathf.Wrap(f1.Heading - f2.Heading, -Mathf.Pi, Mathf.Pi)) < 3f || f1.Act.FoeAhead < .3f || f1.Act.FoeAhead > 2)
+                throw new Exception($"3D fight not staged (headings {f1.Heading:0.00}/{f2.Heading:0.00}, apart {f1.Act.FoeAhead:0.00} m)");
+            GD.Print("3D fight: ", FightMotion.SelfTest());
+        }
         string old = CameraMode;
         foreach (var mode in LiveCameras.Modes)
         {

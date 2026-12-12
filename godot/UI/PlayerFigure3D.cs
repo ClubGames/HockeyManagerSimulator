@@ -322,6 +322,8 @@ internal sealed class PlayerFigure3D
         public float Handle;
         /// <summary>A goal of his team (Rink3DView): the celebration 0…1, the scorer's fist pump 0…1.</summary>
         public float Cheer, Pump;
+        /// <summary>A fight's choreography (FightMotion, Rink3DView: the other man, who wins); how far ahead of him the other man stands (m).</summary>
+        public FightMotion.Pose? Fight; public float FoeAhead;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -620,7 +622,20 @@ internal sealed class PlayerFigure3D
         float fHead = Fw("fHead"), fElbow = Fw("fElbow"), fKnee = Fw("fKnee"), fSlash = Fw("fSlash"), fTrip = Fw("fTrip"), fHook = Fw("fHook");
         float fHold = Fw("fHold"), fCross = Fw("fCross"), fBoard = Fw("fBoard"), fRough = Fw("fRough");
         // a fight: the gloves and the stick dropped, the fists up and punches (the original's loop, without its choreography)
-        float fgt = a.Move == "fight" ? Smooth(mu / .08f) : 0; fRough = Math.Max(fRough, fgt);
+        float fgt = a.Move == "fight" ? Smooth(mu / .08f) : 0;
+        // (with the choreography, FightMotion: the shoulders into the punch, knocked round and the head snapped away by one
+        // that lands, over him holding on, upright over the loser at the end; without it the old loop of punches)
+        FightMotion.Pose? fp = a.Move == "fight" ? a.Fight : null;
+        float fpX = fp is { Righty: false } ? -1 : 1, pExt = 0, pCock = 0, fgTwist = 0, fgLean = 0, hitUp = 0, hitTurn = 0;
+        if (fp is FightMotion.Pose fq)
+        {
+            pExt = fq.Punching ? fq.Ext * (fq.Kind == FightMotion.PunchKind.Jab ? .5f : 1) : 0; pCock = fq.Punching ? fq.Cock : 0;
+            float upper = fq.HitKind == FightMotion.PunchKind.Upper ? 1 : 0;
+            fgTwist = fpX * (.55f * pExt - .3f * pCock) - fq.HitSide * .3f * fq.Hit * (upper > 0 ? .3f : 1);
+            fgLean = .13f * fq.Grab + .12f * pExt - .22f * fq.Hit * (upper > 0 ? 1.3f : .7f) - .1f * fq.Over + .06f * fq.Drop;
+            hitUp = fq.Hit * upper; hitTurn = fq.Hit * (1 - upper) * fq.HitSide;
+        }
+        else fRough = Math.Max(fRough, fgt);
         float fArm = Math.Max(Math.Max(fHead, fElbow), Math.Max(fHold, fRough)), now = _dribbleT;
         // a kick of the puck off the skate; a dive to block (laid out once he is down); knocked down, which way
         float kick = Mv("kick"), dive = a.Move == "dive" ? Smooth(mu / .2f) : 0, down = Smooth(C01(a.Fall)), lay = dive * down;
@@ -633,7 +648,7 @@ internal sealed class PlayerFigure3D
         lean += chk * .22f + poke * .28f + btw * .25f + spin * .2f + toe * .1f - pin * .05f + lift * .18f - stag * .35f + rch * .42f - blk * .2f
             + vis * .06f + hus * .16f + shove * .22f + prot * .12f + brd * .3f + swp * .2f - cheer * .35f
             + fHead * .12f + fElbow * .06f + fTrip * .3f + fHook * .14f + fCross * .24f + fBoard * .3f - fHold * .04f + fRough * .04f + fSlash * .1f
-            - (fkd != null ? fF * .2f + fS * .3f - fB * .3f : down * .45f) * (1 - lay);
+            - (fkd != null ? fF * .2f + fS * .3f - fB * .3f : down * .45f) * (1 - lay) + fgLean * fgt;
         // laid out flat (the whole figure is pitched forward by Rink3DView): the body and legs straight
         crouch = Mathf.Lerp(crouch, .04f, lay); lean = Mathf.Lerp(lean, 0, lay);
         // the free arm's shoulder driven into the man (head, elbow, punches), the stick swung across (slash, trip)
@@ -658,11 +673,14 @@ internal sealed class PlayerFigure3D
         // the lead shoulder into a check, the top hand reaching in a poke, the shoulders selling a deke; turned back
         // with a one-timer loaded, the shoulder into the man protecting the puck (this frame's twist has the opposite sign)
         twist -= m * (deke * .5f + chk * .5f - poke * .3f - ot * .4f - prot * .55f + brd * .25f);
+        twist += fgTwist * fgt;
         sway = sway * (1 - cheer) + a.Deke * .12f + wob * .08f + a.Jolt.X * jw * .1f;
         // a stop: lower, back against it, the hips turned across the way he slides, no sway
         // a start: low, far forward over the toes; a shuffle: low, the hips carried the way he steps
         crouch += _burst * .08f + Math.Abs(_shuffle) * .07f; lean += _burst * .5f; sway += _shuffle * .05f;
         Body(crouch + bob + .14f * st, lean - .3f * st, twist, sway * (1 - st), _stopSide * st * .8f, .06f * st - a.Jolt.Z * jw * .08f);
+        // a punch landing: the head snapped back (an uppercut) or round away from it
+        if (hitUp + Math.Abs(hitTurn) > 0) SetCharRot(_head, Pitch((lean - .3f * st) * .15f - hitUp * .6f) * Yaw(twist * .3f - hitTurn * .6f) * Roll(hitTurn * .25f));
         Stride(amp, backward, crouch, .15f + .03f * idle);
         if (_official)
         {
@@ -724,7 +742,13 @@ internal sealed class PlayerFigure3D
         _stickDir = fit.Dir; LowFree = free;
         SetStick(fit.Heel, fit.Dir, SkaterStick, false);
         LastGrip[top] = topC; LastGrip[bottom] = lowC;
-        _stick.Visible = fgt < .5f;
+        _stick.Visible = fp is null ? fgt < .5f : true;
+        if (fp is { StickOff: true })
+        {
+            // the stick let go of: lying on the ice at his skates, across in front of him
+            var lie = new Vector3(-.9f * fpX, .012f, .25f).Normalized();
+            SetStick(new Vector3(.55f * fpX, .02f, .62f), lie, SkaterStick, false);
+        }
         float pump = Smooth(C01(a.Pump)) * (1 - fArm);
         if (pump > .01f)
         {
@@ -765,6 +789,56 @@ internal sealed class PlayerFigure3D
                 LastGrip[0] = ToChar(_g[_hand[0]].Origin);
             }
         }
+        if (fp is FightMotion.Pose fa && fgt > 0) FightArms(fa, fgt, crouch, now, a.FoeAhead);
+    }
+    /// <summary>
+    /// Both arms in a fight (playerModel.ts fightArms), solved for a man who throws with his right and mirrored for a lefty:
+    /// the arms flicked down and out shaking the gloves off, the fists up in front of the face, the other hand on the man's
+    /// jersey at the collar (or up on his helmet, yanking it off), the punch drawn back and thrown at his head — a hook round
+    /// from the side, an uppercut up from below, a jab straight and short; over the loser at the end, the arms down.
+    /// w eases it in from wherever the hands were.
+    /// </summary>
+    private void FightArms(in FightMotion.Pose fp, float w, float crouch, float now, float foeAhead)
+    {
+        static Vector3 V(float x, float y, float z) => new(x, y, z);
+        float mx = fp.Righty ? 1 : -1, sy = 1.42f - crouch;
+        int ph = fp.Righty ? 1 : 0, hh = 1 - ph; // (index 1: his right hand)
+        // the other man's head, straight ahead of him (Rink3DView turns the two to face each other)
+        var head = V(0, 1.55f - crouch, Mathf.Clamp((foeAhead > 0 ? foeAhead : 1) - .25f, .5f, .9f));
+        var shP = V(-.19f, sy, .02f); var shH = V(.19f, sy, .02f);
+        static Vector3 Reach(Vector3 sh, Vector3 t, float max) { var d = t - sh; float l = d.Length(); return l > max ? sh + d * (max / l) : t; }
+        var guardP = V(-.13f, sy - .03f, .26f); var guardH = V(.12f, sy + .01f, .31f);
+        Vector3 Flick(float side, float f) => V(side * (.36f + .05f * Mathf.Sin(now * f)), .98f - crouch + .06f * Mathf.Sin(now * f * 1.3f), .22f);
+        Vector3 Rest(float side) => V(side * .3f, .98f - crouch, .14f);
+        // the punching hand
+        var hp = Flick(-1, 19).Lerp(guardP, fp.Guard).Lerp(Rest(-1), fp.Over);
+        var poleP = V(-.8f, -1, -.3f);
+        if (fp.Punching)
+        {
+            var cocked = fp.Kind == FightMotion.PunchKind.Hook ? V(-.36f, sy + .05f, -.03f) : fp.Kind == FightMotion.PunchKind.Upper ? V(-.2f, sy - .4f, .14f) : V(-.12f, sy, .16f);
+            var aim = fp.Kind == FightMotion.PunchKind.Upper ? head + V(0, -.11f, -.02f) : head + V(-.04f, -.02f, -.05f);
+            var target = Reach(shP, aim, fp.Kind == FightMotion.PunchKind.Jab ? .46f : .7f);
+            hp = hp.Lerp(cocked, fp.Cock).Lerp(target, fp.Ext);
+            // a hook comes round from the side (out wide half way), an uppercut up from underneath
+            if (fp.Kind == FightMotion.PunchKind.Hook) { hp.X -= .17f * Mathf.Sin(Mathf.Pi * fp.Ext); poleP = poleP.Lerp(V(-.9f, .25f, -.35f), Math.Max(fp.Cock, fp.Ext)); }
+            if (fp.Kind == FightMotion.PunchKind.Upper) { hp.Z -= .08f * Mathf.Sin(Mathf.Pi * fp.Ext); poleP = poleP.Lerp(V(-.5f, -1, .1f), Math.Max(fp.Cock, fp.Ext)); }
+        }
+        // the holding hand: the collar of his jersey, up on his helmet to pull it off, back by his side over the loser
+        var collar = Reach(shH, head + V(.02f, -.3f, -.1f), .64f);
+        var hold = Flick(1, 23).Lerp(guardH, fp.Guard).Lerp(collar, fp.Grab);
+        if (fp.Pull > 0) hold = hold.Lerp(Reach(shH, head + V(0, .1f, -.02f), .72f), fp.Pull);
+        if (fp.Yank > 0) hold += V(.06f, -.16f, -.26f) * fp.Yank;
+        hold = hold.Lerp(Rest(1), fp.Over);
+        var poleH = V(.8f, -1, -.3f).Lerp(V(.9f, -.4f, -.2f), fp.Grab);
+        // into his own frame (a lefty: mirrored), eased in from where the hands were
+        Vector3 Mir(Vector3 v) => new(v.X * mx, v.Y, v.Z);
+        foreach (var (s, t, pole) in new[] { (ph, hp, poleP), (hh, hold, poleH) })
+        {
+            var cur = ToChar(_g[_hand[s]].Origin);
+            Limb(_upperArm[s], _lowerArm[s], _hand[s], cur.Lerp(Mir(t), w), Mir(pole));
+            LastGrip[s] = ToChar(_g[_hand[s]].Origin);
+        }
+        LowFree = 1;
     }
     /// <summary>The blade and top-hand targets of the match's acts (playerModel.ts, the original's right-shot frame).</summary>
     private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float mu, float bell,
@@ -1152,6 +1226,17 @@ internal sealed class PlayerFigure3D
         Hold(new Action { Move = "fight", MoveT = .5f }, 20);
         var punch = ToChar(_g[_hand[1]].Origin);
         if (_stick.Visible || punch.Y < 1.0f || !float.IsFinite(punch.X + punch.Y + punch.Z)) throw new Exception($"3D rig: no fight (stick shown {_stick.Visible}, right punch {punch})");
+        // the choreographed fight (FightMotion): the winner's last punch out at the other man's head, the stick on the ice
+        {
+            var fWin = FightMotion.PlanFor("h:1", "a:2", true); var fLose = FightMotion.PlanFor("a:2", "h:1", false);
+            float fT = fWin.Punches[^1].T; int fIdx = fWin.Righty ? 1 : 0;
+            Hold(new Action { Move = "fight", MoveT = fT / FightMotion.Dur, Fight = FightMotion.PoseAt(fWin, fLose, fT, true), FoeAhead = 1 }, 30);
+            var fHand = ToChar(_g[_hand[fIdx]].Origin);
+            if (!_stick.Visible || LastBlade.Y > .05f || fHand.Y < 1.0f || fHand.Z < .3f || !float.IsFinite(fHand.X + fHand.Y + fHand.Z))
+                throw new Exception($"3D rig: no choreographed punch (fist {fHand}, stick at {LastBlade})");
+            Hold(new Action { Move = "fight", MoveT = (fT + .06f) / FightMotion.Dur, Fight = FightMotion.PoseAt(fLose, fWin, fT + .06f, false), FoeAhead = 1 }, 5);
+            if (!float.IsFinite(ToChar(_g[_head].Origin).Y)) throw new Exception("3D rig: a punch landing broke the head");
+        }
         Hold(new Action { Move = "kick", MoveT = .5f }, 20);
         if (ToChar(_g[_foot[1]].Origin).Z < .25f) throw new Exception($"3D rig: a kick left the skate at {ToChar(_g[_foot[1]].Origin)}");
         for (int i = 0; i < 30; i++) Update(1 / 60.0, here, 0, null, 0, false);

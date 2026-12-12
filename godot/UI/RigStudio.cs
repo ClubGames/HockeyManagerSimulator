@@ -53,7 +53,9 @@ internal sealed partial class RigStudio : Node
         Add(X(6), home, false, 'L', "3", r => Act(r, new PlayerFigure3D.Action { Stance = "block", StanceT = 1 }));
         Add(X(7), away, false, 'R', "97", r => Act(r, new PlayerFigure3D.Action { Move = "cel1", MoveT = .5f }));
         Add(X(8), home, false, 'L', "22", r => Act(r, new PlayerFigure3D.Action { Move = "fSlash", MoveT = .3f }));
-        Add(X(9), away, false, 'R', "28", r => Act(r, new PlayerFigure3D.Action { Move = "fight", MoveT = .5f }));
+        // (the fight's choreography: the winner's last punch, an instant before it lands)
+        var fWin = FightMotion.PlanFor("28", "17", true); var fLose = FightMotion.PlanFor("17", "28", false); float fT = fWin.Punches[^1].T - .03f;
+        Add(X(9), away, false, 'R', "28", r => Act(r, new PlayerFigure3D.Action { Move = "fight", MoveT = fT / FightMotion.Dur, Fight = FightMotion.PoseAt(fWin, fLose, fT, true), FoeAhead = 1 }));
         Add(X(10), away, true, 'L', "1", r => Hold(r, 40, null, 0));
         // (last: laid out he reaches well past his spot)
         Add(X(11) - .5f, home, true, 'L', "31", r => Act(r, new PlayerFigure3D.Action { Move = "gdown", MoveT = .3f }), null, 1.3f);
