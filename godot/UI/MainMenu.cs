@@ -158,6 +158,15 @@ void fragment() {
                 }
                 case "node": keep = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Encoding.UTF8.GetString(Godot.FileAccess.GetFileAsBytes(roster))); break;
                 case "builtin": keep = LeagueCatalog.IsBuiltIn; break;
+                case "jint-new": keep = new Jint.Engine(); break;
+                case "jint-exec":
+                {
+                    var e = new Jint.Engine(); e.Execute("var a = []; for (var i = 0; i < 1000; i++) a.push({ i: i, s: 'x' + i }); var j = JSON.stringify(a);");
+                    keep = e.Evaluate("j.length").AsNumber(); GD.Print($"Step probe: {keep}"); break;
+                }
+                case "jint-v8math": { var e = new Jint.Engine(); HockeyManagerSimulator.Game.V8Math.Install(e); keep = e.Evaluate("Math.sin(1) + Math.pow(2, .5)").AsNumber(); break; }
+                case "modkernel": keep = LeagueCatalog.Kernel; break;
+                case "mods-list": keep = LeagueCatalog.Library.List(); break;
                 case "load": keep = LeagueCatalog.Load(); break;
                 case "simd":
                 {

@@ -143,6 +143,15 @@ jobs:
           mkdir -p "$RUNNER_TEMP/emulator"
           "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
           test -s "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
+      # Diagnosis of the Mono heap corruption on Android: the same APK with older Jint builds.
+      - name: Export x86_64 APKs with other Jint versions
+        if: matrix.platform == 'android'
+        continue-on-error: true
+        run: |
+          for v in 4.4.2 4.10.1; do
+            JintVersion=$v "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/jint-$v.apk" || echo "::warning title=Jint $v export failed::see the log"
+          done
+          ls -la "$RUNNER_TEMP/emulator"
       - name: Enable KVM for the emulator
         if: matrix.platform == 'android'
         run: |
@@ -157,6 +166,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           X86_APK: ${{ runner.temp }}/emulator/HockeyManagerGodotEmulator-x86_64.apk
+          ALT_APKS: ${{ runner.temp }}/emulator
           ARM_APK: HockeyManagerGodotPreview-Android-arm64.apk
         with:
           api-level: 30

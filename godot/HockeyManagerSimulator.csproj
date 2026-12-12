@@ -3,8 +3,10 @@
     <TargetFramework>net8.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
+    <!-- CI overrides it (environment JintVersion) to try other Jint builds on the Android emulator -->
+    <JintVersion Condition="'$(JintVersion)' == ''">4.18.2</JintVersion>
   </PropertyGroup>
-  <ItemGroup><PackageReference Include="Jint" Version="4.18.2" /></ItemGroup>
+  <ItemGroup><PackageReference Include="Jint" Version="$(JintVersion)" /></ItemGroup>
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
   </ItemGroup>

@@ -59,17 +59,9 @@ run() {
   fi
 }
 run start 120 "Main menu ready"
-for step in string bytes utf8 utf32 document document-bytes node builtin load simd; do
+for step in ${STEPS:-jint-new jint-exec jint-v8math modkernel mods-list builtin}; do
   run "step-$step" 90 "Step probe passed" -- --gc-probe --no-sound-render "--probe-step=$step"
 done
-# Diagnosis: Mono options through the process environment (wrap.<pkg> on a debuggable app; root on google_apis).
-if adb root >/dev/null 2>&1 && sleep 3 && adb wait-for-device; then
-  for env in "MONO_ENV_OPTIONS=--optimize=-simd" "MONO_ENV_OPTIONS=--interpreter" "MONO_GC_PARAMS=major=marksweep"; do
-    adb shell setprop "wrap.$PKG" "'$env logwrapper'"
-    run "load-${env//[^a-z-]/}" 120 "Step probe passed" -- --gc-probe --no-sound-render --probe-step=load
-  done
-  adb shell setprop "wrap.$PKG" "''"
-fi
 [ -f "$OUT/$LABEL-summary.txt" ] && echo "::notice title=Android $LABEL probes::$(cut -c1-380 "$OUT/$LABEL-summary.txt" | tr '\n' '|' | cut -c1-4000)"
 run match 900 "Device match smoke passed" -- --device-match-smoke
 exit "$failed"

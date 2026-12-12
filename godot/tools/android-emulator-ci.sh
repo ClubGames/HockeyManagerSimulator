@@ -4,4 +4,9 @@
 # and OpenGL), which says nothing about the game.
 OUT="$RUNNER_TEMP/android-logs"; mkdir -p "$OUT"
 bash godot/tools/android-emulator-smoke.sh "$X86_APK" x86_64 "$OUT"; echo "x86_64=$?" >> "$RUNNER_TEMP/android-status"
+for apk in "$ALT_APKS"/jint-*.apk; do
+  [ -f "$apk" ] || continue
+  label=$(basename "$apk" .apk)
+  STEPS="jint-new jint-exec modkernel load" bash godot/tools/android-emulator-smoke.sh "$apk" "$label" "$OUT"; echo "$label=$?" >> "$RUNNER_TEMP/android-status"
+done
 exit 0
