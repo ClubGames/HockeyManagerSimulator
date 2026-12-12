@@ -3,7 +3,8 @@
 Копии байт в пределах проекта Godot: `arena.jpg` и `icon-game.png` — из
 `public/`, `hockey-player.glb` — из `src/assets/`. Фон, логотип и шрифты
 используются в прототипе главного меню. Модель — только база тела; экипировка,
-формы, подписи и анимация в исходной игре процедурные и требуют отдельного переноса.
+формы, подписи и анимация в исходной игре процедурные. Godot-копия для 3D-матча (без
+meshopt, с запечённой экипировкой) — `../models/hockey-player.glb`, см. `godot/README.md`.
 
 Исходная модель: Quaternius, Ultimate Modular Men (Casual), CC0 1.0; см.
 `docs/rink-playback.md` и `scripts/build-player-model.mjs`. Копии Oswald 500/700

@@ -22,6 +22,7 @@ jobs:
       - run: node godot/tests/contracts/parity.mjs
       - run: node godot/tests/skating/parity.mjs
       - run: node godot/tests/live-camera/parity.mjs
+      - run: node godot/tests/player-model/check.mjs
       - run: node godot/tests/standings/parity.mjs
       - run: node godot/tests/legacy-save/parity.mjs
       - run: node godot/tests/reference-assets.mjs

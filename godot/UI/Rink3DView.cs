@@ -22,6 +22,10 @@ internal partial class Rink3DView : SubViewportContainer
     private readonly Dictionary<string, Figure> _figures = new();
     private RinkPainter.Kit[] _kits = { RinkPainter.DefaultHome, RinkPainter.DefaultAway };
     private readonly Dictionary<string, string> _numbers = new();
+    private Kit3D[] _kits3d = { Kit3D.From(null, RinkPainter.DefaultHome), Kit3D.From(null, RinkPainter.DefaultAway) };
+    private readonly Dictionary<string, char> _hands = new();
+    private string? _carrier; private Vector3 _puckWorld, _puckPrev; private double _puckSpeed; private ulong _puckAt; private bool _faceoff;
+    private string? _released; private int _releaseFrames;
     private JsonObject? _frame, _aimMarker;
     private Vector2 _focus = Vector2.Zero, _lastPuck = Vector2.Zero; private double _speed; private bool _hasFocus;
     internal string CameraMode { get; set; } = "broadcast";
@@ -62,14 +66,38 @@ internal partial class Rink3DView : SubViewportContainer
 
     internal void SetMetadata(JsonObject? metadata)
     {
-        _kits = RinkPainter.KitsFrom(metadata); _numbers.Clear();
-        if (metadata?["players"] is JsonObject players) foreach (var (id, p) in players) if (p?["number"] is JsonValue n) _numbers[id] = n.ToJsonString().Trim('"');
+        _kits = RinkPainter.KitsFrom(metadata); _numbers.Clear(); _hands.Clear();
+        var kits = metadata?["kits"] as JsonArray;
+        _kits3d = new[] { Kit3D.From(kits?.Count == 2 ? kits[0] : null, _kits[0]), Kit3D.From(kits?.Count == 2 ? kits[1] : null, _kits[1]) };
+        if (metadata?["players"] is JsonObject players) foreach (var (id, p) in players)
+        {
+            if (p?["number"] is JsonValue n) _numbers[id] = n.ToJsonString().Trim('"');
+            if (p?["hand"] is JsonValue h && h.TryGetValue<string>(out var hs) && hs.Length > 0) _hands[id] = hs[0];
+        }
         ClearFigures();
     }
     private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); }
     internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null) Sync(); }
 
-    public override void _Process(double delta) { if (_viewport == null || !IsVisibleInTree()) return; ApplyCamera(Math.Clamp(delta, 0, .1), false); }
+    public override void _Process(double delta)
+    {
+        if (_viewport == null || !IsVisibleInTree()) return;
+        ApplyCamera(Math.Clamp(delta, 0, .1), false);
+        Animate(Math.Clamp(delta, 0, .1));
+    }
+    /// <summary>The rigs' motion between frames: stride from their speed, the blade on the puck, a charged shot.</summary>
+    private void Animate(double dt)
+    {
+        if (dt <= 0) return;
+        double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
+        foreach (var (id, fig) in _figures)
+        {
+            if (!fig.Node.Visible) continue;
+            bool carrier = _carrier == id;
+            fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f);
+        }
+        if (_official?.Node.Visible == true) _official.Animate(dt, null, false, 0, false);
+    }
 
     private static double D(JsonNode? n, double fallback = 0) => n is JsonValue v && v.TryGetValue<double>(out double d) && double.IsFinite(d) ? d : fallback;
 
@@ -77,6 +105,10 @@ internal partial class Rink3DView : SubViewportContainer
     {
         var seen = new HashSet<string>();
         string? carrier = _frame?["carrier"]?.GetValue<string>();
+        // the puck left his stick: a shot or a pass shows in its speed over the next frames
+        if (_carrier != null && carrier == null) { _released = _carrier; _releaseFrames = 4; }
+        else if (carrier != null) _released = null;
+        _carrier = carrier;
         if (_frame?["skaters"] is JsonArray skaters)
             foreach (var s in skaters)
             {
@@ -85,7 +117,7 @@ internal partial class Rink3DView : SubViewportContainer
                 int side = o["side"]?.GetValue<int>() ?? 0; bool goalie = o["goalie"]?.GetValue<bool>() == true;
                 if (!_figures.TryGetValue(id, out var fig))
                 {
-                    fig = new Figure(_kits[side == 1 ? 1 : 0], goalie, _numbers.GetValueOrDefault(id, "")) ; fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
+                    fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, _numbers.GetValueOrDefault(id, ""), _hands.GetValueOrDefault(id, 'L')); fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
                     _world.AddChild(fig.Node); _figures[id] = fig;
                 }
                 seen.Add(id);
@@ -97,10 +129,10 @@ internal partial class Rink3DView : SubViewportContainer
             }
         foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
         // The linesman with the puck at a faceoff.
-        bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true;
+        bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true; _faceoff = faceoff;
         if (faceoff)
         {
-            if (_official == null) { _official = new Figure(new RinkPainter.Kit(Colors.White, Color.FromHtml("#111111"), Colors.Black, Colors.White), false, "", official: true); _official.Node.Name = "Official"; _world.AddChild(_official.Node); }
+            if (_official == null) { _official = new Figure(new RinkPainter.Kit(Colors.White, Color.FromHtml("#111111"), Colors.Black, Colors.White), Kit3D.Official, false, "", official: true); _official.Node.Name = "Official"; _world.AddChild(_official.Node); }
             double ox, oy;
             if (_frame!["official"] is JsonObject of) { ox = D(of["x"], 50); oy = D(of["y"], 50); }
             else { ox = D(_frame["puck"]?["x"], 50) + 1; oy = D(_frame["puck"]?["y"], 50) + 6; }
@@ -112,6 +144,16 @@ internal partial class Rink3DView : SubViewportContainer
         {
             var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));
             _puck.Visible = true; _puck.Position = new Vector3((float)pw.X, (float)pw.Y, (float)pw.Z);
+            // the puck's speed over the last frames: a carrier losing it fast has shot (hard) or passed
+            ulong now = Time.GetTicksUsec(); double gap = _puckAt == 0 ? 0 : (now - _puckAt) / 1e6;
+            _puckPrev = _puckWorld; _puckWorld = _puck.Position;
+            if (gap > 1e-4 && gap < .5) _puckSpeed = new Vector2(_puckWorld.X - _puckPrev.X, _puckWorld.Z - _puckPrev.Z).Length() / gap;
+            _puckAt = now;
+            if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
+            {
+                if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter)) shooter.Rig?.Release(_puckSpeed > 15);
+                _released = null;
+            }
         }
         else _puck.Visible = false;
         if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
@@ -267,16 +309,36 @@ internal partial class Rink3DView : SubViewportContainer
 
     /* ---------------- players ---------------- */
 
-    /// <summary>A player as simple shapes in the kit: skates and legs, pants, jersey with the trim stripe, helmet, stick; goalies wider with pads.</summary>
+    /// <summary>
+    /// A player on the ice: the original's rigged body with its procedural motion (PlayerFigure3D) when the model is
+    /// available, else simple shapes in the kit (skates, pants, jersey with the trim stripe, helmet, stick).
+    /// </summary>
     private sealed class Figure
     {
         internal readonly Node3D Node = new();
         private readonly Node3D _body = new();
         private readonly MeshInstance3D _ring;
-        private readonly bool _goalie;
-        internal Figure(RinkPainter.Kit kit, bool goalie, string number, bool official = false)
+        internal readonly PlayerFigure3D? Rig;
+        internal Vector3 World { get; private set; }
+        internal float Heading { get; private set; }
+        internal bool Controlled { get; private set; }
+        internal bool Down { get; private set; }
+        internal Figure(RinkPainter.Kit kit, Kit3D kit3d, bool goalie, string number, char hand = 'L', bool official = false)
         {
-            _goalie = goalie; Node.AddChild(_body);
+            Node.AddChild(_body);
+            if (PlayerFigure3D.Template() is PackedScene template)
+            {
+                Rig = new PlayerFigure3D(template, kit3d, goalie, official, hand, number);
+                _body.AddChild(Rig.Model);
+                // a soft contact shadow under him (the arena has no shadow maps)
+                Node.AddChild(Mesh(new CylinderMesh { TopRadius = goalie ? .62f : .48f, BottomRadius = goalie ? .62f : .48f, Height = .002f, RadialSegments = 20 }, new Color(0, 0, 0, .28f), new Vector3(0, .004f, 0), unshaded: true));
+            }
+            else BuildShapes(kit, goalie, number, official);
+            _ring = Mesh(new TorusMesh { InnerRadius = .5f, OuterRadius = .6f, Rings = 24, RingSegments = 6 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true);
+            _ring.Visible = false; Node.AddChild(_ring);
+        }
+        private void BuildShapes(RinkPainter.Kit kit, bool goalie, string number, bool official)
+        {
             var pants = official ? Color.FromHtml("#111111") : Color.FromHtml("#14171c");
             float torso = goalie ? .33f : .24f;
             foreach (float side in new[] { -.11f, .11f })
@@ -296,32 +358,35 @@ internal partial class Rink3DView : SubViewportContainer
             }
             _body.AddChild(Mesh(new SphereMesh { Radius = .13f, Height = .26f, RadialSegments = 12, Rings = 6 }, Color.FromHtml("#e0b48c"), new Vector3(0, 1.66f, 0)));
             if (!official) _body.AddChild(Mesh(new SphereMesh { Radius = .145f, Height = .2f, RadialSegments = 12, Rings = 6, IsHemisphere = true }, goalie ? Colors.White : kit.Trim.Darkened(.1f), new Vector3(0, 1.69f, 0)));
-            if (!official)
-            {
-                // Stick from the hands down to the blade on the ice ahead (the goalie's is short with a wide paddle).
-                var stick = new Node3D { Position = new Vector3(.25f, 1.0f, goalie ? -.1f : -.18f) }; _body.AddChild(stick);
-                float reach = goalie ? .75f : 1.15f; var dirStick = new Vector3(reach, -.97f, goalie ? 0 : -.12f); float len = dirStick.Length();
-                var shaft = Mesh(new BoxMesh { Size = new Vector3(len, .03f, .03f) }, Color.FromHtml("#2b2b2b"), dirStick / 2);
-                shaft.Basis = Basis.LookingAt(dirStick.Normalized(), Vector3.Up) * new Basis(Vector3.Up, Mathf.Pi / 2); stick.AddChild(shaft);
-                stick.AddChild(Mesh(new BoxMesh { Size = new Vector3(goalie ? .1f : .3f, .07f, goalie ? .35f : .03f) }, Color.FromHtml("#1d1d1d"), dirStick + new Vector3(.1f, .02f, 0)));
-                if (number.Length > 0)
-                {
-                    var label = new Label3D { Text = number, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 64, PixelSize = .005f, OutlineSize = 12, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, Position = new Vector3(0, 2.15f, 0), NoDepthTest = true, FixedSize = false };
-                    Node.AddChild(label);
-                }
-            }
-            _ring = Mesh(new TorusMesh { InnerRadius = .5f, OuterRadius = .6f, Rings = 24, RingSegments = 6 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true);
-            _ring.Visible = false; Node.AddChild(_ring);
+            if (official) return;
+            var stick = new Node3D { Position = new Vector3(.25f, 1.0f, goalie ? -.1f : -.18f) }; _body.AddChild(stick);
+            float reach = goalie ? .75f : 1.15f; var dirStick = new Vector3(reach, -.97f, goalie ? 0 : -.12f); float len = dirStick.Length();
+            var shaft = Mesh(new BoxMesh { Size = new Vector3(len, .03f, .03f) }, Color.FromHtml("#2b2b2b"), dirStick / 2);
+            shaft.Basis = Basis.LookingAt(dirStick.Normalized(), Vector3.Up) * new Basis(Vector3.Up, Mathf.Pi / 2); stick.AddChild(shaft);
+            stick.AddChild(Mesh(new BoxMesh { Size = new Vector3(goalie ? .1f : .3f, .07f, goalie ? .35f : .03f) }, Color.FromHtml("#1d1d1d"), dirStick + new Vector3(.1f, .02f, 0)));
+            if (number.Length > 0)
+                Node.AddChild(new Label3D { Text = number, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 64, PixelSize = .005f, OutlineSize = 12, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, Position = new Vector3(0, 2.15f, 0), NoDepthTest = true, FixedSize = false });
         }
         /// <param name="heading">Facing, a unit vector in metres (x along the rink, y across) — world (x, z).</param>
         internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier)
         {
-            Node.Position = at;
-            if (heading is Vector2 h && h.LengthSquared() > .01f) _body.Rotation = new Vector3(0, Mathf.Atan2(-h.Y, h.X), 0);
+            Node.Position = at; World = at; Controlled = controlled;
+            if (heading is Vector2 h && h.LengthSquared() > .01f) Heading = Mathf.Atan2(-h.Y, h.X);
             // A fallen player lies over on his side; the 2D rink shows it as a tilted disc.
-            _body.RotationDegrees = new Vector3((float)(Math.Clamp(fall, 0, 1) * 80), _body.RotationDegrees.Y, 0);
-            _ring.Visible = controlled;
-            _ = carrier; _ = _goalie;
+            _body.Rotation = new Vector3((float)(Math.Clamp(fall, 0, 1) * Mathf.DegToRad(80)), Heading, 0);
+            Down = fall > .05; _ring.Visible = controlled;
+            _ = carrier;
+        }
+        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff)
+        {
+            if (Rig == null) return;
+            Vector3? puck = null;
+            if (puckWorld is Vector3 pw)
+            {
+                var rel = PlayerFigure3D.ToCharSpace(pw - World, Heading);
+                if (carrier || rel.Length() < (Rig.Goalie ? 4 : 1.6f)) puck = rel;
+            }
+            Rig.Update(dt, World, Heading, puck, windup, faceoff);
         }
     }
 
@@ -339,6 +404,8 @@ internal partial class Rink3DView : SubViewportContainer
         };
         SetFrame(frame, new JsonObject { ["x"] = 20.0, ["z"] = 1.0, ["charge"] = .5 });
         if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _official?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
+        if (_figures["a1"].Rig is not PlayerFigure3D skaterRig || _figures["b1"].Rig is not PlayerFigure3D goalieRig) throw new Exception("3D player model not available: " + PlayerFigure3D.LoadError);
+        GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
         if (Math.Abs(_puck.Position.X - 12) > 1e-4 || Math.Abs(_puck.Position.Z + 3) > 1e-4 || Math.Abs(_puck.Position.Y - .3f) > 1e-4) throw new Exception("3D puck misplaced: " + _puck.Position);
         string old = CameraMode;
         foreach (var mode in LiveCameras.Modes)

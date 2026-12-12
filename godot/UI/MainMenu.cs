@@ -409,6 +409,22 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix);
                 if(_screen is not LeagueScreen friendly||!await friendly.PeriodForCapture())throw new Exception("Interactive period capture fixture missing");
                 await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);
+                // review JPEGs of the 3D match (outside the counted PNG set): the whole screen and the play up close
+                string preview3d=OS.GetEnvironment("HMS_3D_PREVIEW");
+                if(preview3d.Length>0&&viewport.X==1366)
+                {
+                    if(!friendly.Period3DCameraForCapture("broadcast",1))throw new Exception("3D view missing in the played period");
+                    await Wait();await Wait();
+                    var full=GetViewport().GetTexture().GetImage();full.Resize(400,225,Image.Interpolation.Bilinear);
+                    if(full.SaveJpg(preview3d+"-full.jpg",.5f)!=Error.Ok)throw new Exception("3D preview failed");
+                    if(!friendly.Period3DCameraForCapture("broadcast",.45))throw new Exception("3D view missing in the played period");
+                    await Wait();await Wait();
+                    var r3=friendly.Period3DRectForCapture();var rect=new Rect2I((int)r3.Position.X,(int)r3.Position.Y,(int)r3.Size.X,(int)r3.Size.Y);var close=GetViewport().GetTexture().GetImage();
+                    rect=rect.Intersection(new Rect2I(Vector2I.Zero,close.GetSize()));if(rect.Size.X<50||rect.Size.Y<50)throw new Exception("3D view too small: "+rect);
+                    close=close.GetRegion(rect);close.Resize(480,Math.Max(1,rect.Size.Y*480/rect.Size.X),Image.Interpolation.Bilinear);
+                    if(close.SaveJpg(preview3d+"-close.jpg",.5f)!=Error.Ok)throw new Exception("3D close preview failed");
+                    friendly.Period3DCameraForCapture(null,0);await Wait();
+                }
                 if(!friendly.BenchForCapture())throw new Exception("Bench capture fixture missing");await Wait();
                 if(!friendly.BenchLayoutForCapture())throw new Exception("Bench layout exceeds viewport or controls missing");await Capture("interactive_bench_"+suffix);
                 if(!friendly.TacticsForCapture())throw new Exception("Tactical controls failed");await Wait();if(!friendly.BenchLayoutForCapture())throw new Exception("Tactical layout exceeds viewport");await Capture("interactive_tactics_"+suffix);

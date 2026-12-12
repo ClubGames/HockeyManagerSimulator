@@ -55,7 +55,7 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
           mkdir -p "$RUNNER_TEMP/layout-captures"
           for size in 1366x768 844x390 390x844; do
-            if ! HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
+            if ! HMS_3D_PREVIEW="$RUNNER_TEMP/preview3d" HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
               echo "::error title=Layout capture failed::$size $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
             fi
           done
@@ -67,6 +67,20 @@ jobs:
             echo "::error title=Layout capture count mismatch::Expected 240 screenshots, found $count"
             exit 1
           fi
+      - name: 3D match review picture (full, temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          p="$RUNNER_TEMP/preview3d-full.jpg"
+          if [ ! -f "$p" ]; then echo "::warning title=3d-full::no picture"; exit 0; fi
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-full $((i+1))/$n::${b:$((i*4000)):4000}"; done
+      - name: 3D match review picture (close, temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          p="$RUNNER_TEMP/preview3d-close.jpg"
+          if [ ! -f "$p" ]; then echo "::warning title=3d-close::no picture"; exit 0; fi
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-close $((i+1))/$n::${b:$((i*4000)):4000}"; done
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:

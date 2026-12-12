@@ -508,6 +508,14 @@ internal partial class InteractivePeriod : Control
         else{input.SetAction(region==5?3:region-1,true,true);touch.SetActive(region,true);}
     }
     internal void PrepareForSmoke(){touch.SetSkillEnabled(true);SetTouchVisible(true);}
+    /// <summary>Review captures: the 3D picture through a given camera (null = back to the settings).</summary>
+    internal bool Camera3DForCapture(string? mode,double zoom)
+    {
+        if(mode==null){ApplyViewSettings(PreviewSettingsStore.Open());return true;}
+        SetView3D(true);rink3d.CameraMode=mode;rink3d.Zoom=zoom;PushFrame3D();
+        return view3d&&rink3d.Visible;
+    }
+    internal Rect2 Rink3DRectForCapture()=>rink3d.GetGlobalRect();
     internal bool LiveForCapture()
     {
         for(int i=0;i<1800&&!failed&&!Ended&&Str(state["hud"]?["ctl"]).Length==0;i++)_Process(1.0/60+.00000001);
