@@ -146,7 +146,7 @@ void fragment() {
                     e.SetValue("__r", roster); e.Execute("var parsed = JSON.parse(__r); var n = Object.keys(parsed).length;"); Ok("roster JSON.parse");
                     HockeyManagerSimulator.Game.V8Math.Install(e); e.Execute("var m = Math.sin(1) + Math.exp(2) + Math.pow(2, .5);"); Ok("V8Math");
                     var q = new Jint.Engine(); q.Execute(quick); Ok("quick-simulation.js");
-                    var k = new Jint.Engine(o => o.TimeoutInterval(TimeSpan.FromMinutes(2))); HockeyManagerSimulator.Game.V8Math.Install(k); k.Execute(rink); Ok("interactive-shootout.js");
+                    var k = new Jint.Engine(); HockeyManagerSimulator.Game.V8Math.Install(k); k.Execute(rink); Ok("interactive-shootout.js");
                     k.SetValue("__roster", roster); k.SetValue("__request", request); k.SetValue("__seed", 7.0);
                     k.Execute("var __s = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);"); Ok("createMatch");
                     k.Evaluate("__s.metadata()"); k.Evaluate("__s.snapshot()"); Ok("metadata + snapshot");
