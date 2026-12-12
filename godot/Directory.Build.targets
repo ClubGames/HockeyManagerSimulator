@@ -1,0 +1,15 @@
+<Project>
+  <!-- The netstandard2.1 build of Jint instead of the net8.0 one. Since 4.11 the net8.0 build keeps object
+       property slots in an [InlineArray] of references (JsObject.InlineSlots, JintCallExpression.TwoArguments).
+       Mono, which runs Godot's C# on Android, does not report the elements after the first to its GC, so the
+       objects they hold are freed or moved under Jint and the next full collection aborts in
+       sgen-scan-object.h: every match crashed on phones. The netstandard2.1 build uses plain fields there.
+       The same build runs on the desktop and in the parity tests, so they check what ships.
+       JintFramework=package restores the default asset selection (to re-check a fix upstream). -->
+  <ItemGroup Condition="'$(JintFramework)' != 'package'">
+    <PackageReference Update="Jint" ExcludeAssets="compile;runtime" GeneratePathProperty="true" />
+    <Reference Include="Jint">
+      <HintPath>$(PkgJint)/lib/$(JintFramework)/Jint.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
