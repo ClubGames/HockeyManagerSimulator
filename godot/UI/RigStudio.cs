@@ -55,7 +55,7 @@ internal sealed partial class RigStudio : Node
         Add(X(9), away, false, 'R', "28", r => Act(r, new PlayerFigure3D.Action { Move = "fight", MoveT = .5f }));
         Add(X(10), away, true, 'L', "1", r => Hold(r, 40, null, 0));
         // (last: laid out he reaches well past his spot)
-        Add(X(11) - .5f, home, false, 'L', "6", r => Act(r, new PlayerFigure3D.Action { Move = "dive", MoveT = .45f, Fall = 1, FallKind = "front" }), null, Mathf.DegToRad(84));
+        Add(X(11) - .5f, home, false, 'L', "6", r => Act(r, new PlayerFigure3D.Action { Move = "dive", MoveT = .45f, Fall = 1, FallKind = "front" }), null, 1.45f);
         View(false);
     }
     /// <summary>The front three-quarter view, or (side) from the players' right.</summary>

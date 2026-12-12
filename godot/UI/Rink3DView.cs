@@ -165,7 +165,7 @@ internal partial class Rink3DView : SubViewportContainer
                 var w = LiveCameras.ToWorld(D(p["x"], 50), D(p["y"], 50), 0);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
-                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1));
+                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive");
                 fig.Act = ActionOf(o, fig.Heading);
             }
         foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
@@ -412,25 +412,38 @@ internal partial class Rink3DView : SubViewportContainer
         }
         /// <param name="heading">Facing, a unit vector in metres (x along the rink, y across) — world (x, z).</param>
         /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide + to his left).</param>
-        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1)
+        /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide +1 onto his right).</param>
+        /// <param name="dive">Laid out on purpose to block a shot (the move "dive"), not a fall.</param>
+        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1, bool dive = false)
         {
             Node.Position = at; World = at; Controlled = controlled;
             if (heading is Vector2 h && h.LengthSquared() > .01f) Heading = Mathf.Atan2(-h.Y, h.X);
-            // A fallen player tips over about his skates the way he falls (the body faces +x here, his left is −z).
-            float f = (float)Math.Clamp(fall, 0, 1);
-            var tip = fallKind switch
-            {
-                "front" => new Basis(Vector3.Back, -f * Mathf.DegToRad(84)),
-                "back" => new Basis(Vector3.Back, f * Mathf.DegToRad(78)),
-                "side" => new Basis(Vector3.Right, -(fallSide < 0 ? -1 : 1) * f * Mathf.DegToRad(80)),
-                _ => new Basis(Vector3.Right, f * Mathf.DegToRad(80)),
-            };
-            _body.Basis = new Basis(Vector3.Up, Heading) * tip;
+            _fall = (float)Math.Clamp(fall, 0, 1); _fallKind = fallKind ?? "back"; _fallSide = fallSide < 0 ? -1 : 1; _dive = dive && fallKind == "front";
             Down = fall > .05; _ring.Visible = controlled;
             _ = carrier;
+            Tilt(0);
+        }
+        private float _fall; private string _fallKind = "back"; private int _fallSide = 1; private bool _dive;
+        private readonly FallTrack _track = new();
+        private double _clock;
+
+        /// <summary>
+        /// A fall (fallMotion.ts): the whole body tipped over about his skates the way he goes down, like a body that falls —
+        /// slow at first, faster until it hits the ice, a little rebound off it — then back up under control; the body's
+        /// middle (not the skates) on the 2D man's spot. Every drawn frame, so the rebound is smooth.
+        /// </summary>
+        private void Tilt(double dt)
+        {
+            _clock += dt;
+            var t = _track.Step(_fall, _clock);
+            var (pitch, roll, fwd, right) = FallTrack.Tilt(_fallKind, _fallSide, _fall, t, _dive);
+            // (the body faces +x, his right is +z: onto his right side a turn about x, forward one about z)
+            _body.Basis = new Basis(Vector3.Up, Heading) * new Basis(Vector3.Right, roll) * new Basis(Vector3.Back, -pitch);
+            _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);
         }
         internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff)
         {
+            Tilt(dt);
             if (Rig == null) return;
             Vector3? puck = null;
             if (puckWorld is Vector3 pw)
@@ -458,6 +471,20 @@ internal partial class Rink3DView : SubViewportContainer
         if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _official?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
         if (_figures["a1"].Rig is not PlayerFigure3D skaterRig || _figures["b1"].Rig is not PlayerFigure3D goalieRig) throw new Exception("3D player model not available: " + PlayerFigure3D.LoadError);
         GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
+        // a fall followed at 60 fps: over in 0.5 s, down 1 s, up in 0.5 s — it lands, rebounds, gets up; onto the side he falls
+        {
+            var tr = new FallTrack(); float bounceMax = 0, upMax = 0, pitchDown = 0;
+            for (int i = 0; i <= 120; i++)
+            {
+                double t = i / 60.0; float f = t < .5 ? (float)(t / .5) : t < 1.5 ? 1 : (float)Math.Max(0, 1 - (t - 1.5) / .5);
+                if (i == 120) f = 0;
+                var st = tr.Step(f, t); bounceMax = Math.Max(bounceMax, Math.Abs(st.Impact)); upMax = Math.Max(upMax, st.Up);
+                if (Math.Abs(t - 1.2) < 1e-6) pitchDown = FallTrack.Tilt("front", 1, f, st, false).Pitch;
+            }
+            var side = FallTrack.Tilt("side", 1, 1, new FallTrack.State(1, 0, 0, 1, .5f), false);
+            if (bounceMax < .05f || upMax < .9f || Math.Abs(pitchDown - 1.42f) > .05f || side.Roll < 1.2f || side.Right > -.4f)
+                throw new Exception($"3D fall: rebound {bounceMax:0.00}, up {upMax:0.00}, face down {pitchDown:0.00}, side roll {side.Roll:0.00}");
+        }
         // a goal for side 0 with a1 last on the puck: a1 the scorer, celebrating, then over
         Goal(0);
         if (_scorer != "a1") throw new Exception("3D goal: the scorer is not the last man on the puck");
@@ -475,5 +502,45 @@ internal partial class Rink3DView : SubViewportContainer
         }
         CameraMode = old; ClearFigures(); _frame = null; Sync(); ApplyCamera(0, true);
         if (IceTexture().GetWidth() != 1200 || IceTexture().GetHeight() != 600) throw new Exception("Ice texture size");
+    }
+}
+
+/// <summary>One skater's fall followed from frame to frame (fallMotion.ts trackFall / fallTilt).</summary>
+internal sealed class FallTrack
+{
+    private float _prev, _peak, _seed; private double _land = -1;
+    internal readonly record struct State(float Tip, float Up, float Impact, float Settle, float Seed);
+    private static float Smooth(float v) { float t = Math.Clamp(v, 0, 1); return t * t * (3 - 2 * t); }
+
+    /// <summary>The phase of the fall now (`tau` s of drawn time): going over, the rebound off the ice, getting up.</summary>
+    internal State Step(float fall, double tau)
+    {
+        if (fall <= 0) { _prev = 0; _peak = 0; _land = -1; return new State(0, 0, 0, 0, _seed); }
+        // a new fall: going down again after having started back up
+        if (_prev <= 0 || (fall > _prev + .02f && _peak > _prev + .3f)) { _peak = 0; _land = -1; _seed = (float)(tau * 7.31 % 1); }
+        _peak = Math.Max(_peak, fall);
+        bool rising = fall >= _prev - 1e-4f;
+        // down: all the way over, or it has stopped going further (a short fall)
+        if (_land < 0 && (fall >= .995f || (!rising && _peak > .5f))) _land = tau;
+        _prev = fall;
+        float up = _land >= 0 && fall < _peak - .01f ? Math.Clamp(1 - fall / _peak, 0, 1) : 0;
+        float dt = _land >= 0 ? (float)(tau - _land) : -1;
+        float impact = dt >= 0 && up == 0 ? MathF.Exp(-dt * 7) * MathF.Sin(dt * 25) : 0;
+        return new State(fall, up, impact, dt >= 0 ? Smooth(dt / .5f) : 0, _seed);
+    }
+
+    /// <summary>How far over (rad): forward + / back −, onto his right + / left −; and how far the body's middle lies from
+    /// his skates (m, along his facing and to his right).</summary>
+    internal static (float Pitch, float Roll, float Fwd, float Right) Tilt(string kind, int side, float fall, State st, bool dive)
+    {
+        if (fall <= 0) return (0, 0, 0, 0);
+        if (dive) return (fall * 1.45f, 0, -.85f * fall, 0);
+        // going over: a body falling — slow at first, still moving fast when it hits; getting up: under control
+        float g = st.Up > 0 ? Smooth(fall) : fall * fall * (1.6f - .6f * fall), bounce = .1f * st.Impact, s = st.Seed - .5f;
+        float pitch, roll;
+        if (kind == "front") { pitch = 1.42f * g - bounce; roll = s * .3f * g; }
+        else if (kind == "side") { roll = side * (1.32f * g - bounce); pitch = -(.18f + .2f * st.Seed) * g; }
+        else { pitch = -1.4f * g + bounce; roll = s * .35f * g; }
+        return (pitch, roll, -.55f * MathF.Sin(pitch), -.55f * MathF.Sin(roll));
     }
 }

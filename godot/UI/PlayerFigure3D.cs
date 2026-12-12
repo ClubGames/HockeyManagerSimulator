@@ -830,7 +830,7 @@ internal sealed class PlayerFigure3D
         {
             // laid out in a dive: the top hand out past his helmet just off the ice, the blade flat a stick's length ahead,
             // swept in an arc from the forehand across to the backhand and back (in the frame of the figure pitched forward)
-            float th = Mathf.DegToRad(84) * down, c = Mathf.Cos(th), sn = Mathf.Sin(th), hh = .2f, hf = 1.6f;
+            float th = 1.45f * down, c = Mathf.Cos(th), sn = Mathf.Sin(th), hh = .2f, hf = 1.6f;
             var hand = V(-.08f, c * hh + sn * hf, -sn * hh + c * hf);
             float reach = Mathf.Sqrt(Math.Max(.2f, SkaterStick * .97f * SkaterStick * .97f - hh * hh));
             float phi = .62f * Mathf.Sin((mu - .12f) * Mathf.Pi * 2 * 1.25f) - .1f;
