@@ -8,6 +8,7 @@
        JintFramework=package restores the default asset selection (to re-check a fix upstream). -->
   <ItemGroup Condition="'$(JintFramework)' != 'package'">
     <PackageReference Update="Jint" ExcludeAssets="compile;runtime" GeneratePathProperty="true" />
+    <PackageReference Include="Acornima" Version="$(AcornimaVersion)" />
     <Reference Include="Jint">
       <HintPath>$(PkgJint)/lib/$(JintFramework)/Jint.dll</HintPath>
     </Reference>
