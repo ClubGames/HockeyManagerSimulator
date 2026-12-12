@@ -437,6 +437,8 @@ internal partial class Rink3DView : SubViewportContainer
             _clock += dt;
             var t = _track.Step(_fall, _clock);
             var (pitch, roll, fwd, right) = FallTrack.Tilt(_fallKind, _fallSide, _fall, t, _dive);
+            // a goalie out after a loose puck: laid out flat forward (his move, not a fall)
+            if (Rig?.Goalie == true && PlayerFigure3D.GoalieDive(Act.Move, Act.MoveT).Pitch is float gp && gp > 0) { pitch = Math.Max(pitch, gp); fwd = Math.Min(fwd, -.6f * Mathf.Sin(gp)); }
             // (the body faces +x, his right is +z: onto his right side a turn about x, forward one about z)
             _body.Basis = new Basis(Vector3.Up, Heading) * new Basis(Vector3.Right, roll) * new Basis(Vector3.Back, -pitch);
             _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);

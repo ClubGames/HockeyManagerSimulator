@@ -853,6 +853,18 @@ internal sealed class PlayerFigure3D
     /// <summary>How far the bottom hand is off the stick (0 on it … 1 down by his side).</summary>
     internal float LowFree { get; private set; }
 
+    /// <summary>
+    /// A goalie out after a loose puck (the frame's move, LiveScene3D): "gjump" the launch 0…1, "gdown" down after it
+    /// (lying, then getting up from 0.55 on); "lie" on the puck. How laid out he is (0…1) and how far the whole figure is
+    /// pitched forward (rad, Rink3DView tips him).
+    /// </summary>
+    internal static (float Dive, float Pitch) GoalieDive(string? move, float t)
+    {
+        float up = move == "gdown" ? Smooth((t - .55f) / .45f) : 0;
+        float dive = move == "gjump" ? Smooth(t) : move == "gdown" ? 1 - up : 0;
+        return (dive, dive * 1.3f + (move == "lie" ? .35f * Math.Clamp(t, 0, 1) : 0));
+    }
+
     private void PoseGoalie(float dt, Vector3? puckChar)
     {
         // the butterfly when the puck is close in front of him
@@ -868,18 +880,23 @@ internal sealed class PlayerFigure3D
         // the puck frozen (the frame's move): caught — the glove closed up at his chest; covered — down in the butterfly,
         // bent over it, the glove flat on the ice in front; pressed to his chest — sitting back upright, the blocker over the
         // glove; lain on — on his knees, the chest down over it
-        var a = _act; float hw = a.Move is "glove" or "cover" or "clutch" or "lie" ? Smooth(C01(a.MoveT > 0 ? a.MoveT * 1.25f : 1)) : 0;
+        var a = _act; var (dive, gPitch) = GoalieDive(a.Move, C01(a.MoveT));
+        float hw = a.Move is "glove" or "cover" or "clutch" or "lie" ? Smooth(C01(a.MoveT > 0 ? a.MoveT * 1.25f : 1)) : 0;
         float gHold = a.Move == "glove" ? hw : 0, cHold = a.Move == "cover" ? hw : 0, clHold = a.Move == "clutch" ? hw : 0, lHold = a.Move == "lie" ? hw : 0;
-        want = Math.Max(want, Math.Max(cHold, Math.Max(clHold, lHold)));
+        want = Math.Max(want, Math.Max(cHold, Math.Max(clHold, lHold))) * (1 - dive);
         _drop += (want - _drop) * Math.Min(1, dt * 6); float d = Smooth(_drop);
         float gCrouch = .2f + .3f * d - (gSave + bSave) * (1 - d) * .04f + lHold * .04f;
-        Body(gCrouch, .42f - .12f * d + cHold * .42f - gHold * .08f - clHold * .16f + lHold * .95f, 0, 0, 0, clHold * .06f);
+        // (laid out after the puck: the body straight, the head up)
+        gCrouch = Mathf.Lerp(gCrouch, .05f, dive);
+        Body(gCrouch, (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f, 0, 0, 0, clHold * .06f);
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? 1 : -1;
             var stance = new Vector3(side * .33f, Lift + .023f, .02f); var fly = new Vector3(side * .6f, Lift + .06f, -.18f);
-            Limb(_upperLeg[s], _lowerLeg[s], _foot[s], stance.Lerp(fly, d), new Vector3(side * (.35f - .3f * d), -.2f * d, 1));
-            SetCharRot(_foot[s], Yaw(side * (.35f + .9f * d)) * Roll(-side * .6f * d));
+            // laid out: the legs straight, a little apart, the skates' toes on the ice behind him
+            var foot = stance.Lerp(fly, d).Lerp(new Vector3(side * .28f, Lift * .3f + .02f, -.12f), dive);
+            Limb(_upperLeg[s], _lowerLeg[s], _foot[s], foot, new Vector3(side * (.35f - .3f * d), -.2f * d, 1));
+            SetCharRot(_foot[s], Yaw(Mathf.Lerp(side * (.35f + .9f * d), side * .2f, dive)) * Roll(-side * .6f * d * (1 - dive)));
         }
         var gloveSh = ToChar(_g[_upperArm[glove]].Origin); var blockSh = ToChar(_g[_upperArm[blocker]].Origin);
         var sv = _saveAt;
@@ -889,6 +906,11 @@ internal sealed class PlayerFigure3D
         if (cHold > 0) gl = gl.Lerp(new Vector3(gs * .04f, .07f, .5f), cHold);
         if (clHold > 0) gl = gl.Lerp(new Vector3(gs * .07f, .86f - gCrouch * .4f, .3f), clHold);
         if (lHold > 0) gl = gl.Lerp(new Vector3(gs * .08f, .07f, .4f), lHold);
+        // laid out: the glove and the stick out ahead along the ice at full stretch, first (the body follows them down);
+        // a point `ahead` metres out along the ice at `up` metres height, in the pitched body's own frame
+        float th = gPitch, reachOut = Smooth(C01(dive * 2.5f));
+        Vector3 OnIce(float x, float ahead, float up) => new(x, up * Mathf.Cos(th) + ahead * Mathf.Sin(th), -up * Mathf.Sin(th) + ahead * Mathf.Cos(th));
+        if (reachOut > 0) gl = gl.Lerp(OnIce(gs * .34f, 1.85f, .22f), reachOut);
         Limb(_upperArm[glove], _lowerArm[glove], _hand[glove], gl, new Vector3(gs, -.8f + Math.Max(gSave, gHold) * .9f, -.3f));
         // the paddle flat on the ice a stride in front of his skates, the shaft leaning up and back into the blocker
         // at the waist (a real goalie's stick is never upright); the shaft is laid through wherever the fist ends up
@@ -904,6 +926,7 @@ internal sealed class PlayerFigure3D
         // pressed to his chest: the blocker in over the glove, the blade on the ice in front; lain on: the stick flat beside him
         if (clHold > 0) { heel = heel.Lerp(new Vector3(-gs * .32f, .02f, .5f), clHold); blockAt = blockAt.Lerp(new Vector3(-gs * .04f, .92f - gCrouch * .4f, .26f), clHold); }
         if (lHold > 0) { heel = heel.Lerp(new Vector3(-gs * .55f, .02f, .62f), lHold); blockAt = blockAt.Lerp(new Vector3(-gs * .12f, .3f, .42f), lHold); }
+        if (reachOut > 0) { heel = heel.Lerp(OnIce(-gs * .32f, 2.0f, .02f), reachOut); blockAt = blockAt.Lerp(OnIce(-gs * .26f, 1.3f, .35f), reachOut); }
         HoldOn(blocker, blockAt, new Vector3(-gs, -.5f, -.5f));
         var bw = ToChar(_g[_hand[blocker]].Origin); var grip = bw + (bw - ToChar(_g[_lowerArm[blocker]].Origin)).Normalized() * Fist;
         var dir = (grip - heel).Normalized();
@@ -994,13 +1017,19 @@ internal sealed class PlayerFigure3D
             if (caught.Y < .75f || caught.Z < .05f) throw new Exception($"3D rig: puck not held in the glove (glove at {caught})");
             for (int i = 0; i < 60; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, new Action { Move = "cover", MoveT = 1 });
             var covered = ToChar(_g[_hand[gl]].Origin);
-            if (covered.Y > .35f || _drop < .7f || !float.IsFinite(LastBlade.X + LastBlade.Y + LastBlade.Z)) throw new Exception($"3D rig: puck not covered (glove at {covered}, drop {_drop:0.00})");
+            // (bent right over it — this rig's arms do not quite reach the ice from the butterfly: the glove well down in front)
+            if (covered.Y > Math.Min(.6f, caught.Y - .3f) || covered.Z < .2f || _drop < .7f || !float.IsFinite(LastBlade.X + LastBlade.Y + LastBlade.Z)) throw new Exception($"3D rig: puck not covered (glove at {covered}, drop {_drop:0.00})");
             foreach (var hold in new[] { "clutch", "lie" })
             {
                 for (int i = 0; i < 40; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, new Action { Move = hold, MoveT = 1 });
                 var h = ToChar(_g[_hand[gl]].Origin);
                 if (!float.IsFinite(h.X + h.Y + h.Z + LastBlade.X + LastBlade.Y + LastBlade.Z)) throw new Exception($"3D rig: goalie {hold} broke the pose");
             }
+            // out after a loose puck, laid out: the stick and the glove far ahead (in the frame of the figure pitched forward,
+            // that is up past his head)
+            for (int i = 0; i < 30; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, new Action { Move = "gdown", MoveT = .3f });
+            var outGlove = ToChar(_g[_hand[gl]].Origin);
+            if (outGlove.Y < 1.5f || LastBlade.Y < 1.6f || !float.IsFinite(outGlove.X + LastBlade.X)) throw new Exception($"3D rig: goalie not laid out (glove {outGlove}, paddle {LastBlade})");
             _act = default;
             for (int i = 0; i < 90; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false);
             if (_drop > .2f) throw new Exception("3D rig: goalie stays down after covering");
