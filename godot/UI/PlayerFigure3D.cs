@@ -78,6 +78,12 @@ internal sealed class PlayerFigure3D
     private float _bank, _release, _drop, _dribbleT, _windPeak;
     /// <summary>The last release's follow-through: 0 a pass, 1 a wrist shot, 2 a snap shot, 3 a slap shot.</summary>
     private int _releaseKind;
+    /// <summary>
+    /// A hard stop (skateGait.ts): a big drop in speed going forward, held a moment while the blades dig in. _stopSide
+    /// is the way his hips and toes turn in it (+1 to his left), each player's own.
+    /// </summary>
+    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove; private Vector2 _velSample; private readonly int _stopSide;
+    internal float Stopping => _stop;
     internal float Speed => _vel.Length();
     internal float LegLength => _legLen;
     internal float ArmReach => _armReach;
@@ -91,6 +97,8 @@ internal sealed class PlayerFigure3D
     {
         _goalie = goalie; _official = official;
         _bladeSide = hand == 'R' ? -1 : 1;
+        int hash = 17; foreach (char c in number) hash = hash * 31 + c;
+        _stopSide = (hash & 1) != 0 ? 1 : -1;
         _instance = template.Instantiate<Node3D>(); _instance.Name = "Body"; _instance.Position = new Vector3(0, Lift, 0);
         Model.AddChild(_instance);
         _sk = Find<Skeleton3D>(_instance) ?? throw new Exception("player model has no Skeleton3D");
@@ -293,14 +301,31 @@ internal sealed class PlayerFigure3D
     {
         float dt = (float)Math.Clamp(delta, 1e-4, .1);
         // velocity from the moves between frames (paused → it settles to standing)
-        if (_hasLast) { var v = new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z) / dt; if (v.Length() > 25) v = Vector2.Zero; _vel += (v - _vel) * Math.Min(1, dt * 8); }
+        // (the match's frames come at their own rate, not every drawn frame: a move is measured over the time since the
+        // last one, and a figure that has not moved for a while is standing)
+        bool moved = false; _sinceMove += dt;
+        if (!_hasLast) _lastWorld = world;
+        else if (new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z).LengthSquared() > 1e-10f)
+        {
+            var v = new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z) / Math.Max(_sinceMove, dt);
+            _velSample = v.Length() > 25 ? Vector2.Zero : v; _lastWorld = world; _sinceMove = 0; moved = true;
+        }
+        else if (_sinceMove > .15f) { _velSample = Vector2.Zero; _lastWorld = world; }
+        _vel += (_velSample - _vel) * Math.Min(1, dt * 8);
         float dHead = Mathf.Wrap(heading - _heading, -Mathf.Pi, Mathf.Pi); _turn += (dHead / dt - _turn) * Math.Min(1, dt * 5);
-        _lastWorld = world; _heading = heading; _hasLast = true;
+        _heading = heading; _hasLast = true;
         var fwd = new Vector2(Mathf.Cos(heading), -Mathf.Sin(heading)); // world (x, z) of his facing
         float vf = _vel.Dot(fwd), speed = _vel.Length();
         bool backward = vf < -.6f;
         float amp = Smooth(speed / 6.5f);
-        _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f ? 1 : 0);
+        // the hard stop: not while shooting, at a faceoff, nor for goalies and officials
+        bool busy = _goalie || _official || windup > 0 || _release > 0 || faceoff;
+        _acc += (Mathf.Clamp((speed - _lastSpeed) / dt, -20, 20) - _acc) * (1 - Mathf.Exp(-7 * dt)); _lastSpeed = speed;
+        if (!busy && moved && _acc < -7 && speed > 3 && vf > .5f) _stopHold = .3f; else _stopHold = Math.Max(0, _stopHold - dt);
+        if (speed < .5f || busy) _stopHold = 0;
+        float stopT = _stopHold > 0 ? 1 : 0;
+        _stop += (stopT - _stop) * (1 - Mathf.Exp(-(stopT > _stop ? 16 : 5) * dt));
+        _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f ? 1 : 0) * (1 - .9f * _stop);
         _release = Math.Max(0, _release - dt / .45f);
         _bank += (Mathf.Clamp(-_turn * speed * .05f, -.32f, .32f) - _bank) * Math.Min(1, dt * 4);
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank), Vector3.Zero);
@@ -323,17 +348,26 @@ internal sealed class PlayerFigure3D
             else { float k = Smooth((u - .62f) / .38f); x = side * (width + outX * (1 - k)); z = Mathf.Lerp(endZ, startZ, k); y = .09f * amp * Mathf.Sin(Mathf.Pi * k); }
             yaw = side * (backward ? -.2f : .18f + .3f * amp) * (u < .62f ? 1 : .4f);
             var ankle = new Vector3(x, Lift + .023f + y, z + .03f);
+            if (_stop > 0)
+            {
+                // the stop: both skates turned across, one out ahead of the other, the blades scraping the ice (playerModel.ts)
+                bool front = side == -_stopSide;
+                ankle = ankle.Lerp(new Vector3((front ? -.02f : .06f) * _stopSide, Lift + .023f, front ? .46f : 0), _stop);
+                yaw = Mathf.Lerp(yaw, _stopSide * 1.45f, _stop);
+            }
             Limb(_upperLeg[s], _lowerLeg[s], _foot[s], ankle, new Vector3(side * .25f, 0, 1));
             SetCharRot(_foot[s], Yaw(yaw));
         }
     }
 
-    private void Body(float crouch, float lean, float twist, float sway)
+    /// <param name="hipYaw">The hips (and the legs with them) turned across, the shoulders kept square: a stop.</param>
+    /// <param name="back">The hips this far back (m): sitting back against a stop.</param>
+    private void Body(float crouch, float lean, float twist, float sway, float hipYaw = 0, float back = 0)
     {
         var hips = ToChar(_restG[_hips].Origin);
-        SetCharPos(_hips, new Vector3(hips.X + sway, hips.Y - crouch, hips.Z - lean * .12f));
-        SetCharRot(_hips, Pitch(lean * .55f) * Yaw(twist * .3f));
-        SetCharRot(_abdomen, Pitch(lean * .85f) * Yaw(twist * .55f));
+        SetCharPos(_hips, new Vector3(hips.X + sway, hips.Y - crouch, hips.Z - lean * .12f - back));
+        SetCharRot(_hips, Pitch(lean * .55f) * Yaw(twist * .3f + hipYaw));
+        SetCharRot(_abdomen, Pitch(lean * .85f) * Yaw(twist * .55f + hipYaw * .12f));
         SetCharRot(_torso, Pitch(lean) * Yaw(twist * .8f));
         SetCharRot(_chest, Pitch(lean * 1.05f) * Yaw(twist));
         SetCharRot(_neck, Pitch(lean * .45f) * Yaw(twist * .6f));
@@ -475,7 +509,9 @@ internal sealed class PlayerFigure3D
         _dribbleT += dt;
         // the shoulders: the bottom hand's one a little forward carrying it, turned back in the windup, round through the release
         float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + .45f * through);
-        Body(crouch + bob, lean, twist, sway);
+        float st = _official ? 0 : _stop;
+        // a stop: lower, back against it, the hips turned across the way he slides, no sway
+        Body(crouch + bob + .14f * st, lean - .3f * st, twist, sway * (1 - st), _stopSide * st * .8f, .06f * st);
         Stride(amp, backward, crouch, .15f + .03f * idle);
         if (_official)
         {
@@ -497,6 +533,8 @@ internal sealed class PlayerFigure3D
         }
         else heelO.X += .05f * Mathf.Sin(_dribbleT * 4.2f) * idle;
         if (faceoff) { heelO = new Vector3(-.3f, 0, .9f); topO = new Vector3(.24f, .94f - crouch, .4f); }
+        // a stop: the stick lifted a little off the ice to the side, out of the way of the skates
+        if (st > 0) { heelO = heelO.Lerp(new Vector3(-.62f, .12f, .78f), st * .7f); topO = topO.Lerp(new Vector3(.14f, 1.02f - crouch, .26f), st * .7f); }
         if (w > 0)
         {
             // a short drag back on the forehand side, then (charged further) the full backswing over the shoulder
@@ -649,6 +687,20 @@ internal sealed class PlayerFigure3D
         if (LowFree <= 0 && bottomElbow > 158) throw new Exception($"3D rig: bottom elbow locked at {bottomElbow:0}° on the stick");
         if (_stickDir.Y > StickRise + .01f || _stickDir.Y < .45f) throw new Exception($"3D rig: stick at {Mathf.RadToDeg(Mathf.Asin(_stickDir.Y)):0}°");
         if (Math.Abs(LastBlade.Y - .018f) > .01f || LastBlade.Z < .6f || Math.Abs(LastBlade.X) < .25f || Math.Sign(LastBlade.X) != _bladeSide) throw new Exception($"3D rig: blade not on the ice ahead on his forehand ({LastBlade})");
+        // a hard stop from 6 m/s: the stance turned across, the blades on the ice; over once he has stopped
+        {
+            // braking at 20 m/s² (6 m/s to a standstill in 0.3 s), still sliding as it digs in
+            float x = 11.9f, v = 6, most = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                v = Math.Max(0, v - 20f / 60); x += v / 60;
+                Update(1 / 60.0, new Vector3(x, 0, 0), 0, null, 0, false); most = Math.Max(most, _stop);
+                for (int s = 0; s < 2; s++) if (Math.Abs(ToChar(_g[_foot[s]].Origin).Y - ankleY) > .03f) throw new Exception($"3D rig: blade {s} off the ice in a stop");
+            }
+            if (most < .5f) throw new Exception($"3D rig: no hard stop (stop {most:0.00}, acc {_acc:0.0})");
+            for (int i = 0; i < 90; i++) Update(1 / 60.0, new Vector3(x, 0, 0), 0, null, 0, false);
+            if (_stop > .1f) throw new Exception($"3D rig: still in a stop standing ({_stop:0.00})");
+        }
         for (int i = 0; i < 20; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 1, false);
         if (LastBlade.Y < .45f || LastBlade.Z > .2f) throw new Exception($"3D rig: no windup ({LastBlade})");
         Release(true); for (int i = 0; i < 8; i++) Update(1 / 60.0, new Vector3(12, 0, 0), 0, null, 0, false);
