@@ -54,5 +54,6 @@ run() {
   fi
 }
 run start 120 "Main menu ready"
+run probe 600 "Jint probe passed" -- --jint-probe
 run match 900 "Device match smoke passed" -- --device-match-smoke
 exit "$failed"

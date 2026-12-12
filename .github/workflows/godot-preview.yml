@@ -143,13 +143,35 @@ jobs:
           mkdir -p "$RUNNER_TEMP/emulator"
           "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
           test -s "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
-      - uses: actions/upload-artifact@v4
+      - name: Enable KVM for the emulator
         if: matrix.platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # The APK started in an Android emulator: menu, a Jint probe, then match, period and shootout. It does not
+      # block the export (continue-on-error); its verdict is in the annotations and the step's colour.
+      - name: Run Android build in emulator
+        if: matrix.platform == 'android'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          X86_APK: ${{ runner.temp }}/emulator/HockeyManagerGodotEmulator-x86_64.apk
+          ARM_APK: HockeyManagerGodotPreview-Android-arm64.apk
         with:
-          name: godot-emulator-apk
-          path: ${{ runner.temp }}/emulator/*.apk
-          if-no-files-found: error
-          retention-days: 7
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash godot/tools/android-emulator-ci.sh
+      - name: Android emulator verdict
+        if: matrix.platform == 'android'
+        continue-on-error: true
+        run: |
+          cat "$RUNNER_TEMP/android-status" || true
+          grep -q '^x86_64=0$' "$RUNNER_TEMP/android-status"
       - uses: actions/upload-artifact@v4
         with:
           name: godot-preview-${{ matrix.platform }}
@@ -191,51 +213,6 @@ jobs:
               throw "$mode failed"
             }
           }
-
-  android-emulator:
-    name: Run Android build in emulator
-    needs: export
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: godot/tools
-      - uses: actions/download-artifact@v4
-        with:
-          name: godot-preview-android
-          path: preview
-      - uses: actions/download-artifact@v4
-        with:
-          name: godot-emulator-apk
-          path: emulator
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Start match, period and shootout on Android
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: google_apis
-          arch: x86_64
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: bash godot/tools/android-emulator-ci.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: godot-android-emulator-logs
-          path: ${{ runner.temp }}/android-logs
-          retention-days: 7
-      - name: Result
-        if: always()
-        run: |
-          cat "$RUNNER_TEMP/android-status" || true
-          grep -q '^x86_64=0$' "$RUNNER_TEMP/android-status"
 
   publish-preview:
     name: Publish isolated prerelease

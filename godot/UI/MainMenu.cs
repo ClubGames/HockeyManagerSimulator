@@ -114,6 +114,52 @@ void fragment() {
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--startup-smoke")) RunStartupSmoke();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--layout-capture")) RunLayoutCapture();
         if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--device-match-smoke")) RunDeviceMatchSmoke();
+        if (Array.Exists(OS.GetCmdlineUserArgs(), x => x == "--jint-probe")) RunJintProbe();
+    }
+
+    /// <summary>
+    /// CI on an Android emulator: the steps of a rink session one by one, each followed by a full garbage
+    /// collection, so that a runtime crash (Mono on Android, not CoreCLR as on the desktop) shows which step.
+    /// </summary>
+    private async void RunJintProbe()
+    {
+        int code = 0;
+        try
+        {
+            GD.Print($"Jint probe: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}, {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture}, server GC {System.Runtime.GCSettings.IsServerGC}");
+            await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
+            if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
+            var teams = LeagueCatalog.Load();
+            string roster = LeagueCatalog.NormalizedRoster().ToJsonString();
+            string rink = Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
+            string quick = Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js");
+            string request = new System.Text.Json.Nodes.JsonObject { ["mine"] = teams[0].Id, ["theirs"] = teams[1].Id, ["side"] = 0, ["difficulty"] = "pro", ["periodMinutes"] = 1, ["penaltyClock"] = "period", ["autoSwitch"] = true }.ToJsonString();
+            foreach (bool bigStack in new[] { false, true })
+            {
+                string lane = bigStack ? "big-stack thread" : "thread pool";
+                void Probe()
+                {
+                    void Ok(string what) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); GD.Print($"Jint probe [{lane}]: {what} ok"); }
+                    Ok("baseline");
+                    var e = new Jint.Engine(); e.Execute("var x = 1 + 1;"); Ok("tiny engine");
+                    e.Execute("var big = []; for (var i = 0; i < 100000; i++) big.push({ i: i, s: 'p' + i }); big = null;"); Ok("100k objects");
+                    e.SetValue("__r", roster); e.Execute("var parsed = JSON.parse(__r); var n = Object.keys(parsed).length;"); Ok("roster JSON.parse");
+                    HockeyManagerSimulator.Game.V8Math.Install(e); e.Execute("var m = Math.sin(1) + Math.exp(2) + Math.pow(2, .5);"); Ok("V8Math");
+                    var q = new Jint.Engine(); q.Execute(quick); Ok("quick-simulation.js");
+                    var k = new Jint.Engine(o => o.TimeoutInterval(TimeSpan.FromMinutes(2))); HockeyManagerSimulator.Game.V8Math.Install(k); k.Execute(rink); Ok("interactive-shootout.js");
+                    k.SetValue("__roster", roster); k.SetValue("__request", request); k.SetValue("__seed", 7.0);
+                    k.Execute("var __s = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);"); Ok("createMatch");
+                    k.Evaluate("__s.metadata()"); k.Evaluate("__s.snapshot()"); Ok("metadata + snapshot");
+                    var pad = new HockeyManagerSimulator.Game.InteractiveInput();
+                    for (int i = 0; i < 120; i++) { k.SetValue("__pad", pad.NextPad()); k.Evaluate("__s.tick(__pad)"); }
+                    Ok("120 ticks");
+                }
+                if (bigStack) await HockeyManagerSimulator.Game.JsThread.Run(Probe); else await System.Threading.Tasks.Task.Run(Probe);
+            }
+            GD.Print("Jint probe passed");
+        }
+        catch (Exception e) { GD.PrintErr("Jint probe failed: " + e); code = 1; }
+        GetTree().Quit(code);
     }
 
     /// <summary>
