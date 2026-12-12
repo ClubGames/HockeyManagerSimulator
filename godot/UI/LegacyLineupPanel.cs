@@ -1,0 +1,147 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Globalization;
+using HockeyManagerSimulator.Game;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Godot;
+using static HockeyManagerSimulator.UI.PreviewUi;
+using static HockeyManagerSimulator.UI.LegacyViewData;
+
+namespace HockeyManagerSimulator.UI;
+
+// Displays exactly what the export stored; no auto-selection, mutation or match preparation.
+internal partial class LegacyLineupPanel : VBoxContainer
+{
+    private readonly JsonElement _lineup,_players,_team, _state;
+    private readonly bool _careerSlot;
+    private CareerLineupEditor? _editor;
+    internal event Action<string,JsonObject>? ActionRequested;
+    private readonly Dictionary<string,double>? _games,_practice;
+    private readonly Dictionary<string,List<string?>> _slots=new();
+    internal LegacyLineupPanel(JsonElement state, bool careerSlot=false)
+    {
+        _state=state; _careerSlot=careerSlot;
+        var team=Member(Member(state,"teams"),GetText(state,"userTeamId",""));
+        _team=team;_lineup=Member(team,"lineup");_players=Member(state,"players");
+        _games=ReadMap(Member(team,"chemGP"));_practice=ReadMap(Member(team,"chemPractice"));
+        foreach(var (key,count) in new[]{("F",4),("D",3)})
+        {
+            var lines=Member(_lineup,key);var values=new List<string?>();
+            if(lines.ValueKind==JsonValueKind.Array)foreach(var line in lines.EnumerateArray().Take(count))
+            {
+                int size=key=="F"?3:2;var row=new List<string?>();
+                if(line.ValueKind==JsonValueKind.Array)row.AddRange(line.EnumerateArray().Take(size).Select(Id));
+                while(row.Count<size)row.Add(null);values.AddRange(row);
+            }
+            _slots[key]=values;
+        }
+        foreach(string key in new[]{"pp1","pp2","pk1","pk2"})
+        {
+            var raw=Member(_lineup,key);_slots[key]=raw.ValueKind==JsonValueKind.Array?raw.EnumerateArray().Take(key.StartsWith("pp")?5:4).Select(Id).ToList():new List<string?>();
+        }
+        foreach(string key in new[]{"starterG","backupG","u20F","u20D"})_slots[key]=new List<string?>{Id(Member(_lineup,key))};
+    }
+    internal void SetStatus(string message) => _editor?.SetStatus(message);
+    internal int SelectedSlot => _editor?.SelectedSlot ?? 0;
+    internal void RestoreSlot(int slot) => _editor?.RestoreSlot(slot);
+    private static Dictionary<string,double>? ReadMap(JsonElement raw)
+    {
+        var map=new Dictionary<string,double>();if(raw.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)return map;
+        if(raw.ValueKind!=JsonValueKind.Object)return null;
+        foreach(var p in raw.EnumerateObject()) {if(p.Value.ValueKind!=JsonValueKind.Number||!p.Value.TryGetDouble(out double n)||!double.IsFinite(n))return null;map[p.Name]=n;}
+        return map;
+    }
+    private bool TryPlayers(IEnumerable<string?> ids,out Dictionary<string,Chemistry.Player> players)
+    {
+        players=new Dictionary<string,Chemistry.Player>();
+        foreach(string id in ids.Where(x=>!string.IsNullOrEmpty(x)).Select(x=>x!).Distinct())
+        {
+            var p=Member(_players,id);var skills=Member(p,"skills");var hand=Member(p,"hand");var weight=Member(p,"weight");var pos=Member(p,"position");
+            if(p.ValueKind!=JsonValueKind.Object||skills.ValueKind!=JsonValueKind.Object||hand.ValueKind!=JsonValueKind.String||weight.ValueKind!=JsonValueKind.Number||!weight.TryGetDouble(out double w)||!double.IsFinite(w)||pos.ValueKind!=JsonValueKind.String)return false;
+            var dict=new Dictionary<string,double?>();
+            foreach(var sk in skills.EnumerateObject())
+            {
+                if(sk.Value.ValueKind==JsonValueKind.Null)dict[sk.Name]=null;
+                else if(sk.Value.ValueKind==JsonValueKind.Number&&sk.Value.TryGetDouble(out double n)&&double.IsFinite(n))dict[sk.Name]=n;
+                else return false;
+            }
+            players[id]=new Chemistry.Player(id,pos.GetString()??"",Int(p,"age")??0,Int(p,"overall")??0,Int(p,"morale")??0,w,hand.GetString(),dict);
+        }
+        return true;
+    }
+    private string? ChemistryText(string key,int index)
+    {
+        int size=key=="F"?3:2;var ids=_slots[key].Skip(index*size).Take(size).ToArray();
+        if(ids.Length==0)return null;
+        if(_games==null||_practice==null||!TryPlayers(ids,out var players))return "Сыгранность: недостаточно данных";
+        var result=key=="F"?Chemistry.ForwardChemistry(ids,players,_games,_practice):Chemistry.DefenseChemistry(ids,players,_games,_practice);
+        string score=result.Score>0?"+"+result.Score.ToString(CultureInfo.InvariantCulture):result.Score.ToString(CultureInfo.InvariantCulture);
+        return $"Сыгранность {score} · {result.Summary}";
+    }
+    private static string? Id(JsonElement value)=>value.ValueKind==JsonValueKind.String?value.GetString():null;
+    private string PlayerName(string? id)
+    {
+        if(string.IsNullOrEmpty(id))return "—";
+        var p=Member(_players,id);return p.ValueKind==JsonValueKind.Object?GetText(p,"name",id):id+" · нет данных";
+    }
+    public override void _Ready()
+    {
+        Name="LineupView";SizeFlagsHorizontal=SizeFlags.ExpandFill;AddThemeConstantOverride("separation",10);
+        AddChild(Label("ЗВЕНЬЯ · СОХРАНЕНИЕ",20,Text,true));
+        AddChild(Label(_careerSlot ? "Заявка сохраняется в этом слоте и используется симуляцией." : "Только просмотр записанных звеньев. Изменения недоступны.",12,Ice));
+        if(_careerSlot) { _editor=new CareerLineupEditor(_state); AddChild(_editor); _editor.ActionRequested += (action,args)=>ActionRequested?.Invoke(action,args); }
+        if(_lineup.ValueKind!=JsonValueKind.Object){AddChild(Label("В файле нет данных о звеньях",13,Muted));return;}
+        var even=PanelBox(this,"Равные составы");even.Name="EvenStrength";
+        if(Member(_team,"chemGP").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null || Member(_team,"chemPractice").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
+            even.AddChild(Label("Отсутствующая история игр или тренировок считается нулевой, как в оригинале.",12,Muted));
+        for(int i=0;i<4;i++)AddLine(even,$"{i+1}-е звено",_slots["F"].Skip(i*3).Take(3),ChemistryText("F",i),"ChemF"+i);
+        for(int i=0;i<3;i++)AddLine(even,$"{i+1}-я пара",_slots["D"].Skip(i*2).Take(2),ChemistryText("D",i),"ChemD"+i);
+        var goalies=PanelBox(this,"Вратари и U20");goalies.Name="LineupGoalies";
+        foreach(var (key,title) in new[]{("starterG","Основной"),("backupG","Запасной"),("u20F","U20 нападающий"),("u20D","U20 защитник")})AddLine(goalies,title,_slots[key]);
+        foreach(string key in new[]{"starterG","backupG"})
+        {
+            string? id=_slots[key][0];if(string.IsNullOrEmpty(id))continue;var p=Member(_players,id);var fatigue=Member(p,"fatigue");
+            if(fatigue.ValueKind==JsonValueKind.Number&&fatigue.TryGetDouble(out var f)&&double.IsFinite(f))
+            {
+                int fresh=(int)Math.Clamp(Math.Floor(100-f+.5),0,100);var tone=Chemistry.FreshnessTone(fresh);
+                var label=Label($"{PlayerName(id)}: свежесть {fresh} · {tone.Label}",12,Muted);label.Name="Freshness_"+key;goalies.AddChild(label);
+            }
+        }
+        var leaders=PanelBox(this,"Лидеры и тактика");leaders.Name="LineupLeadership";
+        var captain=Member(_team,"captainId");var assistants=Member(_team,"assistantIds");
+        var captainLabel=Label(captain.ValueKind==JsonValueKind.Undefined?"Капитан: нет данных":"Капитан: "+PlayerName(Id(captain)),13);captainLabel.Name="SavedCaptain";leaders.AddChild(captainLabel);
+        var assistantsLabel=Label(assistants.ValueKind==JsonValueKind.Array?"Ассистенты: "+string.Join("  ·  ",assistants.EnumerateArray().Take(2).Select(x=>PlayerName(Id(x)))):"Ассистенты: нет данных",13);assistantsLabel.Name="SavedAssistants";leaders.AddChild(assistantsLabel);
+        var tactics=Member(_team,"tactics");
+        if(tactics.ValueKind==JsonValueKind.Object)
+            leaders.AddChild(Label($"Форчекинг: {GetText(tactics,"forecheck","по умолчанию")} · атака: {GetText(tactics,"style","по умолчанию")} · снятие вратаря: {GetText(tactics,"pullGoalie","по умолчанию")}",12,Muted));
+        else leaders.AddChild(Label("Тактика: нет данных",12,Muted));
+        var special=PanelBox(this,"Спецбригады");special.Name="SpecialUnits";
+        foreach(var (key,title) in new[]{("pp1","Большинство 1"),("pp2","Большинство 2"),("pk1","Меньшинство 1"),("pk2","Меньшинство 2")})AddLine(special,title,_slots[key]);
+    }
+    private void AddLine(VBoxContainer parent,string title,IEnumerable<string?> ids,string? chemistry=null,string? labelName=null)
+    {
+        var list=ids.ToList();parent.AddChild(Label(title,13,Ice,true));
+        parent.AddChild(Label(list.Count==0?"Нет данных":string.Join("  ·  ",list.Select(PlayerName)),13,Text));
+        if(chemistry!=null){var label=Label(chemistry,12,Muted);if(labelName!=null)label.Name=labelName;parent.AddChild(label);}
+    }
+    internal void VerifyReference(JsonElement expected)
+    {
+        var fixture=expected.GetProperty("lineup");
+        foreach(var (key,values) in _slots)
+        {
+            var e=fixture.GetProperty(key).EnumerateArray().Select(Id);
+            if(!values.SequenceEqual(e))throw new Exception("Saved lineup differs: "+key);
+        }
+        var expectedChem=expected.GetProperty("chemistry");
+        foreach(var (key,count) in new[]{("F",4),("D",3)})for(int i=0;i<count;i++)
+        {
+            string? text=expectedChem.GetProperty(key)[i].GetString();
+            if(ChemistryText(key,i)!=text || FindChild("Chem"+key+i,true,false) is not Label label || label.Text!=text)throw new Exception("Line chemistry differs: "+key+i);
+        }
+        foreach(var (name,key) in new[]{("SavedCaptain","captain"),("SavedAssistants","assistants"),("Freshness_starterG","starterFresh"),("Freshness_backupG","backupFresh")})
+            if(FindChild(name,true,false) is not Label label || label.Text!=expected.GetProperty("leadership").GetProperty(key).GetString())throw new Exception("Leadership or freshness differs: "+key);
+        if(FindChild("LineupLeadership",true,false)==null||FindChild("EvenStrength",true,false)==null||FindChild("LineupGoalies",true,false)==null||FindChild("SpecialUnits",true,false)==null)throw new Exception("Lineup panels missing");
+    }
+}

@@ -1,0 +1,255 @@
+name: Godot experimental preview exports
+
+on:
+  push:
+    branches: [arena/83bd66e9-hockeymanagersimulator]
+    paths: ['godot/**', '.github/workflows/godot-preview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    name: Export ${{ matrix.platform }} preview
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [windows, android]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot .NET and templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot/releases/download/4.4.1-stable
+          wget -q "$base/Godot_v4.4.1-stable_mono_linux_x86_64.zip" -O /tmp/editor.zip
+          wget -q "$base/Godot_v4.4.1-stable_mono_export_templates.tpz" -O /tmp/templates.zip
+          unzip -q /tmp/editor.zip -d /tmp/editor
+          GODOT=$(find /tmp/editor -type f -name 'Godot_v4.4.1-stable_mono_linux.x86_64' -print -quit)
+          test -n "$GODOT"
+          echo "GODOT=$GODOT" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.4.1.stable.mono"
+          unzip -q /tmp/templates.zip -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.4.1.stable.mono/"
+      - name: Import and test menu and settings
+        run: |
+          "$GODOT" --headless --editor --path godot --import
+          dotnet build godot/HockeyManagerSimulator.csproj
+          if ! "$GODOT" --headless --path godot -- --menu-smoke > "$RUNNER_TEMP/menu-smoke.log" 2>&1; then
+            echo "::error title=Career UI smoke failed::$(grep -E -A10 'System\.[A-Za-z.]*Exception|Exception:|smoke failed|error CS[0-9]+' "$RUNNER_TEMP/menu-smoke.log" | grep -E 'Exception|smoke failed|error CS|^ *at |\.cs:' | head -14 | tr '\n' ' ' | cut -c1-3500)"
+            cat "$RUNNER_TEMP/menu-smoke.log"; exit 1
+          fi
+      - name: Capture real layouts for review
+        if: matrix.platform == 'windows'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          mkdir -p "$RUNNER_TEMP/layout-captures"
+          for size in 1366x768 844x390 390x844; do
+            if ! HMS_3D_PREVIEW="$RUNNER_TEMP/preview3d" HMS_LAYOUT_SIZE="$size" HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution "$size" --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
+              echo "::error title=Layout capture failed::$size $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
+            fi
+          done
+          if ! HMS_TEST_DPI=320 HMS_LAYOUT_SIZE=390x844 HMS_LAYOUT_SUFFIX=_scaled HMS_LAYOUT_OUTPUT="$RUNNER_TEMP/layout-captures" xvfb-run -a -s '-screen 0 1920x2000x24' "$GODOT" --rendering-method gl_compatibility --resolution 780x1688 --path godot -- --layout-capture > "$RUNNER_TEMP/layout.log" 2>&1; then
+            echo "::error title=Layout capture failed::scaled $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
+          fi
+          count=$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)
+          if [ "$count" -ne 240 ]; then
+            echo "::error title=Layout capture count mismatch::Expected 240 screenshots, found $count"
+            exit 1
+          fi
+      - name: 3D match review picture (full, temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          p="$RUNNER_TEMP/preview3d-full.jpg"
+          if [ ! -f "$p" ]; then echo "::warning title=3d-full::no picture"; exit 0; fi
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-full $((i+1))/$n::${b:$((i*4000)):4000}"; done
+      - name: 3D match review picture (close, temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          p="$RUNNER_TEMP/preview3d-close.jpg"
+          if [ ! -f "$p" ]; then echo "::warning title=3d-close::no picture"; exit 0; fi
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-close $((i+1))/$n::${b:$((i*4000)):4000}"; done
+      - name: 3D rig review picture (temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          p="$RUNNER_TEMP/preview3d-rig.jpg"
+          if [ ! -f "$p" ]; then echo "::warning title=3d-rig::no picture"; exit 0; fi
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-rig $((i+1))/$n::${b:$((i*4000)):4000}"; done
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'windows'
+        with:
+          name: godot-layout-captures
+          path: ${{ runner.temp }}/layout-captures/*.png
+      - name: Export Windows preview
+        if: matrix.platform == 'windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/windows"
+          "$GODOT" --headless --path godot --export-debug 'Windows Preview' "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
+          test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
+          test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.pck"
+          # The .NET export plugin is disabled when the solution is missing; an EXE
+          # and PCK alone are not a usable C# game.
+          find "$RUNNER_TEMP/windows" -name 'HockeyManagerSimulator.dll' -print -quit | grep -q .
+          find "$RUNNER_TEMP/windows" -iname 'hostfxr.dll' -print -quit | grep -q .
+          cd "$RUNNER_TEMP/windows"
+          zip -qr "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Windows.zip" .
+      - name: Configure Android SDK and debug signing
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "$ANDROID_HOME/platform-tools/adb"
+          test -f "$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          mkdir -p "$HOME/.config/godot"
+          # A fresh debug key is deliberately not the original app's signing key.
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/preview.keystore" -storepass android -keypass android -alias androiddebugkey -dname 'CN=Godot Preview Debug' -keyalg RSA -keysize 2048 -validity 10000
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          SETTINGS
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/preview.keystore" >> "$GITHUB_ENV"
+          echo 'GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey' >> "$GITHUB_ENV"
+          echo 'GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android' >> "$GITHUB_ENV"
+      - name: Export and inspect Android preview
+        if: matrix.platform == 'android'
+        run: |
+          "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk"
+          test -s HockeyManagerGodotPreview-Android-arm64.apk
+          unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'Jint.dll' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose HockeyManagerGodotPreview-Android-arm64.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk | grep "package: name='com.clubgames.hockeymanager.godotpreview'"
+      - name: Export x86_64 APK for the emulator run
+        if: matrix.platform == 'android'
+        run: |
+          mkdir -p "$RUNNER_TEMP/emulator"
+          "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
+          test -s "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
+      # Control for the Mono heap check: the same APK with Jint's net8.0 build, which corrupts the heap
+      # (expected to fail its heap probes, while the shipped netstandard2.1 build passes them).
+      - name: Export x86_64 APK with Jint's net8.0 build
+        if: matrix.platform == 'android'
+        continue-on-error: true
+        run: |
+          JintFramework=package "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/jint-net8.apk" || echo "::warning title=Jint net8.0 export failed::see the log"
+      - name: Enable KVM for the emulator
+        if: matrix.platform == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # The APK started in an Android emulator: menu, a Jint probe, then match, period and shootout. It does not
+      # block the export (continue-on-error); its verdict is in the annotations and the step's colour.
+      - name: Run Android build in emulator
+        if: matrix.platform == 'android'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          X86_APK: ${{ runner.temp }}/emulator/HockeyManagerGodotEmulator-x86_64.apk
+          ALT_APKS: ${{ runner.temp }}/emulator
+          ARM_APK: HockeyManagerGodotPreview-Android-arm64.apk
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash godot/tools/android-emulator-ci.sh
+      - name: Android emulator verdict
+        if: matrix.platform == 'android'
+        continue-on-error: true
+        run: |
+          cat "$RUNNER_TEMP/android-status" || true
+          grep -q '^x86_64=0$' "$RUNNER_TEMP/android-status"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-preview-${{ matrix.platform }}
+          path: HockeyManagerGodotPreview-*
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-smoke:
+    name: Run exported Windows build
+    needs: export
+    if: always()
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: godot-preview-windows
+          path: preview
+      - name: Unpack and start actual EXE
+        shell: pwsh
+        run: |
+          Expand-Archive preview/HockeyManagerGodotPreview-Windows.zip "$env:RUNNER_TEMP/game"
+          $exe = "$env:RUNNER_TEMP/game/HockeyManagerGodotPreview.exe"
+          foreach ($mode in @('headless-menu', 'windowed-startup')) {
+            $out = "$env:RUNNER_TEMP/$mode.out"
+            $err = "$env:RUNNER_TEMP/$mode.err"
+            $arguments = if ($mode -eq 'headless-menu') { '--headless -- --menu-smoke' } else { '-- --startup-smoke' }
+            $expected = if ($mode -eq 'headless-menu') { 'Main menu smoke passed' } else { 'Exported startup smoke passed' }
+            $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+            # The headless flow now includes complete played matches and the
+            # post-overtime shooter picker; Jint is slower on Windows runners.
+            if (!$p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
+            $p.Refresh()
+            $stdout = Get-Content $out -Raw -ErrorAction SilentlyContinue
+            $stderr = Get-Content $err -Raw -ErrorAction SilentlyContinue
+            Write-Output "$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr"
+            if ($p.ExitCode -ne 0 -or !$stdout.Contains($expected)) {
+              $detail = ("$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr" -replace "`r", '' -replace "`n", '%0A')
+              Write-Output "::error::$detail"
+              throw "$mode failed"
+            }
+          }
+
+  publish-preview:
+    name: Publish isolated prerelease
+    needs: [export, windows-smoke]
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish preview]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: godot-preview-*
+          merge-multiple: true
+          path: preview
+      - name: Verify files and publish separate prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: godot-preview-${{ github.run_id }}
+          TARGET: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          trap 'status=$?; echo "::error title=Preview publication failed::Command at line $LINENO failed with exit code $status"; exit "$status"' ERR
+          cd preview
+          test -s HockeyManagerGodotPreview-Windows.zip
+          test -s HockeyManagerGodotPreview-Android-arm64.apk
+          unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'Jint.dll' "$RUNNER_TEMP/apk-files.txt"
+          grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
+          sha256sum HockeyManagerGodotPreview-* > SHA256SUMS.txt
+          gh release create "$TAG" --target "$TARGET" --prerelease --title "Godot preview $TAG" --notes 'Experimental, incomplete Godot migration: an isolated built-in career offers partial management and coached matches; standalone experimental interactive 2D shootouts, a single period, and a friendly match use original PlayRink physics, keyboard, multi-touch including a skill stick, and simplified gamepad controls; the friendly has three periods, overtime and shootouts with score and penalty carryover, and a read-only report of played goals, penalties, totals, shot map and shootout attempts at breaks and full time, plus live penalty clocks and in-memory 2D recordings of up to 20 recent on-ice goals; up to 20 recent goals can also be selected for replay during play or after the single-period horn, pausing the game; only already-recorded frames are shown; shortened or unavailable recordings are marked and shootout attempts are separate; recorded scorer, puck possession intervals, attack direction and named celebrations are displayed where available, without inventing missing data or animating gestures; A and the D-pad also control live replay playback; the playable period and match show on-ice skater energy and allow bench requests for line changes, forecheck and breakout cycles, pulling or returning the goalie, and a timeout, with tactical and timeout carryover and the original rink rules; the user can choose the first three shootout shooters at the post-overtime break; the period and friendly help text is scrollable and pauses play; no career effects or saved result; the original pre-error aim marker, an in-memory bounded history of real attempt recordings and exit confirmation; automated matches and shootouts offer unsaved reports and sequential 2D event reconstructions; revealed shootout attempts can be replayed with illustrative paths, with a bounded archive for coached careers (replay paths are not recorded tracking). The playable matches can also be shown in an experimental 3D arena (the original rigged player model, simplified procedural skating and two-handed stick grip; dekes, hits, falls and celebrations are not animated); 3D replays are not available. User league mods can be installed from the same .zip as the original (career and quick games). Bench decisions, full on-screen interactive match reports, networking and some career decisions remain incomplete. Playback speeds, interactive difficulty, touch visibility, handedness and the touch skill-stick toggle are connected to preview settings; period length, penalty clock and auto-switch also apply to the playable period and friendly; other settings are not. The simplified gamepad mapping includes original right-stick wrist shots, slap shots and dekes but is not the full NHL control scheme; it has not been tested on hardware. Windows ZIP must be extracted. Android arm64 APK uses a distinct package ID and a temporary debug signing key; a future build signed with another key cannot update it in place. No physical touchscreen or gamepad testing, device performance or visual parity is claimed. The original app release is unchanged.' HockeyManagerGodotPreview-Windows.zip HockeyManagerGodotPreview-Android-arm64.apk SHA256SUMS.txt 2> "$RUNNER_TEMP/release-error.txt" || { echo "::error title=Release creation failed::$(head -c 800 "$RUNNER_TEMP/release-error.txt" | tr '\n' ' ')"; exit 1; }

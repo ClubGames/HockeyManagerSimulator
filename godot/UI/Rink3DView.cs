@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Nodes;
+using Godot;
+using HockeyManagerSimulator.Game;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>
+/// First stage of the 3D match (matchView 3d): the same PlayRink frames as the 2D rink — players, puck, faceoff
+/// official and aim mark — drawn in a 3D arena built to the IIHF numbers of rinkGeometry.ts, seen through the
+/// original's live cameras (liveCameraPose, ported in LiveCameras.cs) with matchCamera and matchZoom.
+/// The players are simple figures in their kit colours, not the original's rigged model with gear and animation
+/// (its glb needs EXT_meshopt_compression, which Godot 4.4 does not import). Physics and input are untouched.
+/// </summary>
+internal partial class Rink3DView : SubViewportContainer
+{
+    private SubViewport _viewport = null!;
+    private Camera3D _camera = null!;
+    private Node3D _world = null!, _puck = null!, _aim = null!;
+    private Figure? _official;
+    private readonly Dictionary<string, Figure> _figures = new();
+    private RinkPainter.Kit[] _kits = { RinkPainter.DefaultHome, RinkPainter.DefaultAway };
+    private readonly Dictionary<string, string> _numbers = new();
+    private Kit3D[] _kits3d = { Kit3D.From(null, RinkPainter.DefaultHome), Kit3D.From(null, RinkPainter.DefaultAway) };
+    private readonly Dictionary<string, char> _hands = new();
+    private string? _carrier; private Vector3 _puckWorld, _puckPrev; private double _puckSpeed; private ulong _puckAt; private bool _faceoff;
+    private string? _released; private int _releaseFrames;
+    // the last goal: the side that scored, how long ago (s of drawn time), the man who last had the puck for them
+    private int _goalSide = -1; private double _goalT; private string? _lastCarrier, _scorer;
+
+    /// <summary>A goal (the score went up for `side`): its skaters celebrate — the stick up, the scorer with a fist pump.</summary>
+    internal void Goal(int side)
+    {
+        _goalSide = side; _goalT = 0;
+        _scorer = _lastCarrier != null && _figures.TryGetValue(_lastCarrier, out var f) && f.Side == side ? _lastCarrier : null;
+    }
+    /// <summary>The celebration of the last goal for a man of `side` (0…1): in fast, held, over after ~5 s; the scorer
+    /// fully, the others a little less; and the scorer's fist pump.</summary>
+    internal static (float Cheer, float Pump) Celebration(double t, bool mine, bool scorer)
+    {
+        if (!mine || t < 0) return (0, 0);
+        static float S(double v) { float x = (float)Math.Clamp(v, 0, 1); return x * x * (3 - 2 * x); }
+        float cheer = (float)Math.Clamp(t / .3, 0, 1) * (1 - S((t - 4) / 1.5)) * (scorer ? 1 : .7f);
+        float pump = scorer ? S((t - .45) / .3) * (1 - S((t - 3.6) / .6)) : 0;
+        return (cheer, pump);
+    }
+    private JsonObject? _frame, _aimMarker;
+    private Vector2 _focus = Vector2.Zero, _lastPuck = Vector2.Zero; private double _speed; private bool _hasFocus;
+    internal string CameraMode { get; set; } = "broadcast";
+    internal double Zoom { get; set; } = 1;
+    /// <summary>The way the manager's team attacks (+1 toward +x): the vertical camera looks up the ice with it.</summary>
+    internal int Attack { get; set; } = 1;
+    internal LiveCameras.Pose LastPose { get; private set; }
+    internal int FigureCount => _figures.Count;
+
+    public Rink3DView()
+    {
+        Name = "Rink3D"; Stretch = true; MouseFilter = MouseFilterEnum.Ignore;
+        SizeFlagsHorizontal = SizeFlags.ExpandFill; SizeFlagsVertical = SizeFlags.ExpandFill;
+    }
+
+    public override void _Ready()
+    {
+        _viewport = new SubViewport { Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa2X, HandleInputLocally = false };
+        AddChild(_viewport);
+        _world = new Node3D { Name = "Arena" }; _viewport.AddChild(_world);
+        var env = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Color.FromHtml("#0b1420"),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Color.FromHtml("#c8d8ea"), AmbientLightEnergy = .55f,
+        };
+        _world.AddChild(new WorldEnvironment { Environment = env });
+        _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-62, 25, 0), LightEnergy = .9f });
+        _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, -150, 0), LightEnergy = .35f });
+        BuildArena();
+        _puck = new Node3D { Name = "Puck" }; _world.AddChild(_puck);
+        // A real puck is 7.6 cm across; it is drawn half again as large so it reads from the broadcast camera.
+        _puck.AddChild(Mesh(new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .04f, RadialSegments = 16 }, Color.FromHtml("#0d0d0f"), new Vector3(0, .02f, 0)));
+        _aim = new Node3D { Name = "AimMark", Visible = false }; _world.AddChild(_aim);
+        _aim.AddChild(Mesh(new TorusMesh { InnerRadius = .32f, OuterRadius = .42f, Rings = 24, RingSegments = 6 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true));
+        _camera = new Camera3D { Name = "MatchCamera", Near = .05f, Far = 260, Current = true }; _world.AddChild(_camera);
+        ApplyCamera(0, true);
+    }
+
+    internal void SetMetadata(JsonObject? metadata)
+    {
+        _kits = RinkPainter.KitsFrom(metadata); _numbers.Clear(); _hands.Clear();
+        var kits = metadata?["kits"] as JsonArray;
+        _kits3d = new[] { Kit3D.From(kits?.Count == 2 ? kits[0] : null, _kits[0]), Kit3D.From(kits?.Count == 2 ? kits[1] : null, _kits[1]) };
+        if (metadata?["players"] is JsonObject players) foreach (var (id, p) in players)
+        {
+            if (p?["number"] is JsonValue n) _numbers[id] = n.ToJsonString().Trim('"');
+            if (p?["hand"] is JsonValue h && h.TryGetValue<string>(out var hs) && hs.Length > 0) _hands[id] = hs[0];
+        }
+        ClearFigures();
+    }
+    private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); }
+    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null) Sync(); }
+
+    public override void _Process(double delta)
+    {
+        if (_viewport == null || !IsVisibleInTree()) return;
+        ApplyCamera(Math.Clamp(delta, 0, .1), false);
+        Animate(Math.Clamp(delta, 0, .1));
+    }
+    /// <summary>The rigs' motion between frames: stride from their speed, the blade on the puck, a charged shot.</summary>
+    private void Animate(double dt)
+    {
+        if (dt <= 0) return;
+        double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
+        if (_goalSide >= 0 && (_goalT += dt) > 6) _goalSide = -1;
+        foreach (var (id, fig) in _figures)
+        {
+            if (!fig.Node.Visible) continue;
+            bool carrier = _carrier == id;
+            (fig.Act.Cheer, fig.Act.Pump) = Celebration(_goalT, _goalSide >= 0 && fig.Side == _goalSide, _scorer == id);
+            fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f);
+        }
+        if (_official?.Node.Visible == true) _official.Animate(dt, null, false, 0, false);
+    }
+
+    /// <summary>What the frame says he is doing besides skating (liveFrame in career-play.js): a body check, a poke, a deke,
+    /// knocked off balance (and which way, into his own frame), a held stance, a named move with its progress.</summary>
+    private static PlayerFigure3D.Action ActionOf(JsonObject o, float heading)
+    {
+        static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
+        var a = new PlayerFigure3D.Action
+        {
+            Check = (float)D(o["check"]), Poke = (float)D(o["poke"]), Deke = (float)D(o["deke"]), Stagger = (float)D(o["stagger"]),
+            Stance = S(o["stance"]), StanceT = (float)D(o["stanceT"]), Move = S(o["move"]), MoveT = (float)D(o["moveT"]),
+            Fall = (float)D(o["fall"]), FallKind = S(o["fallKind"]), FallSide = D(o["fallSide"], 1) < 0 ? -1 : 1, Handle = (float)D(o["handle"]),
+        };
+        if (o["staggerDir"] is JsonObject j)
+        {
+            a.Jolt = PlayerFigure3D.ToCharSpace(new Vector3((float)D(j["x"]), 0, (float)D(j["y"])), heading);
+            a.JoltK = (float)D(o["staggerK"]);
+        }
+        return a;
+    }
+    private static double D(JsonNode? n, double fallback = 0) => n is JsonValue v && v.TryGetValue<double>(out double d) && double.IsFinite(d) ? d : fallback;
+
+    private void Sync()
+    {
+        var seen = new HashSet<string>();
+        string? carrier = _frame?["carrier"]?.GetValue<string>();
+        // the puck left his stick: a shot or a pass shows in its speed over the next frames
+        if (_carrier != null && carrier == null) { _released = _carrier; _releaseFrames = 4; }
+        else if (carrier != null) _released = null;
+        _carrier = carrier; if (carrier != null) _lastCarrier = carrier;
+        if (_frame?["skaters"] is JsonArray skaters)
+            foreach (var s in skaters)
+            {
+                if (s is not JsonObject o || o["pos"] is not JsonObject p) continue;
+                string id = o["id"]?.GetValue<string>() ?? ""; if (id.Length == 0) continue;
+                int side = o["side"]?.GetValue<int>() ?? 0; bool goalie = o["goalie"]?.GetValue<bool>() == true;
+                if (!_figures.TryGetValue(id, out var fig))
+                {
+                    fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, _numbers.GetValueOrDefault(id, ""), _hands.GetValueOrDefault(id, 'L')); fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
+                    _world.AddChild(fig.Node); _figures[id] = fig;
+                }
+                seen.Add(id); fig.Side = side;
+                bool inBox = o["box"]?.GetValue<bool>() == true;
+                fig.Node.Visible = !inBox; if (inBox) continue;
+                var w = LiveCameras.ToWorld(D(p["x"], 50), D(p["y"], 50), 0);
+                Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
+                fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
+                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive");
+                fig.Act = ActionOf(o, fig.Heading);
+            }
+        foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
+        // The linesman with the puck at a faceoff.
+        bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true; _faceoff = faceoff;
+        if (faceoff)
+        {
+            if (_official == null) { _official = new Figure(new RinkPainter.Kit(Colors.White, Color.FromHtml("#111111"), Colors.Black, Colors.White), Kit3D.Official, false, "", official: true); _official.Node.Name = "Official"; _world.AddChild(_official.Node); }
+            double ox, oy;
+            if (_frame!["official"] is JsonObject of) { ox = D(of["x"], 50); oy = D(of["y"], 50); }
+            else { ox = D(_frame["puck"]?["x"], 50) + 1; oy = D(_frame["puck"]?["y"], 50) + 6; }
+            var ow = LiveCameras.ToWorld(ox, oy, 0);
+            _official.Node.Visible = true; _official.Place(new Vector3((float)ow.X, 0, (float)ow.Z), new Vector2(0, -1), 0, false, false);
+        }
+        else if (_official != null) _official.Node.Visible = false;
+        if (_frame?["puck"] is JsonObject puck)
+        {
+            var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));
+            _puck.Visible = true; _puck.Position = new Vector3((float)pw.X, (float)pw.Y, (float)pw.Z);
+            // the puck's speed over the last frames: a carrier losing it fast has shot (hard) or passed
+            ulong now = Time.GetTicksUsec(); double gap = _puckAt == 0 ? 0 : (now - _puckAt) / 1e6;
+            _puckPrev = _puckWorld; _puckWorld = _puck.Position;
+            if (gap > 1e-4 && gap < .5) _puckSpeed = new Vector2(_puckWorld.X - _puckPrev.X, _puckWorld.Z - _puckPrev.Z).Length() / gap;
+            _puckAt = now;
+            if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
+            {
+                if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter)) shooter.Rig?.Release((float)_puckSpeed, _puckWorld.Y);
+                _released = null;
+            }
+        }
+        else _puck.Visible = false;
+        if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
+        {
+            var aw = LiveCameras.ToWorld(target.X, target.Y, 0); double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
+            _aim.Visible = true; _aim.Position = new Vector3((float)aw.X, 0, (float)aw.Z); _aim.Scale = Vector3.One * (float)(1 + charge * .6);
+        }
+        else _aim.Visible = false;
+    }
+
+    /// <summary>The camera follows the smoothed puck like the original's live picture; the dynamic one also reads its speed.</summary>
+    private void ApplyCamera(double dt, bool snap)
+    {
+        var target = new Vector2(_puck.Position.X, _puck.Position.Z);
+        if (!_hasFocus || snap) { _focus = target; _lastPuck = target; _hasFocus = true; }
+        if (dt > 0)
+        {
+            double sp = (target - _lastPuck).Length() / dt; _lastPuck = target;
+            _speed += (Math.Min(sp, 40) - _speed) * Math.Min(1, dt * 2.5);
+            _focus += (target - _focus) * (float)Math.Min(1, dt * 3.5);
+        }
+        var size = _viewport.Size; double aspect = size.Y > 0 ? (double)size.X / size.Y : 16.0 / 9;
+        var pose = LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed); LastPose = pose;
+        _camera.Fov = (float)pose.Fov;
+        var pos = new Vector3((float)pose.Pos.X, (float)pose.Pos.Y, (float)pose.Pos.Z); var look = new Vector3((float)pose.Look.X, (float)pose.Look.Y, (float)pose.Look.Z);
+        // Straight down (overhead) would make «up» undefined: the original tilts it a touch; keep +x as a fallback up.
+        var up = Math.Abs((look - pos).Normalized().Dot(Vector3.Up)) > .999f ? Vector3.Right : Vector3.Up;
+        if (_camera.IsInsideTree()) _camera.LookAtFromPosition(pos, look, up);
+    }
+
+    /* ---------------- the arena ---------------- */
+
+    private static StandardMaterial3D Mat(Color c, bool unshaded = false, bool transparent = false) => new()
+    {
+        AlbedoColor = c, Roughness = .8f,
+        ShadingMode = unshaded ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerPixel,
+        Transparency = transparent || c.A < 1 ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
+        CullMode = transparent || c.A < 1 ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
+    };
+    internal static MeshInstance3D Mesh(Godot.Mesh mesh, Color color, Vector3 at, bool unshaded = false) =>
+        new() { Mesh = mesh, MaterialOverride = Mat(color, unshaded), Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+
+    private void BuildArena()
+    {
+        const float L = (float)RinkGeometry.Length, W = (float)RinkGeometry.Width;
+        // Ice with the IIHF markings baked into one texture.
+        var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        ice.MaterialOverride = new StandardMaterial3D { AlbedoTexture = IceTexture(), Roughness = .25f, Metallic = .05f, Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
+        _world.AddChild(ice);
+        // The floor round the rink and simple stands rising behind the glass.
+        _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 30, W + 30) }, Color.FromHtml("#1a2533"), new Vector3(0, -.02f, 0)));
+        foreach (var (pos, size, rot) in new (Vector3, Vector2, float)[] {
+            (new(0, 4.2f, W / 2 + 6.5f), new(L + 16, 11), -55), (new(0, 4.2f, -W / 2 - 6.5f), new(L + 16, 11), 55),
+        })
+        {
+            var stand = Mesh(new PlaneMesh { Size = size }, Color.FromHtml("#253447"), pos); stand.RotationDegrees = new Vector3(rot, 0, 0); _world.AddChild(stand);
+        }
+        foreach (int dir in new[] { -1, 1 })
+        {
+            var stand = Mesh(new PlaneMesh { Size = new Vector2(11, W + 12) }, Color.FromHtml("#253447"), new Vector3(dir * (L / 2 + 6.5f), 4.2f, 0)); stand.RotationDegrees = new Vector3(0, 0, dir * 55); _world.AddChild(stand);
+        }
+        // Boards (white with the yellow kick plate) and glass along the rounded outline.
+        var boardMat = Mat(Color.FromHtml("#eef2f5")); var kickMat = Mat(Color.FromHtml("#f2c230")); var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), transparent: true);
+        var outline = Outline(); var benchMat = Mat(Color.FromHtml("#2c3e55"));
+        for (int i = 0; i < outline.Count; i++)
+        {
+            var a = outline[i]; var b = outline[(i + 1) % outline.Count]; var mid = (a + b) / 2; float len = a.DistanceTo(b) + .02f;
+            float yaw = Mathf.Atan2(-(b.Y - a.Y), b.X - a.X);
+            var board = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, (float)RinkGeometry.BoardsHeight, .12f) }, MaterialOverride = boardMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _world.AddChild(board);
+            var kick = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, .2f, .125f) }, MaterialOverride = kickMat, Position = new Vector3(mid.X, .1f, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _world.AddChild(kick);
+            float top = (float)RinkGeometry.GlassTop(mid.X, mid.Y), glassH = top - (float)RinkGeometry.BoardsHeight;
+            if (glassH > .05f)
+                _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, glassH, .03f) }, MaterialOverride = glassMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight + glassH / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+        // The players' benches on the −z side, the penalty boxes opposite them across the ice.
+        foreach (int dir in new[] { -1, 1 })
+        {
+            float cx = dir * (float)((RinkGeometry.BenchFrontMin + RinkGeometry.BenchFrontMax) / 2), blen = (float)(RinkGeometry.BenchFrontMax - RinkGeometry.BenchFrontMin);
+            _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(blen, .5f, 1.4f) }, MaterialOverride = benchMat, Position = new Vector3(cx, .45f, -W / 2 - 1.1f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4, .5f, 1.4f) }, MaterialOverride = benchMat, Position = new Vector3(dir * 3.5f, .45f, W / 2 + 1.1f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+        // Nets: red posts and crossbar on the goal line, white netting behind.
+        foreach (int dir in new[] { -1, 1 })
+        {
+            float gx = dir * (float)(RinkGeometry.Length / 2 - RinkGeometry.GoalLine), hw = (float)RinkGeometry.GoalWidth / 2, gh = (float)RinkGeometry.GoalHeight, depth = (float)RinkGeometry.GoalDepth;
+            var net = new Node3D { Name = dir < 0 ? "NetLeft" : "NetRight", Position = new Vector3(gx, 0, 0) }; _world.AddChild(net);
+            var red = Color.FromHtml("#d1202f");
+            foreach (float z in new[] { -hw, hw }) net.AddChild(Mesh(new CylinderMesh { TopRadius = .03f, BottomRadius = .03f, Height = gh, RadialSegments = 8 }, red, new Vector3(0, gh / 2, z)));
+            var bar = Mesh(new CylinderMesh { TopRadius = .03f, BottomRadius = .03f, Height = hw * 2, RadialSegments = 8 }, red, new Vector3(0, gh, 0)); bar.RotationDegrees = new Vector3(90, 0, 0); net.AddChild(bar);
+            var mesh = new Color(1, 1, 1, .35f);
+            net.AddChild(Mesh(new BoxMesh { Size = new Vector3(.02f, gh * .8f, hw * 2) }, mesh, new Vector3(dir * depth, gh * .4f, 0)));
+            var roof = Mesh(new BoxMesh { Size = new Vector3(depth, .02f, hw * 2) }, mesh, new Vector3(dir * depth / 2, gh * .9f, 0)); roof.RotationDegrees = new Vector3(0, 0, dir * -12); net.AddChild(roof);
+            foreach (float z in new[] { -hw, hw }) net.AddChild(Mesh(new BoxMesh { Size = new Vector3(depth, gh * .85f, .02f) }, mesh, new Vector3(dir * depth / 2, gh * .42f, z)));
+        }
+    }
+
+    /// <summary>The boards' inner outline (world x, z) round the 8.5 m corners.</summary>
+    private static List<Vector2> Outline()
+    {
+        const float hl = (float)RinkGeometry.Length / 2, hw = (float)RinkGeometry.Width / 2, r = (float)RinkGeometry.Corner;
+        var pts = new List<Vector2>(); const int seg = 10;
+        void Arc(Vector2 c, float from) { for (int i = 0; i <= seg; i++) { float a = from + Mathf.Pi / 2 * i / seg; pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (r + .06f)); } }
+        Arc(new Vector2(hl - r, hw - r), 0); Arc(new Vector2(-hl + r, hw - r), Mathf.Pi / 2); Arc(new Vector2(-hl + r, -hw + r), Mathf.Pi); Arc(new Vector2(hl - r, -hw + r), Mathf.Pi * 1.5f);
+        return pts;
+    }
+
+    private static ImageTexture? _iceTexture;
+    /// <summary>The ice with its markings, 20 px per metre (rinkGeometry.ts), transparent outside the rounded corners.</summary>
+    internal static ImageTexture IceTexture()
+    {
+        if (_iceTexture != null) return _iceTexture;
+        const int ppm = 20, w = (int)(RinkGeometry.Length * ppm), h = (int)(RinkGeometry.Width * ppm);
+        var data = new byte[w * h * 4];
+        Color ice = Color.FromHtml("#eef5fb"), red = Color.FromHtml("#c8102e"), blue = Color.FromHtml("#0b3d91"), crease = Color.FromHtml("#8fc4ec");
+        double L = RinkGeometry.Length, Wd = RinkGeometry.Width, cy = Wd / 2;
+        var dots = new List<(double X, double Y, bool Red)> { (L / 2, cy, false) };
+        foreach (double x in new[] { RinkGeometry.EndDot, L - RinkGeometry.EndDot, RinkGeometry.NeutralDot, L - RinkGeometry.NeutralDot })
+            foreach (double y in new[] { cy - RinkGeometry.DotOffset, cy + RinkGeometry.DotOffset }) dots.Add((x, y, true));
+        for (int py = 0; py < h; py++)
+            for (int px = 0; px < w; px++)
+            {
+                double x = (px + .5) / ppm, y = (py + .5) / ppm;
+                double qx = Math.Clamp(x, RinkGeometry.Corner, L - RinkGeometry.Corner), qy = Math.Clamp(y, RinkGeometry.Corner, Wd - RinkGeometry.Corner);
+                Color c;
+                if ((x - qx) * (x - qx) + (y - qy) * (y - qy) > RinkGeometry.Corner * RinkGeometry.Corner) c = new Color(0, 0, 0, 0);
+                else
+                {
+                    c = ice; double lw = Math.Max(RinkGeometry.LineWidth, .08);
+                    foreach (double gx in new[] { RinkGeometry.GoalLine, L - RinkGeometry.GoalLine })
+                    {
+                        double dx = Math.Abs(x - gx);
+                        // The crease: a light blue half circle in front of the goal line, outlined in red.
+                        double into = gx < L / 2 ? x - gx : gx - x, rr = Math.Sqrt(into * into + (y - cy) * (y - cy));
+                        if (into >= 0 && rr <= RinkGeometry.Crease) c = rr >= RinkGeometry.Crease - lw ? red : crease;
+                        if (dx <= lw / 2) c = red;
+                    }
+                    if (Math.Abs(x - L / 2) <= RinkGeometry.RedWidth / 2) c = red;
+                    foreach (double bx in new[] { RinkGeometry.BlueLine, L - RinkGeometry.BlueLine }) if (Math.Abs(x - bx) <= RinkGeometry.BlueWidth / 2) c = blue;
+                    // Faceoff circles (end zones red, centre blue) and the nine spots.
+                    foreach (double fx in new[] { RinkGeometry.EndDot, L - RinkGeometry.EndDot })
+                        foreach (double fy in new[] { cy - RinkGeometry.DotOffset, cy + RinkGeometry.DotOffset })
+                            if (Math.Abs(Math.Sqrt((x - fx) * (x - fx) + (y - fy) * (y - fy)) - RinkGeometry.CircleRadius) <= lw / 2) c = red;
+                    if (Math.Abs(Math.Sqrt((x - L / 2) * (x - L / 2) + (y - cy) * (y - cy)) - RinkGeometry.CircleRadius) <= lw / 2) c = blue;
+                    foreach (var d in dots) if ((x - d.X) * (x - d.X) + (y - d.Y) * (y - d.Y) <= RinkGeometry.DotRadius * RinkGeometry.DotRadius) c = d.Red ? red : blue;
+                }
+                int i = (py * w + px) * 4; data[i] = (byte)(c.R * 255); data[i + 1] = (byte)(c.G * 255); data[i + 2] = (byte)(c.B * 255); data[i + 3] = (byte)(c.A * 255);
+            }
+        var image = Image.CreateFromData(w, h, false, Image.Format.Rgba8, data); image.GenerateMipmaps();
+        return _iceTexture = ImageTexture.CreateFromImage(image);
+    }
+
+    /* ---------------- players ---------------- */
+
+    /// <summary>
+    /// A player on the ice: the original's rigged body with its procedural motion (PlayerFigure3D) when the model is
+    /// available, else simple shapes in the kit (skates, pants, jersey with the trim stripe, helmet, stick).
+    /// </summary>
+    private sealed class Figure
+    {
+        internal readonly Node3D Node = new();
+        private readonly Node3D _body = new();
+        private readonly MeshInstance3D _ring;
+        internal readonly PlayerFigure3D? Rig;
+        internal Vector3 World { get; private set; }
+        internal float Heading { get; private set; }
+        internal bool Controlled { get; private set; }
+        internal bool Down { get; private set; }
+        internal PlayerFigure3D.Action Act;
+        internal int Side;
+        internal Figure(RinkPainter.Kit kit, Kit3D kit3d, bool goalie, string number, char hand = 'L', bool official = false)
+        {
+            Node.AddChild(_body);
+            if (PlayerFigure3D.Template() is PackedScene template)
+            {
+                Rig = new PlayerFigure3D(template, kit3d, goalie, official, hand, number);
+                _body.AddChild(Rig.Model);
+                // a soft contact shadow under him (the arena has no shadow maps)
+                Node.AddChild(Mesh(new CylinderMesh { TopRadius = goalie ? .62f : .48f, BottomRadius = goalie ? .62f : .48f, Height = .002f, RadialSegments = 20 }, new Color(0, 0, 0, .28f), new Vector3(0, .004f, 0), unshaded: true));
+            }
+            else BuildShapes(kit, goalie, number, official);
+            _ring = Mesh(new TorusMesh { InnerRadius = .5f, OuterRadius = .6f, Rings = 24, RingSegments = 6 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true);
+            _ring.Visible = false; Node.AddChild(_ring);
+        }
+        private void BuildShapes(RinkPainter.Kit kit, bool goalie, string number, bool official)
+        {
+            var pants = official ? Color.FromHtml("#111111") : Color.FromHtml("#14171c");
+            float torso = goalie ? .33f : .24f;
+            foreach (float side in new[] { -.11f, .11f })
+            {
+                _body.AddChild(Mesh(new BoxMesh { Size = new Vector3(.3f, .06f, .09f) }, Color.FromHtml("#20242a"), new Vector3(.03f, .03f, side)));
+                _body.AddChild(Mesh(new CylinderMesh { TopRadius = .075f, BottomRadius = .06f, Height = .55f, RadialSegments = 8 }, goalie ? Colors.White : kit.Jersey.Darkened(.25f), new Vector3(0, .34f, side)));
+                if (goalie) _body.AddChild(Mesh(new BoxMesh { Size = new Vector3(.16f, .7f, .2f) }, Color.FromHtml("#f4f4f4"), new Vector3(.08f, .38f, side * 1.3f)));
+            }
+            _body.AddChild(Mesh(new CylinderMesh { TopRadius = torso * .95f, BottomRadius = torso * .9f, Height = .32f, RadialSegments = 12 }, pants, new Vector3(0, .75f, 0)));
+            var jersey = Mesh(new CapsuleMesh { Radius = torso, Height = .78f, RadialSegments = 12, Rings = 4 }, kit.Jersey, new Vector3(0, 1.22f, 0)); _body.AddChild(jersey);
+            jersey.Scale = new Vector3(.8f, 1, 1.12f);
+            if (official) for (int k = 0; k < 4; k++) _body.AddChild(Mesh(new CylinderMesh { TopRadius = torso * 1.01f, BottomRadius = torso * 1.01f, Height = .06f, RadialSegments = 12 }, Colors.Black, new Vector3(0, 1.0f + k * .14f, 0)));
+            else _body.AddChild(Mesh(new CylinderMesh { TopRadius = torso * 1.02f, BottomRadius = torso * 1.02f, Height = .08f, RadialSegments = 12 }, kit.Trim, new Vector3(0, .98f, 0)));
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var arm = Mesh(new CapsuleMesh { Radius = .07f, Height = .55f, RadialSegments = 8, Rings = 2 }, kit.Jersey, new Vector3(.12f, 1.25f, side * (torso + .06f))); arm.RotationDegrees = new Vector3(0, 0, -35); _body.AddChild(arm);
+            }
+            _body.AddChild(Mesh(new SphereMesh { Radius = .13f, Height = .26f, RadialSegments = 12, Rings = 6 }, Color.FromHtml("#e0b48c"), new Vector3(0, 1.66f, 0)));
+            if (!official) _body.AddChild(Mesh(new SphereMesh { Radius = .145f, Height = .2f, RadialSegments = 12, Rings = 6, IsHemisphere = true }, goalie ? Colors.White : kit.Trim.Darkened(.1f), new Vector3(0, 1.69f, 0)));
+            if (official) return;
+            var stick = new Node3D { Position = new Vector3(.25f, 1.0f, goalie ? -.1f : -.18f) }; _body.AddChild(stick);
+            float reach = goalie ? .75f : 1.15f; var dirStick = new Vector3(reach, -.97f, goalie ? 0 : -.12f); float len = dirStick.Length();
+            var shaft = Mesh(new BoxMesh { Size = new Vector3(len, .03f, .03f) }, Color.FromHtml("#2b2b2b"), dirStick / 2);
+            shaft.Basis = Basis.LookingAt(dirStick.Normalized(), Vector3.Up) * new Basis(Vector3.Up, Mathf.Pi / 2); stick.AddChild(shaft);
+            stick.AddChild(Mesh(new BoxMesh { Size = new Vector3(goalie ? .1f : .3f, .07f, goalie ? .35f : .03f) }, Color.FromHtml("#1d1d1d"), dirStick + new Vector3(.1f, .02f, 0)));
+            if (number.Length > 0)
+                Node.AddChild(new Label3D { Text = number, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 64, PixelSize = .005f, OutlineSize = 12, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, Position = new Vector3(0, 2.15f, 0), NoDepthTest = true, FixedSize = false });
+        }
+        /// <param name="heading">Facing, a unit vector in metres (x along the rink, y across) — world (x, z).</param>
+        /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide + to his left).</param>
+        /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide +1 onto his right).</param>
+        /// <param name="dive">Laid out on purpose to block a shot (the move "dive"), not a fall.</param>
+        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1, bool dive = false)
+        {
+            Node.Position = at; World = at; Controlled = controlled;
+            if (heading is Vector2 h && h.LengthSquared() > .01f) Heading = Mathf.Atan2(-h.Y, h.X);
+            _fall = (float)Math.Clamp(fall, 0, 1); _fallKind = fallKind ?? "back"; _fallSide = fallSide < 0 ? -1 : 1; _dive = dive && fallKind == "front";
+            Down = fall > .05; _ring.Visible = controlled;
+            _ = carrier;
+            Tilt(0);
+        }
+        private float _fall; private string _fallKind = "back"; private int _fallSide = 1; private bool _dive;
+        private readonly FallTrack _track = new();
+        private double _clock;
+
+        /// <summary>
+        /// A fall (fallMotion.ts): the whole body tipped over about his skates the way he goes down, like a body that falls —
+        /// slow at first, faster until it hits the ice, a little rebound off it — then back up under control; the body's
+        /// middle (not the skates) on the 2D man's spot. Every drawn frame, so the rebound is smooth.
+        /// </summary>
+        private void Tilt(double dt)
+        {
+            _clock += dt;
+            var t = _track.Step(_fall, _clock);
+            var (pitch, roll, fwd, right) = FallTrack.Tilt(_fallKind, _fallSide, _fall, t, _dive);
+            // a goalie out after a loose puck: laid out flat forward (his move, not a fall)
+            if (Rig?.Goalie == true && PlayerFigure3D.GoalieDive(Act.Move, Act.MoveT).Pitch is float gp && gp > 0) { pitch = Math.Max(pitch, gp); fwd = Math.Min(fwd, -.6f * Mathf.Sin(gp)); }
+            // (the body faces +x, his right is +z: onto his right side a turn about x, forward one about z)
+            _body.Basis = new Basis(Vector3.Up, Heading) * new Basis(Vector3.Right, roll) * new Basis(Vector3.Back, -pitch);
+            _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);
+        }
+        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff)
+        {
+            Tilt(dt);
+            if (Rig == null) return;
+            Vector3? puck = null;
+            if (puckWorld is Vector3 pw)
+            {
+                var rel = PlayerFigure3D.ToCharSpace(pw - World, Heading);
+                if (carrier || rel.Length() < (Rig.Goalie ? 4 : 1.6f)) puck = rel;
+            }
+            Rig.Update(dt, World, Heading, puck, windup, faceoff, Act);
+        }
+    }
+
+    /// <summary>Smoke: the arena, a frame with skaters, the puck and every camera stays finite and inside the building.</summary>
+    internal void Smoke()
+    {
+        ClearFigures();
+        var frame = new JsonObject
+        {
+            ["puck"] = new JsonObject { ["x"] = 70.0, ["y"] = 40.0, ["h"] = .3 }, ["carrier"] = "a1", ["faceoff"] = true,
+            ["skaters"] = new JsonArray(
+                new JsonObject { ["id"] = "a1", ["side"] = 0, ["pos"] = new JsonObject { ["x"] = 68.0, ["y"] = 40.0 }, ["dir"] = new JsonObject { ["x"] = 1.0, ["y"] = 0.0 }, ["ctrl"] = true },
+                new JsonObject { ["id"] = "b1", ["side"] = 1, ["pos"] = new JsonObject { ["x"] = 90.0, ["y"] = 50.0 }, ["goalie"] = true },
+                new JsonObject { ["id"] = "b2", ["side"] = 1, ["pos"] = new JsonObject { ["x"] = 50.0, ["y"] = 50.0 }, ["box"] = true }),
+        };
+        SetFrame(frame, new JsonObject { ["x"] = 20.0, ["z"] = 1.0, ["charge"] = .5 });
+        if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _official?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
+        if (_figures["a1"].Rig is not PlayerFigure3D skaterRig || _figures["b1"].Rig is not PlayerFigure3D goalieRig) throw new Exception("3D player model not available: " + PlayerFigure3D.LoadError);
+        GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
+        // a fall followed at 60 fps: over in 0.5 s, down 1 s, up in 0.5 s — it lands, rebounds, gets up; onto the side he falls
+        {
+            var tr = new FallTrack(); float bounceMax = 0, upMax = 0, pitchDown = 0;
+            for (int i = 0; i <= 120; i++)
+            {
+                double t = i / 60.0; float f = t < .5 ? (float)(t / .5) : t < 1.5 ? 1 : (float)Math.Max(0, 1 - (t - 1.5) / .5);
+                if (i == 120) f = 0;
+                var st = tr.Step(f, t); bounceMax = Math.Max(bounceMax, Math.Abs(st.Impact)); upMax = Math.Max(upMax, st.Up);
+                if (Math.Abs(t - 1.2) < 1e-6) pitchDown = FallTrack.Tilt("front", 1, f, st, false).Pitch;
+            }
+            var side = FallTrack.Tilt("side", 1, 1, new FallTrack.State(1, 0, 0, 1, .5f), false);
+            if (bounceMax < .05f || upMax < .9f || Math.Abs(pitchDown - 1.42f) > .05f || side.Roll < 1.2f || side.Right > -.4f)
+                throw new Exception($"3D fall: rebound {bounceMax:0.00}, up {upMax:0.00}, face down {pitchDown:0.00}, side roll {side.Roll:0.00}");
+        }
+        // a goal for side 0 with a1 last on the puck: a1 the scorer, celebrating, then over
+        Goal(0);
+        if (_scorer != "a1") throw new Exception("3D goal: the scorer is not the last man on the puck");
+        var (cheer, pump) = Celebration(1.5, true, true); var (mate, matePump) = Celebration(1.5, true, false); var (foe, _) = Celebration(1.5, false, false);
+        if (cheer < .99f || pump < .99f || mate < .6f || matePump > 0 || foe > 0 || Celebration(6.5, true, true).Cheer > 0) throw new Exception("3D goal celebration weights");
+        Animate(1 / 60.0);
+        if (_figures["a1"].Act.Cheer <= 0) throw new Exception("3D goal: the scorer does not celebrate");
+        _goalSide = -1;
+        if (Math.Abs(_puck.Position.X - 12) > 1e-4 || Math.Abs(_puck.Position.Z + 3) > 1e-4 || Math.Abs(_puck.Position.Y - .3f) > 1e-4) throw new Exception("3D puck misplaced: " + _puck.Position);
+        string old = CameraMode;
+        foreach (var mode in LiveCameras.Modes)
+        {
+            CameraMode = mode; ApplyCamera(1 / 60.0, true);
+            var p = LastPose; if (!double.IsFinite(p.Pos.X + p.Pos.Y + p.Pos.Z + p.Fov) || p.Pos.Y <= 0 || p.Fov < 10 || p.Fov > 90 || Math.Abs(p.Pos.X) > 40) throw new Exception("3D camera " + mode + " out of the arena");
+        }
+        CameraMode = old; ClearFigures(); _frame = null; Sync(); ApplyCamera(0, true);
+        if (IceTexture().GetWidth() != 1200 || IceTexture().GetHeight() != 600) throw new Exception("Ice texture size");
+    }
+}
+
+/// <summary>One skater's fall followed from frame to frame (fallMotion.ts trackFall / fallTilt).</summary>
+internal sealed class FallTrack
+{
+    private float _prev, _peak, _seed; private double _land = -1;
+    internal readonly record struct State(float Tip, float Up, float Impact, float Settle, float Seed);
+    private static float Smooth(float v) { float t = Math.Clamp(v, 0, 1); return t * t * (3 - 2 * t); }
+
+    /// <summary>The phase of the fall now (`tau` s of drawn time): going over, the rebound off the ice, getting up.</summary>
+    internal State Step(float fall, double tau)
+    {
+        if (fall <= 0) { _prev = 0; _peak = 0; _land = -1; return new State(0, 0, 0, 0, _seed); }
+        // a new fall: going down again after having started back up
+        if (_prev <= 0 || (fall > _prev + .02f && _peak > _prev + .3f)) { _peak = 0; _land = -1; _seed = (float)(tau * 7.31 % 1); }
+        _peak = Math.Max(_peak, fall);
+        bool rising = fall >= _prev - 1e-4f;
+        // down: all the way over, or it has stopped going further (a short fall)
+        if (_land < 0 && (fall >= .995f || (!rising && _peak > .5f))) _land = tau;
+        _prev = fall;
+        float up = _land >= 0 && fall < _peak - .01f ? Math.Clamp(1 - fall / _peak, 0, 1) : 0;
+        float dt = _land >= 0 ? (float)(tau - _land) : -1;
+        float impact = dt >= 0 && up == 0 ? MathF.Exp(-dt * 7) * MathF.Sin(dt * 25) : 0;
+        return new State(fall, up, impact, dt >= 0 ? Smooth(dt / .5f) : 0, _seed);
+    }
+
+    /// <summary>How far over (rad): forward + / back −, onto his right + / left −; and how far the body's middle lies from
+    /// his skates (m, along his facing and to his right).</summary>
+    internal static (float Pitch, float Roll, float Fwd, float Right) Tilt(string kind, int side, float fall, State st, bool dive)
+    {
+        if (fall <= 0) return (0, 0, 0, 0);
+        if (dive) return (fall * 1.45f, 0, -.85f * fall, 0);
+        // going over: a body falling — slow at first, still moving fast when it hits; getting up: under control
+        float g = st.Up > 0 ? Smooth(fall) : fall * fall * (1.6f - .6f * fall), bounce = .1f * st.Impact, s = st.Seed - .5f;
+        float pitch, roll;
+        if (kind == "front") { pitch = 1.42f * g - bounce; roll = s * .3f * g; }
+        else if (kind == "side") { roll = side * (1.32f * g - bounce); pitch = -(.18f + .2f * st.Seed) * g; }
+        else { pitch = -1.4f * g + bounce; roll = s * .35f * g; }
+        return (pitch, roll, -.55f * MathF.Sin(pitch), -.55f * MathF.Sin(roll));
+    }
+}

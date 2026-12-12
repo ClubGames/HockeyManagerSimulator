@@ -1,0 +1,26 @@
+name: Godot C# build
+
+# Fast feedback (about two minutes): the Godot C# project compiles and the engine-free
+# sound and mod tests pass. The full parity, preview and app workflows still run separately.
+on:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build Godot C# project
+        run: dotnet build godot/HockeyManagerSimulator.csproj
+      - name: Synthesized sound
+        run: bash godot/tests/annotate.sh dotnet run --project godot/tests/sound/Sound.csproj
+      - run: npm ci --no-audit --no-fund
+      - name: Mod loader (original loadMod in Node against Jint and ModLibrary)
+        run: bash godot/tests/annotate.sh node godot/tests/mods/parity.mjs

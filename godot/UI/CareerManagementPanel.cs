@@ -1,0 +1,299 @@
+using System;
+using System.Linq;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Godot;
+using HockeyManagerSimulator.Game;
+using static HockeyManagerSimulator.UI.PreviewUi;
+
+namespace HockeyManagerSimulator.UI;
+
+// Only created for Godot career slots. All changes go through the original rules and save service.
+public partial class CareerManagementPanel : VBoxContainer
+{
+    private readonly JsonElement _state;
+    private OptionButton _own = null!, _target = null!, _coach = null!, _coachRole = null!;
+    private SpinBox _coachSalary=null!, _coachYears=null!, _coachSigning=null!;
+    private readonly List<SpinBox> _coachBonusAmounts=new();
+    private static readonly (string Name,string Key)[] CoachBonusKinds={ ("Выход в плей-офф","playoffs"),("Второй раунд","round2"),("Финал конференции","confFinal"),("Финал Кубка","final"),("Кубок","cup") };
+    private Label _status = null!;
+    private readonly SemaphoreSlim _tradeGate=new(1,1);private int _tradeRequest;private CareerTradePreview? _tradeEngine;private Action? _tradeRefresh;
+    internal void EnsureTradePreview()=>_tradeRefresh?.Invoke();
+    private OptionButton _tradePartner=null!,_tradeDesired=null!;
+    private SpinBox _tradeCash=null!;
+    private readonly List<string> _tradeGive=new(),_tradeGet=new();
+    private Action? _tradeShowSelection, _scoutRefresh;
+    internal Control? TradeControl => _tradePartner;
+    internal void SelectTradeOffer(string offerId)
+    {
+        var offers=Get(_state,"offers");if(offers.ValueKind!=JsonValueKind.Array)return;
+        foreach(var offer in offers.EnumerateArray())
+        {
+            if(Get(offer,"id").ToString()!=offerId)continue;
+            string[] Ids(string key){var ids=Get(offer,key);return ids.ValueKind==JsonValueKind.Array?ids.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()??"").Take(3).ToArray():Array.Empty<string>();}
+            RestoreTrade(new TradeForm(Str(offer,"from"),"",Ids("get"),Ids("give"),0));
+            _status.Text="Предложение открыто для изменения; исходящее предложение ещё не отправлено.";return;
+        }
+        _status.Text="Предложение больше недоступно.";
+    }
+    internal sealed record TradeForm(string Partner,string Desired,string[] Give,string[] Get,double Cash);
+    private TradeForm CaptureTrade()=>new(Selected(_tradePartner),Selected(_tradeDesired),_tradeGive.ToArray(),_tradeGet.ToArray(),_tradeCash.Value);
+    private void RestoreTrade(TradeForm? trade)
+    {
+        if(trade==null)return;
+        Restore(_tradePartner,trade.Partner);if(_tradePartner.Selected>=0)_tradePartner.EmitSignal(OptionButton.SignalName.ItemSelected,(long)_tradePartner.Selected);
+        Restore(_tradeDesired,trade.Desired);_tradeCash.Value=trade.Cash;
+        string user=Str(_state,"userTeamId"),partner=Selected(_tradePartner);var players=Get(_state,"players");
+        _tradeGive.Clear();_tradeGive.AddRange(trade.Give.Where(id=>Str(Get(players,id),"teamId")==user).Distinct().Take(3));
+        _tradeGet.Clear();_tradeGet.AddRange(trade.Get.Where(id=>Str(Get(players,id),"teamId")==partner).Distinct().Take(3));
+        _tradeShowSelection?.Invoke();
+    }
+    private LineEdit _contractSearch = null!;
+    internal Control? ContractControl => _target;
+    internal void SelectContract(string id) { _contractSearch.Text="";Restore(_target,id);if(_target.Selected>=0)_target.EmitSignal(OptionButton.SignalName.ItemSelected,(long)_target.Selected); }
+    private SpinBox _salary = null!, _years = null!, _signing = null!, _bonusTarget = null!, _bonusAmount = null!;
+    private CheckBox _nmc = null!, _twoWay = null!;
+    private OptionButton _bonus = null!;
+    internal sealed record Bonus(string Kind,int Target,double Amount);
+    private readonly List<Bonus> _bonuses=new();
+    private Label _bonusSummary=null!;
+    private void ShowBonuses() { if(_bonusSummary!=null)_bonusSummary.Text=_bonuses.Count==0?"Бонусы не добавлены.":"Добавлено: "+string.Join(" · ",_bonuses.Select(b=>$"{BonusLabel(b.Kind)}: цель {b.Target}, {b.Amount:0.##} млн"))+ $"\nВсего {_bonuses.Sum(b=>b.Amount):0.##} млн; максимум 50% оклада."; }
+    private static string BonusLabel(string kind)=>kind switch {"goals"=>"голы","points"=>"очки","games"=>"матчи","wins"=>"победы","svpct"=>"% отражённых","shutouts"=>"сухие матчи","playoffs"=>"плей-офф","round2"=>"второй раунд","confFinal"=>"финал конференции","final"=>"финал","cup"=>"кубок",_=>kind};
+    internal sealed record Form(string Target, double Salary, double Years, bool Nmc, bool TwoWay, double Signing, int Bonus, double BonusTarget, double BonusAmount,Bonus[] Bonuses,string CoachId,string CoachRole,double CoachSalary,double CoachYears,double CoachSigning,double[] CoachBonuses,TradeForm Trade);
+    internal Form Capture() => new(Selected(_target),_salary.Value,_years.Value,_nmc.ButtonPressed,_twoWay.ButtonPressed,_signing.Value,_bonus.Selected,_bonusTarget.Value,_bonusAmount.Value,_bonuses.ToArray(),Selected(_coach),Selected(_coachRole),_coachSalary.Value,_coachYears.Value,_coachSigning.Value,_coachBonusAmounts.Select(x=>x.Value).ToArray(),CaptureTrade());
+    internal void RestoreForm(Form? f) { if(f==null)return;Restore(_target,f.Target);if(_target.Selected>=0)_target.EmitSignal(OptionButton.SignalName.ItemSelected,(long)_target.Selected);_salary.Value=f.Salary;_years.Value=f.Years;_nmc.ButtonPressed=f.Nmc;_twoWay.ButtonPressed=f.TwoWay;_signing.Value=f.Signing;if(f.Bonus>=0&&f.Bonus<_bonus.ItemCount)_bonus.Select(f.Bonus);_bonusTarget.Value=f.BonusTarget;_bonusAmount.Value=f.BonusAmount;_bonuses.Clear();_bonuses.AddRange(f.Bonuses);ShowBonuses();Restore(_coach,f.CoachId);Restore(_coachRole,f.CoachRole);_coachSalary.Value=f.CoachSalary;_coachYears.Value=f.CoachYears;_coachSigning.Value=f.CoachSigning;for(int i=0;i<Math.Min(_coachBonusAmounts.Count,f.CoachBonuses.Length);i++)_coachBonusAmounts[i].Value=f.CoachBonuses[i];RestoreTrade(f.Trade); }
+    public event Action<string, JsonObject>? ActionRequested;
+    public string SelectedPlayer => Selected(_own);
+    private static JsonElement Get(JsonElement obj, string key) => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) ? v : default;
+    private static string Str(JsonElement obj, string key) { var v = Get(obj,key); return v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : ""; }
+    private static string Selected(OptionButton option) => option.Selected >= 0 ? option.GetItemMetadata(option.Selected).AsString() : "";
+    private static OptionButton Picker(Control parent, string title)
+    {
+        parent.AddChild(Label(title,12,Muted));
+        var p = new OptionButton { FitToLongestItem = false, ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0,36) }; parent.AddChild(p); return p;
+    }
+    private static void Add(OptionButton option, string name, string id) { option.AddItem(name); option.SetItemMetadata(option.ItemCount-1,id); }
+    private static void Restore(OptionButton option, string id) { for (int i=0;i<option.ItemCount;i++) if(option.GetItemMetadata(i).AsString()==id) { option.Select(i); return; } }
+    private void Send(string action, JsonObject? args = null) => ActionRequested?.Invoke(action,args ?? new JsonObject());
+    private void AddAction(Control parent, string title, Action action, string? confirm = null, string? name = null)
+    {
+        var b=Button(title); if(name!=null)b.Name=name; parent.AddChild(b);
+        if(confirm == null) b.Pressed += action;
+        else { var dialog=new ConfirmationDialog { Title="Подтвердите действие", DialogText=confirm }; AddChild(dialog); dialog.Confirmed += action; b.Pressed += () => dialog.PopupCentered(); }
+    }
+    public CareerManagementPanel(JsonElement state) { _state=state; }
+    public override void _Ready()
+    {
+        Name="CareerManagement"; SizeFlagsHorizontal=SizeFlags.ExpandFill; AddThemeConstantOverride("separation",10);
+        AddChild(Label("УПРАВЛЕНИЕ КЛУБОМ",20,Text,true));
+        AddChild(Label("Действия выполняются по правилам оригинала и сохраняются в этом слоте. Ручная расстановка доступна на вкладке «Звенья». Некоторые расширенные переговоры и разделы ещё не перенесены.",12,Ice));
+        _status=Label("",13,Ice); _status.Name="ManagementStatus"; AddChild(_status);
+        var navigation=new HFlowContainer();navigation.Name="ManagementSections";AddChild(navigation);
+        foreach(var (title,section) in new[]{("Состав","ManageRoster"),("Подготовка","ManageLines"),("Контракты","ManageContracts"),("Обмены","TradeDesk"),("Штаб","ManageStaff"),("Скауты","ScoutingPanel"),("Инфраструктура","ManageFacilities")})
+        {
+            string sectionName=section;AddAction(navigation,title,()=>{
+                if(FindChild(sectionName,true,false) is not Control control)return;
+                for(Node? node=GetParent();node!=null;node=node.GetParent())if(node is ScrollContainer scroll){Callable.From(()=>{if(GodotObject.IsInstanceValid(scroll)&&GodotObject.IsInstanceValid(control))scroll.EnsureControlVisible(control);}).CallDeferred();break;}
+            },null,"ManageGo_"+section);
+        }
+        var players=Get(_state,"players"); var teams=Get(_state,"teams"); string user=Str(_state,"userTeamId"); var team=Get(teams,user);
+        var roster=PanelBox(this,"Состав и роли");roster.Name="ManageRoster";
+        _own=Picker(roster,"Игрок вашего клуба"); _own.Name="ManageOwnPlayer";
+        var ids=Get(team,"players");
+        if(ids.ValueKind==JsonValueKind.Array) foreach(var id in ids.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string key=id.GetString()??""; var p=Get(players,key); Add(_own,$"{Str(p,"name")} · {Str(p,"position")}",key); }
+        var roles=new HFlowContainer(); roster.AddChild(roles);
+        foreach(var (title,role) in new[]{("Капитан","C"),("Ассистент","A"),("Снять роль","")}) { string r=role; AddAction(roles,title,()=>Send("role",new JsonObject { ["id"]=Selected(_own), ["role"]=r==""?null:r })); }
+        var moves=new HFlowContainer(); roster.AddChild(moves);
+        foreach(var (title,cmd) in new[]{("В фарм / на драфт отказов","farm"),("Вызвать из фарма","recall"),("В ДСБТ","ltir"),("Вывести из ДСБТ","activate"),("Игра с травмой","playHurt")}) { string c=cmd; AddAction(moves,title,()=>Send(c,new JsonObject { ["id"]=Selected(_own) })); }
+        AddAction(roster,"Расторгнуть контракт",()=>Send("release",new JsonObject { ["id"]=Selected(_own) }),"Расторгнуть контракт выбранного игрока? Оригинальные правила могут предусматривать расходы.");
+        var lines=PanelBox(this,"Звенья и подготовка");lines.Name="ManageLines";
+        var lineupActions=new HFlowContainer(); lines.AddChild(lineupActions);
+        AddAction(lineupActions,"Автосостав",()=>Send("autoLineup"),"Заменить текущие звенья автоматически?", "ManageAutoLineup");
+        AddAction(lineupActions,"Поменять вратарей",()=>Send("swapGoalies"));
+        var focus=Picker(lines,"Командная подготовка"); foreach(var (name,id) in new[]{("Баланс","balanced"),("Атака","attack"),("Защита","defense"),("Спецбригады","special"),("Восстановление","recovery"),("Сыгранность","chemistry"),("Навыки","skills")})Add(focus,name,id);
+        AddAction(lines,"Применить подготовку",()=>Send("focus",new JsonObject { ["focus"]=Selected(focus) }));
+        lines.AddChild(Label("Недельный повторяющийся цикл тренировок",12,Ice));
+        var weekPickers=new List<OptionButton>();var week=Get(Get(team,"weeklyTraining"),"days");
+        for(int day=0;day<7;day++) {var d=Picker(lines,$"День {day+1}");foreach(var (name,id) in new[]{("Баланс","balanced"),("Атака","attack"),("Защита","defense"),("Спецбригады","special"),("Восстановление","recovery"),("Сыгранность","chemistry"),("Навыки","skills")})Add(d,name,id);if(week.ValueKind==JsonValueKind.Array&&week.GetArrayLength()>day&&week[day].ValueKind==JsonValueKind.String)Restore(d,week[day].GetString()??"");weekPickers.Add(d);}
+        var weekButtons=new HFlowContainer();lines.AddChild(weekButtons);
+        AddAction(weekButtons,"Сохранить неделю",()=>{var days=new JsonArray();foreach(var d in weekPickers)days.Add(Selected(d));Send("week",new JsonObject{["days"]=days});});
+        AddAction(weekButtons,"Ручная подготовка",()=>Send("week",new JsonObject{["days"]=null}));
+        var schedule=Get(_state,"schedule");long currentDay=Get(_state,"day").ValueKind==JsonValueKind.Number?Get(_state,"day").GetInt64():0;JsonElement next=default;
+        if(schedule.ValueKind==JsonValueKind.Array)for(int i=(int)Math.Max(0,currentDay);i<schedule.GetArrayLength()&&next.ValueKind!=JsonValueKind.Object;i++){var games=schedule[i];if(games.ValueKind!=JsonValueKind.Array)continue;foreach(var g in games.EnumerateArray())if(Get(g,"played").ValueKind!=JsonValueKind.True&&(Str(g,"home")==user||Str(g,"away")==user)){next=g;break;}}
+        if(next.ValueKind==JsonValueKind.Object&&Get(next,"id").TryGetInt64(out long gameId)) {string opponent=Str(next,"home")==user?Str(next,"away"):Str(next,"home");var matchPlan=Picker(lines,"План на ближайший матч: "+Str(Get(teams,opponent),"name"));foreach(var (name,id) in new[]{("Баланс","balance"),("Высокий прессинг","pressure"),("Контроль шайбы","control"),("Закрыть центр","safe")})Add(matchPlan,name,id);AddAction(lines,"Подготовиться к сопернику",()=>Send("prepare",new JsonObject{["id"]=gameId,["plan"]=Selected(matchPlan)}));}
+        AddAction(lines,"Отметить решение по составу",()=>Send("checkpoint"));
+        var plan=Picker(lines,"Развитие выбранного игрока до 23 лет"); foreach(var (name,id) in new[]{("Баланс","balanced"),("Снайпер","sniper"),("Плеймейкер","playmaker"),("Двусторонний","twoway"),("Интенсивный","intensive"),("Вратарь: реакция","goalie_reflex"),("Вратарь: позиция","goalie_pos")})Add(plan,name,id);
+        AddAction(lines,"Применить план игрока",()=>Send("training",new JsonObject { ["id"]=Selected(_own), ["plan"]=Selected(plan) }));
+        AddAction(lines,"Автопланы молодёжи",()=>Send("trainingAuto"));
+        var fore=Picker(lines,"Форчекинг"); foreach(var (n,id) in new[]{("Баланс","balanced"),("Агрессивный","aggressive"),("Ловушка","trap")})Add(fore,n,id);
+        var style=Picker(lines,"Стиль атаки"); foreach(var (n,id) in new[]{("Баланс","balanced"),("Броски","shoot"),("Розыгрыш","cycle")})Add(style,n,id);
+        var pull=Picker(lines,"Снятие вратаря"); foreach(var (n,id) in new[]{("Обычно","normal"),("Рано","early"),("Никогда","never")})Add(pull,n,id);
+        var tactics=Get(team,"tactics"); Restore(fore,Str(tactics,"forecheck")); Restore(style,Str(tactics,"style")); Restore(pull,Str(tactics,"pullGoalie"));
+        AddAction(lines,"Применить тактику",()=>Send("tactics",new JsonObject { ["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull) }));
+        var contract=PanelBox(this,"Переговоры о контракте");contract.Name="ManageContracts";
+        contract.AddChild(Label("Выберите своего игрока или свободного агента. Отказ может изменить интерес и число попыток; результат сохраняется.",12,Muted));
+        var search=_contractSearch=new LineEdit{PlaceholderText="Поиск по имени игрока",ClearButtonEnabled=true,CustomMinimumSize=new Vector2(0,36),SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(search);
+        _target=Picker(contract,"Игрок для предложения"); _target.Name="ContractPlayer";var contractInfo=Label("",12,Ice);contract.AddChild(contractInfo);
+        var choices=new List<(string Name,string Id)>();
+        if(ids.ValueKind==JsonValueKind.Array) foreach(var id in ids.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string k=id.GetString()??""; choices.Add((Str(Get(players,k),"name")+" · клуб",k)); }
+        var free=Get(_state,"freeAgents"); if(free.ValueKind==JsonValueKind.Array) foreach(var id in free.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string k=id.GetString()??""; var p=Get(players,k); if(p.ValueKind==JsonValueKind.Object)choices.Add((Str(p,"name")+" · свободный агент",k)); }
+        void ShowContractInfo(){var p=Get(players,Selected(_target));var c=Get(p,"contract");string Value(JsonElement x,string key)=>Get(x,key).ValueKind==JsonValueKind.Number?Get(x,key).ToString():"—";string rating="рейтинг —";if(Get(p,"overall").ValueKind==JsonValueKind.Number&&Get(p,"overall").TryGetInt32(out int overall)){var raw=Get(Get(Get(_state,"scouting"),"knowledge"),Selected(_target));double k=raw.ValueKind==JsonValueKind.Number?raw.GetDouble():0;var level=Get(Get(team,"facilities"),"scouting");double n=level.ValueKind==JsonValueKind.Number?level.GetDouble():1;var estimate=CareerScouting.Overall(Selected(_target),Str(Get(_state,"league"),"season"),overall,k,n,Str(p,"teamId")==user);rating=$"рейтинг {estimate.Value}"+(estimate.Exact?"":$" ± {estimate.Error}")+$" · изучен {(int)Math.Floor(estimate.Knowledge+0.5)}%";}contractInfo.Text=$"{Str(p,"name")} · {Str(p,"position")} · возраст {Value(p,"age")} · {rating}\nТекущий оклад: {Value(c,"salary")} ₽ · лет: {Value(c,"years")}";}
+        void FilterContracts(string query){string selected=Selected(_target);_target.Clear();foreach(var (name,id) in choices)if(query.Length==0||name.Contains(query,StringComparison.OrdinalIgnoreCase))Add(_target,name,id);Restore(_target,selected);ShowContractInfo();_scoutRefresh?.Invoke();}
+        _target.ItemSelected+=_=>{ShowContractInfo();_scoutRefresh?.Invoke();};search.TextChanged+=v=>FilterContracts(v.Trim());FilterContracts("");
+        contract.AddChild(Label("Оклад за сезон, млн",12,Muted)); var salary=_salary=new SpinBox { Name="ContractSalary", MinValue=0.1, MaxValue=1000, Step=0.1, Value=30, SizeFlagsHorizontal=SizeFlags.ExpandFill }; contract.AddChild(salary);
+        contract.AddChild(Label("Срок, лет",12,Muted)); var years=_years=new SpinBox { MinValue=1, MaxValue=5, Step=1, Value=2, SizeFlagsHorizontal=SizeFlags.ExpandFill }; contract.AddChild(years);
+        var nmc=_nmc=new CheckBox { Text="Запрет обмена" }; contract.AddChild(nmc); var twoWay=_twoWay=new CheckBox { Text="Двусторонний контракт" }; contract.AddChild(twoWay);
+        contract.AddChild(Label("Подъёмные, млн",12,Muted));var signing=_signing=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(signing);
+        var bonus=_bonus=Picker(contract,"Бонус за достижение (по желанию)");bonus.Name="ContractBonusKind";foreach(var (name,key) in new[]{("Без бонуса",""),("Голы","goals"),("Очки","points"),("Матчи","games"),("Победы вратаря","wins"),("Процент отражённых × 1000","svpct"),("Сухие матчи","shutouts"),("Плей-офф","playoffs"),("Второй раунд","round2"),("Финал конференции","confFinal"),("Финал Кубка","final"),("Кубок","cup")})Add(bonus,name,key);
+        contract.AddChild(Label("Цель бонуса (для командных достижений — 0)",12,Muted));var target=_bonusTarget=new SpinBox{Name="ContractBonusTarget",MinValue=0,MaxValue=1000,Step=1,SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(target);
+        contract.AddChild(Label("Сумма бонуса, млн",12,Muted));var bonusAmount=_bonusAmount=new SpinBox{Name="ContractBonusAmount",MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(bonusAmount);
+        _bonusSummary=Label("Бонусы не добавлены.",12,Ice);_bonusSummary.Name="ContractBonusSummary";contract.AddChild(_bonusSummary);
+        var bonusActions=new HFlowContainer();contract.AddChild(bonusActions);
+        AddAction(bonusActions,"Добавить или изменить",()=>{string key=Selected(bonus);if(key.Length==0||bonusAmount.Value<=0){_bonusSummary.Text="Выберите вид и положительную сумму бонуса.";return;}_bonuses.RemoveAll(b=>b.Kind==key);_bonuses.Add(new Bonus(key,(int)target.Value,bonusAmount.Value));ShowBonuses();},null,"ContractBonusAdd");
+        AddAction(bonusActions,"Удалить выбранный",()=>{_bonuses.RemoveAll(b=>b.Kind==Selected(bonus));ShowBonuses();});
+        AddAction(bonusActions,"Очистить бонусы",()=>{_bonuses.Clear();ShowBonuses();});
+        contract.AddChild(Label("Добавляйте несколько разных достижений. Бонусы неподходящего амплуа оригинал не включит в контракт; суммарный бонус и подъёмные ограничены 50% оклада каждый.",12,Muted));
+        AddAction(contract,"Отправить предложение",()=> {var bonuses=new JsonArray();foreach(var b in _bonuses)bonuses.Add(new JsonObject{["kind"]=b.Kind,["target"]=b.Target,["amount"]=b.Amount*1000000});Send("contract",new JsonObject { ["id"]=Selected(_target),["salary"]=salary.Value*1000000,["years"]=(int)years.Value,["nmc"]=nmc.ButtonPressed,["twoWay"]=twoWay.ButtonPressed,["signing"]=signing.Value*1000000,["bonuses"]=bonuses });},"Отправить предложение выбранному игроку? Попытка переговоров может быть потрачена.","ManageContract");
+        var pitch=Picker(contract,"Заинтересовать игрока"); foreach(var (name,id) in new[]{("Обещать ведущую роль","role"),("Амбиции","ambition"),("Тренер","coach"),("Развитие","development"),("Переезд · 2 млн","relocation")})Add(pitch,name,id);
+        AddAction(contract,"Обсудить проект",()=>Send("pitch",new JsonObject{["id"]=Selected(_target),["pitch"]=Selected(pitch)}),"Ведущая роль создаёт обязательство, а помощь с переездом стоит 2 млн. Применить выбранный аргумент?");
+        var trade=PanelBox(this,"Обмен и денежные сделки");trade.Name="TradeDesk";
+        trade.AddChild(Label("Выберите игрока в списке и нажмите кнопку, чтобы добавить или убрать его. До трёх игроков с каждой стороны; положительная сумма — платит ваш клуб, отрицательная — партнёр.",12,Muted));
+        var partner=_tradePartner=Picker(trade,"Клуб-партнёр");partner.Name="TradePartner";
+        var order=Get(_state,"teamOrder"); if(order.ValueKind==JsonValueKind.Array) foreach(var entry in order.EnumerateArray()) { if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; if(id!=user)Add(partner,Str(Get(teams,id),"name"),id); }
+        var desired=_tradeDesired=Picker(trade,"Игрок партнёра");desired.Name="TradeDesired";
+        void UpdatePartner() { desired.Clear(); var other=Get(Get(teams,Selected(partner)),"players"); if(other.ValueKind==JsonValueKind.Array) foreach(var entry in other.EnumerateArray()) { if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; Add(desired,Str(Get(players,id),"name")+" · "+Str(Get(players,id),"position"),id); } }
+        partner.ItemSelected += _ => UpdatePartner(); UpdatePartner();
+        var tradePlayerInfo=Label("",12,Ice);tradePlayerInfo.Name="TradePlayerScouting";trade.AddChild(tradePlayerInfo);
+        var giving=_tradeGive;var getting=_tradeGet;var selection=Label("Пока никто не выбран.",12,Ice);selection.Name="TradeSelection";trade.AddChild(selection);
+        void ShowSelection(){selection.Text="Отдаём: "+(giving.Count==0?"—":string.Join(", ",giving.Select(id=>Str(Get(players,id),"name"))))+"\nПолучаем: "+(getting.Count==0?"—":string.Join(", ",getting.Select(id=>Str(Get(players,id),"name"))));_tradeRefresh?.Invoke();}
+        _tradeShowSelection=ShowSelection;
+        var pickTrade=new HFlowContainer();trade.AddChild(pickTrade);
+        void Toggle(List<string> list,string id){if(id.Length==0)return;if(list.Contains(id))list.Remove(id);else if(list.Count<3)list.Add(id);else _status.Text="Не больше трёх игроков с каждой стороны.";ShowSelection();}
+        AddAction(pickTrade,"Добавить / убрать своего",()=>Toggle(giving,Selected(_own)),null,"TradeToggleOwn");
+        AddAction(pickTrade,"Добавить / убрать партнёра",()=>Toggle(getting,Selected(desired)),null,"TradeToggleOther");
+        AddAction(pickTrade,"Очистить выбор",()=>{giving.Clear();getting.Clear();ShowSelection();},null,"TradeClear");
+        trade.AddChild(Label("Доплата вашего клуба, млн (отрицательная — в вашу пользу)",12,Muted));var cash=_tradeCash=new SpinBox{Name="TradeCash",MinValue=-200,MaxValue=200,Step=0.1,Value=0,SizeFlagsHorizontal=SizeFlags.ExpandFill};trade.AddChild(cash);
+        var tradeDetails=Label("",12,Ice);tradeDetails.Name="TradeDetails";trade.AddChild(tradeDetails);
+        var tradeWindows=Label("",12,Muted);tradeWindows.Name="TradeWindows";trade.AddChild(tradeWindows);
+        var verdict=Label("Выберите игроков, чтобы оценить предложение.",12,Muted);verdict.Name="TradeVerdict";trade.AddChild(verdict);
+        var propose=Button("Предложить сделку");propose.Name="TradePropose";propose.Disabled=true;trade.AddChild(propose);
+        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/trade-preview.js"),stateText=_state.GetRawText();
+        JsonObject Offer(){var a=new JsonArray();var b=new JsonArray();foreach(string id in giving)a.Add(id);foreach(string id in getting)b.Add(id);return new JsonObject{["partner"]=Selected(partner),["give"]=a,["get"]=b,["cash"]=cash.Value*1000000};}
+        void RefreshVerdict()
+        {
+            if(!IsVisibleInTree())return;int request=Interlocked.Increment(ref _tradeRequest);string offer=Offer().ToJsonString();verdict.Text="Оценка предложения…";verdict.RemoveMeta("verdict");propose.Disabled=true;
+            _=Task.Run(async ()=>{
+                await Task.Delay(250);await _tradeGate.WaitAsync();JsonObject? result=null,details=null;string? error=null;
+                try{if(request!=Volatile.Read(ref _tradeRequest))return;await JsThread.Run(()=>{_tradeEngine??=new CareerTradePreview(script);result=_tradeEngine.Evaluate(stateText,offer);details=_tradeEngine.Details(stateText,offer);});}catch(Exception e){_tradeEngine=null;error=e.Message;}finally{_tradeGate.Release();}
+                Callable.From(()=>{
+                    if(!GodotObject.IsInstanceValid(this)||request!=Volatile.Read(ref _tradeRequest))return;
+                    if(error!=null||result==null||details==null){verdict.Text="Не удалось оценить предложение: "+error;tradeDetails.Text="";tradeWindows.Text="";propose.Disabled=true;return;}
+                    double Number(string key)=>details[key]?.GetValue<double>()??0;bool Flag(string key)=>details[key]?.GetValue<bool>()??false;
+                    string limit=details["foreignLimit"]==null?"без лимита":details["foreignLimit"]!.GetValue<int>().ToString();
+                    tradeDetails.Text=$"{details["window"]?["text"]?.GetValue<string>()}\nФОТ: {Number("beforePayroll")/1e6:0.##} → {Number("afterPayroll")/1e6:0.##} млн / потолок {Number("cap")/1e6:0.##} млн"+(Flag("capBlocked")?" · ПРЕВЫШЕНИЕ":Flag("salaryDump")?" · разгрузка ФОТ":"")+$"\nЛегионеры: {Number("beforeForeign"):0} → {Number("afterForeign"):0} / {limit}"+(Flag("foreignBlocked")?" · ПРЕВЫШЕНИЕ":"")+$"\nОценка ценности: отдаём {Number("giveValue"):0.0}, получаем {Number("getValue"):0.0} (чужие игроки — по данным скаутов)\nБюджет: наш {Number("userBudget")/1e6:0.##} млн · партнёра {Number("partnerBudget")/1e6:0.##} млн";
+                    var windows=details["windows"] as JsonArray;tradeWindows.Text=windows==null?"":"Окна обменов:\n"+string.Join("\n",windows.Select(w=>{string status=w?["status"]?.GetValue<string>() switch {"active"=>"сейчас","past"=>"прошло",_=>"впереди"};int first=w?["startDay"]?.GetValue<int>()??0,last=w?["endDay"]?.GetValue<int>()??0;return $"• {w?["title"]?.GetValue<string>()} · {status} · дни {first+1}–{last+1}";}));
+                    string state=result["status"]?.GetValue<string>()??"",reason=result["reason"]?.GetValue<string>()??"";
+                    string title=state switch {"yes"=>"СОГЛАСЯТСЯ","close"=>"ПОЧТИ","no"=>"ОТКАЖУТ","blocked"=>"ОБМЕН НЕДОСТУПЕН",_=>"СОБЕРИТЕ СДЕЛКУ"};
+                    verdict.Text=title+" · "+reason;propose.Disabled=state is not ("yes" or "close" or "no") || Flag("capBlocked") || Flag("foreignBlocked");verdict.SetMeta("verdict",state);
+                }).CallDeferred();
+            });
+        }
+        _tradeRefresh=RefreshVerdict;partner.ItemSelected+=_=>{getting.Clear();if(cash.Value<0)cash.Value=0;ShowSelection();};cash.ValueChanged+=_=>_tradeRefresh?.Invoke();
+        var tradeConfirm=new ConfirmationDialog{Title="Предложить сделку?"};AddChild(tradeConfirm);JsonObject? pendingOffer=null;int confirmedRequest=0;
+        propose.Pressed+=()=>{pendingOffer=Offer();confirmedRequest=Volatile.Read(ref _tradeRequest);tradeConfirm.DialogText=verdict.Text+"\n\nПри согласии обмен совершается сразу.";tradeConfirm.PopupCentered();};
+        tradeConfirm.Confirmed+=()=>{if(pendingOffer==null||confirmedRequest!=Volatile.Read(ref _tradeRequest)){_status.Text="Условия изменились; проверьте предложение заново.";return;}Send("trade",pendingOffer);};
+        var block=new HFlowContainer();trade.AddChild(block);
+        foreach(var (title,flag) in new[]{("Выставить на обмен","block"),("Не продавать","keep"),("Снять отметку","")}) { string f=flag;AddAction(block,title,()=>Send("tradeFlag",new JsonObject{["id"]=Selected(_own),["flag"]=f==""?null:f})); }
+        AddAction(trade,"Предложить блок клубам",()=>Send("shop"));
+        var wants=Get(Get(_state,"tradeBlock"),"wants");trade.AddChild(Label("Кого ищем на рынке обменов",13,Ice));
+        var positions=new Dictionary<string,CheckBox>();var posRow=new HFlowContainer();trade.AddChild(posRow);var currentPositions=Get(wants,"positions");
+        foreach(string pos in new[]{"C","LW","RW","D","G"}){var check=new CheckBox{Text=pos,ButtonPressed=currentPositions.ValueKind==JsonValueKind.Array&&currentPositions.EnumerateArray().Any(v=>v.ValueKind==JsonValueKind.String&&v.GetString()==pos)};posRow.AddChild(check);positions[pos]=check;}
+        trade.AddChild(Label("Минимальный рейтинг",12,Muted));var minOvr=new SpinBox{MinValue=0,MaxValue=85,Step=1,Value=Get(wants,"minOvr").ValueKind==JsonValueKind.Number?Get(wants,"minOvr").GetDouble():0,SizeFlagsHorizontal=SizeFlags.ExpandFill};trade.AddChild(minOvr);
+        trade.AddChild(Label("Максимальный возраст",12,Muted));var maxAge=new SpinBox{MinValue=20,MaxValue=40,Step=1,Value=Get(wants,"maxAge").ValueKind==JsonValueKind.Number?Get(wants,"maxAge").GetDouble():40,SizeFlagsHorizontal=SizeFlags.ExpandFill};trade.AddChild(maxAge);
+        trade.AddChild(Label("Максимальный оклад, млн (0 — без ограничения)",12,Muted));var maxSalary=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,Value=Get(wants,"maxSalary").ValueKind==JsonValueKind.Number?Get(wants,"maxSalary").GetDouble()/1e6:0,SizeFlagsHorizontal=SizeFlags.ExpandFill};trade.AddChild(maxSalary);
+        AddAction(trade,"Сохранить пожелания",()=>{var ps=new JsonArray();foreach(var kv in positions)if(kv.Value.ButtonPressed)ps.Add(kv.Key);Send("tradeWants",new JsonObject{["positions"]=ps,["minOvr"]=(int)minOvr.Value,["maxAge"]=(int)maxAge.Value,["maxSalary"]=maxSalary.Value*1e6});},null,"TradeSaveWants");
+        var suggestions=CareerTradeMarket.Suggestions(_state);var suggestionBox=PanelBox(trade,"Подходящие игроки по сохранённым пожеланиям");suggestionBox.Name="TradeSuggestions";
+        if(suggestions.Count==0)suggestionBox.AddChild(Label("Нет подходящих игроков или пожелания ещё не заданы. Измените фильтр и сохраните его.",12,Muted));
+        foreach(var suggestion in suggestions)
+        {
+            var candidate=suggestion;string score=candidate.Rating.Value+(candidate.Rating.Exact?"":$" ± {candidate.Rating.Error}");
+            var row=new HFlowContainer();suggestionBox.AddChild(row);
+            row.AddChild(Label($"{candidate.Name} · {candidate.Position} · {candidate.Age} лет · {Str(Get(teams,candidate.Team),"short")} · {score} · {candidate.Salary/1e6:0.##} млн",12,Ice));
+            AddAction(row,"Открыть сделку",()=>{RestoreTrade(new TradeForm(candidate.Team,candidate.Id,Array.Empty<string>(),new[]{candidate.Id},0));_status.Text="Игрок добавлен в предложение. Подберите ответную часть сделки выше.";},null,"TradeSuggestion_"+candidate.Id);
+        }
+        trade.AddChild(Label("Выкуп прав ОСА: выберите свободного агента в разделе переговоров выше. Цена рассчитывается по правилам оригинала и списывается сразу.",12,Muted));
+        string rightsCandidate="";var rightsDialog=new ConfirmationDialog{Title="Выкупить права?"};AddChild(rightsDialog);rightsDialog.Confirmed+=()=>Send("buyRights",new JsonObject{["id"]=rightsCandidate});
+        var rights=Button("Выкупить права ОСА");rights.Name="BuyRfaRights";trade.AddChild(rights);rights.Pressed+=()=>{var p=Get(players,Selected(_target));string owner=Str(p,"rightsTeamId");if(owner.Length==0||owner==user||Str(p,"teamId").Length>0||Get(p,"age").ValueKind!=JsonValueKind.Number||Get(p,"age").GetInt32()>=28){_status.Text="У выбранного свободного агента нет доступных чужих прав.";return;}double sal=Get(Get(p,"contract"),"salary").ValueKind==JsonValueKind.Number?Get(Get(p,"contract"),"salary").GetDouble():0;double ovr=Get(p,"overall").ValueKind==JsonValueKind.Number?Get(p,"overall").GetDouble():0;double price=Math.Floor(ContractRules.OfferSheetCompensation(sal>0?sal:25000000,ovr)*.75+.5);rightsCandidate=Selected(_target);rightsDialog.DialogText=$"{Str(p,"name")} · права: {Str(Get(teams,owner),"name")} · стоимость {price/1e6:0.##} млн. Продолжить?";rightsDialog.PopupCentered();};
+
+        var staff=PanelBox(this,"Тренеры и раздевалка");staff.Name="ManageStaff";
+        var coaches=Get(team,"coaches");if(coaches.ValueKind==JsonValueKind.Array)foreach(var c in coaches.EnumerateArray())staff.AddChild(Label($"{(Str(c,"role")=="head"?"Главный":"Ассистент")}: {Str(c,"name")}",12,Ice));
+        var coach=_coach=Picker(staff,"Свободный тренер");var market=Get(_state,"coachMarket");if(market.ValueKind==JsonValueKind.Array)foreach(var c in market.EnumerateArray())Add(coach,Str(c,"name"),Str(c,"id"));
+        var coachRole=_coachRole=Picker(staff,"Должность");Add(coachRole,"Главный тренер","head");Add(coachRole,"Ассистент","assistant");
+        staff.AddChild(Label("Оклад тренера, млн за сезон",12,Muted));var coachSalary=_coachSalary=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,Value=10,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSalary);
+        staff.AddChild(Label("Срок, лет",12,Muted));var coachYears=_coachYears=new SpinBox{MinValue=1,MaxValue=3,Step=1,Value=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachYears);
+        staff.AddChild(Label("Подъёмные тренера, млн",12,Muted));var coachSigning=_coachSigning=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSigning);
+        staff.AddChild(Label("Бонусы за достижения команды, млн (0 — не включать). Сумма бонусов и подъёмные ограничены 50% оклада каждый.",12,Muted));
+        foreach(var (name,key) in CoachBonusKinds){staff.AddChild(Label(name,12,Muted));var amount=new SpinBox{Name="CoachBonus_"+key,MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(amount);_coachBonusAmounts.Add(amount);}
+        AddAction(staff,"Предложить тренеру контракт",()=>{var bonuses=new JsonArray();for(int i=0;i<CoachBonusKinds.Length;i++)if(_coachBonusAmounts[i].Value>0)bonuses.Add(new JsonObject{["kind"]=CoachBonusKinds[i].Key,["target"]=0,["amount"]=_coachBonusAmounts[i].Value*1000000});Send("coachOffer",new JsonObject{["id"]=Selected(coach),["role"]=Selected(coachRole),["salary"]=coachSalary.Value*1000000,["years"]=(int)coachYears.Value,["signing"]=coachSigning.Value*1000000,["bonuses"]=bonuses});},"Отправить предложение? При согласии тренер будет назначен, а прежнему может потребоваться компенсация.");
+        var coachPitch=Picker(staff,"Аргумент в переговорах");foreach(var (name,key) in new[]{("Цели клуба","ambition"),("Гарантия полномочий","authority"),("Долгосрочный проект","project"),("Бюджет на штаб · 3 млн","staff")})Add(coachPitch,name,key);
+        AddAction(staff,"Обсудить с тренером",()=>Send("coachPitch",new JsonObject{["id"]=Selected(coach),["pitch"]=Selected(coachPitch),["years"]=(int)coachYears.Value}),"Гарантия полномочий увеличит стоимость увольнения; бюджет на штаб стоит 3 млн. Применить выбранный аргумент?");
+        AddAction(staff,"Уволить тренера на должности",()=>Send("coachFire",new JsonObject{["role"]=Selected(coachRole)}),"Уволить тренера? Компенсация рассчитывается по контракту.");
+        var meetings=new HFlowContainer();staff.AddChild(meetings);
+        foreach(var (title,kind) in new[]{("Поддержка","support"),("Требовательный разговор","demand"),("Сплочение","bonding")}){string k=kind;AddAction(meetings,title,()=>Send("meeting",new JsonObject{["kind"]=k}),"Провести собрание команды? Возможные расходы и ограничения определяются правилами игры.");}
+        var scouting=PanelBox(this,"Скаутинг");scouting.Name="ScoutingPanel";
+        var scoutState=Get(_state,"scouting");var assignments=Get(scoutState,"assignments");var knowledge=Get(scoutState,"knowledge");
+        var scoutFacility=Get(Get(team,"facilities"),"scouting");double scoutLevel=scoutFacility.ValueKind==JsonValueKind.Number?scoutFacility.GetDouble():1;
+        int assignmentCount=assignments.ValueKind==JsonValueKind.Array?assignments.GetArrayLength():0;
+        scouting.AddChild(Label($"Бюро: уровень {Math.Clamp((int)Math.Floor(scoutLevel+0.5),1,5)} · заданий {assignmentCount}/{CareerScouting.Slots(scoutLevel)}",13,Ice));
+        scouting.AddChild(Label("Игрок партнёра выбирается в разделе обменов, свободный агент — в переговорах. Чужие рейтинги и потенциал показаны как скаутские оценки, а не скрытые значения.",12,Muted));
+        double RawKnowledge(string id){var v=Get(knowledge,id);return v.ValueKind==JsonValueKind.Number?v.GetDouble():0;}
+        string ScoutInfo(string id)
+        {
+            var p=Get(players,id);var overall=Get(p,"overall");var potential=Get(p,"potential");var age=Get(p,"age");
+            if(p.ValueKind!=JsonValueKind.Object||overall.ValueKind!=JsonValueKind.Number||potential.ValueKind!=JsonValueKind.Number||age.ValueKind!=JsonValueKind.Number||!overall.TryGetInt32(out int ov)||!potential.TryGetInt32(out int pot)||!age.TryGetInt32(out int years))return "Игрок не выбран.";
+            bool own=Str(p,"teamId")==user;string season=Str(Get(_state,"league"),"season");double raw=RawKnowledge(id);
+            var rating=CareerScouting.Overall(id,season,ov,raw,scoutLevel,own);var future=CareerScouting.Potential(id,season,ov,pot,years,raw,scoutLevel,own);
+            string Value(CareerScouting.Estimate x)=>x.Value+(x.Exact?"":$" ± {x.Error}");
+            return $"{Str(p,"name")} · {Str(p,"position")} · {years} лет\nРейтинг {Value(rating)} · потенциал {Value(future)} · изученность {(int)Math.Floor(rating.Knowledge+0.5)}%";
+        }
+        var scoutPartner=Label("",12,Ice);scoutPartner.Name="ScoutPartnerInfo";scouting.AddChild(scoutPartner);
+        var scoutAgent=Label("",12,Ice);scoutAgent.Name="ScoutAgentInfo";scouting.AddChild(scoutAgent);
+        void RefreshScout(){tradePlayerInfo.Text=ScoutInfo(Selected(desired));scoutPartner.Text="Игрок партнёра: "+ScoutInfo(Selected(desired));scoutAgent.Text="Игрок для переговоров: "+ScoutInfo(Selected(_target));}
+        _scoutRefresh=RefreshScout;desired.ItemSelected+=_=>RefreshScout();partner.ItemSelected+=_=>RefreshScout();RefreshScout();
+        var scoutActions=new HFlowContainer();scouting.AddChild(scoutActions);
+        AddAction(scoutActions,"Изучить игрока партнёра",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(desired)}),null,"ScoutPartner");
+        AddAction(scoutActions,"Изучить агента",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(_target)}),null,"ScoutAgent");
+        AddAction(scoutActions,"Изучить клуб",()=>Send("scout",new JsonObject{["kind"]="team",["target"]=Selected(partner)}),null,"ScoutTeam");
+        if(assignmentCount==0)scouting.AddChild(Label("Скауты свободны.",12,Muted));
+        if(assignments.ValueKind==JsonValueKind.Array)foreach(var task in assignments.EnumerateArray())
+        {
+            string k=Str(task,"kind"),scoutTarget=Str(task,"target");var since=Get(task,"since");long startDay=since.ValueKind==JsonValueKind.Number&&since.TryGetInt64(out long day)?day+1:0;
+            string description;
+            if(k=="team")
+            {
+                var club=Get(teams,scoutTarget);var rosterIds=Get(club,"players");double sum=0;int count=0;
+                if(rosterIds.ValueKind==JsonValueKind.Array)foreach(var item in rosterIds.EnumerateArray())if(item.ValueKind==JsonValueKind.String){string id=item.GetString()??"";var p=Get(players,id);var ov=Get(p,"overall");if(ov.ValueKind==JsonValueKind.Number&&ov.TryGetInt32(out int value)){sum+=CareerScouting.Knowledge(value,RawKnowledge(id),Str(p,"teamId")==user);count++;}}
+                description=$"Клуб «{Str(club,"name")}» · средняя изученность {(count>0?(int)Math.Floor(sum/count+0.5):0)}%";
+            }
+            else description=ScoutInfo(scoutTarget);
+            scouting.AddChild(Label(description+$" · с дня {startDay}",12,Ice));
+            AddAction(scouting,"Отозвать скаута",()=>Send("scoutCancel",new JsonObject{["kind"]=k,["target"]=scoutTarget}),null,"ScoutCancel_"+k+"_"+scoutTarget);
+        }
+        var facilities=PanelBox(this,"Инфраструктура");facilities.Name="ManageFacilities"; var departments=new HFlowContainer(); facilities.AddChild(departments);
+        foreach(var (name,key) in new[]{("Медицина","medical"),("Академия","academy"),("Арена","arena"),("Скаутинг","scouting")}) { string k=key; AddAction(departments,name,()=>Send("upgrade",new JsonObject { ["key"]=k }),"Улучшить отдел? Стоимость будет списана по правилам игры."); }
+        if(Str(_state,"phase")=="offseason")
+        {
+            var draft=Get(Get(_state,"offseason"),"draft"); var prospects=Get(draft,"prospects"); var box=PanelBox(this,"Юниорский драфт");
+            box.AddChild(Label("Выбор выполняется только в очередь вашего клуба; остальные выборы можно завершить автоматически.",12,Muted));
+            var pick=Picker(box,"Доступный юниор");
+            if(prospects.ValueKind==JsonValueKind.Array) foreach(var prospect in prospects.EnumerateArray()) { string id=Str(prospect,"id"); var p=Get(players,id); Add(pick,$"{Str(p,"name")} · {Str(prospect,"grade")} · {Str(prospect,"tag")}",id); }
+            AddAction(box,"Выбрать юниора",()=>Send("draft",new JsonObject { ["id"]=Selected(pick) }));
+            AddAction(box,"Завершить драфт автоматически",()=>Send("draftAuto"),"Все оставшиеся выборы будут выполнены автоматически.");
+        }
+    }
+    internal void SetStatus(string message) { if(_status!=null)_status.Text=message; }
+    internal void RestorePlayer(string id) { if(_own!=null)Restore(_own,id); }
+}

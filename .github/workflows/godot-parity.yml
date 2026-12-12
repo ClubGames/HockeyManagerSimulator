@@ -21,9 +21,84 @@ jobs:
       - run: node --experimental-strip-types godot/tests/ratings/parity.mjs
       - run: node godot/tests/contracts/parity.mjs
       - run: node godot/tests/skating/parity.mjs
+      - run: node godot/tests/live-camera/parity.mjs
+      - run: node godot/tests/player-model/check.mjs
       - run: node godot/tests/standings/parity.mjs
       - run: node godot/tests/legacy-save/parity.mjs
       - run: node godot/tests/reference-assets.mjs
+      - run: bash godot/tests/annotate.sh node godot/tests/mods/parity.mjs
+      - run: dotnet run --project godot/tests/sound/Sound.csproj
+      - run: node godot/tests/club-ratings-reference.mjs
+      - run: node godot/tests/standings-ui-reference.mjs
+      - run: node godot/tests/career-views-reference.mjs
+      - run: node godot/tests/snapshot/parity.mjs
+      - run: node godot/tests/schedule/parity.mjs
+      - run: node godot/tests/schedule/builtin-reference.mjs
+      - run: node godot/tests/calendar-files/parity.mjs
+      - run: node godot/tests/career-stats/parity.mjs
+      - run: node godot/tests/league-leaders/parity.mjs
+      - run: node godot/tests/shot-map/parity.mjs
+      - run: node godot/runtime/build-trade-preview.mjs
+      - run: node godot/tests/trade-preview/parity.mjs
+      - run: node godot/tests/trade-market/parity.mjs
+      - run: node godot/runtime/build-inbox-kernel.mjs
+      - run: node godot/tests/inbox/parity.mjs
+      - run: node godot/runtime/build-replay-kernel.mjs
+      - run: node godot/tests/replays/parity.mjs
+      - name: Check original replay paths and reception presentation
+        run: |
+          ./node_modules/.bin/esbuild scripts/rink-test.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/rink-test.mjs"
+          node "$RUNNER_TEMP/rink-test.mjs"
+          ./node_modules/.bin/esbuild scripts/stick-reception-test.ts --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/stick-reception-test.mjs"
+          node "$RUNNER_TEMP/stick-reception-test.mjs"
+      - run: dotnet run --project godot/tests/shootout-replay/ShootoutReplay.csproj
+      - run: node godot/runtime/build-live-career-kernel.mjs
+      - run: node godot/runtime/build-live-career-v3.mjs
+      - run: node godot/runtime/build-live-career-v4.mjs
+      - run: node godot/runtime/build-live-career-v5.mjs
+      - run: node godot/runtime/build-live-career-v6.mjs
+      - run: node godot/runtime/build-live-career-v7.mjs
+      - run: node godot/runtime/build-quick-simulation.mjs
+      - run: node godot/runtime/build-interactive-shootout.mjs
+      - run: node godot/runtime/build-career-play.mjs
+      - run: node godot/tests/interactive-shootout/bench-stress.mjs
+      - run: node godot/tests/interactive-shootout/tactics-stress.mjs
+      - run: node godot/tests/interactive-shootout/live-history-stress.mjs
+      - run: node godot/tests/interactive-shootout/live-report-stress.mjs
+      - run: node godot/tests/interactive-shootout/period-original-stress.mjs
+      - run: node godot/runtime/build-quick-playback.mjs
+      - run: node godot/runtime/build-match-timeline.mjs
+      - run: node godot/tests/match-timeline/parity.mjs
+      - run: node godot/tests/manpower/parity.mjs
+      - run: node godot/tests/medical/parity.mjs
+      - run: node godot/tests/scouting/parity.mjs
+      - run: node godot/tests/health-recovery/parity.mjs
+      - run: node godot/tests/lineups/parity.mjs
+      - run: node godot/tests/chemistry/parity.mjs
+      - run: node godot/tests/cap-management/parity.mjs
+      - run: node godot/tests/result-accounting/parity.mjs
+      - run: node godot/tests/bonuses/parity.mjs
+      - run: node godot/tests/playoffs/parity.mjs
+      - run: node godot/tests/playoffs/settlement-parity.mjs
+      - run: node godot/tests/development/parity.mjs
+      - run: node godot/tests/development/retirement-parity.mjs
+      - run: node godot/tests/development/draft-parity.mjs
+      - run: node godot/tests/development/offseason-parity.mjs
+      - run: node godot/tests/development/names-reference.mjs
+      - run: node godot/tests/development/generation-parity.mjs
+      - run: node godot/tests/development/free-agency-parity.mjs
+      - run: node godot/tests/development/offseason-integrated-parity.mjs
+      - run: node godot/tests/development/season-flow-parity.mjs
+      - run: node godot/tests/development/preseason-parity.mjs
+      - run: node godot/tests/development/builtin-roster-reference.mjs
+      - run: node godot/tests/development/creation-parity.mjs
+      - run: dotnet run --project godot/tests/career-saves/CareerSaves.csproj
+      - run: node godot/tests/development/coaches-reference.mjs
+      - run: node godot/tests/development/coaching-parity.mjs
+      - run: node godot/tests/development/new-season-parity.mjs
+      - run: node godot/tests/development/new-season-parity.mjs --real
+      - run: node godot/tests/development/season-flow-parity.mjs --new-season
+      - run: dotnet run --project godot/tests/preview-copies/PreviewCopies.csproj
       - name: Build Godot C# project
         run: dotnet build godot/HockeyManagerSimulator.csproj
       - name: Download Godot 4.4.1 .NET
@@ -38,3 +113,33 @@ jobs:
           "$GODOT" --headless --editor --path godot --import
           dotnet build godot/HockeyManagerSimulator.csproj
           "$GODOT" --headless --path godot -- --menu-smoke
+
+  career-simulation:
+    name: Career simulation (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: npm ci --no-audit --no-fund
+      - run: node godot/runtime/build-career-kernel.mjs
+        if: matrix.os == 'ubuntu-latest'
+      - run: node godot/tests/career-simulation/parity.mjs
+      - run: node godot/tests/live-coaching/parity.mjs
+      - run: node godot/tests/live-coaching-v3/parity.mjs
+      - run: node godot/tests/live-coaching-v4/parity.mjs
+      - run: node godot/tests/live-coaching-v5/parity.mjs
+      - run: node godot/tests/live-coaching-v6/parity.mjs
+      - run: node godot/tests/live-coaching-v7/parity.mjs
+      - run: node godot/tests/quick-simulation/parity.mjs
+      - run: node godot/tests/interactive-shootout/parity.mjs
+      - run: node godot/tests/career-play/parity.mjs

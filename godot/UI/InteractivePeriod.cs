@@ -1,0 +1,970 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.Tasks;
+using Godot;
+using HockeyManagerSimulator.Game;
+using static HockeyManagerSimulator.UI.PreviewUi;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>An isolated 2D period or experimental friendly, never a career save.</summary>
+internal partial class InteractivePeriod : Control
+{
+    private Rink3DView rink3d=null!;private Godot.Button viewButton=null!;private bool view3d;
+    private readonly InteractiveShootoutKernel game;
+    private readonly bool match, career;
+    private bool careerRequested, careerSaving, wasBreak;
+    private (int H,int A)? shownScore;
+    private string careerMessage = "";
+    /// <summary>Career only: raised once at the final siren; the owner saves and calls <see cref="SetCareerSaved"/>.</summary>
+    internal event Action? CareerFinished;
+    private readonly JsonObject metadata;
+    private JsonObject state;
+    private readonly InteractiveInput input = new();
+    private readonly HashSet<Key> keys = new();
+    private readonly Dictionary<int,int> fingers = new();
+    private LiveShootoutRink rink = null!;
+    private ShootoutTouch touch = null!;
+    private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!, replayButton = null!;
+    private ConfirmationDialog shootersDialog = null!;
+    private readonly List<OptionButton> shooterChoices = new();
+    private readonly List<string> shooterCandidates = new(), shooterSelection = new();
+    private AcceptDialog benchDialog = null!;
+    private Label benchStatus = null!, benchEnergy = null!, benchClock = null!, benchMessage = null!;
+    private Button benchTimeout = null!, benchPull = null!, benchForecheck = null!, benchBreakout = null!;
+    private HBoxContainer reportActions = null!;
+    private PlayedMatchReport? report;
+    private LiveGoalReplay? liveGoalReplay;
+    private string? liveGoalCaptureSnapshot, replayControlsCaptureSnapshot;
+    private Label title = null!;
+    private Label score = null!, status = null!, detail = null!, totals = null!;
+    private AcceptDialog help = null!;
+    private RichTextLabel helpText = null!;
+    private ConfirmationDialog exit = null!;
+    // «Досимулировать» (PlayMatch simRest): the rest of the period by the rink AI, the rest of the match by the engine.
+    private Button simRestButton = null!; private ConfirmationDialog simRestConfirm = null!; private bool simBusy;
+    private bool paused, failed, resultOpened;
+    private double accumulator, connectionCheck;
+    private int gamepadDevice = -1;
+    private float padX, padY, skillX, skillY;
+    private Vector2 skillOrigin;
+    private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · F1 справка";
+    internal event Action? Closed;
+    internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false, bool career = false)
+    { this.game=game;this.metadata=metadata;this.state=state;this.match=match||career;this.career=career;Name=career?"CareerPlayedMatch":"InteractivePeriod"; }
+    internal bool CareerSaving => careerSaving;
+    internal void SetCareerSaved(bool ok,string message)
+    {
+        careerSaving=false;careerMessage=message;UpdateState();
+        if(!ok)status.AddThemeColorOverride("font_color",Accent);
+    }
+    private bool Ended => state["ended"]?.GetValue<bool>()==true;
+    private bool Break => match && Str(state["phase"])=="break";
+    private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
+    private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
+    private static string PenaltySummary(JsonNode? box)
+    {
+        if(box is not JsonArray sides||sides.Count<2)return "";
+        var parts=new List<string>();
+        for(int side=0;side<2;side++)if(sides[side] is JsonArray entries&&entries.Count>0)
+        {
+            double left=entries[0]?["left"]?.GetValue<double>()??0;
+            int seconds=(int)Math.Ceiling(Math.Clamp(left,0,100000));
+            parts.Add($"{(side==0?"Х":"Г")} {seconds/60:00}:{seconds%60:00}"+(entries.Count>1?$" +{entries.Count-1}":""));
+        }
+        return parts.Count==0?"":"Удаления · "+string.Join(" · ",parts)+" · игровое время";
+    }
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach(string key in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(key,8);
+        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
+        var row=new HBoxContainer();body.AddChild(row);
+        var back=Button("← Выход");back.Name="PeriodBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
+        title=Label("1 ПЕРИОД · 2D",12,Ice,true);title.Name="PeriodTitle";title.ClipText=true;title.AutowrapMode=TextServer.AutowrapMode.Off;title.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(title);
+        pause=Button("Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
+        touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
+        var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
+        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;score.VerticalAlignment=VerticalAlignment.Center;
+        // Broadcast-style scoreboard: both kits around the score and the clock.
+        var board=new PanelContainer{Name="PeriodScoreboard"};var boardStyle=new StyleBoxFlat{BgColor=Color.FromHtml("#0f1b2b"),BorderColor=Color.FromHtml("#2b4262"),ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=3,ContentMarginBottom=3};
+        boardStyle.SetBorderWidthAll(1);boardStyle.BorderWidthBottom=2;boardStyle.BorderColor=Color.FromHtml("#2b4262");boardStyle.SetCornerRadiusAll(6);board.AddThemeStyleboxOverride("panel",boardStyle);body.AddChild(board);
+        var boardRow=new HBoxContainer();boardRow.AddThemeConstantOverride("separation",6);board.AddChild(boardRow);
+        var kits=RinkPainter.KitsFrom(metadata);var homeKit=new KitSwatch(kits[0],0){Name="ScoreboardHomeKit"};var awayKit=new KitSwatch(kits[1],1){Name="ScoreboardAwayKit"};
+        boardRow.AddChild(homeKit);boardRow.AddChild(score);boardRow.AddChild(awayKit);
+        string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
+        if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
+        helpCopy+="\n\nПовторы голов: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        if(!KeyBindings.IsDefault)helpCopy+="\n\nВаша раскладка: "+string.Join(" · ",KeyBindings.Actions.Select(a=>a.Label+" — "+KeyBindings.Describe(a.Id)))+".";
+        helpCopy+="\n\nКлавиши и кнопки геймпада переназначаются в настройках: Управление → Клавиатура или Геймпад.";
+        if(match)helpCopy+="\n\n«Досимулировать» (на паузе и в перерыве): остаток периода доигрывает ИИ площадки за обе команды, остальное рассчитывает движок оригинала — как в оригинальной игре.";
+        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
+        helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
+        helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
+        help.WindowInput+=HandleHelpGamepad;GamepadUiBridge.MarkExplicit(help);
+        helpButton.Pressed+=OpenHelp;
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText=career?"Матч не будет засчитан: сегодняшняя игра останется несыгранной, её можно сыграть снова или провести тренером. Выйти?":"Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
+        reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
+        next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
+        reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
+        shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
+        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.WindowInput+=HandleShootersGamepad;GamepadUiBridge.MarkExplicit(shootersDialog);
+        var shooterBody=new VBoxContainer();shooterBody.AddThemeConstantOverride("separation",4);shootersDialog.AddChild(shooterBody);
+        var shooterInfo=Label("Первые три броска · разные игроки",12,Muted);shooterInfo.AutowrapMode=TextServer.AutowrapMode.Off;shooterInfo.ClipText=true;shooterBody.AddChild(shooterInfo);
+        for(int slot=0;slot<3;slot++){
+            int index=slot;var rowChoice=new HBoxContainer();rowChoice.AddChild(Label($"{slot+1}.",12,Ice));
+            var choice=new OptionButton{Name="MatchShooter"+slot,SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};
+            rowChoice.AddChild(choice);shooterBody.AddChild(rowChoice);shooterChoices.Add(choice);
+            choice.ItemSelected+=i=>ChooseShooter(index,(int)i);
+        }
+        var defaults=Button("Лучшие по умолчанию");defaults.Name="MatchShootersDefault";shooterBody.AddChild(defaults);defaults.Pressed+=()=>{shooterSelection.Clear();shooterSelection.AddRange(shooterCandidates.Take(3));RefreshShooterChoices();};
+        shootersDialog.Confirmed+=ApplyShooters;
+        status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
+        detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
+        var statsRow=new HBoxContainer();statsRow.AddThemeConstantOverride("separation",4);body.AddChild(statsRow);
+        totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
+        replayButton=Button("Повтор");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
+        simRestButton=Button("Досимулировать");simRestButton.Name="MatchSimRest";simRestButton.FocusMode=FocusModeEnum.None;simRestButton.Visible=false;statsRow.AddChild(simRestButton);
+        simRestConfirm=new ConfirmationDialog{Name="MatchSimRestConfirm",Title="Досимулировать матч?",OkButtonText="Досимулировать",CancelButtonText="Отмена",
+            DialogText="Остаток текущего периода доиграет ИИ площадки за обе команды, остальное рассчитает движок оригинала"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки остаются, остальные досчитывает движок."};
+        AddChild(simRestConfirm);GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
+        simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();simRestConfirm.PopupCentered();};
+        viewButton=Button("3D");viewButton.Name="PeriodView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";statsRow.AddChild(viewButton);viewButton.Pressed+=ToggleView;
+        benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
+        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
+        var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
+        benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
+        benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
+        benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
+        benchMessage=Label("Пауза. Закройте и продолжите.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
+        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
+        HBoxContainer BenchRow(){var row=new HBoxContainer();row.AddThemeConstantOverride("separation",4);benchBody.AddChild(row);return row;}
+        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
+        var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
+        var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
+        var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
+        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
+        touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
+        var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
+        SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
+        SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
+        GetWindow().FocusExited+=FocusLost;UpdateState();
+    }
+    public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
+    private void ClearInput(){keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false);}
+    private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
+    private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";}
+    private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
+    private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
+    private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
+    private void HandleHelpGamepad(InputEvent e)
+    {
+        if(e is not InputEventJoypadButton nav||!nav.Pressed)return;
+        if(nav.ButtonIndex is JoyButton.B or JoyButton.A)help.Hide();
+        else if(nav.ButtonIndex is JoyButton.DpadUp or JoyButton.DpadDown){var bar=helpText.GetVScrollBar();bar.Value+=Math.Max(40,bar.Page/3)*(nav.ButtonIndex==JoyButton.DpadUp?-1:1);}
+        else return;
+        help.SetInputAsHandled();GetViewport()?.SetInputAsHandled();
+    }
+    // OptionButton has no gamepad activation without ui_accept: A cycles the focused
+    // slot through candidates (keeping the three shooters distinct), B closes the list.
+    private void HandleShootersGamepad(InputEvent e)
+    {
+        if(e is not InputEventJoypadButton pad||!pad.Pressed)return;
+        var popup=shooterChoices.Select(c=>c.GetPopup()).FirstOrDefault(p=>p.Visible);
+        if(pad.ButtonIndex==JoyButton.B&&popup!=null){popup.Hide();shootersDialog.SetInputAsHandled();GetViewport()?.SetInputAsHandled();return;}
+        if(pad.ButtonIndex==JoyButton.A&&shootersDialog.GuiGetFocusOwner() is OptionButton choice&&shooterChoices.IndexOf(choice) is int slot&&slot>=0&&!choice.Disabled&&shooterCandidates.Count>0)
+        {
+            ChooseShooter(slot,(shooterCandidates.IndexOf(shooterSelection[slot])+1)%shooterCandidates.Count);
+            shootersDialog.SetInputAsHandled();GetViewport()?.SetInputAsHandled();return;
+        }
+        if(HandleDialogGamepad(shootersDialog,e))GetViewport()?.SetInputAsHandled();
+    }
+    private void RequestExit(){if(ModalOpen||careerSaving||simBusy)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
+    public override void _Process(double delta)
+    {
+        if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
+        connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
+        accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
+        try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);}if(count>0||Ended)UpdateState();}
+        catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private static string GoalClock(JsonNode? node)
+    {
+        if(node==null)return "время неизвестно";
+        double value=node.GetValue<double>();if(!double.IsFinite(value))return "время неизвестно";
+        int seconds=(int)Math.Ceiling(Math.Clamp(value,0,1200));
+        return $"{seconds/60:00}:{seconds%60:00} до конца по табло";
+    }
+    private void OpenLiveGoalReplay()
+    {
+        if(failed||(Ended&&match)||Break||report!=null||liveGoalReplay!=null||replayButton.Disabled||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible)return;
+        if(!paused&&!Ended)TogglePause();else ClearInput();
+        try {
+            var window=game.LiveGoalList();var goals=window["goals"] as JsonArray??throw new FormatException("Нет списка голов.");int count=goals.Count,omitted=window["omitted"]?.GetValue<int>()??0;
+            if(count==0){status.Text=Ended?"Голов не было · период завершён":"Голов пока нет · игра на паузе";return;}
+            string Description(JsonObject goal){
+                int period=goal["period"]?.GetValue<int>()??1,side=goal["side"]?.GetValue<int>()??0;
+                string scorer=Player(Str(goal["scorer"])),team=Str(metadata[side==0?"home":"away"]?["short"]);
+                return $"{(period<=3?$"{period} период":"ОТ")} · {GoalClock(goal["clockRemaining"])} · {(side==0?"Х":"Г")} {team} · {scorer}";
+            }
+            liveGoalReplay=new LiveGoalReplay(goals,omitted,game.LiveGoalReplay,Description,Ended){Metadata=metadata};
+            liveGoalReplay.Closed+=CloseLiveGoalReplay;AddChild(liveGoalReplay);
+        }catch(Exception ex){if(liveGoalReplay!=null){liveGoalReplay.QueueFree();liveGoalReplay=null;}status.Text="Не удалось открыть запись: "+ex.Message;}
+    }
+    private void CloseLiveGoalReplay()
+    {
+        if(liveGoalReplay==null)return;RemoveChild(liveGoalReplay);liveGoalReplay.QueueFree();liveGoalReplay=null;liveGoalCaptureSnapshot=null;replayControlsCaptureSnapshot=null;
+        ClearInput();UpdateState();if(match&&paused&&reportActions.Visible)reportButton.GrabFocus();
+    }
+    private void OpenReport()
+    {
+        bool live=!Break&&!Ended;
+        if(!match||failed||report!=null||liveGoalReplay!=null||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||(live&&(!paused||Str(state["kind"])=="so")))return;
+        try {
+            ClearInput();var reportData=live?game.LiveReport():game.Report();
+            // The rink's box view is a current snapshot, not GameSim's end-of-period carry.
+            if(live)reportData["boxed"]=state["boxed"]?.DeepClone();
+            report=live
+                ?new PlayedMatchReport(reportData,metadata,new JsonObject(),_=>throw new InvalidOperationException("Записи доступны в окне повтора."))
+                :new PlayedMatchReport(reportData,metadata,game.GoalReplays(),game.GoalReplay);
+            report.Closed+=CloseReport;AddChild(report);
+        } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
+    }
+    private void CloseReport()
+    {
+        if(report==null)return;RemoveChild(report);report.QueueFree();report=null;
+        ClearInput();if(Break)next.GrabFocus();else if(Ended||paused)reportButton.GrabFocus();
+    }
+    /// <summary>Runs simRest off the main thread (the rink AI may need a few hundred thousand steps).</summary>
+    private async Task<bool> SimRest()
+    {
+        if(!match||Ended||failed||simBusy||report!=null)return false;
+        simBusy=true;ClearInput();accumulator=0;simRestButton.Disabled=true;next.Disabled=true;status.Text="Симуляция остатка матча…";
+        JsonObject? result=null;string? error=null;
+        try{result=await Task.Run(()=>game.SimRest());}catch(Exception e){error=e.Message;}
+        if(!GodotObject.IsInstanceValid(this))return false;
+        simBusy=false;simRestButton.Disabled=false;next.Disabled=false;
+        if(result==null){failed=true;pause.Disabled=true;status.Text="Ошибка движка: "+error;return false;}
+        paused=false;pause.Text="Пауза";state=result;UpdateState();return Ended;
+    }
+    /// <summary>Smoke: a few seconds of play, then «Досимулировать» through its confirmation ends the match.</summary>
+    internal async Task<bool> SimRestSmoke()
+    {
+        if(!match)return false;if(paused)TogglePause();
+        for(int i=0;i<240&&!Ended&&!failed&&!Break;i++)_Process(1.0/60+.00000001);
+        if(!paused&&!Break)TogglePause();UpdateState();
+        if(!simRestButton.Visible||simRestButton.Disabled)throw new Exception("«Досимулировать» unavailable on pause");
+        simRestButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!simRestConfirm.Visible)throw new Exception("simRest confirmation missing");
+        simRestConfirm.Hide();
+        bool ended=await SimRest();
+        return ended&&!failed&&Ended&&Str(state["phase"])=="done"&&(!career||careerRequested);
+    }
+    private void NextBlock()
+    {
+        if(!Break||failed||report!=null||shootersDialog.Visible)return;
+        try{ClearInput();accumulator=0;state=game.Next();UpdateState();}
+        catch(Exception e){failed=true;ClearInput();next.Disabled=true;pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    }
+    private void OpenShooters()
+    {
+        if(!Break||failed||report!=null||ModalOpen||!shootersButton.Visible)return;
+        try {
+            var data=game.Shooters();if(data["available"]?.GetValue<bool>()!=true)return;
+            shooterCandidates.Clear();shooterSelection.Clear();
+            foreach(var id in data["candidates"]!.AsArray())shooterCandidates.Add(Str(id));
+            foreach(var id in data["selected"]!.AsArray())shooterSelection.Add(Str(id));
+            RefreshShooterChoices();
+            shootersDialog.PopupCentered(new Vector2I((int)Math.Min(480,Math.Max(260,Size.X-32)),(int)Math.Min(330,Math.Max(220,Size.Y-32))));
+            if(shooterSelection.Count>0)shooterChoices[0].GrabFocus();
+        } catch(Exception e) { status.Text="Не удалось выбрать исполнителей: "+e.Message; }
+    }
+    private void RefreshShooterChoices()
+    {
+        for(int i=0;i<shooterChoices.Count;i++){
+            var choice=shooterChoices[i];choice.Clear();
+            foreach(string id in shooterCandidates)choice.AddItem(Player(id));
+            choice.Disabled=i>=shooterSelection.Count;
+            if(!choice.Disabled)choice.Select(shooterCandidates.IndexOf(shooterSelection[i]));
+        }
+    }
+    private void ChooseShooter(int slot,int index)
+    {
+        if(slot<0||slot>=shooterSelection.Count||index<0||index>=shooterCandidates.Count)return;
+        string id=shooterCandidates[index];int other=shooterSelection.IndexOf(id);
+        if(other>=0&&other!=slot)shooterSelection[other]=shooterSelection[slot];
+        shooterSelection[slot]=id;RefreshShooterChoices();
+    }
+    private void ApplyShooters()
+    {
+        if(!Break||failed)return;
+        try { var ids=new JsonArray();foreach(string id in shooterSelection)ids.Add(id);game.SetShooters(ids.ToJsonString());status.Text="Исполнители выбраны · можно начинать серию";next.GrabFocus(); }
+        catch(Exception e) { status.Text="Не удалось сохранить выбор: "+e.Message; }
+    }
+    private void OpenHelp()
+    {
+        if(ModalOpen||report!=null||liveGoalReplay!=null)return;
+        if(!paused&&!Ended&&!failed&&!Break)TogglePause();
+        helpText.GetVScrollBar().Value=0;
+        help.PopupCentered(new Vector2I((int)Math.Min(600,Math.Max(260,Size.X-32)),(int)Math.Min(520,Math.Max(220,Size.Y-32))));
+        helpText.GrabFocus();
+    }
+    private void OpenBench()
+    {
+        if(failed||Ended||Break||report!=null||ModalOpen||state["bench"] is not JsonObject)return;
+        if(!paused)TogglePause();
+        benchMessage.Text="Пауза. Закройте и продолжите.";UpdateBench();
+        benchDialog.PopupCentered(new Vector2I((int)Math.Min(480,Math.Max(260,Size.X-32)),(int)Math.Min(360,Math.Max(220,Size.Y-32))));
+        if(benchDialog.FindChild("Bench_change",true,false) is Button first)first.GrabFocus();
+    }
+    private void UpdateBench()
+    {
+        var data=state["bench"];int side=metadata["userSide"]?.GetValue<int>()??0;
+        bool left=data?["timeouts"]?[side]?.GetValue<bool>()==true;
+        var timeout=data?["timeout"];
+        string ongoing=timeout==null?"":$" · идёт {(timeout["side"]?.GetValue<int>()==side?"ваш":"соперника")} {Math.Ceiling(timeout["left"]?.GetValue<double>()??0):0} с";
+        benchStatus.Text=$"На льду: {Str(data?["line"],"—")}";
+        double energy=Math.Clamp(data?["energy"]?.GetValue<double>()??0,0,1);
+        benchEnergy.Text=$"Энергия полевых: {Math.Round(energy*100):0}%";
+        benchClock.Text=$"Тайм-аут: {(left?"есть":"нет")}{ongoing}";
+        benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить ТО";
+        benchPull.Text=data?["pulled"]?.GetValue<bool>()==true?"Вернуть вратаря":"Снять вратаря";
+        int forecheck=data?["forecheck"]?.GetValue<int>()??0,breakout=data?["breakout"]?.GetValue<int>()??0;
+        benchForecheck.Text=forecheck==1?"Форчек: давление":forecheck==-1?"Форчек: пассивный":"Форчек: баланс";
+        benchBreakout.Text=breakout==1?"Выход: длинный":breakout==2?"Выход: надёжный":"Выход: стандарт";
+    }
+    private void BenchCommand(string command)
+    {
+        if(!paused||failed||Ended||Break||state["bench"] is not JsonObject)return;
+        try {
+            var result=game.Command(command);state=game.Snapshot();
+            string r=Str(result["result"]);
+            benchMessage.Text=command is "forecheck" or "breakout"?$"{(command=="forecheck"?"Форчекинг":"Выход из зоны")}: {r}":command=="pull"?(r=="pull"?"Снятие вратаря запрошено.":"Возврат вратаря запрошен."):command!="timeout"?"Смена запрошена: при возможности.":r=="now"?"Тайм-аут назначен.":r=="next"?"Тайм-аут назначен: при свистке.":r=="skip"?"Тайм-аут завершится после паузы.":"Тайм-аут недоступен или назначен.";
+            UpdateBench();UpdateState();
+        } catch(Exception e) { benchMessage.Text="Команда не выполнена: "+e.Message; }
+    }
+    private string GoalieStatus()
+    {
+        if(state["bench"] is not JsonObject bench||state["frame"]?["skaters"] is not JsonArray skaters)return "";
+        int side=metadata["userSide"]?.GetValue<int>()??0;
+        bool onIce=skaters.Any(p=>p?["side"]?.GetValue<int>()==side&&p?["goalie"]?.GetValue<bool>()==true&&p?["box"]?.GetValue<bool>()!=true);
+        bool pulled=bench["pulled"]?.GetValue<bool>()==true;
+        return pulled?(onIce?"Вратарь уходит":"Без вратаря"):(onIce?"":"Вратарь возвращается");
+    }
+    /// <summary>matchView, matchCamera, matchZoom and matchMinimap: the 3D picture of the same frames, its camera and the 2D minimap over it.</summary>
+    private void ApplyViewSettings(PreviewSettingsStore settings)
+    {
+        rink3d.CameraMode=settings.Get("matchCamera");
+        rink3d.Zoom=double.TryParse(settings.Get("matchZoom"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double zoom)?zoom:1;
+        rink.Minimap=settings.Get("matchMinimap")=="true";SetView3D(settings.Get("matchView")=="3d");
+    }
+    internal bool View3D=>view3d;
+    private void SetView3D(bool on)
+    {
+        view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
+        if(on&&state!=null)PushFrame3D();
+        if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
+    }
+    /// <summary>Smoke: the 3D view over the same frame, the 2D layer reduced to HUD + minimap, and back to the chosen view.</summary>
+    private void View3DSmoke()
+    {
+        bool was=view3d;
+        SetView3D(true);if(!rink3d.Visible||!rink.Overlay3D||viewButton.Text!="2D")throw new Exception("3D view did not switch on");
+        rink3d.Smoke();PushFrame3D();if(rink3d.FigureCount==0)throw new Exception("3D view shows no players of the real frame");
+        SetView3D(false);if(rink3d.Visible||rink.Overlay3D||viewButton.Text!="3D")throw new Exception("3D view did not switch off");
+        SetView3D(was);
+    }
+    private void ToggleView(){SetView3D(!view3d);PreviewSettingsStore.Open().Set("matchView",view3d?"3d":"2d");}
+    private void PushFrame3D()
+    {
+        int side=metadata["userSide"]?.GetValue<int>()??0;bool flip=state["flip"] is JsonValue fv&&fv.TryGetValue<bool>(out bool f)&&f;
+        rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+    }
+    private void UpdateState()
+    {
+        rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);if(view3d)PushFrame3D();
+        string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
+        int period=state["period"]?.GetValue<int>()??1;
+        string dim=view3d?"3D":"2D";title.Text=shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}";
+        bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
+        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
+        var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
+        if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
+        {int side=home>shownScore.Value.H?0:1;string team=Str(metadata[side==0?"home":"away"]?["name"],side==0?"Хозяева":"Гости");
+         rink.Flash("ГОЛ!",$"{team} · {home}:{away}",rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey);rink3d.Goal(side);}
+        else if(Break&&!wasBreak)rink.Flash(kind=="ot3"||kind=="ot5"?"КОНЕЦ ОВЕРТАЙМА":$"КОНЕЦ {period} ПЕРИОДА",$"{home}:{away}",Ice,1.8);
+        shownScore=(home,away);wasBreak=Break;
+        replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
+        int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
+        var so=state["shootout"]?["so"] as JsonArray;
+        score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г"+(shootout?$" · Б {so?[0]}:{so?[1]}":$" · {remaining/60:00}:{remaining%60:00}");
+        var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
+        string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
+        if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
+            action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
+        status.Text=Ended?(career?(careerSaving?"Матч завершён · сохранение в карьеру…":"Матч завершён · "+(careerMessage.Length>0?careerMessage:"результат передан в карьеру")):match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
+        if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
+            status.Text=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
+        else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)status.Text=paused?"Пауза · "+goalie:goalie;
+        if(Break){ClearInput();next.GrabFocus();}
+        string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
+        detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:Hint;
+        var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
+        {int userSide=metadata["userSide"]?.GetValue<int>()??0;string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
+         double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;
+         rink.SetHud(id.Length>0&&!shootout&&!Ended?number+Player(id):"",userSide,energy,power,!shootout&&!Ended&&men!=null?$"{men[0]}×{men[1]}":"");}
+        if(shootout){var attempts=state["attempts"] as JsonArray;
+            string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
+            totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
+            if(career&&!careerRequested){careerRequested=true;careerSaving=true;status.Text="Матч завершён · сохранение в карьеру…";CareerFinished?.Invoke();}
+            if(match&&!resultOpened){resultOpened=true;OpenReport();}}
+    }
+    private void UpdateKeyboard()
+    {
+        // The player's layout (KeyBindings, settings → Управление → Клавиатура).
+        bool H(string id)=>KeyBindings.Held(id,keys);
+        int x=(H("right")?1:0)-(H("left")?1:0),y=(H("down")?1:0)-(H("up")?1:0);
+        input.SetKeyboardDirection(x,y);input.SetAction(0,H("sprint"));input.SetAction(1,H("shoot"));
+        input.SetAction(2,H("deke"));input.SetAction(3,H("pass"));input.SetAction(4,H("swap"));input.SetAction(5,H("faceoff"));
+    }
+    public override void _Input(InputEvent e)
+    {
+        if(report!=null){
+            if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){if(!report.CloseReplay())CloseReport();GetViewport().SetInputAsHandled();}
+            else if(e is InputEventKey reportKey&&!reportKey.Echo&&reportKey.Pressed){Key reportK=reportKey.PhysicalKeycode!=Key.None?reportKey.PhysicalKeycode:reportKey.Keycode;if(report.PlaybackKey(reportK))GetViewport().SetInputAsHandled();}
+            else if(e is InputEventJoypadButton reportPad&&reportPad.Pressed&&report.PlaybackButton(reportPad.ButtonIndex))GetViewport().SetInputAsHandled();
+            return;
+        }
+        if(liveGoalReplay!=null){
+            if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode is Key.Escape or Key.R||close.PhysicalKeycode is Key.Escape or Key.R))||
+               (e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex is JoyButton.B or JoyButton.Start)){CloseLiveGoalReplay();GetViewport().SetInputAsHandled();}
+            else if(e is InputEventKey playbackKey&&!playbackKey.Echo&&playbackKey.Pressed){
+                Key k=playbackKey.PhysicalKeycode!=Key.None?playbackKey.PhysicalKeycode:playbackKey.Keycode;
+                if(liveGoalReplay.PlaybackKey(k))GetViewport().SetInputAsHandled();
+            }
+            else if(e is InputEventJoypadButton playbackButton&&playbackButton.Pressed&&liveGoalReplay.PlaybackButton(playbackButton.ButtonIndex))GetViewport().SetInputAsHandled();
+            return;
+        }
+        if(help.Visible){HandleHelpGamepad(e);return;}
+        if(shootersDialog.Visible){HandleShootersGamepad(e);return;}
+        if(exit.Visible){if(HandleDialogGamepad(exit,e))GetViewport()?.SetInputAsHandled();return;}
+        if(benchDialog.Visible){if(HandleDialogGamepad(benchDialog,e))GetViewport()?.SetInputAsHandled();return;}
+        if(e is InputEventKey key&&!key.Echo)
+        {
+            Key k=key.PhysicalKeycode!=Key.None?key.PhysicalKeycode:key.Keycode;
+            if(k==Key.F1&&key.Pressed){OpenHelp();GetViewport().SetInputAsHandled();return;}
+            // Mark handled before RequestExit: an ended/failed screen closes synchronously and leaves the tree.
+            if(k==Key.Escape&&key.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
+            if((k==Key.Escape||KeyBindings.Is("pause",k))&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
+            if(KeyBindings.Is("bench",k)&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
+            if(match&&paused&&k==Key.T&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();return;}
+            if(match&&(Break||Ended)){if(KeyBindings.Is("replay",k)&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
+            if(KeyBindings.Is("replay",k)&&key.Pressed){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
+            if(KeyBindings.IsGameplay(k))
+            {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
+        }
+        if(e is InputEventJoypadButton button)
+        {
+            if(button.ButtonIndex==JoyButton.Back&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenHelp();GetViewport().SetInputAsHandled();return;}
+            if(button.ButtonIndex==JoyButton.B&&button.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
+            // ui_accept has no gamepad button in Godot 4.4.1: A presses the focused report/next/shooters action.
+            if(button.ButtonIndex==JoyButton.A&&button.Pressed&&reportActions.Visible&&(paused||Break||Ended)&&GetViewport()?.GuiGetFocusOwner() is Godot.Button focused&&!focused.Disabled&&focused.IsVisibleInTree()&&reportActions.IsAncestorOf(focused))
+            {GetViewport().SetInputAsHandled();focused.EmitSignal(Godot.Button.SignalName.Pressed);return;}
+            if(match&&(Break||Ended))return;
+            if(button.ButtonIndex==JoyButton.DpadUp&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenBench();GetViewport().SetInputAsHandled();return;}
+            if(button.ButtonIndex==JoyButton.DpadDown&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
+            if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
+            int action=PadBindings.ActionOf(button.ButtonIndex);
+            if(action<0||paused||failed||Ended||Break)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
+            input.SetGamepadAction(action,button.Pressed);GetViewport().SetInputAsHandled();return;
+        }
+        if(paused||failed||Ended||Break)return;
+        if(e is InputEventJoypadMotion motion&&motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY or JoyAxis.RightX or JoyAxis.RightY)
+        {
+            if(gamepadDevice<0&&Math.Abs(motion.AxisValue)>=.18)gamepadDevice=motion.Device;if(gamepadDevice!=motion.Device)return;
+            if(motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY){if(motion.Axis==JoyAxis.LeftX)padX=motion.AxisValue;else padY=motion.AxisValue;input.SetGamepadDirection(padX,padY);}
+            else{if(motion.Axis==JoyAxis.RightX)skillX=motion.AxisValue;else skillY=motion.AxisValue;input.SetGamepadSkill(skillX,skillY);}GetViewport().SetInputAsHandled();return;
+        }
+        if(e is InputEventScreenTouch screen&&touch.Visible)
+        {
+            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index)||((region==0||region==4)&&fingers.ContainsValue(region)))return;fingers[screen.Index]=region;GameAudio.Buzz();if(region==0)touch.BeginStick(screen.Position);if(region==4)skillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
+            else{if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else if(region==4)input.SetTouchSkill(0,0,false);else input.SetAction(region==5?3:region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}GetViewport().SetInputAsHandled();
+        }
+        else if(e is InputEventScreenDrag drag&&touch.Visible&&fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
+    }
+    private void UpdateFinger(int index,Vector2 point)
+    {
+        int region=fingers[index];
+        if(region==0){var v=touch.Direction(point);input.SetTouchDirection(v.X,v.Y,true);touch.SetStick(v);}
+        else if(region==4){var v=touch.SkillDirection(point,skillOrigin);input.SetTouchSkill(v.X,v.Y,true);touch.SetSkill(skillOrigin,v);}
+        else{input.SetAction(region==5?3:region-1,true,true);touch.SetActive(region,true);}
+    }
+    internal void PrepareForSmoke(){touch.SetSkillEnabled(true);SetTouchVisible(true);}
+    /// <summary>Review captures: the 3D picture through a given camera (null = back to the settings).</summary>
+    internal bool Camera3DForCapture(string? mode,double zoom)
+    {
+        if(mode==null){ApplyViewSettings(PreviewSettingsStore.Open());return true;}
+        SetView3D(true);rink3d.CameraMode=mode;rink3d.Zoom=zoom;PushFrame3D();
+        return view3d&&rink3d.Visible;
+    }
+    internal Rect2 Rink3DRectForCapture()=>rink3d.GetGlobalRect();
+    internal bool LiveForCapture()
+    {
+        for(int i=0;i<1800&&!failed&&!Ended&&Str(state["hud"]?["ctl"]).Length==0;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||Str(state["hud"]?["ctl"]).Length==0)return false;
+        TogglePause();return paused;
+    }
+    internal bool BenchForCapture()
+    {
+        OpenBench();return paused&&benchDialog.Visible&&benchStatus.Text.Length>0;
+    }
+    internal bool BenchLayoutForCapture()
+    {
+        if(!benchDialog.Visible)throw new Exception("Bench dialog closed before capture");
+        foreach(string command in new[]{"change","changeF","changeD","timeout","pull","forecheck","breakout"})
+        {
+            if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Missing bench button "+command);
+            if(!button.IsVisibleInTree()||button.Size.X<=0||button.Size.Y<=0)throw new Exception($"Bench button {command}: visible={button.IsVisibleInTree()}, size={button.Size}, parent={button.GetParent()?.Name}, dialog={benchDialog.Size}");
+            var font=button.GetThemeFont("font");int fontSize=button.GetThemeFontSize("font_size");
+            if(font!=null&&font.GetStringSize(button.Text,fontSize:fontSize).X>button.Size.X-8)throw new Exception($"Bench button {command} text clipped: {button.Text}/{button.Size}");
+        }
+        foreach(var label in new[]{benchStatus,benchEnergy,benchClock,benchMessage})
+        {
+            var font=label.GetThemeFont("font");int fontSize=label.GetThemeFontSize("font_size");
+            if(font!=null&&font.GetStringSize(label.Text,fontSize:fontSize).X>label.Size.X+1)throw new Exception($"Bench label {label.Name} is clipped: {label.Text}/{label.Size}");
+        }
+        var viewport=GetViewport().GetVisibleRect().Size;
+        if(benchDialog.Size.X>viewport.X||benchDialog.Size.Y>viewport.Y)throw new Exception($"Bench dialog size {benchDialog.Size} exceeds viewport {viewport}");
+        return true;
+    }
+    internal bool TacticsForCapture(bool restore=false)
+    {
+        if(!paused||!benchDialog.Visible)return false;double before=state["tau"]!.GetValue<double>();
+        int times=restore?2:1;
+        for(int i=0;i<times;i++){benchForecheck.EmitSignal(Godot.Button.SignalName.Pressed);benchBreakout.EmitSignal(Godot.Button.SignalName.Pressed);}
+        int value=restore?0:1;
+        return state["tau"]!.GetValue<double>()==before&&state["bench"]?["forecheck"]?.GetValue<int>()==value&&state["bench"]?["breakout"]?.GetValue<int>()==value;
+    }
+    internal bool HelpForCapture()
+    {
+        benchDialog.Hide();OpenHelp();return paused&&help.Visible;
+    }
+    internal bool HelpLayoutForCapture()
+    {
+        var viewport=GetViewport().GetVisibleRect().Size;var bar=helpText.GetVScrollBar();
+        if(!help.Visible||help.Size.X>viewport.X||help.Size.Y>viewport.Y||helpText.Size.X<=0||helpText.Size.Y<=0||helpText.GetContentHeight()<=0||(viewport.Y<=400&&bar.MaxValue<=bar.Page))
+            throw new Exception($"Help layout: visible={help.Visible}, dialog={help.Size}, viewport={viewport}, text={helpText.Size}, content={helpText.GetContentHeight()}, scroll={bar.Value}/{bar.MaxValue}/{bar.Page}");
+        return true;
+    }
+    internal bool GoalieForCapture()
+    {
+        help.Hide();OpenBench();if(!benchDialog.Visible)return false;
+        benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
+        for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus()!="Без вратаря";i++)_Process(1.0/60+.00000001);
+        if(GoalieStatus()!="Без вратаря")return false;TogglePause();return paused&&status.Text.Contains("Без вратаря");
+    }
+    internal bool HelpScrollForCapture()
+    {
+        var bar=helpText.GetVScrollBar();if(bar.MaxValue<=bar.Page)return true;bar.Value=0;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(bar.Value<=0)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=true});
+        if(bar.Value>0)return false;
+        bar.Value=bar.MaxValue;return bar.Value>0;
+    }
+    internal bool FinishForSmoke()
+    {
+        if(paused&&!Ended)TogglePause();ClearInput();
+        for(int i=0;i<40000&&!Ended&&!failed;i++)_Process(1.0/60+.00000001);
+        if(failed||!Ended||!pause.Disabled||touch.Visible||!status.Text.Contains("Период завершён"))return false;
+        var tally=state["score"] as JsonArray;int h=tally?[0]?.GetValue<int>()??-1,a=tally?[1]?.GetValue<int>()??-1;
+        double clock=state["clock"]?.GetValue<double>()??-1,length=state["length"]?.GetValue<double>()??1200;
+        string before=game.Snapshot().ToJsonString();_Process(.1);
+        return h>=0&&a>=0&&clock>=length&&score.Text.Contains($"{h}:{a}")&&score.Text.Contains("00:00")&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool MatchForSmoke()
+    {
+        if(!match)return false;int breaks=0,steps=0;
+        // A timeout can start synchronously at a faceoff; its event must survive snapshots and a skip.
+        for(int i=0;i<1000&&!failed&&!Ended&&state["hud"]?["faceoff"]?.GetValue<bool>()!=true;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||state["hud"]?["faceoff"]?.GetValue<bool>()!=true||reportActions.Visible)return false;
+        string liveBefore=game.Snapshot().ToJsonString();OpenReport();if(report!=null)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Start,Pressed=true});
+        if(!paused||!reportActions.Visible||!reportButton.HasFocus())return false;
+        _Input(new InputEventKey{Keycode=Key.T,Pressed=true});
+        if(report==null||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)!=null||report.FindChild("PlayedReportLiveBox",true,false) is not Label emptyBox||!emptyBox.Text.Contains("Нет игроков")||report.FindChild("PlayedReportPeriods",true,false) is not Label livePeriods||!livePeriods.Text.Contains("текущий отрезок"))return false;
+        report.MapSmoke();report.LiveBoxSmoke();_Process(.1);if(game.Snapshot().ToJsonString()!=liveBefore)return false;
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});if(report!=null||!paused||!reportButton.HasFocus())return false;
+        reportButton.EmitSignal(Godot.Button.SignalName.Pressed);if(report==null)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(report!=null||!paused||game.Snapshot().ToJsonString()!=liveBefore||!reportButton.HasFocus())return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Start,Pressed=true});
+        if(paused||reportActions.Visible)return false;
+        double beforeTimeout=state["tau"]!.GetValue<double>();
+        benchButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!paused||!benchDialog.Visible)return false;
+        benchForecheck.EmitSignal(Godot.Button.SignalName.Pressed);benchBreakout.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(state["bench"]?["forecheck"]?.GetValue<int>()!=1||state["bench"]?["breakout"]?.GetValue<int>()!=1)return false;
+        benchTimeout.EmitSignal(Godot.Button.SignalName.Pressed);
+        int user=metadata["userSide"]?.GetValue<int>()??0;
+        if(state["bench"]?["timeouts"]?[user]?.GetValue<bool>()!=false||state["bench"]?["timeout"] is not JsonObject||!benchMessage.Text.Contains("Тайм-аут назначен"))return false;
+        benchTimeout.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!benchMessage.Text.Contains("завершится")||state["tau"]!.GetValue<double>()!=beforeTimeout)return false;
+        benchDialog.Hide();TogglePause();_Process(1.0/60+.00000001);
+        if(state["bench"]?["timeout"]!=null||state["events"] is not JsonArray timeoutEvents||timeoutEvents.Count(e=>Str(e?["type"])=="timeout"&&e?["side"]?.GetValue<int>()==user)!=1)return false;
+        while(!Ended&&!failed&&steps++<100000)
+        {
+            if(Break){
+                breaks++;string before=game.Snapshot().ToJsonString();_Process(.1);
+                if(game.Snapshot().ToJsonString()!=before||!next.Visible||!pause.Disabled||!reportButton.Visible||!benchButton.Disabled)return false;
+                _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});if(!exit.Visible||game.Snapshot().ToJsonString()!=before)return false;exit.Hide();
+                _Input(new InputEventKey{Keycode=Key.R,Pressed=true});if(report==null)return false;CloseReport();
+                if(!next.HasFocus())return false;reportButton.GrabFocus();
+                _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+                if(report==null||game.Snapshot().ToJsonString()!=before||report.FindChild("PlayedReportStats",true,false)==null||report.FindChild("PlayedReportCarry",true,false)==null)return false;
+                report.MapSmoke();if(game.Snapshot().ToJsonString()!=before)return false;
+                if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(report!=null||game.Snapshot().ToJsonString()!=before)return false;
+                int period=state["period"]!.GetValue<int>();var sc=state["score"]!.ToJsonString();next.EmitSignal(Godot.Button.SignalName.Pressed);
+                if(failed||Break||state["score"]!.ToJsonString()!=sc||state["period"]!.GetValue<int>()!=period+1)return false;
+                if(Str(state["kind"])!="so"&&(state["bench"]?["timeouts"]?[user]?.GetValue<bool>()!=false||state["bench"]?["forecheck"]?.GetValue<int>()!=1||state["bench"]?["breakout"]?.GetValue<int>()!=1))return false;
+                if(Str(state["kind"])!="so"&&state["flip"]!.GetValue<bool>()!=(state["period"]!.GetValue<int>()%2==0))return false;
+            } else _Process(1.0/60+.00000001);
+        }
+        var tally=state["score"] as JsonArray;
+        if(!failed&&Ended){if(report==null||report.FindChild("PlayedReportGoals",true,false)==null||report.FindChild("PlayedReportPeriods",true,false)==null)return false;
+            var before=game.Snapshot().ToJsonString();report.MapSmoke();if(game.Snapshot().ToJsonString()!=before)return false;
+            if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;}
+        return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
+            tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
+    }
+    /// <summary>Career fixture: neutral input through every break to the final siren and the save request.</summary>
+    internal bool CareerPlayForSmoke()
+    {
+        if(!career)return false;if(paused&&!Ended&&!Break)TogglePause();
+        for(int i=0;i<200000&&!Ended&&!failed;i++){if(Break)NextBlock();else _Process(1.0/60+.00000001);}
+        var tally=state["score"] as JsonArray;
+        return !failed&&Ended&&careerRequested&&tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
+    }
+    // The fixture is a real neutral-input match seeded to reach the post-OT break.
+    internal bool MatchShootersForCapture()
+    {
+        if(!match)return false;
+        for(int i=0;i<100000&&!Ended&&!failed;i++){
+            if(Break){if(shootersButton.Visible){OpenShooters();return shootersDialog.Visible;}NextBlock();}
+            else _Process(1.0/60+.00000001);
+        }
+        return false;
+    }
+    internal bool ShootersLayoutForCapture()
+    {
+        var viewport=GetViewport().GetVisibleRect().Size;
+        if(!shootersDialog.Visible||shootersDialog.Size.X>viewport.X||shootersDialog.Size.Y>viewport.Y||shooterSelection.Count!=3)
+            throw new Exception($"Shooters layout: visible={shootersDialog.Visible}, dialog={shootersDialog.Size}, viewport={viewport}, selected={shooterSelection.Count}");
+        foreach(var choice in shooterChoices)if(!choice.IsVisibleInTree()||choice.Size.X<=0||choice.Size.Y<=0)throw new Exception($"Shooter choice missing or clipped: {choice.Name} {choice.Size}");
+        return true;
+    }
+    internal bool ShootersSmoke()
+    {
+        if(!shootersDialog.Visible||shooterCandidates.Count<4||shooterSelection.Count!=3)return false;
+        string rinkBefore=game.Snapshot().ToJsonString(), initial=game.Shooters().ToJsonString();
+        string oldFirst=shooterSelection[0],oldSecond=shooterSelection[1];
+        shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,(long)shooterCandidates.IndexOf(oldSecond));
+        if(shooterSelection[0]!=oldSecond||shooterSelection[1]!=oldFirst)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(shootersDialog.Visible||game.Shooters().ToJsonString()!=initial||game.Snapshot().ToJsonString()!=rinkBefore)return false;
+        shootersButton.EmitSignal(Godot.Button.SignalName.Pressed);if(!shootersDialog.Visible)return false;
+        shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,3L);
+        if(shooterSelection[0]!=shooterCandidates[3])return false;
+        shooterChoices[1].GrabFocus();string secondBefore=shooterSelection[1];
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(!shootersDialog.Visible||shooterSelection[1]==secondBefore||shooterSelection.Distinct().Count()!=3||game.Shooters().ToJsonString()!=initial)return false;
+        if(shootersDialog.FindChild("MatchShootersDefault",true,false) is not Button defaults)return false;
+        defaults.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!shooterSelection.SequenceEqual(shooterCandidates.Take(3)))return false;
+        shooterChoices[0].EmitSignal(OptionButton.SignalName.ItemSelected,3L);string selected=shooterSelection[0];
+        shootersDialog.GetOkButton().GrabFocus();_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(shootersDialog.Visible||!next.HasFocus())return false;
+        if(Str(game.Shooters()["selected"]?[0])!=selected||game.Snapshot().ToJsonString()!=rinkBefore)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        return !failed&&!Break&&Str(state["kind"])=="so"&&Str(state["shootout"]?["next"]?["shooter"])==selected&&!shootersButton.Visible;
+    }
+    internal bool MatchPenaltyForCapture()
+    {
+        if(!match)return false;
+        for(int i=0;i<40000&&!Break&&!Ended&&!failed;i++){
+            _Process(1.0/60+.00000001);
+            if(detail.Text.StartsWith("Удаления · ",StringComparison.Ordinal)){TogglePause();return paused;}
+        }
+        return false;
+    }
+    internal bool MatchLiveBoxForCapture()
+    {
+        if(!match||!paused||Break||Ended||state["boxed"] is not JsonArray boxed)return false;
+        string before=game.Snapshot().ToJsonString();OpenReport();
+        if(report?.FindChild("PlayedReportLiveBox",true,false) is not Label box||report.FindChild("PlayedReportCarry",true,false)!=null||!box.Text.Contains("Взаимные"))return false;
+        int count=0;
+        for(int side=0;side<2;side++)if(boxed[side] is JsonArray entries)foreach(var entry in entries){
+            count++;string name=Player(Str(entry?["id"]));int seconds=(int)Math.Ceiling(Math.Clamp(entry?["left"]?.GetValue<double>()??0,0,100000));
+            if(!box.Text.Contains(name)||!box.Text.Contains($"{seconds/60:00}:{seconds%60:00}"))return false;
+        }
+        _Process(.1);return count>0&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool MatchLiveBoxScrollForCapture()=>report?.ScrollLiveBoxForCapture()==true;
+    internal bool MatchLiveBoxLayoutForCapture()=>report?.LiveBoxLayoutForCapture()==true;
+    internal bool MatchLiveBoxCloseForCapture()
+    {
+        if(report==null||!paused)return false;string before=game.Snapshot().ToJsonString();
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        return report==null&&paused&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool MatchBreakForCapture()
+    {
+        if(!match)return false;if(paused)TogglePause();
+        for(int i=0;i<40000&&!Break&&!Ended&&!failed;i++)_Process(1.0/60+.00000001);
+        if(!Break||failed)return false;OpenReport();return report!=null;
+    }
+    internal bool MatchFinishForCapture()
+    {
+        if(!match||!Break)return false;CloseReport();
+        for(int i=0;i<100000&&!Ended&&!failed;i++){
+            if(Break)NextBlock();else _Process(1.0/60+.00000001);
+        }
+        return Ended&&!failed&&report!=null;
+    }
+    internal bool ReportLayoutForCapture()=>report?.LayoutForCapture()==true;
+    internal bool ReportMapForCapture()=>report?.ShowMapForCapture()==true;
+    internal bool ReportMapScrollForCapture()=>report?.ScrollMapForCapture()==true;
+    internal bool ReportReplayForCapture()
+    {
+        if(report==null)return false;string before=game.Snapshot().ToJsonString();
+        report.MissingReplaySmoke();
+        if(!report.ReplaySmoke(true)||report.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)return false;
+        _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(replay.Playing)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});if(!replay.Playing)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.RightShoulder,Pressed=true});if(replay.Playing||Math.Abs(replay.Time-Math.Min(2,replay.Duration))>1e-9)return false;
+        _Input(new InputEventKey{Keycode=Key.Left,Pressed=true});if(replay.Time!=0||game.Snapshot().ToJsonString()!=before)return false;
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        if(report==null||report.FindChild("CareerGoalReplay",true,false)!=null||!report.ReplaySmoke(true))return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(report==null||report.FindChild("CareerGoalReplay",true,false)!=null||!report.ReplaySmoke(true))return false;
+        return game.Snapshot().ToJsonString()==before;
+    }
+    internal bool ReportReplayScrollForCapture()=>report?.ScrollReplayForCapture()==true;
+    internal bool ReportGoalScrollForCapture(int index)=>report?.ScrollGoalSummaryForCapture(index)==true;
+    internal bool ReportGoalLayoutForCapture(int index)=>report?.GoalSummaryLayoutForCapture(index)==true;
+    // Seeded real PlayRink goal, opened immediately while its tail is incomplete.
+    internal bool LiveGoalForCapture()
+    {
+        if(replayButton.Disabled!=true)return false;
+        for(int i=0;i<12000&&!failed&&!Ended&&!Break&&replayButton.Disabled;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||Break||replayButton.Disabled)return false;
+        var before=game.Snapshot().ToJsonString();var early=game.LastGoalReplay();
+        if(early["goal"]?["available"]?.GetValue<bool>()!=true||early["goal"]?["shortEnd"]?.GetValue<bool>()!=true)return false;
+        // Inputs held before opening must not leak into resumed play.
+        _Input(new InputEventKey{Keycode=Key.D,Pressed=true});_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
+        input.SetTouchDirection(1,0,true);input.SetGamepadAction(2,true);
+        _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
+        if(liveGoalReplay==null||!paused||game.LiveGoalCount()["count"]?.GetValue<int>()!=1)return false;
+        _Input(new InputEventKey{Keycode=Key.I,Pressed=true});_Input(new InputEventKey{Keycode=Key.O,Pressed=true});
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadUp,Pressed=true});_Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(liveGoalReplay.SelectedIndex!=0||game.Snapshot().ToJsonString()!=before)return false;
+        liveGoalReplay.Smoke();liveGoalReplay.NavigationSmoke();
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.X,Pressed=true});
+        if(GetViewport().GuiGetFocusOwner()?.Name!="ReplayPlay")return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(GetViewport().GuiGetFocusOwner()?.Name!="ReplayRestart")return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.A,Pressed=true});
+        if(!liveGoalReplay.PlaybackPlaying||liveGoalReplay.PlaybackTime!=0)return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.X,Pressed=true});
+        _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(liveGoalReplay.PlaybackPlaying)return false;
+        if(game.Snapshot().ToJsonString()!=before)return false;
+        double at=liveGoalReplay.PlaybackTime,expected=Math.Min(liveGoalReplay.PlaybackDuration,at+2);
+        _Input(new InputEventKey{Keycode=Key.Space,Pressed=true});if(!liveGoalReplay.PlaybackPlaying)return false;
+        _Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
+        if(liveGoalReplay.PlaybackPlaying||Math.Abs(liveGoalReplay.PlaybackTime-expected)>1e-9)return false;
+        for(int i=0;i<40;i++)_Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadLeft,Pressed=true});
+        if(liveGoalReplay.PlaybackTime!=0||liveGoalReplay.PlaybackPlaying)return false;
+        for(int i=0;i<40;i++)_Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadRight,Pressed=true});
+        if(liveGoalReplay.PlaybackTime!=liveGoalReplay.PlaybackDuration||liveGoalReplay.PlaybackPlaying)return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.A,Pressed=true});
+        if(!liveGoalReplay.PlaybackPlaying||liveGoalReplay.PlaybackTime!=0)return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.A,Pressed=true});if(liveGoalReplay.PlaybackPlaying)return false;
+        _Process(.1);
+        using(var cleared=JsonDocument.Parse(input.NextPad()))if(cleared.RootElement.GetProperty("mx").GetDouble()!=0||cleared.RootElement.GetProperty("shoot").GetBoolean()||cleared.RootElement.GetProperty("deke").GetBoolean())return false;
+        if(game.Snapshot().ToJsonString()!=before)return false;
+        _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
+        if(liveGoalReplay!=null||!paused||(match&&!reportButton.HasFocus())||game.Snapshot().ToJsonString()!=before)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(liveGoalReplay==null||!paused)return false;
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(liveGoalReplay!=null||!paused||(match&&!reportButton.HasFocus())||game.Snapshot().ToJsonString()!=before)return false;
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        return liveGoalReplay!=null&&paused&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool LiveGoalLayoutForCapture()=>liveGoalReplay?.LayoutForCapture()==true;
+    internal bool ReplayControlsForCapture()
+    {
+        if(liveGoalReplay==null||!paused)return false;replayControlsCaptureSnapshot=game.Snapshot().ToJsonString();
+        return liveGoalReplay.ControlModeForCapture()&&game.Snapshot().ToJsonString()==replayControlsCaptureSnapshot;
+    }
+    internal bool ReplayControlsLayoutForCapture()=>replayControlsCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==replayControlsCaptureSnapshot&&liveGoalReplay?.ControlModeLayoutForCapture()==true;
+    internal bool ReplayControlsCloseForCapture()
+    {
+        bool ok=replayControlsCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==replayControlsCaptureSnapshot&&liveGoalReplay?.ControlModeCloseForCapture()==true;
+        replayControlsCaptureSnapshot=null;return ok;
+    }
+    internal bool LiveGoalResumeSmoke()
+    {
+        if(liveGoalReplay==null||!paused)return false;
+        double before=game.LastGoalReplay()["goal"]?["clip"]?["duration"]?.GetValue<double>()??0;
+        CloseLiveGoalReplay();if(!paused)return false;
+        TogglePause();for(int i=0;i<270&&!failed&&!Ended&&!Break;i++)_Process(1.0/60+.00000001);
+        if(failed||Ended||Break)return false;
+        var after=game.LastGoalReplay()["goal"];
+        return after?["available"]?.GetValue<bool>()==true&&after["shortEnd"]?.GetValue<bool>()==false&&(after["clip"]?["duration"]?.GetValue<double>()??0)>before;
+    }
+    // A real seeded match scores in consecutive periods: test navigation end-to-end,
+    // not only the synthetic unavailable/error choices in LiveGoalReplay.NavigationSmoke.
+    internal bool MultiGoalHistorySmoke(bool leaveListOpen=false)
+    {
+        if(!match||paused||failed||Ended||Break)return false;
+        for(int i=0;i<40000&&!failed&&!Ended;i++){
+            if(Break){NextBlock();continue;}
+            if(Str(state["kind"])=="so")return false;
+            var score=state["score"] as JsonArray;
+            if((score?[0]?.GetValue<int>()??0)+(score?[1]?.GetValue<int>()??0)>=2)break;
+            _Process(1.0/60+.00000001);
+        }
+        if(failed||Ended||Break||game.LiveGoalCount()["count"]?.GetValue<int>()!=2)return false;
+        var first=game.LiveGoalReplay(0)["goal"];var second=game.LiveGoalReplay(1)["goal"];
+        if(first?["available"]?.GetValue<bool>()!=true||second?["available"]?.GetValue<bool>()!=true||first?["period"]?.GetValue<int>()!=1||second?["period"]?.GetValue<int>()!=2)return false;
+        string before=game.Snapshot().ToJsonString();replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay==null||!paused||liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label latest||!latest.Text.Contains("2 период")||!latest.Text.Contains(GoalClock(second?["clockRemaining"])))return false;
+        if(liveGoalReplay.FindChild("LiveGoalReplayListToggle",true,false) is not Button listToggle)return false;
+        listToggle.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay.FindChild("LiveGoalReplaySummary_0",true,false) is not Label summary||!summary.Text.Contains("1 период")||!summary.Text.Contains(GoalClock(first?["clockRemaining"]))||liveGoalReplay.FindChild("LiveGoalReplayChoose_0",true,false) is not Button choose)return false;
+        choose.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay.SelectedIndex!=0||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label older||!older.Text.Contains("1 период")||!older.Text.Contains(GoalClock(first?["clockRemaining"])))return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        if(liveGoalReplay.SelectedIndex!=1||liveGoalReplay.FindChild("ReplayDescription",true,false) is not Label newer||!newer.Text.Contains("2 период")||!newer.Text.Contains(GoalClock(second?["clockRemaining"])))return false;
+        _Input(new InputEventJoypadButton{ButtonIndex=JoyButton.B,Pressed=true});
+        if(liveGoalReplay!=null||!paused||game.Snapshot().ToJsonString()!=before)return false;
+        OpenReport();
+        if(report==null||report.FindChild("PlayedReportGoals",true,false) is not Label liveGoals||!liveGoals.Text.Contains("1 период")||!liveGoals.Text.Contains("2 период")||report.FindChild("PlayedGoalReplay_0",true,false)!=null)return false;
+        report.MapSmoke();CloseReport();if(!paused||game.Snapshot().ToJsonString()!=before)return false;
+        if(!leaveListOpen)return true;
+        replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay==null||!paused)return false;
+        _Input(new InputEventKey{Keycode=Key.G,Pressed=true});
+        if(!liveGoalReplay.GoalListOpen||game.Snapshot().ToJsonString()!=before)return false;
+        liveGoalCaptureSnapshot=before;return true;
+    }
+    internal bool LiveGoalListScrollForCapture(int index)=>liveGoalCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==liveGoalCaptureSnapshot&&liveGoalReplay?.ScrollListForCapture(index)==true;
+    internal bool LiveGoalListLayoutForCapture(int index)=>liveGoalCaptureSnapshot!=null&&game.Snapshot().ToJsonString()==liveGoalCaptureSnapshot&&liveGoalReplay?.ListLayoutForCapture(index)==true;
+    internal bool FinishedPeriodGoalSmoke()
+    {
+        if(match||failed||paused||Ended)return false;
+        for(int i=0;i<40000&&!Ended&&!failed;i++)_Process(1.0/60+.00000001);
+        if(failed||!Ended||replayButton.Disabled)return false;
+        string before=game.Snapshot().ToJsonString();replayButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(liveGoalReplay==null||game.Snapshot().ToJsonString()!=before)return false;
+        _Process(.1);_Input(new InputEventKey{Keycode=Key.R,Pressed=true});
+        return liveGoalReplay==null&&Ended&&game.Snapshot().ToJsonString()==before;
+    }
+    internal bool LayoutForCapture()
+    {
+        var bounds=GetViewport().GetVisibleRect();
+        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle,benchButton,replayButton})
+        {if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Period control {c.Name} exceeds viewport: {r}/{bounds}");}
+        if(touch.Visible)touch.ValidateRegions();
+        var font=score.GetThemeFont("font");int fontSize=score.GetThemeFontSize("font_size");
+        if(font!=null&&font.GetStringSize(score.Text,fontSize:fontSize).X>score.Size.X+1)throw new Exception("Period score text is clipped");
+        return true;
+    }
+    internal void Smoke()
+    {
+        View3DSmoke();
+        if(GoalClock(null)!="время неизвестно"||GoalClock(JsonValue.Create(0.0))!="00:00 до конца по табло"||GoalClock(JsonValue.Create(.01))!="00:01 до конца по табло"||GoalClock(JsonValue.Create(60.0))!="01:00 до конца по табло"||GoalClock(JsonValue.Create(60.01))!="01:01 до конца по табло"||GoalClock(JsonValue.Create(1200.0))!="20:00 до конца по табло")throw new Exception("Goal clock formatting incorrect");
+        var boxes=JsonNode.Parse("[[{\"id\":\"p1\",\"left\":61.2},{\"id\":\"p2\",\"left\":90}],[{\"id\":\"p3\",\"left\":5}]]");
+        if(PenaltySummary(boxes)!="Удаления · Х 01:02 +1 · Г 00:05 · игровое время"||PenaltySummary(JsonNode.Parse("[[],[]]"))!="")throw new Exception("Penalty clock HUD incorrect");
+        double initial=state["tau"]!.GetValue<double>();
+        pause.EmitSignal(Godot.Button.SignalName.Pressed);_Process(.1);
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Period pause advanced");pause.EmitSignal(Godot.Button.SignalName.Pressed);
+        _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
+        using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass press lost");
+        using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass release lost");ClearInput();
+        var at=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.94f,touch.Size.Y*.5f);
+        if(touch.Region(at)!=5)throw new Exception("Period touch pass region missing");
+        _Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=true});_Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=false});
+        using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass lost");
+        using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass stuck");ClearInput();
+        _Input(new InputEventKey{Keycode=Key.D,Pressed=true});
+        bool controlled=false,moved=false;string id="";double? start=null;
+        for(int i=0;i<1200&&!Ended&&!failed;i++)
+        {
+            _Process(1.0/60+.00000001);string current=Str(state["hud"]?["ctl"]);if(current.Length==0)continue;controlled=true;
+            if(id.Length==0)id=current;
+            var sk=(state["frame"]?["skaters"] as JsonArray)?.FirstOrDefault(s=>Str(s?["id"])==id);
+            if(sk?["pos"]?["x"] is JsonValue value&&value.TryGetValue<double>(out double x)){start??=x;if(Math.Abs(x-start.Value)>1)moved=true;}
+            if(moved)break;
+        }
+        _Input(new InputEventKey{Keycode=Key.D,Pressed=false});
+        if(failed||!controlled||!moved)throw new Exception("Period control or movement failed");
+        initial=state["tau"]!.GetValue<double>();
+        benchButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!benchDialog.Visible||!paused||!benchEnergy.Text.Contains("Энергия полевых:"))throw new Exception("Bench did not pause or show on-ice energy");
+        foreach(string command in new[]{"change","changeF","changeD"}){
+            if(benchDialog.FindChild("Bench_"+command,true,false) is not Button button)throw new Exception("Bench button missing");
+            button.EmitSignal(Godot.Button.SignalName.Pressed);
+            if(!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Bench change rejected");
+        }
+        foreach(var (button,key,values) in new[]{(benchForecheck,"forecheck",new[]{1,-1,0}),(benchBreakout,"breakout",new[]{1,2,0})}){
+            foreach(int value in values){button.EmitSignal(Godot.Button.SignalName.Pressed);if(state["bench"]?[key]?.GetValue<int>()!=value)throw new Exception("Tactical cycle failed: "+key);}
+        }
+        benchPull.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(state["bench"]?["pulled"]?.GetValue<bool>()!=true||!benchPull.Text.Contains("Вернуть")||!benchMessage.Text.Contains("Снятие"))throw new Exception("Pull goalie request missing");
+        benchPull.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(state["bench"]?["pulled"]?.GetValue<bool>()!=false||!benchPull.Text.Contains("Снять")||!benchMessage.Text.Contains("Возврат"))throw new Exception("Return goalie request missing");
+        _Process(.1);if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench advanced simulation");
+        benchDialog.Hide();TogglePause();
+        _Input(new InputEventKey{Keycode=Key.B,Pressed=true});
+        if(!benchDialog.Visible||!paused)throw new Exception("Keyboard bench shortcut failed");benchDialog.Hide();TogglePause();
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=true});
+        if(!benchDialog.Visible||!paused)throw new Exception("Gamepad bench shortcut failed");
+        if(benchDialog.FindChild("Bench_change",true,false) is not Button benchChange||!benchChange.HasFocus())throw new Exception("Bench dialog did not focus its first command");
+        benchMessage.Text="";_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(!benchDialog.Visible||!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Gamepad A did not press focused bench command");
+        _Input(new InputEventKey{Keycode=Key.P,Pressed=true});_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Start,Pressed=true});
+        if(!paused||!benchDialog.Visible)throw new Exception("Pause input escaped bench dialog");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
+        if(benchDialog.Visible||!paused)throw new Exception("Gamepad B did not close bench dialog");TogglePause();
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench shortcuts advanced simulation");
+        if(FindChild("PeriodHelp",true,false) is not Button helpButton)throw new Exception("Period help missing");
+        helpButton.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(!help.Visible||!paused||!helpText.Text.Contains("Скамейка"))throw new Exception("Period help failed");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});if(help.Visible||!paused)throw new Exception("Gamepad help close failed");TogglePause();
+        _Input(new InputEventKey{Keycode=Key.F1,Pressed=true});if(!help.Visible||!paused)throw new Exception("Keyboard help shortcut failed");help.Hide();TogglePause();
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=true});if(!help.Visible||!paused)throw new Exception("Gamepad help shortcut failed");help.Hide();TogglePause();
+        if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Help advanced simulation");
+        OpenBench();benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
+        for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus()!="Без вратаря";i++)_Process(1.0/60+.00000001);
+        if(GoalieStatus()!="Без вратаря"||!status.Text.Contains("Без вратаря"))throw new Exception("Goalie did not leave in UI smoke");
+        OpenBench();benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
+        for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus().Length>0;i++)_Process(1.0/60+.00000001);
+        if(GoalieStatus().Length>0||state["bench"]?["pulled"]?.GetValue<bool>()!=false)throw new Exception("Goalie did not return in UI smoke");
+        double before=state["tau"]!.GetValue<double>();RequestExit();_Process(.1);if(!exit.Visible||!paused||state["tau"]!.GetValue<double>()!=before)throw new Exception("Period exit confirmation failed");
+        OpenHelp();OpenBench();if(help.Visible||benchDialog.Visible)throw new Exception("Second dialog opened over exit confirmation");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});if(exit.Visible||!paused||!IsInsideTree())throw new Exception("Gamepad B did not cancel period exit");
+        RequestExit();exit.GetCancelButton().GrabFocus();_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
+        if(exit.Visible||!paused||!IsInsideTree()||state["tau"]!.GetValue<double>()!=before)throw new Exception("Gamepad A on Cancel did not keep the period");
+        RequestExit();exit.Hide();
+    }
+}
