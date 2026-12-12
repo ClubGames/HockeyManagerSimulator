@@ -82,7 +82,7 @@ internal sealed class PlayerFigure3D
     /// A hard stop (skateGait.ts): a big drop in speed going forward, held a moment while the blades dig in. _stopSide
     /// is the way his hips and toes turn in it (+1 to his left), each player's own.
     /// </summary>
-    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle, _oneHand; private Vector2 _velSample; private readonly int _stopSide;
+    private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle, _oneHand, _save; private Vector3 _saveAt; private Vector2 _velSample; private readonly int _stopSide;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
     internal float LegLength => _legLen;
@@ -833,9 +833,17 @@ internal sealed class PlayerFigure3D
     private void PoseGoalie(float dt, Vector3? puckChar)
     {
         // the butterfly when the puck is close in front of him
-        float want = puckChar is Vector3 p && p.Z > -.2f && p.Z < 3.2f && Math.Abs(p.X) < 1.6f ? 1 : 0;
+        float want = puckChar is Vector3 p && p.Z > -.2f && p.Z < 3.2f && Math.Abs(p.X) < 1.6f && p.Y < .42f ? 1 : 0;
+        int glove = _bladeSide > 0 ? 0 : 1, blocker = 1 - glove; float gs = glove == 0 ? 1 : -1;
+        // a save off the ice (playerModel.ts goalie): a puck coming in high close in front — the glove out to it on the
+        // glove side, the blocker (the stick with it) on the other; held a moment after it has gone
+        if (puckChar is Vector3 q && q.Y >= .42f && q.Z > -.3f && q.Z < 2.2f && Math.Abs(q.X) < 1.4f)
+        { _saveAt = new Vector3(q.X * gs, q.Y, q.Z); _save += (1 - _save) * Math.Min(1, dt * 14); }
+        else _save = Math.Max(0, _save - dt * 2.5f);
+        float sw = Smooth(_save), gSave = _saveAt.X > -.12f ? sw : 0, bSave = sw - gSave;
+        if (sw > 0 && _saveAt.Y < .95f) want = Math.Max(want, .75f * sw);
         _drop += (want - _drop) * Math.Min(1, dt * 6); float d = Smooth(_drop);
-        Body(.2f + .3f * d, .42f - .12f * d, 0, 0);
+        Body(.2f + .3f * d - (gSave + bSave) * (1 - d) * .04f, .42f - .12f * d, 0, 0);
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? 1 : -1;
@@ -843,13 +851,22 @@ internal sealed class PlayerFigure3D
             Limb(_upperLeg[s], _lowerLeg[s], _foot[s], stance.Lerp(fly, d), new Vector3(side * (.35f - .3f * d), -.2f * d, 1));
             SetCharRot(_foot[s], Yaw(side * (.35f + .9f * d)) * Roll(-side * .6f * d));
         }
-        int glove = _bladeSide > 0 ? 0 : 1, blocker = 1 - glove; float gs = glove == 0 ? 1 : -1;
         var gloveSh = ToChar(_g[_upperArm[glove]].Origin); var blockSh = ToChar(_g[_upperArm[blocker]].Origin);
-        Limb(_upperArm[glove], _lowerArm[glove], _hand[glove], gloveSh + new Vector3(gs * .3f, -.42f, .3f), new Vector3(gs, -.5f, -.5f));
+        var sv = _saveAt;
+        var gloveAt = new Vector3(gs * Mathf.Clamp(sv.X, .2f, 1.15f), Mathf.Clamp(sv.Y + .05f, .25f, 1.75f), Mathf.Clamp(sv.Z + .1f, .15f, .65f));
+        Limb(_upperArm[glove], _lowerArm[glove], _hand[glove], (gloveSh + new Vector3(gs * .3f, -.42f, .3f)).Lerp(gloveAt, gSave), new Vector3(gs, -.5f, -.5f));
         // the paddle flat on the ice a stride in front of his skates, the shaft leaning up and back into the blocker
         // at the waist (a real goalie's stick is never upright); the shaft is laid through wherever the fist ends up
         var heel = new Vector3(-gs * .08f, .02f, .92f + .1f * d);
-        HoldOn(blocker, blockSh + new Vector3(-gs * .2f, -.46f, .32f), new Vector3(-gs, -.5f, -.5f));
+        var blockAt = blockSh + new Vector3(-gs * .2f, -.46f, .32f);
+        if (bSave > 0)
+        {
+            // the blocker up at the puck, the blade low and slanting out under it
+            var b = new Vector3(Mathf.Clamp(sv.X, -1.05f, -.25f), Mathf.Clamp(sv.Y, .45f, 1.5f), Mathf.Clamp(sv.Z, .2f, .65f));
+            blockAt = blockAt.Lerp(new Vector3(gs * (b.X + .15f), b.Y + .2f, b.Z - .1f), bSave);
+            heel = heel.Lerp(new Vector3(gs * (b.X - .3f), Math.Max(.02f, b.Y - .88f), b.Z + .35f), bSave);
+        }
+        HoldOn(blocker, blockAt, new Vector3(-gs, -.5f, -.5f));
         var bw = ToChar(_g[_hand[blocker]].Origin); var grip = bw + (bw - ToChar(_g[_lowerArm[blocker]].Origin)).Normalized() * Fist;
         var dir = (grip - heel).Normalized();
         _stickDir = dir; SetStick(heel, dir, GoalieStick, true);
@@ -922,6 +939,17 @@ internal sealed class PlayerFigure3D
             if (_drop < .8f || ToChar(_g[_hips].Origin).Y > restHips - .35f) throw new Exception($"3D rig: no butterfly (drop {_drop:0.00})");
             for (int i = 0; i < 70; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false);
             if (_drop > .2f) throw new Exception("3D rig: goalie stays down");
+            // a high shot on the glove side: the glove goes up to it; on the blocker side the blocker does
+            int gl = _bladeSide > 0 ? 0 : 1; float gx = gl == 0 ? 1 : -1;
+            for (int i = 0; i < 20; i++) Update(1 / 60.0, Vector3.Zero, 0, new Vector3(gx * .55f, 1.2f, .5f), 0, false);
+            var gh = ToChar(_g[_hand[gl]].Origin);
+            if (gh.Y < 1.0f || gh.X * gx < .3f) throw new Exception($"3D rig: no glove save (glove at {gh})");
+            for (int i = 0; i < 90; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false);
+            for (int i = 0; i < 20; i++) Update(1 / 60.0, Vector3.Zero, 0, new Vector3(-gx * .6f, 1.0f, .5f), 0, false);
+            var bh = ToChar(_g[_hand[1 - gl]].Origin);
+            if (bh.Y < .85f || bh.X * gx > -.25f || !float.IsFinite(LastBlade.X + LastBlade.Y + LastBlade.Z)) throw new Exception($"3D rig: no blocker save (blocker at {bh}, blade {LastBlade})");
+            for (int i = 0; i < 90; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false);
+            if (_save > .05f) throw new Exception("3D rig: goalie keeps the save pose");
             float lean = Mathf.RadToDeg(Mathf.Asin(_stickDir.Y)), reach = LastGrip[1 - (_bladeSide > 0 ? 0 : 1)].DistanceTo(LastBlade);
             if (LastBlade.Z < .85f || lean < 25 || lean > 72) throw new Exception($"3D rig: goalie stick at {lean:0}°, paddle at {LastBlade}");
             if (reach > GoalieStick - .1f) throw new Exception($"3D rig: goalie blocker {reach:0.00} m up a {GoalieStick} m stick");
