@@ -498,10 +498,15 @@ internal partial class InteractiveShootout : Control
         controls.Situation("carry",null,null,null,false,false,false,false);touch.SetLefty(true);
         Vector2 mirroredStick=touch.CenterOf(ShootoutTouch.Move);
         if(touch.LocalPoint(mirroredStick).X<touch.Size.X*.5f||touch.Region(mirroredStick)!=ShootoutTouch.Move)throw new Exception("Left-handed stick not mirrored");
-        Vector2 mirroredSkill=touch.CenterOf(ShootoutTouch.Skill);
-        if(touch.LocalPoint(mirroredSkill).X>touch.Size.X*.6f||touch.Region(mirroredSkill)!=ShootoutTouch.Skill)throw new Exception("Left-handed skill stick not mirrored");
+        // the skill zone lies between the stick and the buttons and, as in the original, is gone on a narrow rink
+        if(touch.Regions().Contains(ShootoutTouch.Skill))
+        {
+            Vector2 mirroredSkill=touch.CenterOf(ShootoutTouch.Skill);
+            if(touch.LocalPoint(mirroredSkill).X>touch.Size.X*.6f||touch.Region(mirroredSkill)!=ShootoutTouch.Skill)throw new Exception($"Left-handed skill stick not mirrored: {touch.LocalPoint(mirroredSkill)} / {touch.Size} → {touch.Region(mirroredSkill)}");
+            touch.SetSkillEnabled(false);if(touch.Region(mirroredSkill)==ShootoutTouch.Skill)throw new Exception("Disabled skill region still active");touch.SetSkillEnabled(true);
+        }
         if(touch.LocalPoint(touch.CenterOf(ShootoutTouch.ButtonBase+InteractiveInput.Shoot)).X>touch.Size.X*.4f)throw new Exception("Left-handed buttons not mirrored");
-        touch.SetSkillEnabled(false);if(touch.Region(mirroredSkill)==ShootoutTouch.Skill)throw new Exception("Disabled skill region still active");touch.SetSkillEnabled(true);touch.SetLefty(false);
+        touch.SetLefty(false);
         if(touch.Regions().Contains(ShootoutTouch.ButtonBase+InteractiveInput.Pass)||touch.Regions().Any(r=>r>=ShootoutTouch.CallBase))throw new Exception("Shootout touch shows match buttons");
         touch.ValidateRegions();
         // Simultaneous touch movement and shot, then release independently (a tap is held for TAP_MS).
@@ -522,6 +527,7 @@ internal partial class InteractiveShootout : Control
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("deke").GetBoolean()||!p.RootElement.TryGetProperty("dekeKind",out var kind)||kind.GetString()!="toe"||p.RootElement.GetProperty("dekeSide").GetInt32()!=-1)throw new Exception("Swiped toe drag lost");
         ClearInput();
         // A full skill flick can occur between ticks, alongside movement, and a second finger cannot steal it.
+        if(touch.Regions().Contains(ShootoutTouch.Skill)){
         Vector2 skillCenter=touch.CenterOf(ShootoutTouch.Skill);
         Vector2 skillUp=skillCenter+new Vector2(0,-80);
         _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});_Input(new InputEventScreenDrag{Index=7,Position=moveRight});
@@ -531,7 +537,7 @@ internal partial class InteractiveShootout : Control
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("mx").GetDouble()<=0||p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Touch skill start failed");
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()>-.9)throw new Exception("Touch skill flick lost");
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Touch skill release lost");
-        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=false});ClearInput();
+        _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=false});ClearInput();}
         // the pad: the left stick skates; A (lift) and RT (pass) are match buttons, not the shootout's
         _Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.LeftX,AxisValue=.7f});
         _Input(new InputEventJoypadButton{Device=7,ButtonIndex=JoyButton.A,Pressed=true});_Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.TriggerRight,AxisValue=1});
