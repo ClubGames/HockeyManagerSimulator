@@ -527,8 +527,8 @@ internal partial class InteractiveShootout : Control
         using(var p=System.Text.Json.JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("deke").GetBoolean()||!p.RootElement.TryGetProperty("dekeKind",out var kind)||kind.GetString()!="toe"||p.RootElement.GetProperty("dekeSide").GetInt32()!=-1)throw new Exception("Swiped toe drag lost");
         ClearInput();
         // A full skill flick can occur between ticks, alongside movement, and a second finger cannot steal it.
-        if(touch.Regions().Contains(ShootoutTouch.Skill)){
-        Vector2 skillCenter=touch.CenterOf(ShootoutTouch.Skill);
+        bool skillShown=touch.Regions().Contains(ShootoutTouch.Skill);Vector2 skillCenter=skillShown?touch.CenterOf(ShootoutTouch.Skill):Vector2.Zero;
+        if(skillShown){
         Vector2 skillUp=skillCenter+new Vector2(0,-80);
         _Input(new InputEventScreenTouch{Index=7,Position=move,Pressed=true});_Input(new InputEventScreenDrag{Index=7,Position=moveRight});
         _Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});
@@ -568,7 +568,10 @@ internal partial class InteractiveShootout : Control
                 double x=player?["pos"]?["x"]?.GetValue<double>()??50;
                 startX??=x;if(Math.Abs(x-startX.Value)>1)moved=true;
                 if(Str(player?["move"])=="side"){touchDeke=true;if(Str(state["hud"]?["move"]).Length>0&&!detail.Text.Contains(Str(state["hud"]?["move"])))throw new Exception("Deke feedback missing");}
-                if(age==90){_Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});_Input(new InputEventScreenDrag{Index=9,Position=skillCenter+new Vector2(80,0)});_Input(new InputEventScreenTouch{Index=9,Position=skillCenter+new Vector2(80,0),Pressed=false});}
+                if(age==90&&skillShown){_Input(new InputEventScreenTouch{Index=9,Position=skillCenter,Pressed=true});_Input(new InputEventScreenDrag{Index=9,Position=skillCenter+new Vector2(80,0)});_Input(new InputEventScreenTouch{Index=9,Position=skillCenter+new Vector2(80,0),Pressed=false});}
+                // a narrow rink has no skill zone (as in the original): the same sideways flick from the right stick
+                if(age==90&&!skillShown){_Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.RightX,AxisValue=1});_Input(new InputEventJoypadMotion{Device=7,Axis=JoyAxis.RightX,AxisValue=0});}
+                if(age==94&&!skillShown)GamepadDisconnected();
                 if(age==1)_Input(new InputEventKey{Keycode=Key.Right,Pressed=true});
                 if(age==120)_Input(new InputEventKey{Keycode=Key.Space,Pressed=true});
                 if(age==145){_Input(new InputEventKey{Keycode=Key.Space,Pressed=false});shot=true;}
