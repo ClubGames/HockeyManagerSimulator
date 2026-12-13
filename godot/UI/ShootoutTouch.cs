@@ -92,7 +92,18 @@ internal partial class ShootoutTouch : Control
     }
     /// <summary>The calls' row: below the on-ice HUD card (top left) and the manpower tag.</summary>
     internal const float CallsTop=50;
-    private float TopReserve=>callsEnabled&&passEnabled?CallsTop+26+8:34;
+    /// <summary>The calls' row shows when the rink leaves the cluster at least 60 % of its size under it; on a tiny rink
+    /// the calls stay in the bench menu, on the keys and the pad (they would cover the buttons).</summary>
+    internal bool CallsShown
+    {
+        get
+        {
+            if(!callsEnabled||!passEnabled)return false;
+            float h=0;foreach(var (_,s,_) in Spots())h=Math.Max(h,s.Y+s.Size);
+            return h<=0||Size.Y-(CallsTop+26+8)-8>=h*.6f;
+        }
+    }
+    private float TopReserve=>CallsShown?CallsTop+26+8:34;
     /// <summary>How much the cluster shrinks to fit the rink (1: as the original's px).</summary>
     private float Fit
     {
@@ -100,7 +111,7 @@ internal partial class ShootoutTouch : Control
         {
             float w=0,h=0;foreach(var (_,s,_) in Spots()){w=Math.Max(w,s.X+s.Size);h=Math.Max(h,s.Y+s.Size);}
             if(w<=0||Size.X<=0||Size.Y<=0)return 1;
-            return Math.Clamp(Math.Min((Size.Y-TopReserve-8)/h,Size.X*.6f/(w+8)),.35f,1f);
+            return Math.Clamp(Math.Min((Size.Y-TopReserve-8)/h,Size.X*.6f/(w+8)),.2f,1f);
         }
     }
     private Rect2 Box(Spot s,float f)
@@ -122,7 +133,7 @@ internal partial class ShootoutTouch : Control
     }
     private IEnumerable<(int Region,Rect2 Box,string Label,bool Enabled)> CallRects()
     {
-        if(!callsEnabled||!passEnabled)yield break;
+        if(!CallsShown)yield break;
         var font=UiTheme.Semibold??ThemeDB.FallbackFont;float y=CallsTop,h=26;
         string[] Labels(bool brief)=>Calls.Select(c=>c switch{"change"=>brief?"Смена":"Смена звена","pull"=>pulled?(brief?"Вратаря":"Вратаря в ворота"):(brief?"Без вратаря":"Снять вратаря"),_=>brief?"ТО":"Тайм-аут"}).ToArray();
         var labels=Labels(false);

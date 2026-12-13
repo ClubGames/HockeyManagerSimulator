@@ -994,7 +994,7 @@ internal partial class InteractivePeriod : Control
         input.NextPad();if(On(input.NextPad(),"lift"))throw new Exception("Vanished touch button not let go");
         _Input(new InputEventScreenTouch{Index=3,Position=lift,Pressed=false});
         controls.Situation("carry",null,null,null,true,true,false,true);
-        if(!touch.Regions().Contains(ShootoutTouch.ButtonBase+InteractiveInput.Faceoff)||!touch.Regions().Contains(ShootoutTouch.CallBase))throw new Exception("Faceoff or call buttons missing");
+        if(!touch.Regions().Contains(ShootoutTouch.ButtonBase+InteractiveInput.Faceoff)||touch.CallsShown!=touch.Regions().Contains(ShootoutTouch.CallBase))throw new Exception("Faceoff or call buttons missing");
         touch.ValidateRegions();ClearInput();
         // the mouse: a click over the ice shoots and aims, a right press passes, a drag is the skill stick
         var ice=rink.GetGlobalRect().GetCenter();
