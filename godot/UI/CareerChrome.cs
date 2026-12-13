@@ -90,7 +90,7 @@ internal static class CareerChrome
     {
         var teams = Member(state, "teams"); string user = GetText(state, "userTeamId", ""); var club = Member(teams, user);
         var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        var style = UiTheme.Flat(new Color(Panel, .92f), UiTheme.Radius + 2, 10, 6, new Color(1, 1, 1, .06f), 1); bar.AddThemeStyleboxOverride("panel", style);
+        var style = UiTheme.Flat(new Color(PreviewUi.Panel, .92f), UiTheme.Radius + 2, 10, 6, new Color(1, 1, 1, .06f), 1); bar.AddThemeStyleboxOverride("panel", style);
         parent.AddChild(bar);
         var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); bar.AddChild(row);
         back.GetParent()?.RemoveChild(back); row.AddChild(back); back.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;

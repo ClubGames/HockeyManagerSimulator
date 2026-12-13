@@ -192,7 +192,7 @@ public partial class LegacyStandingsPreview : Control
     private void BuildCareerNav()
     {
         _navBar = new PanelContainer { Name = "CareerNav" };
-        var barStyle = new StyleBoxFlat { BgColor = new Color(Panel, .96f), BorderColor = Line, BorderWidthTop = 1, ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 12 };
+        var barStyle = new StyleBoxFlat { BgColor = new Color(PreviewUi.Panel, .96f), BorderColor = Line, BorderWidthTop = 1, ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 12 };
         _navBar.AddThemeStyleboxOverride("panel", barStyle); AddChild(_navBar);
         _navBox = new BoxContainer(); _navBox.AddThemeConstantOverride("separation", 0); _navBar.AddChild(_navBox);
         foreach (var (id, icon, label) in new[] { ("overview", "nav-dashboard", "Обзор"), ("roster", "nav-roster", "Состав"), ("lineup", "nav-lines", "Звенья"), ("standings", "nav-table", "Таблица") })
@@ -204,7 +204,7 @@ public partial class LegacyStandingsPreview : Control
         _moreButton = CareerChrome.NavButton("more", "nav-more", "Ещё"); _moreButton.Name = "CareerMore"; _navBox.AddChild(_moreButton);
         if (pending > 0) _moreButton.TooltipText = $"Ещё · входящих: {pending}";
         _moreSheet = new PanelContainer { Name = "CareerMoreSheet", Visible = false };
-        var sheetStyle = Card(Panel, 12); sheetStyle.BorderColor = Line; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
+        var sheetStyle = Card(PreviewUi.Panel, 12); sheetStyle.BorderColor = Line; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
         var grid = new GridContainer { Columns = 3 }; grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 6); _moreSheet.AddChild(grid);
         bool offseason = Str(_state, "phase") == "offseason";
         foreach (var (id, icon, label) in new[] { ("inbox", "nav-news", pending > 0 ? $"Входящие · {pending}" : "Входящие"), ("manage", "nav-contract", "Управление"), ("schedule", "nav-calendar", "Календарь"), ("leaders", "nav-chart", "Статистика"), ("club", "nav-market", "Клуб"), ("offseason", "trophy", offseason ? "Межсезонье" : "Сезон") })
