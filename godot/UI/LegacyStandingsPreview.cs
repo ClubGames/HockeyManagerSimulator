@@ -95,7 +95,7 @@ public partial class LegacyStandingsPreview : Control
         if (_careerSlot)
         {
             header.Visible = false; head.RemoveChild(_title); page.AddChild(_title); _title.AddThemeFontSizeOverride("font_size", 20);
-            var top = CareerChrome.TopBar(page, _state, back, SetPage).GetParent().GetParent<Control>(); page.MoveChild(top, 0); page.MoveChild(_title, 1);
+            CareerChrome.TopBar(page, _state, back, SetPage); var top = page.GetNode<Control>("CareerTopBar"); page.MoveChild(top, 0); page.MoveChild(_title, 1);
             string phase = Str(_state, "phase"); int day = _state.TryGetProperty("day", out var d) && d.TryGetInt32(out int n) ? n : 0;
             _sim = new VBoxContainer { Name = "CareerActions", SizeFlagsHorizontal = SizeFlags.ExpandFill }; _sim.AddThemeConstantOverride("separation", 10); page.AddChild(_sim); var sim = _sim;
             _stepStatus = Label("", 12, Muted); _stepStatus.Name = "CareerStepStatus"; sim.AddChild(_stepStatus);

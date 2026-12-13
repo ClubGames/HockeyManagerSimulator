@@ -71,7 +71,7 @@ public partial class LeagueScreen : Control
         _scroll = new ScrollContainer { Name = "PageScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 12); _scroll.AddChild(content);
         var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); content.AddChild(header);
-        var back = IconButton("back", "Меню", "Меню"); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var back = IconButton("back", "Меню"); SetIconText(back, "back", "Меню", true); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         if (_kind == ScreenKind.Career) head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         else

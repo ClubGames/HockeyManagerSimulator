@@ -101,7 +101,7 @@ internal static class CareerChrome
         var clubBox = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }; clubBox.AddThemeConstantOverride("separation", -2); row.AddChild(clubBox);
         var shortLabel = Label(GetText(club, "short", user).ToUpperInvariant(), 15, Text, true); shortLabel.AutowrapMode = TextServer.AutowrapMode.Off; shortLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; clubBox.AddChild(shortLabel);
         var points = Label($"{Int(Member(club, "record"), "points") ?? 0} оч.", 11, Muted); points.AutowrapMode = TextServer.AutowrapMode.Off; clubBox.AddChild(points);
-        var date = Label(SeasonDateText(state).ToUpperInvariant(), 14, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true;
+        var date = Label(SeasonDateText(state).ToUpperInvariant(), 13, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true;
         date.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; date.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; date.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(date);
         string phase = GetText(state, "phase", "");
         var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Регулярный чемпионат · день " + ((Int(state, "day") ?? 0) + 1), 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; phaseLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; tools.AddChild(phaseLabel);
