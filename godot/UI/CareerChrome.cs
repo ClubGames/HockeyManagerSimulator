@@ -116,7 +116,7 @@ internal static class CareerChrome
             chip.AddThemeStyleboxOverride("hover", UiTheme.Flat(isToday ? new Color(Accent, .25f) : Panel2, UiTheme.RadiusSmall, 6, 2, new Color(tone, .9f), 1));
             chip.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Accent, .3f), UiTheme.RadiusSmall, 6, 2, Accent, 1));
             chip.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 6, 2, Ice, 2));
-            row.AddChild(chip);
+            tools.AddChild(chip); // second row, so the date keeps the first one to itself
             var inner = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; inner.AddThemeConstantOverride("separation", 5); chip.AddChild(inner); inner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); inner.OffsetLeft = 6; inner.OffsetRight = -6;
             var oppLogo = TeamLogo(Member(teams, opp), 18); oppLogo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; inner.AddChild(oppLogo);
             var oppShort = Label(GetText(Member(teams, opp), "short", opp), 12, Text); oppShort.AutowrapMode = TextServer.AutowrapMode.Off; oppShort.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; oppShort.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; oppShort.MouseFilter = Control.MouseFilterEnum.Ignore; inner.AddChild(oppShort);

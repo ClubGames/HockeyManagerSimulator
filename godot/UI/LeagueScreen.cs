@@ -108,7 +108,7 @@ public partial class LeagueScreen : Control
         float margin = Size.X >= 640 ? 16 : 12;
         float width = Math.Max(1, Math.Min(1024, Size.X - margin * 2));
         _scroll.Position = new Vector2((Size.X - width) / 2, 16); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32));
-        if (_grid != null) _grid.Columns = width >= 850 ? 3 : width >= 480 || _kind != ScreenKind.Career ? 2 : 1;
+        if (_grid != null) { int columns = width >= 850 ? 3 : width >= 480 || _kind != ScreenKind.Career ? 2 : 1; if (_grid.Columns != columns) { _grid.Columns = columns; if (_kind == ScreenKind.Career && _grid.GetChildCount() > 0) Callable.From(RefreshGrid).CallDeferred(); } }
         float bar = 0;
         if (_startBar != null)
         {
@@ -194,9 +194,19 @@ public partial class LeagueScreen : Control
         var search = new LineEdit { Name = "TeamSearch", PlaceholderText = "Клуб или город", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(190, 32), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         search.TextChanged += text => { _query = text.Trim(); RefreshGrid(); }; tools.AddChild(search);
         _conferenceChoice = new OptionButton { Name = "Conference" }; RebuildConferences();
-        _conferenceChoice.ItemSelected += i => { var list = Conferences(); _conference = i >= 1 && i <= list.Count ? list[(int)i - 1] : ""; RefreshGrid(); }; tools.AddChild(_conferenceChoice);
+        _conferenceChoice.ItemSelected += i => { var list = Conferences(); _conference = i >= 1 && i <= list.Count ? list[(int)i - 1] : ""; RefreshGrid(); RefreshConferenceSegments(); }; tools.AddChild(_conferenceChoice);
+        // Startup.tsx: the conferences as a segmented control «Все / Запад / Восток» (the list stays for gamepads and old code paths, hidden).
+        _conferenceChoice.Visible = false;
+        _conferenceSegments = new HBoxContainer { Name = "ConferenceSegments" }; _conferenceSegments.AddThemeConstantOverride("separation", 2); tools.AddChild(_conferenceSegments); RefreshConferenceSegments();
         var sort = new OptionButton { Name = "Sort" }; foreach (var text in new[] { "По конференциям", "По силе", "А–Я", "По бюджету" }) sort.AddItem(text);
         sort.ItemSelected += i => { _sort = new[] { "conf", "strength", "name", "budget" }[(int)i]; RefreshGrid(); }; tools.AddChild(sort);
+        var random = Button("Случайный"); random.Name = "TeamRandom"; random.TooltipText = "Выбрать случайный клуб"; tools.AddChild(random);
+        random.Pressed += () =>
+        {
+            var pool = FilteredTeams().ToList(); if (pool.Count == 0) pool = _teams.ToList(); if (pool.Count == 0) return;
+            _mine = pool[System.Random.Shared.Next(pool.Count)]; ResetKits(); RefreshGrid(); RefreshSelection();
+            if (_grid.FindChild("Team_" + _mine.Id, true, false) is Control card) Callable.From(() => _scroll.EnsureControlVisible(card)).CallDeferred();
+        };
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
@@ -686,7 +696,7 @@ public partial class LeagueScreen : Control
     {
         if (_conferenceChoice == null) return;
         _conferenceChoice.Clear(); _conferenceChoice.AddItem("Все"); foreach (var c in Conferences()) _conferenceChoice.AddItem(c);
-        _conference = ""; _conferenceChoice.Select(0);
+        _conference = ""; _conferenceChoice.Select(0); RefreshConferenceSegments();
     }
     private string LeagueSummary()
     {
@@ -782,13 +792,48 @@ public partial class LeagueScreen : Control
         _grid = new GridContainer { Name = "TeamGrid", Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _grid.AddThemeConstantOverride("h_separation", 6); _grid.AddThemeConstantOverride("v_separation", 6); parent.AddChild(_grid);
     }
+    private HBoxContainer? _conferenceSegments;
+    private void RefreshConferenceSegments()
+    {
+        if (_conferenceSegments == null) return;
+        foreach (Node child in _conferenceSegments.GetChildren()) { _conferenceSegments.RemoveChild(child); child.QueueFree(); }
+        var list = Conferences(); _conferenceSegments.Visible = list.Count > 1;
+        for (int i = 0; i <= list.Count; i++)
+        {
+            string value = i == 0 ? "" : list[i - 1]; int index = i; bool on = value == _conference;
+            var b = Button(i == 0 ? "Все" : value); b.Name = "ConferenceSeg_" + i; b.CustomMinimumSize = new Vector2(0, 34);
+            // the active segment is filled red, as bg-accent in the original
+            b.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? Accent : new Color(PreviewUi.Panel, .9f), UiTheme.RadiusSmall, 10, 4, on ? Accent : Line, 1));
+            b.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? Accent.Lightened(.1f) : Panel2, UiTheme.RadiusSmall, 10, 4, on ? Accent : new Color(Ice, .4f), 1));
+            foreach (string k in new[] { "font_color", "font_focus_color" }) b.AddThemeColorOverride(k, on ? Colors.White : Muted);
+            b.Pressed += () => { _conference = value; _conferenceChoice?.Select(index); RefreshGrid(); RefreshConferenceSegments(); };
+            _conferenceSegments.AddChild(b);
+        }
+    }
+    private IEnumerable<LeagueCatalog.Team> FilteredTeams() => _teams.Where(t => (_conference.Length == 0 || t.Conference == _conference) && (_query.Length == 0 || $"{t.Name} {t.City} {t.Short}".Contains(_query, StringComparison.OrdinalIgnoreCase)));
+    /// <summary>tierOf (Startup.tsx): the top third — favourites, the middle — mid-table, the rest — outsiders.</summary>
+    private static (string Label, Color Color) Tier(int rank, int n) => rank <= (int)Math.Ceiling(n / 3.0) ? ("Фаворит", Color.FromHtml("#E5323E")) : rank <= (int)Math.Ceiling(2 * n / 3.0) ? ("Середняк", Color.FromHtml("#8FD8F0")) : ("Аутсайдер", Color.FromHtml("#93A4BC"));
     private void RefreshGrid()
     {
         foreach (Node child in _grid.GetChildren()) { _grid.RemoveChild(child); child.QueueFree(); }
-        var teams = _teams.Where(t => (_conference.Length == 0 || t.Conference == _conference) && (_query.Length == 0 || $"{t.Name} {t.City} {t.Short}".Contains(_query, StringComparison.OrdinalIgnoreCase)));
+        var teams = FilteredTeams();
         teams = _sort switch { "strength" => teams.OrderByDescending(t => t.Strength), "name" => teams.OrderBy(t => t.Name, StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), false)), "budget" => teams.OrderByDescending(t => t.Budget), _ when _kind == ScreenKind.Career => teams.OrderBy(t => Conferences().IndexOf(t.Conference)), _ => teams.OrderBy(t => t.Name, StringComparer.Create(CultureInfo.GetCultureInfo("ru-RU"), false)) };
+        // «Конференция «Запад»» headers over the groups (career, sorted by conference, no filter), each on its own grid row.
+        bool grouped = _kind == ScreenKind.Career && _sort == "conf" && _conference.Length == 0 && Conferences().Count > 1;
+        string group = ""; int cells = 0; int columns = Math.Max(1, _grid.Columns);
         foreach (var team in teams)
         {
+            if (grouped && team.Conference != group)
+            {
+                group = team.Conference;
+                while (cells % columns != 0) { _grid.AddChild(new Control { MouseFilter = MouseFilterEnum.Ignore }); cells++; }
+                for (int c = 0; c < columns; c++)
+                {
+                    var head = c == 0 ? Label($"КОНФЕРЕНЦИЯ «{group.ToUpperInvariant()}»", 11, Muted, true) : new Label();
+                    if (c == 0) head.Name = "ConferenceHeader"; head.AutowrapMode = TextServer.AutowrapMode.Off; head.CustomMinimumSize = new Vector2(0, 24); head.VerticalAlignment = VerticalAlignment.Bottom; _grid.AddChild(head); cells++;
+                }
+            }
+            cells++;
             bool selected = (_kind == ScreenKind.Career || !_opponentTab ? _mine : _opponent)?.Id == team.Id;
             var tile = Button("", selected); tile.Name = "Team_" + team.Id; tile.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); tile.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 10; row.OffsetRight = -10;
@@ -796,10 +841,18 @@ public partial class LeagueScreen : Control
             var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
             bool career = _kind == ScreenKind.Career;
             var name = Label(career ? team.Name : team.Short, 15, Text, true); name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; name.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(name);
-            // Startup.tsx club card: city, budget and the strength rank in the league.
-            var city = Label(career ? $"{team.City} · бюджет {CareerChrome.Money(team.Budget)} · №{1 + _teams.Count(t => t.Id != team.Id && t.Strength > team.Strength)}" : team.City, 11, Muted); city.ClipText = true; city.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
+            var city = Label(team.City, 11, Muted); city.ClipText = true; city.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
+            if (career)
+            {
+                // Startup.tsx club card: the tier in its colour · players (+ farm) · budget · strength rank.
+                int rank = 1 + _teams.Count(t => t.Id != team.Id && t.Strength > team.Strength); var tier = Tier(rank, _teams.Count);
+                int farm = team.Players.Count(p => p.InFarm);
+                var line = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; line.AddThemeConstantOverride("separation", 0); info.AddChild(line);
+                var tierLabel = Label(tier.Label, 11, tier.Color); tierLabel.AutowrapMode = TextServer.AutowrapMode.Off; tierLabel.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; line.AddChild(tierLabel);
+                var rest = Label($" · {team.Players.Count - farm} игр.{(farm > 0 ? $" + {farm} ВЛ" : "")} · бюджет {CareerChrome.Money(team.Budget)} · №{rank}", 11, Muted); rest.AutowrapMode = TextServer.AutowrapMode.Off; rest.ClipText = true; rest.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; line.AddChild(rest);
+            }
             var strength = Chip(team.Strength.ToString(), team.Strength >= 80 ? Gold : Ice); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; strength.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(strength);
-            tile.CustomMinimumSize = new Vector2(0, 58);
+            tile.CustomMinimumSize = new Vector2(0, career ? 70 : 58);
             tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
             _grid.AddChild(tile);
         }

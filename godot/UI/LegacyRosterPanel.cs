@@ -53,9 +53,11 @@ internal partial class LegacyRosterPanel : VBoxContainer
         AddChild(Label($"СОСТАВ · {_teamName}", 20, Text, true));
         AddChild(Label(_careerSlot ? "Карточки состава. Роли, переходы и контракты доступны на вкладке «Управление»." : "Просмотр данных файла. Изменение состава недоступно.", 12, Ice));
         var tabs = new HFlowContainer(); AddChild(tabs);
-        foreach (var (id, title) in new[] { ("F", "Нападающие"), ("D", "Защитники"), ("G", "Вратари"), ("U23", "U23"), ("VHL", "Фарм") })
+        // Roster.tsx on a phone: «Нап (16) · Защ (6) · Вр (3)», then U23 (gold) and the farm (ice).
+        int Count(string g) => _players.Count(p => Matches(p, g));
+        foreach (var (id, title) in new[] { ("F", $"Нап ({Count("F")})"), ("D", $"Защ ({Count("D")})"), ("G", $"Вр ({Count("G")})"), ("U23", $"U23 ({Count("U23")})"), ("VHL", $"ВЛ ({Count("VHL")})") })
         {
-            var button = Button(title); button.Name = "RosterTab_" + id; _tabs[id] = button; tabs.AddChild(button);
+            var button = Button(title); button.CustomMinimumSize = new Vector2(0, 34); button.Name = "RosterTab_" + id; _tabs[id] = button; tabs.AddChild(button);
             button.Pressed += () => { _group = id; ClearDetail(); Refresh(); };
         }
         var tools = new HFlowContainer(); AddChild(tools);
@@ -71,9 +73,16 @@ internal partial class LegacyRosterPanel : VBoxContainer
     }
     private void Refresh()
     {
-        foreach (var (id, button) in _tabs) button.AddThemeStyleboxOverride("normal", Box(id == _group ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == _group ? Ice : Line));
+        foreach (var (id, button) in _tabs)
+        {
+            bool on = id == _group; var tone = id == "U23" ? Gold : id == "VHL" ? Ice : Accent;
+            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? tone : PreviewUi.Panel, UiTheme.RadiusSmall, 12, 4, on ? tone : id is "U23" or "VHL" ? new Color(tone, .4f) : Line, 1));
+            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? tone.Lightened(.1f) : Panel2, UiTheme.RadiusSmall, 12, 4, tone, 1));
+            var fg = on ? (id == "F" || id == "D" || id == "G" ? Colors.White : Bg) : id is "U23" or "VHL" ? tone : Muted;
+            foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Text : fg);
+        }
         foreach (Node child in _list.GetChildren()) { _list.RemoveChild(child); child.QueueFree(); }
-        bool Match(Player p) => _group switch { "F" => p.Position is "C" or "LW" or "RW" or "Ц" or "ЛК" or "ПК", "D" => p.Position is "D" or "З", "G" => p.Position is "G" or "В", "U23" => p.Age <= 23, "VHL" => p.Farm, _ => false };
+        bool Match(Player p) => Matches(p, _group);
         var selected = _players.Where(p => Match(p) && (_query.Length == 0 || p.Name.Contains(_query, StringComparison.OrdinalIgnoreCase))).ToList();
         selected.Sort((a, b) =>
         {
@@ -93,11 +102,26 @@ internal partial class LegacyRosterPanel : VBoxContainer
         if (selected.Count == 0) _list.AddChild(Label("Нет игроков для отображения", 12, Muted));
         foreach (var player in selected)
         {
-            var b = Button($"#{Val(player.Number)}  {player.Name}\n{Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}");
-            b.Name = "RosterPlayer_" + player.Id; b.Alignment = HorizontalAlignment.Left; b.ClipText = true; b.TooltipText = b.Text; b.CustomMinimumSize = new Vector2(0, 50); _list.AddChild(b);
+            string flags = $"{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}";
+            var b = Button(""); b.TooltipText = $"#{Val(player.Number)}  {player.Name} · {Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{flags}";
+            b.Name = "RosterPlayer_" + player.Id; b.CustomMinimumSize = new Vector2(0, 52); _list.AddChild(b);
+            // Roster.tsx row: number, position badge, name with age · country, contract, the rating in a red frame.
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 8); b.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 8; row.OffsetRight = -8;
+            Label Cell(string text, int size, Color color, float width = 0) { var l = Label(text, size, color); l.AutowrapMode = TextServer.AutowrapMode.Off; l.SizeFlagsVertical = SizeFlags.ShrinkCenter; l.MouseFilter = MouseFilterEnum.Ignore; if (width > 0) { l.CustomMinimumSize = new Vector2(width, 0); l.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; } return l; }
+            var number = Cell(Val(player.Number), 12, Muted, 22); number.HorizontalAlignment = HorizontalAlignment.Right; row.AddChild(number);
+            var posColor = player.Position is "D" or "З" ? Color.FromHtml("#F2B544") : player.Position is "G" or "В" ? Color.FromHtml("#3FCF8E") : Color.FromHtml("#8FD8F0");
+            var badge = Chip(Position(player.Position), posColor, 11); badge.CustomMinimumSize = new Vector2(26, 20); badge.SizeFlagsVertical = SizeFlags.ShrinkCenter; badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(posColor, .14f), 3, 2, 0)); row.AddChild(badge);
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", -1); row.AddChild(info);
+            var name = Cell(player.Name, 14, Text); name.SizeFlagsHorizontal = SizeFlags.ExpandFill; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; info.AddChild(name);
+            var contract = Member(player.Raw, "contract"); long? salary = Long(contract, "salary"); int? years = Int(contract, "years");
+            string deal = salary.HasValue ? $" · {CareerChrome.Money(salary.Value)}{(years.HasValue ? $" × {years} г." : "")}" : "";
+            var meta = Cell($"{Val(player.Age)} л. · {GetText(player.Raw, "country", "—")}{deal}{flags}", 11, flags.Length > 0 ? Gold : Muted); meta.SizeFlagsHorizontal = SizeFlags.ExpandFill; meta.ClipText = true; meta.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; info.AddChild(meta);
+            var rating = Cell(Val(player.Overall), 14, Text, 36); rating.HorizontalAlignment = HorizontalAlignment.Center; rating.VerticalAlignment = VerticalAlignment.Center; rating.CustomMinimumSize = new Vector2(36, 28);
+            rating.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Accent, .08f), 4, 0, 0, new Color(Accent, .75f), 1)); if (PreviewUi.HeadingFont != null) rating.AddThemeFontOverride("font", PreviewUi.HeadingFont); row.AddChild(rating);
             b.Pressed += () => ShowPlayer(player);
         }
     }
+    private static bool Matches(Player p, string group) => group switch { "F" => p.Position is "C" or "LW" or "RW" or "Ц" or "ЛК" or "ПК", "D" => p.Position is "D" or "З", "G" => p.Position is "G" or "В", "U23" => p.Age <= 23, "VHL" => p.Farm, _ => false };
     private void ClearDetail() { foreach (Node child in _detail.GetChildren()) { _detail.RemoveChild(child); child.QueueFree(); } }
     private void ShowPlayer(Player player)
     {
