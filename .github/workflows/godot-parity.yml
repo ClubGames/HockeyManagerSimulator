@@ -112,7 +112,7 @@ jobs:
         run: |
           "$GODOT" --headless --editor --path godot --import
           dotnet build godot/HockeyManagerSimulator.csproj
-          "$GODOT" --headless --path godot -- --menu-smoke
+          bash godot/tests/annotate.sh "$GODOT" --headless --path godot -- --menu-smoke
 
   career-simulation:
     name: Career simulation (${{ matrix.os }})
