@@ -388,15 +388,15 @@ void fragment() {
         // A rounded glass card; the first (main) action is filled with its colour. Icon in a rounded square, chevron right.
         bool primary = tone == Accent;
         var button = new Button { Name = id, Position = new Vector2(0, y), Size = new Vector2(width, height), FocusMode = FocusModeEnum.All };
-        Color fill = primary ? new Color(Accent, .92f) : new Color(Panel, .78f);
-        Color hoverFill = primary ? Accent.Lightened(.1f) : new Color(Panel2, .92f);
+        Color fill = primary ? new Color(Accent.Darkened(.2f), .9f) : new Color(Panel, .78f);
+        Color hoverFill = primary ? Accent.Darkened(.1f) : new Color(Panel2, .92f);
         StyleBoxFlat Card(Color c, Color edge, int w)
         {
             var box = UiTheme.Flat(c, 16, 0, 0, edge, w);
             box.ShadowColor = new Color(0, 0, 0, primary ? .4f : .3f); box.ShadowSize = primary ? 16 : 10; box.ShadowOffset = new Vector2(0, 4);
             return box;
         }
-        var edgeColor = primary ? Accent.Lightened(.25f) : new Color(1, 1, 1, .07f);
+        var edgeColor = primary ? new Color(Accent.Lightened(.2f), .45f) : new Color(1, 1, 1, .07f);
         button.AddThemeStyleboxOverride("normal", Card(fill, edgeColor, 1));
         button.AddThemeStyleboxOverride("hover", Card(hoverFill, primary ? Colors.White : new Color(tone == Line ? Ice : tone, .6f), 1));
         button.AddThemeStyleboxOverride("pressed", Card(primary ? Accent.Darkened(.12f) : new Color(Ice, .16f), primary ? Colors.White : Ice, 1));

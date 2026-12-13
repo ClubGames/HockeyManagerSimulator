@@ -672,7 +672,7 @@ internal partial class LiveShootoutRink : Control
     internal bool Minimap{get=>minimap;set{minimap=value;QueueRedraw();}}
     private bool overlay3D,minimap=true;
     // With the touch pads over the lower ice the minimap moves to the top right corner, under the men-on-ice tag.
-    internal Rect2 MinimapRect{get{float w=Math.Clamp(Size.X*.24f,110,240);return minimapTop?new Rect2(Size.X-w-8,36,w,w/2):new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
+    internal Rect2 MinimapRect{get{float w=minimapTop?Math.Clamp(Size.X*.19f,100,190):Math.Clamp(Size.X*.24f,110,240);return minimapTop?new Rect2(Size.X-w-8,36,w,w/2):new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
     internal bool MinimapTop{get=>minimapTop;set{minimapTop=value;QueueRedraw();}}private bool minimapTop;
     public override void _Draw()
     {
@@ -794,12 +794,12 @@ internal partial class ShootoutTouch : Control
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
         // Transparent controls over the ice: a ring stick, round glass buttons with a thin coloured rim. The hit areas
         // stay the full regions (bigger than what is drawn), so a thumb that lands near a button still presses it.
-        var outline=new Color(0,0,0,.55f);
+        var outline=new Color(0,0,0,.4f);
         foreach(int i in Regions)
         {
             var r=Area(i);
             var tone=i switch {1=>UiTheme.Gold,2=>UiTheme.Accent,3=>Color.FromHtml("#b49cf5"),5=>PreviewUi.Ice,_=>Colors.White};
-            float glass=solid?.5f:.16f;
+            float glass=solid?.5f:.08f;
             int big=(int)Math.Round(12*Math.Min(1.3f,scale)),small=(int)Math.Round(10*Math.Min(1.3f,scale));
             if(i==0||i==4)
             {
@@ -812,7 +812,7 @@ internal partial class ShootoutTouch : Control
                 DrawCircle(knob,kr,new Color(active[i]?PreviewUi.Ice:Colors.White,active[i]?.9f:.5f));
                 string caption=i==0?(floating?"ДВИЖЕНИЕ · где коснулись":"ДВИЖЕНИЕ"):"КЛЮШКА";
                 var at=new Vector2(r.Position.X,Math.Max(r.Position.Y+small+2,c.Y-rad-6));
-                DrawStringOutline(font,at,caption,HorizontalAlignment.Center,r.Size.X,small,4,outline);
+                DrawStringOutline(font,at,caption,HorizontalAlignment.Center,r.Size.X,small,3,outline);
                 DrawString(font,at,caption,HorizontalAlignment.Center,r.Size.X,small,new Color(1,1,1,.8f));
                 continue;
             }
@@ -822,7 +822,7 @@ internal partial class ShootoutTouch : Control
             string text=i switch {1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",_=>"ПАС"};
             int size=(int)Math.Min(big,Math.Max(9,radius*.36f));
             var pos=new Vector2(center.X-radius,center.Y+size*.36f);
-            DrawStringOutline(font,pos,text,HorizontalAlignment.Center,radius*2,size,4,outline);
+            DrawStringOutline(font,pos,text,HorizontalAlignment.Center,radius*2,size,3,outline);
             DrawString(font,pos,text,HorizontalAlignment.Center,radius*2,size,Colors.White);
         }
     }
