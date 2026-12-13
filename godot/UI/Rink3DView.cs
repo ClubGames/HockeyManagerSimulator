@@ -17,7 +17,9 @@ internal partial class Rink3DView : SubViewportContainer
 {
     private SubViewport _viewport = null!;
     private Camera3D _camera = null!;
-    private Node3D _world = null!, _puck = null!, _aim = null!;
+    private Node3D _world = null!, _puck = null!, _aim = null!, _puckShadow = null!;
+    private MeshInstance3D _trail = null!; private readonly ImmediateMesh _trailMesh = new();
+    private readonly Queue<(ulong T, Vector3 P)> _trailPts = new();
     /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
     private OfficialCrew _crew = new();
     private readonly Figure?[] _crewFigs = new Figure?[4];
@@ -82,6 +84,12 @@ internal partial class Rink3DView : SubViewportContainer
         _puck = new Node3D { Name = "Puck" }; _world.AddChild(_puck);
         // A real puck is 7.6 cm across; it is drawn half again as large so it reads from the broadcast camera.
         _puck.AddChild(Mesh(new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .04f, RadialSegments = 16 }, Color.FromHtml("#0d0d0f"), new Vector3(0, .02f, 0)));
+        // its trail when it flies (the last ~0.17 s of it, LiveScene3D's), its shadow on the ice when it is in the air
+        _trail = new MeshInstance3D { Name = "PuckTrail", Mesh = _trailMesh, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(Color.FromHtml("#efad3d"), .7f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha } };
+        _world.AddChild(_trail);
+        _puckShadow = Mesh(new CylinderMesh { TopRadius = .06f, BottomRadius = .06f, Height = .002f, RadialSegments = 14 }, new Color(0, 0, 0, .35f), Vector3.Zero, unshaded: true);
+        _puckShadow.Visible = false; _world.AddChild(_puckShadow);
         _aim = new Node3D { Name = "AimMark", Visible = false }; _world.AddChild(_aim);
         _aim.AddChild(Mesh(new TorusMesh { InnerRadius = .32f, OuterRadius = .42f, Rings = 24, RingSegments = 6 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true));
         _camera = new Camera3D { Name = "MatchCamera", Near = .05f, Far = 260, Current = true }; _world.AddChild(_camera);
@@ -192,13 +200,24 @@ internal partial class Rink3DView : SubViewportContainer
                 _puckVel = vel;
             }
             _puckAt = now;
+            _trailPts.Enqueue((now, _puckWorld)); while (_trailPts.Count > 0 && now - _trailPts.Peek().T > 170_000) _trailPts.Dequeue();
+            _trailMesh.ClearSurfaces();
+            bool trail = _puckSpeed > 14 && _trailPts.Count > 1;
+            if (trail)
+            {
+                _trailMesh.SurfaceBegin(Godot.Mesh.PrimitiveType.LineStrip);
+                foreach (var (_, tp) in _trailPts) _trailMesh.SurfaceAddVertex(tp + new Vector3(0, .02f, 0));
+                _trailMesh.SurfaceEnd();
+            }
+            _trail.Visible = trail;
+            _puckShadow.Visible = _puckWorld.Y > .05f; _puckShadow.Position = new Vector3(_puckWorld.X, .004f, _puckWorld.Z);
             if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
             {
                 if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter)) shooter.Rig?.Release((float)_puckSpeed, _puckWorld.Y);
                 _released = null;
             }
         }
-        else _puck.Visible = false;
+        else { _puck.Visible = false; _trail.Visible = false; _puckShadow.Visible = false; _trailPts.Clear(); }
         if (_puck.Visible) AimGoalies();
         SyncCrew();
         if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
