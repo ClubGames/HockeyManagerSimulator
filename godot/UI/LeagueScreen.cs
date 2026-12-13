@@ -1111,10 +1111,21 @@ public partial class LeagueScreen : Control
     private void AddCard(HBoxContainer parent, string title, LeagueCatalog.Team? team, bool active, string side, Action onPress)
     {
         var b = Button("", active); b.CustomMinimumSize = new Vector2(0, 125); b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.Pressed += () => onPress(); parent.AddChild(b);
-        var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; b.AddChild(box); box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        box.AddChild(Label(title.ToUpperInvariant() + " · " + side, 11, active ? Ice : Muted));
-        if (team == null) box.AddChild(Label("Выберите клуб ниже", 13, Muted));
-        else { box.AddChild(Logo(team, 56)); box.AddChild(Label(team.Name, 18, Text, true)); box.AddChild(Label($"{LeagueCatalog.LeagueShort} · сила {team.Strength}", 11, Muted)); }
+        // centred card: role chip, emblem (or an empty slot), club name, league and strength
+        var box = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center }; box.AddThemeConstantOverride("separation", 4); b.AddChild(box); box.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); box.OffsetLeft = 8; box.OffsetRight = -8;
+        var role = Chip(title.ToUpperInvariant() + " · " + side, active ? Ice : Muted, 10); role.SizeFlagsHorizontal = SizeFlags.ShrinkCenter; box.AddChild(role);
+        if (team == null)
+        {
+            var slot = new Panel { CustomMinimumSize = new Vector2(44, 44), SizeFlagsHorizontal = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
+            slot.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .04f), 22, 0, 0, new Color(1, 1, 1, .12f), 1)); box.AddChild(slot);
+            var pick = Label("Выберите клуб ниже", 12, Muted); pick.HorizontalAlignment = HorizontalAlignment.Center; box.AddChild(pick);
+        }
+        else
+        {
+            var logo = Logo(team, 48); logo.SizeFlagsHorizontal = SizeFlags.ShrinkCenter; box.AddChild(logo);
+            var name = Label(team.Name, 17, Text, true); name.HorizontalAlignment = HorizontalAlignment.Center; name.AutowrapMode = TextServer.AutowrapMode.Off; name.ClipText = true; box.AddChild(name);
+            var meta = Label($"{LeagueCatalog.LeagueShort} · сила {team.Strength}", 11, Muted); meta.HorizontalAlignment = HorizontalAlignment.Center; box.AddChild(meta);
+        }
     }
     public override void _UnhandledInput(InputEvent e)
     {
