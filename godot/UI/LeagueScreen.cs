@@ -736,13 +736,13 @@ public partial class LeagueScreen : Control
         {
             bool selected = (_kind == ScreenKind.Career || !_opponentTab ? _mine : _opponent)?.Id == team.Id;
             var tile = Button("", selected); tile.Name = "Team_" + team.Id; tile.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; tile.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-            var logo = Logo(team, 28); row.AddChild(logo);
-            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }; row.AddChild(info);
-            var name = Label(team.Short, 13); name.ClipText = true; name.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(name);
-            var city = Label(team.City, 10, Muted); city.ClipText = true; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
-            var strength = Label(team.Strength.ToString(), 11, Muted); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; row.AddChild(strength);
-            tile.CustomMinimumSize = new Vector2(0, 50);
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); tile.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 10; row.OffsetRight = -10;
+            var logo = Logo(team, 32); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(logo);
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
+            var name = Label(team.Short, 15, Text, true); name.ClipText = true; name.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(name);
+            var city = Label(team.City, 11, Muted); city.ClipText = true; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
+            var strength = Chip(team.Strength.ToString(), team.Strength >= 80 ? Gold : Ice); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; strength.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(strength);
+            tile.CustomMinimumSize = new Vector2(0, 58);
             tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); if (_kind == ScreenKind.Career && _createCareer != null) _scroll.EnsureControlVisible(_createCareer); };
             _grid.AddChild(tile);
         }

@@ -711,6 +711,8 @@ internal partial class ShootoutTouch : Control
     private readonly bool[] active = new bool[6];
     private int[] Regions => skillEnabled ? (passEnabled ? new[]{0,1,2,3,4,5} : new[]{0,1,2,3,4}) : (passEnabled ? new[]{0,1,2,3,5} : new[]{0,1,2,3});
     private float scale=1,shiftX,shiftY,opacity=1;private bool solid,floating;private Vector2? stickOrigin;
+    /// <summary>The period HUD on a narrow screen: action buttons in a 2×2 grid instead of one row.</summary>
+    internal bool GridActions{get=>gridActions;set{gridActions=value;QueueRedraw();}}private bool gridActions;
     internal float ButtonScale=>scale;internal bool Floating=>floating;internal Vector2 Shift=>new(shiftX,shiftY);
     /// <summary>The touch settings (TouchSettings.tsx): button size, opacity, a floating or fixed stick, the shift from the edges.</summary>
     internal void ApplySettings(PreviewSettingsStore settings,float baseHeight)
@@ -728,6 +730,13 @@ internal partial class ShootoutTouch : Control
         float movement=skillEnabled ? .34f : .43f, start=skillEnabled ? .55f : .43f, each=w*(1-start)/(passEnabled?4:3);
         int action=region==5?3:region-1;
         var r=region==0?new Rect2(4,4,w*movement-8,h-8):region==4?new Rect2(w*movement+3,4,w*(start-movement)-6,h-8):new Rect2(w*start+action*each+3,4,each-6,h-8);
+        if(region!=0&&region!=4&&GridActions&&Size.X<560)
+        {
+            // Narrow (portrait phone): the actions as a 2×2 grid — sprint · deke over shoot · pass (shoot spans the row without pass).
+            float x0=w*start,cw=(w-x0)/2,ch=h/2;
+            int col=action is 2 or 3?1:0,row=action is 1 or 3?1:0;
+            r=action==1&&!passEnabled?new Rect2(x0+3,4+ch,w-x0-6,ch-8):new Rect2(x0+col*cw+3,4+row*ch,cw-6,ch-8);
+        }
         if(lefty)r.Position=new Vector2(Size.X-r.End.X,r.Position.Y);
         return r;
     }

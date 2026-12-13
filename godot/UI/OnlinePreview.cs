@@ -16,7 +16,7 @@ public partial class OnlinePreview : Control
         _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var page = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddThemeConstantOverride("separation", 12); _scroll.AddChild(page);
         var header = new HBoxContainer(); page.AddChild(header);
-        var back = Button("← Назад"); back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var back = IconButton("back", "Назад"); back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var title = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(title);
         title.AddChild(Label("ВНЕ КАРЬЕРЫ", 11, Ice, true)); title.AddChild(Label("СЕТЕВАЯ ИГРА", 27, Text, true));
         var full = Button("⛶"); full.Pressed += () => { bool isFull = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen; DisplayServer.WindowSetMode(isFull ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen); }; header.AddChild(full);

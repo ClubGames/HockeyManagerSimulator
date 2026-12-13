@@ -42,7 +42,7 @@ internal partial class InteractivePeriod : Control
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private Label homeName = null!, awayName = null!, periodLabel = null!, clockLabel = null!;
-    private HBoxContainer topBar = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud;
+    private HBoxContainer topBar = null!, actionBar = null!; private VBoxContainer infoBox = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud; private float touchHeight=110;
     private AcceptDialog help = null!;
     private RichTextLabel helpText = null!;
     private ConfirmationDialog exit = null!;
@@ -138,7 +138,8 @@ internal partial class InteractivePeriod : Control
         shootersDialog.Confirmed+=ApplyShooters;
         status=Label("",13,Text);status.Name="PeriodStatus";if(UiTheme.Semibold!=null)status.AddThemeFontOverride("font",UiTheme.Semibold);status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
-        var statsRow=new HBoxContainer{Name="PeriodActionBar"};statsRow.AddThemeConstantOverride("separation",6);body.AddChild(statsRow);
+        var statsRow=new HBoxContainer{Name="PeriodActionBar"};statsRow.AddThemeConstantOverride("separation",6);body.AddChild(statsRow);actionBar=statsRow;
+        infoBox=new VBoxContainer{Name="PeriodInfo",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=2.2f,SizeFlagsVertical=SizeFlags.ShrinkCenter};infoBox.AddThemeConstantOverride("separation",0);
         totals=Label("",12,Ice);totals.Name="PeriodTotals";totals.VerticalAlignment=VerticalAlignment.Center;totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
         replayButton=IconButton("replay","Повтор гола");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
         simRestButton=IconButton("forward","Досимулировать");simRestButton.Name="MatchSimRest";simRestButton.FocusMode=FocusModeEnum.None;simRestButton.Visible=false;statsRow.AddChild(simRestButton);
@@ -185,6 +186,24 @@ internal partial class InteractivePeriod : Control
             home.MoveChild(board,wide?1:topBar.GetIndex()+1);
         }
         wideHud=wide;title.Visible=!wide;
+        // wide: status and hint on the left of the action bar (one row less); narrow: their own rows above it
+        if(wide&&status.GetParent()!=infoBox)
+        {
+            status.GetParent().RemoveChild(status);detail.GetParent().RemoveChild(detail);
+            infoBox.AddChild(status);infoBox.AddChild(detail);
+            if(infoBox.GetParent()==null)actionBar.AddChild(infoBox);actionBar.MoveChild(infoBox,0);
+        }
+        else if(!wide&&status.GetParent()!=hudBody)
+        {
+            infoBox.RemoveChild(status);infoBox.RemoveChild(detail);
+            hudBody.AddChild(status);hudBody.AddChild(detail);
+            hudBody.MoveChild(status,actionBar.GetIndex());hudBody.MoveChild(detail,actionBar.GetIndex());
+        }
+        infoBox.Visible=wide;
+        // portrait phones: a taller touch strip (two rows of action buttons)
+        float touchBase=width<560?150:110;
+        touch.GridActions=width<560;
+        if(Math.Abs(touchBase-touchHeight)>.5f){touchHeight=touchBase;touch.ApplySettings(PreviewSettingsStore.Open(),touchBase);}
         bool roomy=width>=760;
         SetIconText(replayButton,"replay","Повтор",roomy);SetIconText(simRestButton,"forward","Досимулировать",roomy);SetIconText(benchButton,"bench","Скамейка",roomy);
         viewButton.IconAlignment=HorizontalAlignment.Left;
@@ -946,7 +965,7 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
         using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass press lost");
         using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass release lost");ClearInput();
-        var at=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.94f,touch.Size.Y*.5f);
+        var at=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.94f,touch.Size.Y*.75f);
         if(touch.Region(at)!=5)throw new Exception("Period touch pass region missing");
         _Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=true});_Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=false});
         using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass lost");

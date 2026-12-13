@@ -83,7 +83,7 @@ public partial class LegacyStandingsPreview : Control
         _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var page = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddThemeConstantOverride("separation", 12); _scroll.AddChild(page);
         var header = new HBoxContainer(); page.AddChild(header);
-        var back = Button("← Назад"); _backButton = back; back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        header.AddThemeConstantOverride("separation", 10); var back = IconButton("back", "Назад"); back.SizeFlagsVertical = SizeFlags.ShrinkCenter; _backButton = back; back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         head.AddChild(Label(_careerSlot ? "КАРЬЕРА GODOT · РАННИЙ ПРОТОТИП" : "СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
         if (_careerSlot)
@@ -91,7 +91,7 @@ public partial class LegacyStandingsPreview : Control
             string phase = Str(_state, "phase"); int day = _state.TryGetProperty("day", out var d) && d.TryGetInt32(out int n) ? n : 0;
             page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · день {day}. Матчи и дни считаются по правилам оригинала. Часть управления клубом доступна на вкладке «Управление».", 12, Ice));
             _stepStatus = Label("", 12, Muted); _stepStatus.Name = "CareerStepStatus"; page.AddChild(_stepStatus);
-            _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; page.AddChild(_stepButton); _advanceButtons.Add(_stepButton);
+            _stepButton = Button(phase == "offseason" ? "Начать следующий сезон" : "Симулировать день"); _stepButton.Name = "SimulateCareerDay"; MakePrimary(_stepButton); _stepButton.CustomMinimumSize = new Vector2(0, 46); page.AddChild(_stepButton); _advanceButtons.Add(_stepButton);
             if (phase == "offseason")
             {
                 var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены, а ожидающие оффершиты очищены. Проверьте входящие, переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
@@ -137,7 +137,10 @@ public partial class LegacyStandingsPreview : Control
             }
         }
         else page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
-        var navigation = new HFlowContainer(); page.AddChild(navigation);
+        // Section tabs right under the header: one row of pills that scrolls sideways on a phone.
+        var navigationStrip = new ScrollContainer { Name = "CareerTabs", HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        page.AddChild(navigationStrip); page.MoveChild(navigationStrip, header.GetIndex() + 1);
+        var navigation = new HBoxContainer(); navigation.AddThemeConstantOverride("separation", 6); navigationStrip.AddChild(navigation);
         if (_careerSlot) { var b=Button("Обзор");b.Name="CareerPage_overview";navigation.AddChild(b);_pages["overview"]=b;b.Pressed+=()=>SetPage("overview"); }
         foreach (var (id, label) in new[] { ("standings", "Таблица"), ("roster", "Состав"), ("lineup", "Звенья"), ("schedule", "Календарь"), ("club", "Клуб") })
         {
@@ -186,7 +189,14 @@ public partial class LegacyStandingsPreview : Control
     {
         if(page=="inbox"&&_inbox!=null)_=_inbox.TasksReady();
         _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";if(page=="manage")_management?.EnsureTradePreview();
-        foreach (var (id, button) in _pages) button.AddThemeStyleboxOverride("normal", Box(id == page ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == page ? Ice : Line));
+        foreach (var (id, button) in _pages)
+        {
+            bool on = id == page;
+            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? Ice : Panel2, 99, 14, 6, on ? Ice : new Color(1, 1, 1, .06f), 1));
+            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? Ice.Lightened(.1f) : UiTheme.Raised, 99, 14, 6, Ice, 1));
+            button.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), 99, 14, 6, on ? Colors.White : Ice, 2));
+            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) button.AddThemeColorOverride(k, on ? UiTheme.OnPrimary : k == "font_hover_color" ? Colors.White : Text);
+        }
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
     private void LayoutPage()
