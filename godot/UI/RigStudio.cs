@@ -8,7 +8,7 @@ namespace HockeyManagerSimulator.UI;
 /// Review only (layout capture): the player rig in a row of fixed poses, rendered by Godot itself — a left and a
 /// right shot with the puck, skating, a full windup, a slap shot's follow-through, a poke check, a shot block, a goal
 /// celebration, a slash, a fight, a goalie, a goalie with the puck
-/// caught in his glove and one laid out after a loose puck — from the front three-quarter and
+/// caught in his glove, one laid out after a loose puck and a man seated on the bench — from the front three-quarter and
 /// from the side, so the grip on the stick can be judged on the real renderer.
 /// </summary>
 internal sealed partial class RigStudio : Node
@@ -27,7 +27,7 @@ internal sealed partial class RigStudio : Node
         _world.AddChild(Rink3DView.Mesh(new PlaneMesh { Size = new Vector2(19, 6) }, Color.FromHtml("#f4f8fb"), Vector3.Zero));
         if (PlayerFigure3D.Template() is not PackedScene template) throw new Exception("rig studio: model missing: " + PlayerFigure3D.LoadError);
         var home = Kit3D.From(null, RinkPainter.DefaultHome); var away = Kit3D.From(null, RinkPainter.DefaultAway);
-        void Add(float x, Kit3D kit, bool goalie, char hand, string number, Action<PlayerFigure3D> pose, Vector3? puck = null, float pitch = 0)
+        Node3D Add(float x, Kit3D kit, bool goalie, char hand, string number, Action<PlayerFigure3D> pose, Vector3? puck = null, float pitch = 0)
         {
             var holder = new Node3D { Position = new Vector3(x, 0, 0) }; _world.AddChild(holder); _holders.Add(holder);
             var rig = new PlayerFigure3D(template, kit, goalie, false, hand, number);
@@ -36,6 +36,7 @@ internal sealed partial class RigStudio : Node
             tilt.AddChild(rig.Model);
             pose(rig);
             if (puck is Vector3 p) holder.AddChild(Rink3DView.Mesh(new CylinderMesh { TopRadius = .038f, BottomRadius = .038f, Height = .025f }, Colors.Black, new Vector3(p.Z, .0125f, -p.X)));
+            return holder;
         }
         static void Hold(PlayerFigure3D r, int frames, Vector3? puck, float windup, float speed = 0)
         {
@@ -59,6 +60,9 @@ internal sealed partial class RigStudio : Node
         Add(X(10), away, true, 'L', "1", r => Hold(r, 40, null, 0));
         // (last: laid out he reaches well past his spot)
         Add(X(11) - .5f, home, true, 'L', "31", r => Act(r, new PlayerFigure3D.Action { Move = "gdown", MoveT = .3f }), null, 1.3f);
+        // on the bench: seated, looking to his left at the play, a seat block under him
+        var bench = Add(X(12) - .4f, away, false, 'R', "13", r => Act(r, new PlayerFigure3D.Action { Sit = true, Look = .7f }));
+        bench.AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.44f, PlayerFigure3D.SeatHeight, .6f) }, Color.FromHtml("#3a4c66"), new Vector3(-.3f, PlayerFigure3D.SeatHeight / 2, 0)));
         View(false);
     }
     /// <summary>The front three-quarter view, or (side) from the players' right.</summary>

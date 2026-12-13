@@ -327,6 +327,9 @@ internal sealed class PlayerFigure3D
         /// <summary>An official's signal (OfficialCrew): which, how long into it (s), where a pointing arm points (character
         /// space), the windup of the puck at the dot 0…1.</summary>
         public string? Gesture; public float GestureT, Windup; public Vector3? Aim;
+        /// <summary>On the bench or in the penalty box (playerModel.ts sit): seated, the head and shoulders turned `Look`
+        /// rad toward the play (+ to his left), standing up `Up` 0…1 (his team scored).</summary>
+        public bool Sit; public float Look, Up;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -334,7 +337,7 @@ internal sealed class PlayerFigure3D
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff, in Action act)
     {
         // (a goalie keeps only his own moves: the puck held in the glove, covered, pressed to his chest, lain on)
-        _act = _official ? new Action { Gesture = act.Gesture, GestureT = act.GestureT, Aim = act.Aim, Windup = act.Windup } : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT } : act;
+        _act = _official ? new Action { Gesture = act.Gesture, GestureT = act.GestureT, Aim = act.Aim, Windup = act.Windup } : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT, Sit = act.Sit, Look = act.Look, Up = act.Up } : act;
         Update(delta, world, heading, puckChar, windup, faceoff);
     }
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff)
@@ -391,8 +394,45 @@ internal sealed class PlayerFigure3D
         float jw = _act.JoltK > 0 ? C01(_act.JoltK) * Smooth(C01(_act.Stagger * 1.8f)) : 0;
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank + _act.Jolt.X * jw * .34f), Vector3.Zero);
         ResetPose(); Solve();
-        if (_goalie) PoseGoalie(dt, puckChar); else PoseSkater(amp, backward, puckChar, windup, faceoff, dt);
+        if (_act.Sit && !_official) { _sitUp += (Smooth(C01(_act.Up)) - _sitUp) * (1 - Mathf.Exp(-6 * dt)); PoseSit(_sitUp); }
+        else if (_goalie) PoseGoalie(dt, puckChar); else PoseSkater(amp, backward, puckChar, windup, faceoff, dt);
         Commit(); PlaceGear();
+    }
+
+    /// <summary>The seat of a bench or penalty box above the floor the figure stands on (arenaBenches.ts: .48 over a .05 floor).</summary>
+    internal const float SeatHeight = .43f;
+    private float _sitUp;
+    /// <summary>
+    /// On the bench or in the penalty box (playerModel.ts sit): the hips on the seat behind him, the thighs level, the
+    /// skates on the floor under the knees, leaning on the stick held upright between the knees (blade on the floor out in
+    /// front, the knob up by his chin, both gloves on the shaft), head and shoulders turned toward the play; standing up
+    /// (a goal of his team) he rises to his skates with the stick before him.
+    /// </summary>
+    private void PoseSit(float up)
+    {
+        float look = Math.Clamp(_act.Look, -1.1f, 1.1f);
+        float hipY = ToChar(_restG[_upperLeg[0]].Origin).Y, crouch = Mathf.Lerp(hipY - (SeatHeight + .1f), 0, up);
+        Body(crouch, Mathf.Lerp(.32f, .12f, up), look * .45f, 0, 0, Mathf.Lerp(.1f, 0, up));
+        SetCharRot(_neck, Pitch(-Mathf.Lerp(.32f, .12f, up) * .8f + Mathf.Lerp(.32f, .12f, up) * .45f) * Yaw(look * .45f));
+        float fz = Mathf.Lerp(.36f, .04f, up);
+        for (int s = 0; s < 2; s++)
+        {
+            float side = s == 0 ? 1 : -1;
+            Limb(_upperLeg[s], _lowerLeg[s], _foot[s], new Vector3(side * .16f, Lift + .023f, fz), new Vector3(side * .2f, Mathf.Lerp(.6f, 0, up), 1).Normalized());
+            SetCharRot(_foot[s], Yaw(side * .12f));
+        }
+        _legW[0] = _legW[1] = 0;
+        // the stick: its blade on the floor out in front, the knob up by the chin, both gloves on the shaft
+        float L = _goalie ? GoalieStick : SkaterStick;
+        var heel = new Vector3(_bladeSide * .04f, .018f, Mathf.Lerp(1.05f, .62f, up));
+        var top = new Vector3(_bladeSide * .02f, Mathf.Lerp(.74f, 1.2f, up), Mathf.Lerp(.5f, .3f, up));
+        var dir = (top - heel).Normalized();
+        _stickDir = dir; _stick.Visible = true; SetStick(heel, dir, L, _goalie);
+        int topS = _bladeSide > 0 ? 1 : 0, lowS = 1 - topS;
+        float sideT = topS == 0 ? 1 : -1;
+        HoldOn(topS, heel + dir * (L - .06f), new Vector3(sideT * .9f, -.5f, -.1f));
+        HoldOn(lowS, heel + dir * (L - .36f), new Vector3(-sideT * .9f, -.6f, -.1f));
+        LastGrip[0] = ToChar(_g[_hand[0]].Origin); LastGrip[1] = ToChar(_g[_hand[1]].Origin);
     }
 
     private void Stride(float amp, bool backward, float crouch, float width)
@@ -1136,6 +1176,27 @@ internal sealed class PlayerFigure3D
         return Mathf.RadToDeg((ToChar(_g[_upperArm[s]].Origin) - e).AngleTo(ToChar(_g[_hand[s]].Origin) - e));
     }
     /// <summary>An official's signals: the arm straight up above his head, a point out to his right, every signal finite, back down after.</summary>
+    /// <summary>Seated: the hips down at the seat, the skates on the floor in front, the stick's blade on the floor, both gloves on it.</summary>
+    internal string SitTest()
+    {
+        var act = new Action { Sit = true, Look = .8f };
+        for (int i = 0; i < 40; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, act);
+        float hips = ToChar(_g[_upperLeg[0]].Origin).Y;
+        if (Math.Abs(hips - (SeatHeight + .1f)) > .12f) throw new Exception($"3D sit: hips at {hips:0.00}, not on the seat");
+        for (int s = 0; s < 2; s++)
+        {
+            var ft = ToChar(_g[_foot[s]].Origin);
+            if (ft.Y > Lift + .12f || ft.Z < .15f) throw new Exception($"3D sit: skate {s} not on the floor in front ({ft})");
+        }
+        if (LastBlade.Y > .05f || LastBlade.Z < .4f) throw new Exception($"3D sit: blade not on the floor in front ({LastBlade})");
+        var shaftEnd = LastBlade + _stickDir * (_goalie ? GoalieStick : SkaterStick);
+        for (int s = 0; s < 2; s++) if (LineDistance(LastGrip[s], LastBlade, shaftEnd) > .1f) throw new Exception($"3D sit: glove {s} off the stick ({LineDistance(LastGrip[s], LastBlade, shaftEnd):0.00})");
+        var standUp = new Action { Sit = true, Up = 1 };
+        for (int i = 0; i < 90; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, standUp);
+        if (ToChar(_g[_upperLeg[0]].Origin).Y < hips + .2f) throw new Exception("3D sit: does not stand up");
+        for (int i = 0; i < 90; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, default);
+        return "sit ok";
+    }
     internal string OfficialTest()
     {
         if (!_official) throw new Exception("3D rig: not an official");

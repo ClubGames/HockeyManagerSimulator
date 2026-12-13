@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json.Nodes;
 using Godot;
 using HockeyManagerSimulator.Game;
@@ -108,7 +109,7 @@ internal partial class Rink3DView : SubViewportContainer
         }
         ClearFigures();
     }
-    private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); }
+    private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); }
     internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null) Sync(); }
 
     public override void _Process(double delta)
@@ -128,6 +129,13 @@ internal partial class Rink3DView : SubViewportContainer
             if (!fig.Node.Visible) continue;
             bool carrier = _carrier == id;
             (fig.Act.Cheer, fig.Act.Pump) = Celebration(_goalT, _goalSide >= 0 && fig.Side == _goalSide, _scorer == id);
+            if (fig.Seated)
+            {
+                // heads and shoulders follow the play; the bench stands up when the team scores
+                float toPuck = Mathf.Atan2(-(_puckWorld.Z - fig.World.Z), _puckWorld.X - fig.World.X);
+                fig.Act.Look = _puck.Visible ? Mathf.Wrap(toPuck - fig.Heading, -Mathf.Pi, Mathf.Pi) : 0; fig.Act.Up = fig.Act.Cheer;
+                fig.Animate(dt, null, false, 0, false); continue;
+            }
             fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
         }
         foreach (var o in _crewFigs) if (o?.Node.Visible == true) o.Animate(dt, null, false, 0, false);
@@ -150,6 +158,18 @@ internal partial class Rink3DView : SubViewportContainer
             a.JoltK = (float)D(o["staggerK"]);
         }
         return a;
+    }
+    /// <summary>Who has been on the ice this match (he sits on the bench when he is not); bench seats taken (id → slot).</summary>
+    private readonly HashSet<string> _onIce = new();
+    private readonly Dictionary<string, int> _benchSlot = new();
+    private const int BenchSlots = 16;
+    private const float BenchFloor = .05f;
+    private static readonly float W = (float)RinkGeometry.Width;
+    /// <summary>A seat on a team's bench (arenaBenches.ts benchSeat): the home bench left of centre (x −6), the visitors' right; facing the ice.</summary>
+    internal static Vector3 BenchSeat(int side, int slot)
+    {
+        float span = (float)(RinkGeometry.BenchFrontMax - RinkGeometry.BenchFrontMin) - .9f, cx = (side == 1 ? 1 : -1) * (float)((RinkGeometry.BenchFrontMin + RinkGeometry.BenchFrontMax) / 2);
+        return new Vector3(cx - span / 2 + span * (Math.Clamp(slot, 0, BenchSlots - 1) + .5f) / BenchSlots, BenchFloor, -(W / 2 + 1.43f));
     }
     private static double D(JsonNode? n, double fallback = 0) => n is JsonValue v && v.TryGetValue<double>(out double d) && double.IsFinite(d) ? d : fallback;
 
@@ -174,8 +194,16 @@ internal partial class Rink3DView : SubViewportContainer
                 }
                 seen.Add(id); fig.Side = side;
                 bool inBox = o["box"]?.GetValue<bool>() == true;
-                fig.Node.Visible = !inBox; if (inBox) continue;
+                fig.Node.Visible = true; _benchSlot.Remove(id);
                 var w = LiveCameras.ToWorld(D(p["x"], 50), D(p["y"], 50), 0);
+                if (inBox)
+                {
+                    // in the penalty box: sat on its bench where the match put him (career-play.js boxSeat), facing the ice
+                    fig.Seated = true; fig.Place(new Vector3((float)w.X, BenchFloor, (float)Math.Max(w.Z, W / 2 + 1.3f)), new Vector2(0, -1), 0, false, false);
+                    fig.Act = new PlayerFigure3D.Action { Sit = true };
+                    continue;
+                }
+                fig.Seated = false; _onIce.Add(id);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
                     o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive");
@@ -183,7 +211,26 @@ internal partial class Rink3DView : SubViewportContainer
                 fig.FightWin = o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
             }
         PairFighters();
-        foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
+        // the men who have been on the ice and are not now: on their team's bench (seated from its middle out)
+        foreach (var (id, fig) in _figures)
+        {
+            if (seen.Contains(id)) continue;
+            if (_frame == null || !_onIce.Contains(id)) { fig.Node.Visible = false; continue; }
+            if (!_benchSlot.TryGetValue(id, out int slot))
+            {
+                slot = -1;
+                for (int k = 0; k < BenchSlots && slot < 0; k++)
+                {
+                    int cand = BenchSlots / 2 + (k % 2 == 0 ? k / 2 : -(k + 1) / 2);
+                    if (!_benchSlot.Any(e => e.Value == cand && _figures.TryGetValue(e.Key, out var other) && other.Side == fig.Side)) slot = cand;
+                }
+                if (slot < 0) { fig.Node.Visible = false; continue; }
+                _benchSlot[id] = slot;
+            }
+            fig.Node.Visible = true; fig.Seated = true;
+            fig.Place(BenchSeat(fig.Side, slot), new Vector2(0, 1), 0, false, false);
+            fig.Act = new PlayerFigure3D.Action { Sit = true };
+        }
         bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true; _faceoff = faceoff;
         if (_frame?["puck"] is JsonObject puck)
         {
@@ -281,7 +328,7 @@ internal partial class Rink3DView : SubViewportContainer
         }
         // Boards (white with the yellow kick plate) and glass along the rounded outline.
         var boardMat = Mat(Color.FromHtml("#eef2f5")); var kickMat = Mat(Color.FromHtml("#f2c230")); var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), transparent: true);
-        var outline = Outline(); var benchMat = Mat(Color.FromHtml("#2c3e55"));
+        var outline = Outline();
         for (int i = 0; i < outline.Count; i++)
         {
             var a = outline[i]; var b = outline[(i + 1) % outline.Count]; var mid = (a + b) / 2; float len = a.DistanceTo(b) + .02f;
@@ -294,13 +341,27 @@ internal partial class Rink3DView : SubViewportContainer
             if (glassH > .05f)
                 _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, glassH, .03f) }, MaterialOverride = glassMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight + glassH / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
-        // The players' benches on the −z side, the penalty boxes opposite them across the ice.
+        // The players' benches on the −z side, the penalty boxes opposite them across the ice (arenaBenches.ts): a rubber
+        // floor behind the boards, the bench (seat .48 m over the floor) along a back wall; the boxes walled at the ends.
+        var floorMat = Mat(Color.FromHtml("#23272e")); var seatMat = Mat(Color.FromHtml("#3a4c66")); var wallMat = Mat(Color.FromHtml("#1b2533"));
+        void Block(Vector3 size, Vector3 at, Material m) => _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = m, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         foreach (int dir in new[] { -1, 1 })
         {
             float cx = dir * (float)((RinkGeometry.BenchFrontMin + RinkGeometry.BenchFrontMax) / 2), blen = (float)(RinkGeometry.BenchFrontMax - RinkGeometry.BenchFrontMin);
-            _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(blen, .5f, 1.4f) }, MaterialOverride = benchMat, Position = new Vector3(cx, .45f, -W / 2 - 1.1f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-            _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4, .5f, 1.4f) }, MaterialOverride = benchMat, Position = new Vector3(dir * 3.5f, .45f, W / 2 + 1.1f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            float wb = W / 2 + .06f; // the back of the boards
+            Block(new Vector3(blen, BenchFloor, 2.5f), new Vector3(cx, BenchFloor / 2, -(wb + 1.25f)), floorMat);
+            Block(new Vector3(blen - .3f, PlayerFigure3D.SeatHeight, .44f), new Vector3(cx, BenchFloor + PlayerFigure3D.SeatHeight / 2, -(W / 2 + 1.72f)), seatMat);
+            Block(new Vector3(blen, 1.25f, .1f), new Vector3(cx, BenchFloor + .62f, -(W / 2 + 2.05f)), wallMat);
+            // the penalty box: from its door (x ±3) out along the boards
+            float bx = dir * 4.75f, blenB = 3.5f;
+            Block(new Vector3(blenB, BenchFloor, 2.1f), new Vector3(bx, BenchFloor / 2, wb + 1.05f), floorMat);
+            Block(new Vector3(blenB - .2f, PlayerFigure3D.SeatHeight, .44f), new Vector3(bx, BenchFloor + PlayerFigure3D.SeatHeight / 2, W / 2 + 1.62f), seatMat);
+            Block(new Vector3(blenB, 1.25f, .1f), new Vector3(bx, BenchFloor + .62f, W / 2 + 1.95f), wallMat);
+            foreach (float end in new[] { -1f, 1f })
+                _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.04f, 1.1f, 1.9f) }, MaterialOverride = glassMat, Position = new Vector3(bx + end * blenB / 2, (float)RinkGeometry.BoardsHeight + .55f, wb + .95f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
+        // the timekeepers' desk between the boxes
+        Block(new Vector3(2.2f, .9f, .6f), new Vector3(0, .45f, W / 2 + 1.0f), wallMat);
         // Nets: red posts and crossbar on the goal line, white netting behind.
         foreach (int dir in new[] { -1, 1 })
         {
@@ -390,6 +451,8 @@ internal partial class Rink3DView : SubViewportContainer
         internal PlayerFigure3D.Action Act;
         internal int Side;
         internal readonly bool Goalie;
+        /// <summary>Off the ice: on his team's bench or in the penalty box.</summary>
+        internal bool Seated;
         internal Figure(RinkPainter.Kit kit, Kit3D kit3d, bool goalie, string number, char hand = 'L', bool official = false)
         {
             Goalie = goalie;
@@ -526,7 +589,7 @@ internal partial class Rink3DView : SubViewportContainer
         };
         if (_frame["official"] is JsonObject of) { var ow = LiveCameras.ToWorld(D(of["x"], 50), D(of["y"], 50), 0); f.Dot = ((float)ow.X, (float)ow.Z); }
         foreach (var (id, fig) in _figures)
-            if (fig.Node.Visible) f.Skaters.Add(new OfficialCrew.Skater(id, fig.World.X, fig.World.Z, fig.Act.Move, fig.Act.MoveT));
+            if (fig.Node.Visible && !fig.Seated) f.Skaters.Add(new OfficialCrew.Skater(id, fig.World.X, fig.World.Z, fig.Act.Move, fig.Act.MoveT));
         string? caption = _frame["caption"] is JsonValue cv && cv.TryGetValue<string>(out var ct) ? ct : null;
         if (caption != null && caption != _lastCaption && OfficialCrew.CallOf(caption) is string kind) _calls.Add(new OfficialCrew.Call(kind, caption, _puckWorld.X, _puckWorld.Z));
         _lastCaption = caption;
@@ -557,7 +620,7 @@ internal partial class Rink3DView : SubViewportContainer
         float gl = (float)(RinkGeometry.Length / 2 - RinkGeometry.GoalLine);
         foreach (var f in _figures.Values)
         {
-            if (!f.Goalie || !f.Node.Visible) continue;
+            if (!f.Goalie || !f.Node.Visible || f.Seated) continue;
             string? mv = f.Act.Move; float mt = f.Act.MoveT; var w = f.World;
             if (mv == "gdown" || mv == "lie" || (mv == "gjump" && mt > .3f)) { f.FaceGoalie(f.Heading, 1); continue; }
             float gx = w.X > 0 ? gl : -gl, outH = w.X > 0 ? Mathf.Pi : 0;
@@ -605,7 +668,7 @@ internal partial class Rink3DView : SubViewportContainer
         Figure? best = null; float bestD = 1.8f;
         foreach (var f in _figures.Values)
         {
-            if (!f.Node.Visible || f.Rig == null || f.Rig.Goalie || f.Rig.ReleaseLeft > 0) continue;
+            if (!f.Node.Visible || f.Seated || f.Rig == null || f.Rig.Goalie || f.Rig.ReleaseLeft > 0) continue;
             float d = new Vector2(f.World.X - puck.X, f.World.Z - puck.Z).Length(); if (d < bestD) { bestD = d; best = f; }
         }
         return best;
@@ -624,7 +687,18 @@ internal partial class Rink3DView : SubViewportContainer
                 new JsonObject { ["id"] = "b2", ["side"] = 1, ["pos"] = new JsonObject { ["x"] = 50.0, ["y"] = 50.0 }, ["box"] = true }),
         };
         SetFrame(frame, new JsonObject { ["x"] = 20.0, ["z"] = 1.0, ["charge"] = .5 });
-        if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _crewFigs[0]?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
+        if (_figures.Count != 3 || !_figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _crewFigs[0]?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
+        // the man in the box sits in it (behind the boards on the +z side, facing the ice); one who leaves the ice sits on
+        // his bench (−z), and is back on the ice in the next frame that has him
+        if (!_figures["b2"].Seated || _figures["b2"].World.Z < W / 2 + 1 || _figures["a1"].Seated) throw new Exception("3D penalty box seat");
+        {
+            var off = (JsonObject)frame.DeepClone(); var sk = (JsonArray)off["skaters"]!; sk.RemoveAt(0); off["carrier"] = null;
+            SetFrame(off, null);
+            var a1 = _figures["a1"];
+            if (!a1.Node.Visible || !a1.Seated || a1.World.Z > -W / 2 - 1 || a1.World.X > 0 || Math.Abs(a1.World.Y - BenchFloor) > 1e-3f) throw new Exception($"3D bench seat ({a1.Node.Visible}, {a1.Seated}, {a1.World})");
+            SetFrame(frame, new JsonObject { ["x"] = 20.0, ["z"] = 1.0, ["charge"] = .5 });
+            if (a1.Seated || Math.Abs(a1.World.Y) > 1e-3f) throw new Exception("3D bench: not back on the ice");
+        }
         if (_figures["a1"].Rig is not PlayerFigure3D skaterRig || _figures["b1"].Rig is not PlayerFigure3D goalieRig) throw new Exception("3D player model not available: " + PlayerFigure3D.LoadError);
         // the goalie (no heading in the frame, at his net at +x) turned out of it toward the puck; a fast shot at him: the
         // point where it will pass him, only once it is close
@@ -637,6 +711,7 @@ internal partial class Rink3DView : SubViewportContainer
                 throw new Exception("3D goalie save point");
         }
         if (_crewFigs[0]?.Rig is PlayerFigure3D officialRig) GD.Print("3D officials: ", officialRig.OfficialTest());
+        if (_figures["b2"].Rig is PlayerFigure3D boxRig) GD.Print("3D seated: ", boxRig.SitTest(), "; ", goalieRig.SitTest());
         GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
         // a fall followed at 60 fps: over in 0.5 s, down 1 s, up in 0.5 s — it lands, rebounds, gets up; onto the side he falls
         {
