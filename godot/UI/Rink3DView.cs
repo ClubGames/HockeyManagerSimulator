@@ -150,6 +150,17 @@ internal partial class Rink3DView : SubViewportContainer
             if (rig.Stopping > .45f && sp > 1.8f) _spray?.Emit(fig.World.X, fig.World.Z, v.X / sp, v.Y / sp, sp, dt);
         }
         _tracks?.Flush(dt); _spray?.Step(dt);
+        // the coaches: the play, a whistle, a goal for or against their team
+        bool stopped = _frame?["stopped"]?.GetValue<bool>() == true || _faceoff;
+        if (stopped != _wasStopped) { _stopT = 0; _wasStopped = stopped; } else _stopT += dt;
+        float excite = _puck.Visible ? Mathf.Clamp((Math.Abs(_puckWorld.X) - 15) / 10, 0, 1) : 0;
+        foreach (var (team, coach) in _coaches)
+        {
+            var mood = _goalSide >= 0 ? (_goalSide == team ? CoachFigure.Mood.GoalFor : CoachFigure.Mood.GoalAgainst) : stopped ? CoachFigure.Mood.Stop : CoachFigure.Mood.Play;
+            float moodT = (float)(_goalSide >= 0 ? _goalT : _stopT);
+            var rel = _puckWorld - coach.Position;
+            coach.Update((float)_iceClock, (float)dt, new Vector2(rel.X, rel.Z), mood, moodT, excite);
+        }
     }
 
     /// <summary>What the frame says he is doing besides skating (liveFrame in career-play.js): a body check, a poke, a deke,
@@ -174,6 +185,9 @@ internal partial class Rink3DView : SubViewportContainer
     private readonly HashSet<string> _onIce = new();
     /// <summary>The skate cuts in the ice and the snow off a hard stop (skateTracks.ts, iceSpray.ts); the drawn time (s).</summary>
     private SkateTracks? _tracks; private IceSpray? _spray; private double _iceClock;
+    /// <summary>The coaches behind each bench (team, figure) and how long since the whistle went.</summary>
+    private readonly List<(int Team, CoachFigure Coach)> _coaches = new();
+    private double _stopT; private bool _wasStopped;
     private readonly Dictionary<string, int> _benchSlot = new();
     private const int BenchSlots = 16;
     private const float BenchFloor = .05f;
@@ -362,9 +376,16 @@ internal partial class Rink3DView : SubViewportContainer
         {
             float cx = dir * (float)((RinkGeometry.BenchFrontMin + RinkGeometry.BenchFrontMax) / 2), blen = (float)(RinkGeometry.BenchFrontMax - RinkGeometry.BenchFrontMin);
             float wb = W / 2 + .06f; // the back of the boards
-            Block(new Vector3(blen, BenchFloor, 2.5f), new Vector3(cx, BenchFloor / 2, -(wb + 1.25f)), floorMat);
+            Block(new Vector3(blen, BenchFloor, 3.1f), new Vector3(cx, BenchFloor / 2, -(wb + 1.55f)), floorMat);
             Block(new Vector3(blen - .3f, PlayerFigure3D.SeatHeight, .44f), new Vector3(cx, BenchFloor + PlayerFigure3D.SeatHeight / 2, -(W / 2 + 1.72f)), seatMat);
-            Block(new Vector3(blen, 1.25f, .1f), new Vector3(cx, BenchFloor + .62f, -(W / 2 + 2.05f)), wallMat);
+            Block(new Vector3(blen, 1.25f, .1f), new Vector3(cx, BenchFloor + .62f, -(W / 2 + 2.62f)), wallMat);
+            // the coaches standing behind the players (arenaBenches.ts COACH_DX, COACH_Z): the head coach with the line card
+            int team = dir < 0 ? 0 : 1; float[] dxs = { -2.4f, 1.2f, 2.6f };
+            for (int k = 0; k < 3; k++)
+            {
+                var coach = CoachFigure.Make(k == 0 ? CoachFigure.Pose.Point : k == 1 ? CoachFigure.Pose.Clip : CoachFigure.Pose.Cross, k == 1, team * 3 + k + 1, Color.FromHtml(team == 0 ? "#8a1c24" : "#1c3a8a"));
+                coach.Position = new Vector3(cx + dxs[k], BenchFloor, -(W / 2 + 2.15f)); _world.AddChild(coach); _coaches.Add((team, coach));
+            }
             // the penalty box: from its door (x ±3) out along the boards
             float bx = dir * 4.75f, blenB = 3.5f;
             Block(new Vector3(blenB, BenchFloor, 2.1f), new Vector3(bx, BenchFloor / 2, wb + 1.05f), floorMat);
@@ -723,7 +744,8 @@ internal partial class Rink3DView : SubViewportContainer
                 || Figure.SavePoint(at, new Vector3(20, .5f, 1), new Vector2(5, 0)) != null)
                 throw new Exception("3D goalie save point");
         }
-        if (_crewFigs[0]?.Rig is PlayerFigure3D officialRig) GD.Print("3D officials: ", officialRig.OfficialTest());
+        if (_crewFigs[0]?.Rig is PlayerFigure3D officialRig) GD.Print("3D officials: ", officialRig.OfficialTest(), "; ", CoachFigure.SelfTest());
+        if (_coaches.Count != 6) throw new Exception($"3D coaches: {_coaches.Count}");
         if (_figures["b2"].Rig is PlayerFigure3D boxRig) GD.Print("3D seated: ", boxRig.SitTest(), "; ", goalieRig.SitTest());
         GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
         // a fall followed at 60 fps: over in 0.5 s, down 1 s, up in 0.5 s — it lands, rebounds, gets up; onto the side he falls
