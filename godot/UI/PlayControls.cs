@@ -87,7 +87,7 @@ internal sealed class PlayControls
         if (actions.Length == 0 || (pressed && !live)) return false;
         if (Device < 0 && pressed) Device = device;
         if (Device != device) return false;
-        foreach (int a in actions) input.SetGamepadAction(a, pressed);
+        input.SetGamepadActions(actions, pressed);
         return true;
     }
     /// <summary>The sticks: the left skates and aims, the right is the skill stick (and wins the draw).</summary>

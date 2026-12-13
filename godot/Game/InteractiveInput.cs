@@ -29,12 +29,19 @@ public sealed class InteractiveInput
         private string? kind; private int side;
         private readonly Queue<Snapshot> edges = new();
         private Snapshot Current => new((bool[])held.Clone(), kind, side);
-        public void Set(int action, bool down)
+        public void Set(int action, bool down) => SetMany(new[] { action }, down);
+        /// <summary>Several actions of one button (RB pokes and takes the draw) change in one edge.</summary>
+        public void SetMany(IReadOnlyList<int> actions, bool down)
         {
-            if (action < 0 || action >= held.Length) throw new ArgumentOutOfRangeException(nameof(action));
-            if (held[action] == down) return;
-            held[action] = down;
-            if (!down && action == Deke) { kind = null; side = 0; }
+            bool changed = false;
+            foreach (int action in actions)
+            {
+                if (action < 0 || action >= held.Length) throw new ArgumentOutOfRangeException(nameof(actions));
+                if (held[action] == down) continue;
+                held[action] = down; changed = true;
+                if (!down && action == Deke) { kind = null; side = 0; }
+            }
+            if (!changed) return;
             if (edges.Count >= 120) { edges.Clear(); edges.Enqueue(new Snapshot(new bool[Count], null, 0)); }
             edges.Enqueue(Current);
         }
@@ -73,6 +80,7 @@ public sealed class InteractiveInput
 
     public void SetAction(int action, bool down, bool fromTouch = false) => (fromTouch ? touch : keyboard).Set(action,down);
     public void SetGamepadAction(int action, bool down) { if (down) gamepadUsed = true; gamepad.Set(action,down); }
+    public void SetGamepadActions(IReadOnlyList<int> actions, bool down) { if (down && actions.Count > 0) gamepadUsed = true; gamepad.SetMany(actions,down); }
     public void SetMouseAction(int action, bool down) => mouse.Set(action,down);
     /// <summary>The deke the touch button was swiped for (spin, between, toe; null — the usual one), sent with its press.</summary>
     public void SetTouchDeke(string? kind, int side) => touch.SetDekeKind(kind, side);

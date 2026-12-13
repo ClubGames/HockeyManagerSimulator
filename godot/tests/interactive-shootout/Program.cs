@@ -63,6 +63,8 @@ using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProper
 controls.SetGamepadAction(InteractiveInput.Poke,true);
 using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.TryGetProperty("poke",out _)||!p.RootElement.TryGetProperty("nhl",out _))throw new Exception("Pad poke or NHL flag lost");
 controls.ClearGamepad();controls.NextPad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("nhl",out _)||p.RootElement.TryGetProperty("poke",out _))throw new Exception("Pad disconnect kept the NHL scheme");
+controls.Clear();controls.SetGamepadActions(new[]{InteractiveInput.Poke,InteractiveInput.Faceoff},true);
+using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.TryGetProperty("poke",out _)||!p.RootElement.GetProperty("faceoff").GetBoolean())throw new Exception("One button's actions split across steps");
 // A right-stick flick wins the draw on the pad (gamepadPad).
 controls.Clear();controls.SetGamepadSkill(0,-1);using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.GetProperty("faceoff").GetBoolean())throw new Exception("Right-stick faceoff lost");
 // A swiped deke travels with its press and is gone with its release.
