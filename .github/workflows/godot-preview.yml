@@ -67,20 +67,22 @@ jobs:
             echo "::error title=Layout capture count mismatch::Expected 240 screenshots, found $count"
             exit 1
           fi
-      - name: 3D match review picture (full, temporary)
+      - name: UI review sheets (phone, temporary)
         if: matrix.platform == 'windows'
         run: |
-          p="$RUNNER_TEMP/preview3d-full.jpg"
-          if [ ! -f "$p" ]; then echo "::warning title=3d-full::no picture"; exit 0; fi
-          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
-          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-full $((i+1))/$n::${b:$((i*4000)):4000}"; done
-      - name: 3D match review picture (close, temporary)
+          mkdir -p /tmp/sharp && (cd /tmp/sharp && npm init -y >/dev/null && npm i --no-audit --no-fund sharp >/dev/null 2>&1)
+          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
+            "menu=menu_390x844,play_390x844,settings_390x844,friendly_390x844"
+      - name: UI review sheets (match, temporary)
         if: matrix.platform == 'windows'
         run: |
-          p="$RUNNER_TEMP/preview3d-close.jpg"
-          if [ ! -f "$p" ]; then echo "::warning title=3d-close::no picture"; exit 0; fi
-          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
-          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-close $((i+1))/$n::${b:$((i*4000)):4000}"; done
+          SHARP_DIR=/tmp/sharp SHEET_H=400 node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
+            "match=interactive_period_844x390,interactive_period_390x844"
+      - name: UI review sheets (career, temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
+            "career=career_390x844,management_390x844,coach_match_390x844"
       - name: 3D rig review picture (temporary)
         if: matrix.platform == 'windows'
         run: |
