@@ -18,7 +18,7 @@ for (const spec of sheets) {
   let q = 60, out;
   for (;;) {
     out = await sharp({ create: { width: W, height: H, channels: 3, background: '#ff00ff' } }).composite(comp).jpeg({ quality: q }).toBuffer();
-    if (out.length * 4 / 3 <= 39000 || q <= 18) break;
+    if (out.length * 4 / 3 <= Number(process.env.SHEET_BYTES ?? 39000) || q <= 18) break;
     q -= 6;
   }
   const b64 = out.toString('base64'), n = Math.ceil(b64.length / 4000);
