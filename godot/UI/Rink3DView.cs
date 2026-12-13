@@ -82,6 +82,7 @@ internal partial class Rink3DView : SubViewportContainer
         _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-62, 25, 0), LightEnergy = .9f });
         _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, -150, 0), LightEnergy = .35f });
         BuildArena();
+        _tracks = new SkateTracks(); _world.AddChild(_tracks); _spray = new IceSpray(); _world.AddChild(_spray);
         _puck = new Node3D { Name = "Puck" }; _world.AddChild(_puck);
         // A real puck is 7.6 cm across; it is drawn half again as large so it reads from the broadcast camera.
         _puck.AddChild(Mesh(new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .04f, RadialSegments = 16 }, Color.FromHtml("#0d0d0f"), new Vector3(0, .02f, 0)));
@@ -109,7 +110,7 @@ internal partial class Rink3DView : SubViewportContainer
         }
         ClearFigures();
     }
-    private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); }
+    private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); _tracks?.Clear(); }
     internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null) Sync(); }
 
     public override void _Process(double delta)
@@ -139,6 +140,16 @@ internal partial class Rink3DView : SubViewportContainer
             fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
         }
         foreach (var o in _crewFigs) if (o?.Node.Visible == true) o.Animate(dt, null, false, 0, false);
+        // the steel's cuts in the ice and the snow it throws in a hard stop (not lying down, not off the ice)
+        _iceClock += dt;
+        foreach (var (id, fig) in _figures)
+        {
+            if (!fig.Node.Visible || fig.Seated || fig.Down || fig.Rig is not PlayerFigure3D rig) continue;
+            for (int s = 0; s < 2; s++) _tracks?.Sample(s == 0 ? id + "/L" : id + "/R", rig.BladeWorld(s), _iceClock);
+            var v = rig.Velocity; float sp = v.Length();
+            if (rig.Stopping > .45f && sp > 1.8f) _spray?.Emit(fig.World.X, fig.World.Z, v.X / sp, v.Y / sp, sp, dt);
+        }
+        _tracks?.Flush(dt); _spray?.Step(dt);
     }
 
     /// <summary>What the frame says he is doing besides skating (liveFrame in career-play.js): a body check, a poke, a deke,
@@ -161,6 +172,8 @@ internal partial class Rink3DView : SubViewportContainer
     }
     /// <summary>Who has been on the ice this match (he sits on the bench when he is not); bench seats taken (id → slot).</summary>
     private readonly HashSet<string> _onIce = new();
+    /// <summary>The skate cuts in the ice and the snow off a hard stop (skateTracks.ts, iceSpray.ts); the drawn time (s).</summary>
+    private SkateTracks? _tracks; private IceSpray? _spray; private double _iceClock;
     private readonly Dictionary<string, int> _benchSlot = new();
     private const int BenchSlots = 16;
     private const float BenchFloor = .05f;
@@ -726,6 +739,21 @@ internal partial class Rink3DView : SubViewportContainer
             var side = FallTrack.Tilt("side", 1, 1, new FallTrack.State(1, 0, 0, 1, .5f), false);
             if (bounceMax < .05f || upMax < .9f || Math.Abs(pitchDown - 1.42f) > .05f || side.Roll < 1.2f || side.Right > -.4f)
                 throw new Exception($"3D fall: rebound {bounceMax:0.00}, up {upMax:0.00}, face down {pitchDown:0.00}, side roll {side.Roll:0.00}");
+        }
+        // skate cuts: a blade gliding 1 m in 0.1 s steps leaves cuts; one off the ice, in the air or after a gap does not join
+        {
+            var trk = new SkateTracks();
+            for (int i = 0; i <= 10; i++) trk.Sample("t", new Vector3(i * .1f, 0, 2), i * .02);
+            int glided = trk.Count;
+            trk.Sample("t", new Vector3(1.1f, .3f, 2), .22); trk.Sample("t", new Vector3(1.2f, 0, 2), .24); trk.Sample("t", new Vector3(5, 0, 2), .26);
+            trk.Sample("u", new Vector3(0, 0, W / 2 + 1), 0); trk.Sample("u", new Vector3(.2f, 0, W / 2 + 1), .02);
+            if (glided != 10 || trk.Count != 10) throw new Exception($"3D skate cuts: {glided} glided, {trk.Count} in all");
+            trk.Flush(1); trk.Free();
+            // the snow off a hard stop: thrown up, then down on the ice and gone within ~1 s
+            var spr = new IceSpray(); spr.Emit(0, 0, 1, 0, 6, .1); spr.Step(1 / 60.0);
+            int thrown = spr.Alive; for (int i = 0; i < 90; i++) spr.Step(1 / 60.0);
+            if (thrown < 10 || spr.Alive != 0) throw new Exception($"3D ice spray: {thrown} thrown, {spr.Alive} left after 1.5 s");
+            spr.Free();
         }
         // a deflection: a fast puck turned 35° (not a slow one, not a straight one, not a gentle bend)
         {

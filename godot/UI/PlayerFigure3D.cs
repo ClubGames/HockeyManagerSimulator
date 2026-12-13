@@ -85,6 +85,10 @@ internal sealed class PlayerFigure3D
     private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle, _oneHand, _save; private Vector3 _saveAt; private Vector2 _velSample; private readonly int _stopSide;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
+    /// <summary>His velocity from the moves between frames (world x, z; m/s).</summary>
+    internal Vector2 Velocity => _vel;
+    /// <summary>Where blade `s` (0 his left) touches: the bottom of its steel, world (the cuts in the ice follow it).</summary>
+    internal Vector3 BladeWorld(int s) => _blades[s].IsInsideTree() ? _blades[s].GlobalPosition : Vector3.Zero;
     internal float LegLength => _legLen;
     internal float ArmReach => _armReach;
     internal bool Goalie => _goalie;
