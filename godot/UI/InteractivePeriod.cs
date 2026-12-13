@@ -972,7 +972,7 @@ internal partial class InteractivePeriod : Control
         ClearInput();
         controls.Situation("carry",null,null,null,false,true,false,true);
         int passRegion=ShootoutTouch.ButtonBase+InteractiveInput.Pass;var at=touch.CenterOf(passRegion);
-        if(touch.Region(at)!=passRegion)throw new Exception("Period touch pass region missing");
+        if(touch.Region(at)!=passRegion)throw new Exception($"Period touch pass region missing: got {touch.Region(at)} at {touch.LocalPoint(at)} ({at}), size {touch.Size}, pos {touch.GlobalPosition}, visible {touch.IsVisibleInTree()}, regions {string.Join(",",touch.Regions())}, view3d {view3d}");
         _Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=true});_Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=false});
         if(!On(input.NextPad(),"pass"))throw new Exception("Period touch pass lost");
         if(!On(input.NextPad(),"pass"))throw new Exception("Period touch tap not held for TAP_MS");
