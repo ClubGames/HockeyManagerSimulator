@@ -18,7 +18,11 @@ internal partial class Rink3DView : SubViewportContainer
     private SubViewport _viewport = null!;
     private Camera3D _camera = null!;
     private Node3D _world = null!, _puck = null!, _aim = null!;
-    private Figure? _official;
+    /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
+    private OfficialCrew _crew = new();
+    private readonly Figure?[] _crewFigs = new Figure?[4];
+    private readonly List<OfficialCrew.Call> _calls = new();
+    private string? _lastCaption; private readonly ulong _crewT0 = Time.GetTicksUsec();
     private readonly Dictionary<string, Figure> _figures = new();
     private RinkPainter.Kit[] _kits = { RinkPainter.DefaultHome, RinkPainter.DefaultAway };
     private readonly Dictionary<string, string> _numbers = new();
@@ -33,6 +37,7 @@ internal partial class Rink3DView : SubViewportContainer
     internal void Goal(int side)
     {
         _goalSide = side; _goalT = 0;
+        _calls.Add(new OfficialCrew.Call("goal", "", _puckWorld.X, _puckWorld.Z)); // (the puck in the net: that end's referee points at it)
         _scorer = _lastCarrier != null && _figures.TryGetValue(_lastCarrier, out var f) && f.Side == side ? _lastCarrier : null;
     }
     /// <summary>The celebration of the last goal for a man of `side` (0…1): in fast, held, over after ~5 s; the scorer
@@ -117,7 +122,7 @@ internal partial class Rink3DView : SubViewportContainer
             (fig.Act.Cheer, fig.Act.Pump) = Celebration(_goalT, _goalSide >= 0 && fig.Side == _goalSide, _scorer == id);
             fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
         }
-        if (_official?.Node.Visible == true) _official.Animate(dt, null, false, 0, false);
+        foreach (var o in _crewFigs) if (o?.Node.Visible == true) o.Animate(dt, null, false, 0, false);
     }
 
     /// <summary>What the frame says he is doing besides skating (liveFrame in career-play.js): a body check, a poke, a deke,
@@ -171,18 +176,7 @@ internal partial class Rink3DView : SubViewportContainer
             }
         PairFighters();
         foreach (var (id, fig) in _figures) if (!seen.Contains(id)) fig.Node.Visible = false;
-        // The linesman with the puck at a faceoff.
         bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true; _faceoff = faceoff;
-        if (faceoff)
-        {
-            if (_official == null) { _official = new Figure(new RinkPainter.Kit(Colors.White, Color.FromHtml("#111111"), Colors.Black, Colors.White), Kit3D.Official, false, "", official: true); _official.Node.Name = "Official"; _world.AddChild(_official.Node); }
-            double ox, oy;
-            if (_frame!["official"] is JsonObject of) { ox = D(of["x"], 50); oy = D(of["y"], 50); }
-            else { ox = D(_frame["puck"]?["x"], 50) + 1; oy = D(_frame["puck"]?["y"], 50) + 6; }
-            var ow = LiveCameras.ToWorld(ox, oy, 0);
-            _official.Node.Visible = true; _official.Place(new Vector3((float)ow.X, 0, (float)ow.Z), new Vector2(0, -1), 0, false, false);
-        }
-        else if (_official != null) _official.Node.Visible = false;
         if (_frame?["puck"] is JsonObject puck)
         {
             var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));
@@ -206,6 +200,7 @@ internal partial class Rink3DView : SubViewportContainer
         }
         else _puck.Visible = false;
         if (_puck.Visible) AimGoalies();
+        SyncCrew();
         if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
         {
             var aw = LiveCameras.ToWorld(target.X, target.Y, 0); double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
@@ -498,6 +493,43 @@ internal partial class Rink3DView : SubViewportContainer
     }
 
     /// <summary>
+    /// The officials (OfficialCrew): the frame's skaters, puck and whistle, the calls since the last frame (a goal; the
+    /// captions' delayed penalty, penalty, icing, offside) → where each one is, which way he faces and his signal.
+    /// </summary>
+    private void SyncCrew()
+    {
+        if (_frame == null) { foreach (var o in _crewFigs) if (o != null) o.Node.Visible = false; _crew = new(); return; }
+        var f = new OfficialCrew.Frame
+        {
+            PuckX = _puckWorld.X, PuckZ = _puckWorld.Z, PuckH = _puckWorld.Y, Faceoff = _faceoff,
+            Stopped = _frame["stopped"]?.GetValue<bool>() == true || _faceoff,
+            PsStage = _frame["psStage"] is JsonValue ps && ps.TryGetValue<string>(out var pst) ? pst : null,
+        };
+        if (_frame["official"] is JsonObject of) { var ow = LiveCameras.ToWorld(D(of["x"], 50), D(of["y"], 50), 0); f.Dot = ((float)ow.X, (float)ow.Z); }
+        foreach (var (id, fig) in _figures)
+            if (fig.Node.Visible) f.Skaters.Add(new OfficialCrew.Skater(id, fig.World.X, fig.World.Z, fig.Act.Move, fig.Act.MoveT));
+        string? caption = _frame["caption"] is JsonValue cv && cv.TryGetValue<string>(out var ct) ? ct : null;
+        if (caption != null && caption != _lastCaption && OfficialCrew.CallOf(caption) is string kind) _calls.Add(new OfficialCrew.Call(kind, caption, _puckWorld.X, _puckWorld.Z));
+        _lastCaption = caption;
+        _crew.Update(f, _calls, (float)((Time.GetTicksUsec() - _crewT0) / 1e6)); _calls.Clear();
+        for (int i = 0; i < 4; i++)
+        {
+            var o = _crew.Crew[i];
+            if (_crewFigs[i] == null)
+            {
+                _crewFigs[i] = new Figure(new RinkPainter.Kit(Colors.White, Color.FromHtml("#111111"), Colors.Black, Colors.White), Kit3D.Official, false, "", official: true);
+                _crewFigs[i]!.Node.Name = "Official" + i; _world.AddChild(_crewFigs[i]!.Node);
+            }
+            var fig = _crewFigs[i]!; var at = new Vector3(o.X, 0, o.Z);
+            fig.Node.Visible = true; fig.Place(at, new Vector2(Mathf.Cos(o.Heading), -Mathf.Sin(o.Heading)), 0, false, false);
+            Vector3? aim = o.Aim is { } am ? PlayerFigure3D.ToCharSpace(new Vector3(am.X, 1.2f, am.Z) - at, fig.Heading) : null;
+            // at the dot: the hand with the puck comes up for the windup before the throw
+            float windup = o.Gesture == "ready" && _faceoff ? Math.Clamp((_puckWorld.Y - 1.1f) / .22f, 0, 1) : 0;
+            fig.Act = new PlayerFigure3D.Action { Gesture = o.Gesture, GestureT = o.Gt, Aim = aim, Windup = windup };
+        }
+    }
+
+    /// <summary>
     /// The goalies (LiveScene3D): out of the net, turned a little toward the puck (up to ~35°); out of the crease (or
     /// playing the puck, jumping out at it) facing it; laid out on the ice the way he jumped.
     /// </summary>
@@ -573,7 +605,7 @@ internal partial class Rink3DView : SubViewportContainer
                 new JsonObject { ["id"] = "b2", ["side"] = 1, ["pos"] = new JsonObject { ["x"] = 50.0, ["y"] = 50.0 }, ["box"] = true }),
         };
         SetFrame(frame, new JsonObject { ["x"] = 20.0, ["z"] = 1.0, ["charge"] = .5 });
-        if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _official?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
+        if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _crewFigs[0]?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
         if (_figures["a1"].Rig is not PlayerFigure3D skaterRig || _figures["b1"].Rig is not PlayerFigure3D goalieRig) throw new Exception("3D player model not available: " + PlayerFigure3D.LoadError);
         // the goalie (no heading in the frame, at his net at +x) turned out of it toward the puck; a fast shot at him: the
         // point where it will pass him, only once it is close
@@ -585,6 +617,7 @@ internal partial class Rink3DView : SubViewportContainer
                 || Figure.SavePoint(at, new Vector3(20, .5f, 1), new Vector2(5, 0)) != null)
                 throw new Exception("3D goalie save point");
         }
+        if (_crewFigs[0]?.Rig is PlayerFigure3D officialRig) GD.Print("3D officials: ", officialRig.OfficialTest());
         GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
         // a fall followed at 60 fps: over in 0.5 s, down 1 s, up in 0.5 s — it lands, rebounds, gets up; onto the side he falls
         {
@@ -629,7 +662,7 @@ internal partial class Rink3DView : SubViewportContainer
             if (f1.FightMe == null || f2.FightMe == null || f1.FightFoeId != "f2" || !f1.FightWin || f2.FightWin || (f1.Rig != null && f1.Act.Fight == null)
                 || Math.Abs(Mathf.Wrap(f1.Heading - f2.Heading, -Mathf.Pi, Mathf.Pi)) < 3f || f1.Act.FoeAhead < .3f || f1.Act.FoeAhead > 2)
                 throw new Exception($"3D fight not staged (headings {f1.Heading:0.00}/{f2.Heading:0.00}, apart {f1.Act.FoeAhead:0.00} m)");
-            GD.Print("3D fight: ", FightMotion.SelfTest());
+            GD.Print("3D fight: ", FightMotion.SelfTest(), "; ", OfficialCrew.SelfTest());
         }
         string old = CameraMode;
         foreach (var mode in LiveCameras.Modes)

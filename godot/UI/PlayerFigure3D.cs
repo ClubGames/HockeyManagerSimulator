@@ -324,6 +324,9 @@ internal sealed class PlayerFigure3D
         public float Cheer, Pump;
         /// <summary>A fight's choreography (FightMotion, Rink3DView: the other man, who wins); how far ahead of him the other man stands (m).</summary>
         public FightMotion.Pose? Fight; public float FoeAhead;
+        /// <summary>An official's signal (OfficialCrew): which, how long into it (s), where a pointing arm points (character
+        /// space), the windup of the puck at the dot 0…1.</summary>
+        public string? Gesture; public float GestureT, Windup; public Vector3? Aim;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -331,7 +334,7 @@ internal sealed class PlayerFigure3D
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff, in Action act)
     {
         // (a goalie keeps only his own moves: the puck held in the glove, covered, pressed to his chest, lain on)
-        _act = _official ? default : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT } : act;
+        _act = _official ? new Action { Gesture = act.Gesture, GestureT = act.GestureT, Aim = act.Aim, Windup = act.Windup } : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT } : act;
         Update(delta, world, heading, puckChar, windup, faceoff);
     }
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff)
@@ -597,8 +600,10 @@ internal sealed class PlayerFigure3D
         _windPeak = windup > 0 ? Math.Max(_windPeak, windup) : Math.Max(0, _windPeak - dt * 1.5f);
         float done = 1 - _release, through = _release > 0 ? Smooth(done / .3f) * (1 - Smooth((done - .5f) / .5f)) : 0;
         // a hockey stance: knees well bent, the chest leant out over them, the head up (Body keeps the face forward)
-        float crouch = _official ? .03f + .04f * amp : .15f + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
-        float lean = _official ? .08f + .18f * amp : (backward ? .36f : .6f + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
+        // (an official at the dot: bent over the puck held out, upright again after the drop)
+        float offReady = !_official ? 0 : _act.Gesture == "ready" ? Smooth(Math.Min(1, _act.GestureT / .4f)) : _act.Gesture == "drop" ? 1 - Smooth((_act.GestureT - .25f) / .3f) : 0;
+        float crouch = _official ? .03f + .04f * amp + offReady * .14f : .15f + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
+        float lean = _official ? .08f + .18f * amp + offReady * .45f + (_act.Gesture == "goal" ? .08f : 0) : (backward ? .36f : .6f + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
         float bob = .02f * amp * Mathf.Cos((float)_phase * 2), sway = .045f * amp * Mathf.Cos((float)_phase);
         _dribbleT += dt;
         // the shoulders: the bottom hand's one a little forward carrying it, turned back in the windup, round through the release
@@ -682,16 +687,7 @@ internal sealed class PlayerFigure3D
         // a punch landing: the head snapped back (an uppercut) or round away from it
         if (hitUp + Math.Abs(hitTurn) > 0) SetCharRot(_head, Pitch((lean - .3f * st) * .15f - hitUp * .6f) * Yaw(twist * .3f - hitTurn * .6f) * Roll(hitTurn * .25f));
         Stride(amp, backward, crouch, .15f + .03f * idle);
-        if (_official)
-        {
-            for (int s = 0; s < 2; s++)
-            {
-                float side = s == 0 ? 1 : -1, swing = .16f * amp * Mathf.Sin((float)_phase + (s == 0 ? 0 : Mathf.Pi));
-                var sh = ToChar(_g[_upperArm[s]].Origin);
-                Limb(_upperArm[s], _lowerArm[s], _hand[s], sh + new Vector3(side * .1f, -.5f, .08f + swing), new Vector3(side, -.3f, -.6f));
-            }
-            return;
-        }
+        if (_official) { Officiate(amp, crouch, lean); return; }
         // where the blade and the top hand go, in the original's right-shot frame (playerModel.ts skate): the blade on the
         // ice about a metre ahead and half a metre out on the forehand, the top hand at the waist a little in front
         var heelO = new Vector3(-.52f + .07f * Mathf.Sin((float)_phase) * amp, 0, .98f); var topO = new Vector3(.1f, 1.02f - crouch, .3f);
@@ -790,6 +786,77 @@ internal sealed class PlayerFigure3D
             }
         }
         if (fp is FightMotion.Pose fa && fgt > 0) FightArms(fa, fgt, crouch, now, a.FoeAhead);
+    }
+    /// <summary>
+    /// An official's arms (playerModel.ts officiate): at his sides swinging with the stride, or the signals of the IIHF
+    /// rule book — the arm straight up, a point (to the box, at the net), tripping, hooking, holding, slashing,
+    /// interference, boarding, charging, high-sticking, roughing, icing, a wash-out, elbowing, a check to the head, from
+    /// behind, kneeing, delay of game; at a faceoff bent over with the puck held out, then the drop; breaking up a fight,
+    /// both arms round the man. Character space, x his left (the right hand, index 1, at −x).
+    /// </summary>
+    private void Officiate(float amp, float crouch, float lean)
+    {
+        static Vector3 V(float x, float y, float z) => new(x, y, z);
+        var a = _act; string g = a.Gesture ?? "none"; float t = a.GestureT;
+        var shRest = ToChar(_restG[_upperArm[0]].Origin);
+        float sy = shRest.Y - crouch - lean * .12f, sx = Math.Abs(shRest.X), sz = lean * .32f;
+        Vector3 Rest(int s)
+        {
+            float side = s == 0 ? 1 : -1, swing = .16f * amp * Mathf.Sin((float)_phase + (s == 0 ? 0 : Mathf.Pi));
+            return ToChar(_g[_upperArm[s]].Origin) + V(side * .1f, -.5f, .08f + swing);
+        }
+        Vector3 PoleOut(float side) => V(side, -.3f, -.6f);
+        Vector3 PoleDown(float side) => V(side * .8f, -1, -.2f);
+        Vector3 L = Rest(0), R = Rest(1), PL = PoleOut(1), PR = PoleOut(-1);
+        float chest = sy - .18f, front = sz + .32f;
+        float Osc(float fr) => Mathf.Sin(t * fr);
+        Vector3 PointAt(Vector3? target, float down = 0)
+        {
+            var s0 = V(-sx, sy, sz); var d = target is Vector3 tg ? tg - s0 : V(-1, 0, 1);
+            d.Y = Math.Clamp(d.Y * .2f, -.5f, .35f) - down;
+            // the right arm points to his right and forward: a target behind him or across his body as far round as the shoulder goes
+            float flat = MathF.Sqrt(d.X * d.X + d.Z * d.Z); if (flat < 1e-4f) flat = 1; d.X /= flat; d.Z /= flat;
+            if (d.X > -.3f) { d.X = -.3f; d.Z = Math.Sign(d.Z == 0 ? 1 : d.Z) * MathF.Sqrt(1 - .09f); }
+            if (d.Z < -.35f) { d.Z = -.35f; d.X = -MathF.Sqrt(1 - .35f * .35f); }
+            return s0 + d.Normalized() * .62f;
+        }
+        switch (g)
+        {
+            case "armUp": R = V(-sx + .04f, sy + .62f, sz + .05f); PR = V(-1, 0, -.2f); break;
+            case "point": R = PointAt(a.Aim); PR = V(-.3f, -1, 0); break;
+            case "goal": R = PointAt(a.Aim, .25f); PR = V(-.3f, -1, 0); L = V(sx + .05f, sy - .45f, sz + .2f); break;
+            case "trip": R = V(-.12f, .55f + .06f * Osc(10), sz + .32f); PR = PoleDown(-1); break;
+            case "hook": { float k = (Osc(7) + 1) / 2; L = V(.12f, chest - .12f, front + .12f - .2f * k); R = V(-.12f, chest - .12f, front + .12f - .2f * k); PL = PoleDown(1); PR = PoleDown(-1); break; }
+            case "hold": L = V(.02f, chest - .05f, front + .02f); R = V(-.06f, chest - .05f, front + .05f); PL = PoleDown(1); PR = PoleDown(-1); break;
+            case "slash": L = V(.18f, chest, front + .05f); R = V(-.02f, chest + .07f + .16f * Math.Abs(Osc(6)), front + .1f); PL = PoleDown(1); PR = V(-1, -.3f, -.3f); break;
+            case "interference": L = V(-.16f, chest + .02f, front - .06f); R = V(.16f, chest + .05f, front - .04f); PL = PoleDown(1); PR = PoleDown(-1); break;
+            case "boarding": L = V(.04f, chest, front + .02f); R = V(-.04f, chest + .02f, front + .12f - .1f * Math.Abs(Osc(6))); PL = PoleDown(1); PR = PoleDown(-1); break;
+            case "charging": { float an = t * 9; var c = V(0, chest, front + .02f); L = c + V(.09f * Mathf.Cos(an), .09f * Mathf.Sin(an), 0); R = c + V(-.09f * Mathf.Cos(an), -.09f * Mathf.Sin(an), 0); PL = PoleDown(1); PR = PoleDown(-1); break; }
+            case "highstick": L = V(.03f, sy + .24f, front - .04f); R = V(.03f, sy + .1f, front); PL = V(1, -.4f, -.2f); PR = V(-1, -.4f, -.2f); break;
+            case "fist": R = V(-sx - .55f, sy + .05f, sz + .25f); PR = V(0, -1, -.3f); break;
+            case "icing": L = V(-.12f, sy - .08f, front - .1f); R = V(.12f, sy - .1f, front - .08f); PL = PoleDown(1); PR = PoleDown(-1); break;
+            case "washout": { float k = Osc(7); L = V(sx + .25f + .3f * k, sy - .05f, front); R = V(-sx - .25f - .3f * k, sy - .05f, front); PL = V(.3f, -1, -.3f); PR = V(-.3f, -1, -.3f); break; }
+            case "elbow": { float k = Math.Abs(Osc(8)); R = V(-sx - .12f, chest + .02f, front + .1f); L = V(-sx + .02f + .05f * k, chest - .04f, front - .02f); PL = PoleDown(1); PR = V(-.2f, -1, .2f); break; }
+            case "head": R = V(-.2f, sy + .3f + .03f * Osc(9), sz + .02f); PR = V(-.3f, .8f, -.2f); break;
+            case "behind": { float k = (Osc(6) + 1) / 2; L = V(.14f, sy - .02f, front + .1f + .28f * k); R = V(-.14f, sy - .02f, front + .1f + .28f * k); PL = V(.1f, 1, .1f); PR = V(-.1f, 1, .1f); break; }
+            case "knee": R = V(-.14f, .62f + .06f * Math.Abs(Osc(8)), sz + .28f); PR = PoleDown(-1); break;
+            case "delay": { float k = Smooth(Math.Clamp((t - .5f) / .4f, 0, 1)); R = V(-sx + sx * 1.6f * (1 - k), chest + .04f + .1f * k, front + .02f + .45f * k); PR = V(0, 1, .1f); break; }
+            case "separate": { float tug = .03f * Mathf.Sin(t * 7); L = V(.2f, chest + .02f, front + .3f - tug); R = V(-.2f, chest + .02f, front + .3f - tug); PL = V(1, -.4f, -.3f); PR = V(-1, -.4f, -.3f); break; }
+            case "ready": case "drop":
+            {
+                // the puck held out over the dot; the windup brings it up and back, the throw snaps it down and the arm swings back
+                float w = g == "ready" ? Smooth(C01(a.Windup)) : 0;
+                float d = g == "drop" ? Smooth(Math.Min(1, t / .12f)) : 0, back = g == "drop" ? Smooth((t - .14f) / .3f) : 0;
+                R = V(-.06f, sy - .3f + .26f * w - .34f * d + .1f * back, front + .3f - .1f * w + .06f * d - .25f * back); PR = PoleDown(-1);
+                if (g == "drop" && t < .1f) R.Y += .26f * (1 - t / .1f) * (1 - d);
+                L = V(.22f, sy - .55f + .05f * w, sz + .25f); break;
+            }
+        }
+        // the arms swing into a signal from his sides
+        if (g != "none" && g != "ready" && g != "drop") { float into = Smooth(Math.Min(1, t / .22f)); L = Rest(0).Lerp(L, into); R = Rest(1).Lerp(R, into); }
+        Limb(_upperArm[0], _lowerArm[0], _hand[0], L, PL);
+        Limb(_upperArm[1], _lowerArm[1], _hand[1], R, PR);
+        LastGrip[0] = ToChar(_g[_hand[0]].Origin); LastGrip[1] = ToChar(_g[_hand[1]].Origin);
     }
     /// <summary>
     /// Both arms in a fight (playerModel.ts fightArms), solved for a man who throws with his right and mirrored for a lefty:
@@ -1067,6 +1134,24 @@ internal sealed class PlayerFigure3D
     {
         var e = ToChar(_g[_lowerArm[s]].Origin);
         return Mathf.RadToDeg((ToChar(_g[_upperArm[s]].Origin) - e).AngleTo(ToChar(_g[_hand[s]].Origin) - e));
+    }
+    /// <summary>An official's signals: the arm straight up above his head, a point out to his right, every signal finite, back down after.</summary>
+    internal string OfficialTest()
+    {
+        if (!_official) throw new Exception("3D rig: not an official");
+        float sh = ToChar(_restG[_upperArm[1]].Origin).Y;
+        Vector3 Run(string g, Vector3? aim = null) { var act = new Action { Gesture = g, GestureT = 1, Aim = aim }; for (int i = 0; i < 30; i++) Update(1 / 60.0, Vector3.Zero, 0, null, 0, false, act); return ToChar(_g[_hand[1]].Origin); }
+        var up = Run("armUp");
+        if (up.Y < sh + .35f) throw new Exception($"3D official: arm not up ({up}, shoulder {sh:0.00})");
+        var pt = Run("point", new Vector3(-5, 1.2f, 3));
+        if (pt.X > -.3f || pt.Z < .1f) throw new Exception($"3D official: no point to his right ({pt})");
+        foreach (var g in new[] { "goal", "trip", "hook", "hold", "slash", "interference", "boarding", "charging", "highstick", "fist", "icing", "washout", "elbow", "head", "behind", "knee", "delay", "separate", "ready", "drop" })
+        {
+            var h = Run(g); if (!float.IsFinite(h.X + h.Y + h.Z)) throw new Exception($"3D official: signal {g} broke the pose");
+        }
+        var down = Run("none");
+        if (down.Y > sh - .2f) throw new Exception($"3D official: arm stays up ({down})");
+        return "official ok";
     }
     /// <summary>The rig's geometry, not its looks: blades on the ice standing and skating, gloves on the stick, a windup, the butterfly.</summary>
     internal string SelfTest()
