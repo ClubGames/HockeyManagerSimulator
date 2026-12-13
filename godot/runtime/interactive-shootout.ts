@@ -27,6 +27,26 @@ function pack(roster: NormalizedRoster, id: string): TeamPack {
   return {mod:null,team:{id:t.id,name:t.name,short:t.short,city:t.city,primaryColor:t.primaryColor,secondaryColor:t.secondaryColor,uniforms:t.uniforms},players:ids.map(id=>P[id]),lineup:autoLineup(ids,P),hash:''};
 }
 
+// The controls past the six basic buttons (playInput.ts): the gamepad's NHL scheme and its extra buttons, which the
+// keyboard and the touch screen have as well, the swiped deke, and the mouse aiming at a point of the 2D rink
+// (aimPct, rink percent as drawn; fromPercent turns it into rink coordinates as framePad does). Only presses that are
+// on are copied, so a pad without them is exactly the pad the parity runs feed.
+const EXTRA_BUTTONS = ['nhl', 'poke', 'lift', 'pin', 'lb', 'vision', 'hustle', 'push', 'r3', 'fight', 'o', 'sq'] as const;
+const DEKE_KINDS = ['side', 'toe', 'between', 'spin', 'fake'];
+export function extraPad(raw: any, rink: PlayRink): Partial<PadState> {
+  const out: Partial<PadState> = {};
+  const bad = () => { throw new Error('Недопустимое управление'); };
+  for (const k of EXTRA_BUTTONS) { if (raw[k] === undefined) continue; if (typeof raw[k] !== 'boolean') bad(); if (raw[k]) out[k] = true; }
+  if (raw.dekeKind !== undefined && raw.dekeKind !== null) { if (!DEKE_KINDS.includes(raw.dekeKind)) bad(); out.dekeKind = raw.dekeKind; }
+  if (raw.dekeSide !== undefined && raw.dekeSide !== null && raw.dekeSide !== 0) { if (raw.dekeSide !== 1 && raw.dekeSide !== -1) bad(); out.dekeSide = raw.dekeSide; }
+  if (raw.aimPct !== undefined && raw.aimPct !== null) {
+    const a = raw.aimPct;
+    if (!a || typeof a !== 'object' || !Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.x > 100 || a.y < 0 || a.y > 100) bad();
+    out.aimAt = rink.fromPercent(a.x, a.y);
+  }
+  return out;
+}
+
 // Deliberately fixed to one physics step per call: the caller schedules 60 steps per
 // second and must not feed wall-clock pauses or silently discard button edges.
 export function create(rosterText: string, requestText: string, seed: number) {
@@ -65,7 +85,7 @@ export function create(rosterText: string, requestText: string, seed: number) {
           ['sprint', 'shoot', 'deke'].some(k => typeof raw[k] !== 'boolean'))
         throw new Error('Недопустимое управление');
       // Top-view button and skill-stick controls; held button shots are released by changing shoot to false.
-      const pad: PadState = { ...NO_PAD, mx: raw.mx, my: raw.my, sx: raw.sx ?? 0, sy: raw.sy ?? 0, sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke };
+      const pad: PadState = { ...NO_PAD, mx: raw.mx, my: raw.my, sx: raw.sx ?? 0, sy: raw.sy ?? 0, sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke, ...extraPad(raw, rink) };
       if (!rink.ended) rink.advance(1 / 60, pad);
       return state(rink.drain());
     },
@@ -148,7 +168,7 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
           ['sprint', 'shoot', 'deke', 'pass', 'swap', 'faceoff'].some(k => typeof raw[k] !== 'boolean'))
         throw new Error('Недопустимое управление');
       const pad: PadState = { ...NO_PAD, mx: raw.mx, my: raw.my, sx: raw.sx ?? 0, sy: raw.sy ?? 0,
-        sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke, pass: raw.pass, swap: raw.swap, faceoff: raw.faceoff };
+        sprint: raw.sprint, shoot: raw.shoot, deke: raw.deke, pass: raw.pass, swap: raw.swap, faceoff: raw.faceoff, ...extraPad(raw, rink) };
       if (!rink.ended) rink.advance(1 / 60, pad);
       return state(rink.drain());
     },
@@ -377,7 +397,7 @@ export function playedMatchSession(setup: PlayedSetup) {
           ['sprint','shoot','deke','pass','swap','faceoff'].some(k => typeof raw[k] !== 'boolean')) throw new Error('Недопустимое управление');
       if (phase !== 'playing') return state([]);
       const pad: PadState = { ...NO_PAD, mx:raw.mx, my:raw.my, sx:raw.sx ?? 0, sy:raw.sy ?? 0,
-        sprint:raw.sprint, shoot:raw.shoot, deke:raw.deke, pass:raw.pass, swap:raw.swap, faceoff:raw.faceoff };
+        sprint:raw.sprint, shoot:raw.shoot, deke:raw.deke, pass:raw.pass, swap:raw.swap, faceoff:raw.faceoff, ...extraPad(raw, rink) };
       rink.advance(1/60,pad);
       const events = rink.drain();
       if (kind !== 'so') {

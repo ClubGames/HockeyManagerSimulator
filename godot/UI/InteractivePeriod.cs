@@ -24,8 +24,8 @@ internal partial class InteractivePeriod : Control
     private readonly JsonObject metadata;
     private JsonObject state;
     private readonly InteractiveInput input = new();
-    private readonly HashSet<Key> keys = new();
-    private readonly Dictionary<int,int> fingers = new();
+    private PlayControls controls = null!;
+    private Control rinkArea = null!;
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
     private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!, replayButton = null!;
@@ -42,7 +42,7 @@ internal partial class InteractivePeriod : Control
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private Label homeName = null!, awayName = null!, periodLabel = null!, clockLabel = null!;
-    private HBoxContainer topBar = null!, actionBar = null!; private VBoxContainer infoBox = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud; private float touchHeight=110;
+    private HBoxContainer topBar = null!, actionBar = null!; private VBoxContainer infoBox = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud;
     private AcceptDialog help = null!;
     private RichTextLabel helpText = null!;
     private ConfirmationDialog exit = null!;
@@ -50,12 +50,9 @@ internal partial class InteractivePeriod : Control
     private Button simRestButton = null!; private ConfirmationDialog simRestConfirm = null!; private bool simBusy;
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
-    private int gamepadDevice = -1;
-    private float padX, padY, skillX, skillY;
-    private Vector2 skillOrigin;
-    private const string TouchHint = "Сенсор: слева — движение, справа — рывок, бросок, финт и пас";
+    private const string TouchHint = "Сенсор: слева — стик, справа — бросок, пас, финт (свайп), рывок и кнопки по ситуации";
     private string HintNow => touch!=null&&touch.Visible?TouchHint:Hint;
-    private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · F1 справка";
+    private const string Hint = "WASD · Shift рывок · пробел/ЛКМ бросок · K/ПКМ пас · L финт · F вбрасывание · V смена · F1 справка";
     internal event Action? Closed;
     internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false, bool career = false)
     { this.game=game;this.metadata=metadata;this.state=state;this.match=match||career;this.career=career;Name=career?"CareerPlayedMatch":"InteractivePeriod"; }
@@ -110,11 +107,10 @@ internal partial class InteractivePeriod : Control
         clockBox.AddChild(periodLabel);clockBox.AddChild(clockLabel);
         var divider=new Panel{CustomMinimumSize=new Vector2(1,26),SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};divider.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(1,1,1,.1f),0,0,0));
         boardRow.AddChild(homeKit);boardRow.AddChild(homeName);boardRow.AddChild(scorePill);boardRow.AddChild(awayName);boardRow.AddChild(awayKit);boardRow.AddChild(divider);boardRow.AddChild(clockBox);
-        string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
+        string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n"+ControlReference.HelpText(false)+"\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
-        helpCopy+="\n\nПовторы голов: кнопка «Повтор», R или вниз на крестовине во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка», B на клавиатуре или вверх на крестовине геймпада ставит игру на паузу. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
-        if(!KeyBindings.IsDefault)helpCopy+="\n\nВаша раскладка: "+string.Join(" · ",KeyBindings.Actions.Select(a=>a.Label+" — "+KeyBindings.Describe(a.Id)))+".";
+        helpCopy+="\n\nПовторы голов: кнопка «Повтор» или R во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка» ставит игру на паузу. Смены, тактику, вратаря и тайм-аут можно заказать и без паузы, как в оригинале: клавишами, крестовиной и Back геймпада или кнопками сенсора сверху справа. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
         helpCopy+="\n\nКлавиши и кнопки геймпада переназначаются в настройках: Управление → Клавиатура или Геймпад.";
         if(match)helpCopy+="\n\n«Досимулировать» (на паузе и в перерыве): остаток периода доигрывает ИИ площадки за обе команды, остальное рассчитывает движок оригинала — как в оригинальной игре.";
         help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
@@ -167,7 +163,8 @@ internal partial class InteractivePeriod : Control
         // The rink right under the scoreboard; status, hints and actions below it, near the thumbs.
         body.MoveChild(rinkStack,status.GetIndex());
         // The touch controls lie over the lower part of the ice (transparent pads), not in a band of their own.
-        touch=new ShootoutTouch{Name="PeriodTouch",CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);
+        touch=new ShootoutTouch{Name="PeriodTouch",MouseFilter=MouseFilterEnum.Ignore};rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);rinkArea=rinkStack;
+        controls=new PlayControls(input,touch){Pick=PickRink,OverRink=screenAt=>rinkArea.GetGlobalRect().HasPoint(screenAt)};controls.Command+=LiveCommand;
         var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
@@ -205,10 +202,6 @@ internal partial class InteractivePeriod : Control
             hudBody.MoveChild(status,actionBar.GetIndex());hudBody.MoveChild(detail,actionBar.GetIndex());
         }
         infoBox.Visible=wide;
-        // portrait phones: a taller touch strip (two rows of action buttons)
-        float touchBase=width<560?150:110;
-        touch.GridActions=width<560;
-        if(Math.Abs(touchBase-touchHeight)>.5f){touchHeight=touchBase;touch.ApplySettings(PreviewSettingsStore.Open(),touchBase);}
         bool roomy=width>=760;
         SetIconText(replayButton,"replay","Повтор",roomy);SetIconText(simRestButton,"forward","Досимулировать",roomy);SetIconText(benchButton,"bench","Скамейка",roomy);
         viewButton.IconAlignment=HorizontalAlignment.Left;
@@ -223,10 +216,10 @@ internal partial class InteractivePeriod : Control
         pause.AddThemeColorOverride("icon_normal_color",paused?Ice:Text);
     }
     public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
-    private void ClearInput(){keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false);}
+    private void ClearInput()=>controls.Clear();
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}
-    private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
+    private void Disconnect()=>controls.Disconnect();
     private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
     private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
     private void HandleHelpGamepad(InputEvent e)
@@ -254,8 +247,9 @@ internal partial class InteractivePeriod : Control
     private void RequestExit(){if(ModalOpen||careerSaving||simBusy)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
+        controls.Tick(delta);
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
-        connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(gamepadDevice>=0&&!Input.GetConnectedJoypads().Contains(gamepadDevice))Disconnect();}
+        connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
@@ -473,6 +467,9 @@ internal partial class InteractivePeriod : Control
         periodLabel.Text=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
         clockLabel.Text=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
+        {var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
+         controls.Situation(context.Length>0?context:null,Str(hud?["labels"]?["shoot"]),Str(hud?["labels"]?["pass"]),Str(hud?["labels"]?["deke"]),hud?["faceoff"]?.GetValue<bool>()==true,
+             !shootout&&bench is JsonObject,bench?["pulled"]?.GetValue<bool>()==true,bench?["timeouts"]?[me]?.GetValue<bool>()==true&&bench?["timeout"]==null);}
         string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
         if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
             action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
@@ -494,14 +491,6 @@ internal partial class InteractivePeriod : Control
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
             if(career&&!careerRequested){careerRequested=true;careerSaving=true;status.Text="Матч завершён · сохранение в карьеру…";CareerFinished?.Invoke();}
             if(match&&!resultOpened){resultOpened=true;OpenReport();}}
-    }
-    private void UpdateKeyboard()
-    {
-        // The player's layout (KeyBindings, settings → Управление → Клавиатура).
-        bool H(string id)=>KeyBindings.Held(id,keys);
-        int x=(H("right")?1:0)-(H("left")?1:0),y=(H("down")?1:0)-(H("up")?1:0);
-        input.SetKeyboardDirection(x,y);input.SetAction(0,H("sprint"));input.SetAction(1,H("shoot"));
-        input.SetAction(2,H("deke"));input.SetAction(3,H("pass"));input.SetAction(4,H("swap"));input.SetAction(5,H("faceoff"));
     }
     public override void _Input(InputEvent e)
     {
@@ -532,49 +521,65 @@ internal partial class InteractivePeriod : Control
             // Mark handled before RequestExit: an ended/failed screen closes synchronously and leaves the tree.
             if(k==Key.Escape&&key.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
             if((k==Key.Escape||KeyBindings.Is("pause",k))&&key.Pressed){TogglePause();GetViewport().SetInputAsHandled();return;}
-            if(KeyBindings.Is("bench",k)&&key.Pressed&&!Break&&!Ended){OpenBench();GetViewport().SetInputAsHandled();return;}
             if(match&&paused&&k==Key.T&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();return;}
             if(match&&(Break||Ended)){if(KeyBindings.Is("replay",k)&&key.Pressed){OpenReport();GetViewport().SetInputAsHandled();}return;}
             if(KeyBindings.Is("replay",k)&&key.Pressed){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
-            if(KeyBindings.IsGameplay(k))
-            {if(!paused&&!failed&&!Ended&&!Break){if(key.Pressed)keys.Add(k);else keys.Remove(k);UpdateKeyboard();}GetViewport().SetInputAsHandled();return;}
+            // the bench's calls during play, without a pause (PlayMatch command)
+            if(KeyBindings.CommandOf(k) is string command){if(key.Pressed)LiveCommand(command);GetViewport().SetInputAsHandled();return;}
+            if(controls.KeyInput(k,key.Pressed,Live)){GetViewport().SetInputAsHandled();return;}
         }
+        if(e is InputEventJoypadMotion trigger&&controls.TriggerEdge(trigger) is InputEventJoypadButton edge)e=edge;
         if(e is InputEventJoypadButton button)
         {
-            if(button.ButtonIndex==JoyButton.Back&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenHelp();GetViewport().SetInputAsHandled();return;}
+            bool mine=controls.FromDevice(button.Device);
             if(button.ButtonIndex==JoyButton.B&&button.Pressed&&(Ended||failed||(match&&Break))){GetViewport()?.SetInputAsHandled();RequestExit();return;}
             // ui_accept has no gamepad button in Godot 4.4.1: A presses the focused report/next/shooters action.
             if(button.ButtonIndex==JoyButton.A&&button.Pressed&&reportActions.Visible&&(paused||Break||Ended)&&GetViewport()?.GuiGetFocusOwner() is Godot.Button focused&&!focused.Disabled&&focused.IsVisibleInTree()&&reportActions.IsAncestorOf(focused))
             {GetViewport().SetInputAsHandled();focused.EmitSignal(Godot.Button.SignalName.Pressed);return;}
             if(match&&(Break||Ended))return;
-            if(button.ButtonIndex==JoyButton.DpadUp&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenBench();GetViewport().SetInputAsHandled();return;}
-            if(button.ButtonIndex==JoyButton.DpadDown&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){OpenLiveGoalReplay();GetViewport().SetInputAsHandled();return;}
-            if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&(gamepadDevice<0||gamepadDevice==button.Device)){TogglePause();GetViewport().SetInputAsHandled();return;}
-            int action=PadBindings.ActionOf(button.ButtonIndex);
-            if(action<0||paused||failed||Ended||Break)return;if(gamepadDevice<0&&button.Pressed)gamepadDevice=button.Device;if(gamepadDevice!=button.Device)return;
-            input.SetGamepadAction(action,button.Pressed);GetViewport().SetInputAsHandled();return;
+            if(button.ButtonIndex==JoyButton.Start&&button.Pressed&&mine){TogglePause();GetViewport().SetInputAsHandled();return;}
+            // the NHL scheme's d-pad and Back: line changes, tactics and the goalie, made during play
+            var commands=PadBindings.CommandsOf(button.ButtonIndex).ToArray();
+            if(commands.Length>0&&Live&&mine){if(button.Pressed)foreach(var c in commands)LiveCommand(c);GetViewport().SetInputAsHandled();if(PadBindings.ActionsOf(button.ButtonIndex).Any())controls.PadButton(button.ButtonIndex,button.Device,button.Pressed,Live);return;}
+            if(controls.PadButton(button.ButtonIndex,button.Device,button.Pressed,Live))GetViewport().SetInputAsHandled();
+            return;
         }
-        if(paused||failed||Ended||Break)return;
-        if(e is InputEventJoypadMotion motion&&motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY or JoyAxis.RightX or JoyAxis.RightY)
-        {
-            if(gamepadDevice<0&&Math.Abs(motion.AxisValue)>=.18)gamepadDevice=motion.Device;if(gamepadDevice!=motion.Device)return;
-            if(motion.Axis is JoyAxis.LeftX or JoyAxis.LeftY){if(motion.Axis==JoyAxis.LeftX)padX=motion.AxisValue;else padY=motion.AxisValue;input.SetGamepadDirection(padX,padY);}
-            else{if(motion.Axis==JoyAxis.RightX)skillX=motion.AxisValue;else skillY=motion.AxisValue;input.SetGamepadSkill(skillX,skillY);}GetViewport().SetInputAsHandled();return;
-        }
+        if(e is InputEventMouseButton click){if(controls.MouseButtonInput(click,Live))GetViewport().SetInputAsHandled();return;}
+        if(e is InputEventMouseMotion hover){controls.MouseMotion(hover);return;}
+        if(!Live)return;
+        if(e is InputEventJoypadMotion motion){if(controls.Stick(motion.Axis,motion.AxisValue,motion.Device))GetViewport().SetInputAsHandled();return;}
         if(e is InputEventScreenTouch screen&&touch.Visible)
         {
-            if(screen.Pressed){int region=touch.Region(screen.Position);if(region<0||fingers.ContainsKey(screen.Index)||((region==0||region==4)&&fingers.ContainsValue(region)))return;fingers[screen.Index]=region;GameAudio.Buzz();if(region==0)touch.BeginStick(screen.Position);if(region==4)skillOrigin=touch.LocalPoint(screen.Position);UpdateFinger(screen.Index,screen.Position);}
-            else{if(!fingers.TryGetValue(screen.Index,out int region))return;fingers.Remove(screen.Index);if(region==0)input.SetTouchDirection(0,0,false);else if(region==4)input.SetTouchSkill(0,0,false);else input.SetAction(region==5?3:region-1,fingers.ContainsValue(region),true);touch.SetActive(region,fingers.ContainsValue(region));}GetViewport().SetInputAsHandled();
+            if(screen.Pressed?controls.TouchPress(screen.Index,screen.Position):controls.Fingers.ContainsKey(screen.Index)){if(!screen.Pressed)controls.TouchRelease(screen.Index,screen.Position);GetViewport().SetInputAsHandled();}
         }
-        else if(e is InputEventScreenDrag drag&&touch.Visible&&fingers.ContainsKey(drag.Index)){UpdateFinger(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
+        else if(e is InputEventScreenDrag drag&&touch.Visible&&controls.Fingers.ContainsKey(drag.Index)){controls.TouchMove(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
     }
-    private void UpdateFinger(int index,Vector2 point)
+    private bool Live=>!paused&&!failed&&!Ended&&!Break&&!simBusy&&report==null&&liveGoalReplay==null;
+    /// <summary>The mouse's point on the ice: the 3D camera's ray or the 2D rink as drawn (PlayMatch svgPick).</summary>
+    private Vector2? PickRink(Vector2 global)
     {
-        int region=fingers[index];
-        if(region==0){var v=touch.Direction(point);input.SetTouchDirection(v.X,v.Y,true);touch.SetStick(v);}
-        else if(region==4){var v=touch.SkillDirection(point,skillOrigin);input.SetTouchSkill(v.X,v.Y,true);touch.SetSkill(skillOrigin,v);}
-        else{input.SetAction(region==5?3:region-1,true,true);touch.SetActive(region,true);}
+        if(view3d)return rink3d.PickPercent(global);
+        var local=rink.GetGlobalTransformWithCanvas().AffineInverse()*global;var r=RinkPainter.Fit(rink.Size,4);
+        if(r.Size.X<8)return null;
+        float x=(local.X-r.Position.X)/r.Size.X*100,y=(local.Y-r.Position.Y)/r.Size.Y*100;
+        if(x<-2||x>102||y<-2||y>102)return null;
+        return new Vector2(Math.Clamp(x,0,100),Math.Clamp(y,0,100));
     }
+    /// <summary>A bench call during play, without a pause (PlayMatch command): keys, pad buttons and the touch row.</summary>
+    private void LiveCommand(string command)
+    {
+        if(command=="replay"){OpenLiveGoalReplay();return;}
+        if(!Live||state["bench"] is not JsonObject||(match&&Str(state["kind"])=="so"))return;
+        try{var result=game.Command(command);state=game.Snapshot();rink.Toast(CommandToast(command,Str(result["result"])));UpdateState();}
+        catch(Exception e){rink.Toast("Команда не выполнена: "+e.Message);}
+    }
+    private string CommandToast(string command,string r)=>command switch
+    {
+        "change"=>"Смена звена","changeF"=>"Смена звена нападения","changeD"=>"Смена пары защитников",
+        "pull"=>r=="pull"?"Вратарь уходит — шестой полевой":"Вратарь возвращается в ворота",
+        "forecheck"=>"Форчекинг: "+r,"breakout"=>"Выход из зоны: "+r,
+        _=>r=="now"?"Тайм-аут":r=="next"?"Тайм-аут — при следующей остановке игры":r=="skip"?"Тайм-аут завершится":"Тайм-аут уже взят или заказан",
+    };
     internal void PrepareForSmoke(){touch.SetSkillEnabled(true);SetTouchVisible(true);}
     /// <summary>Review captures: the 3D picture through a given camera (null = back to the settings).</summary>
     internal bool Camera3DForCapture(string? mode,double zoom)
@@ -870,7 +875,7 @@ internal partial class InteractivePeriod : Control
         if(game.Snapshot().ToJsonString()!=before)return false;
         _Input(new InputEventKey{Keycode=Key.Escape,Pressed=true});
         if(liveGoalReplay!=null||!paused||(match&&!reportButton.HasFocus())||game.Snapshot().ToJsonString()!=before)return false;
-        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadDown,Pressed=true});
+        _Input(new InputEventKey{Keycode=Key.R,Pressed=true});
         if(liveGoalReplay==null||!paused)return false;
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});
         if(liveGoalReplay!=null||!paused||(match&&!reportButton.HasFocus())||game.Snapshot().ToJsonString()!=before)return false;
@@ -958,6 +963,61 @@ internal partial class InteractivePeriod : Control
         foreach(var l in new[]{clockLabel,periodLabel}){var f=l.GetThemeFont("font");if(f!=null&&f.GetStringSize(l.Text,fontSize:l.GetThemeFontSize("font_size")).X>l.Size.X+1)throw new Exception($"Scoreboard {l.Name} is clipped: {l.Text}/{l.Size}");}
         return true;
     }
+    /// <summary>Smoke: touch (a tap held for TAP_MS, the swiped deke, the extras by the situation, the calls), the mouse
+    /// (a click shoots, a drag is the skill stick, the right button passes, the cursor aims) and the pad's triggers.</summary>
+    private void ControlsSmoke()
+    {
+        JsonElement Pad(JsonDocument d)=>d.RootElement;
+        bool On(string json,string key){using var d=JsonDocument.Parse(json);return Pad(d).TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.True;}
+        ClearInput();
+        controls.Situation("carry",null,null,null,false,true,false,true);
+        int passRegion=ShootoutTouch.ButtonBase+InteractiveInput.Pass;var at=touch.CenterOf(passRegion);
+        if(touch.Region(at)!=passRegion)throw new Exception("Period touch pass region missing");
+        _Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=true});_Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=false});
+        if(!On(input.NextPad(),"pass"))throw new Exception("Period touch pass lost");
+        if(!On(input.NextPad(),"pass"))throw new Exception("Period touch tap not held for TAP_MS");
+        controls.Tick(.2);if(On(input.NextPad(),"pass"))throw new Exception("Period touch pass stuck");
+        // the deke swiped up: a spin-o-rama with the press
+        var deke=touch.CenterOf(ShootoutTouch.ButtonBase+InteractiveInput.Deke);
+        _Input(new InputEventScreenTouch{Index=2,Position=deke,Pressed=true});
+        _Input(new InputEventScreenDrag{Index=2,Position=deke+new Vector2(0,-30)});
+        using(var d=JsonDocument.Parse(input.NextPad()))if(!Pad(d).GetProperty("deke").GetBoolean()||!Pad(d).TryGetProperty("dekeKind",out var kind)||kind.GetString()!="spin")throw new Exception("Swiped deke lost");
+        _Input(new InputEventScreenTouch{Index=2,Position=deke,Pressed=false});controls.Tick(.2);
+        if(On(input.NextPad(),"deke"))throw new Exception("Swiped deke stuck");
+        // the extras follow the situation: «Подбить» (lift) on defence, «Драка» at a stoppage
+        controls.Situation("defend",null,null,null,false,true,false,true);
+        var lift=touch.CenterOf(ShootoutTouch.ButtonBase+InteractiveInput.Lift);
+        _Input(new InputEventScreenTouch{Index=3,Position=lift,Pressed=true});
+        if(!On(input.NextPad(),"lift"))throw new Exception("Touch extra button lost");
+        controls.Situation("stop",null,null,null,false,true,false,true);
+        if(touch.Regions().Contains(ShootoutTouch.ButtonBase+InteractiveInput.Lift)||!touch.Regions().Contains(ShootoutTouch.ButtonBase+InteractiveInput.Fight))throw new Exception("Touch extras do not follow the situation");
+        input.NextPad();if(On(input.NextPad(),"lift"))throw new Exception("Vanished touch button not let go");
+        _Input(new InputEventScreenTouch{Index=3,Position=lift,Pressed=false});
+        controls.Situation("carry",null,null,null,true,true,false,true);
+        if(!touch.Regions().Contains(ShootoutTouch.ButtonBase+InteractiveInput.Faceoff)||!touch.Regions().Contains(ShootoutTouch.CallBase))throw new Exception("Faceoff or call buttons missing");
+        touch.ValidateRegions();ClearInput();
+        // the mouse: a click over the ice shoots and aims, a right press passes, a drag is the skill stick
+        var ice=rink.GetGlobalRect().GetCenter();
+        _Input(new InputEventMouseMotion{Position=ice});
+        _Input(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Position=ice,Pressed=true});_Input(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Position=ice,Pressed=false});
+        using(var d=JsonDocument.Parse(input.NextPad())){if(!Pad(d).GetProperty("shoot").GetBoolean())throw new Exception("Mouse click shot lost");if(!Pad(d).TryGetProperty("aimPct",out var aim)||aim.GetProperty("x").GetDouble() is < 0 or > 100)throw new Exception("Mouse aim missing");}
+        controls.Tick(.1);input.NextPad();if(On(input.NextPad(),"shoot"))throw new Exception("Mouse click shot stuck");
+        _Input(new InputEventMouseButton{ButtonIndex=MouseButton.Right,Position=ice,Pressed=true});if(!On(input.NextPad(),"pass"))throw new Exception("Mouse pass lost");
+        _Input(new InputEventMouseButton{ButtonIndex=MouseButton.Right,Position=ice,Pressed=false});
+        _Input(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Position=ice,Pressed=true});_Input(new InputEventMouseMotion{Position=ice+new Vector2(0,60)});
+        using(var d=JsonDocument.Parse(input.NextPad()))if(Pad(d).GetProperty("sy").GetDouble()<=.3)throw new Exception("Mouse drag skill stick lost");
+        _Input(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Position=ice+new Vector2(0,60),Pressed=false});
+        _Input(new InputEventMouseButton{ButtonIndex=MouseButton.Left,Position=ice,Pressed=true,Device=PlayControls.DeviceIdEmulation});if(On(input.NextPad(),"shoot"))throw new Exception("Emulated touch mouse shot");
+        for(int i=0;i<8;i++)controls.Tick(.5);using(var d=JsonDocument.Parse(input.NextPad()))if(d.RootElement.TryGetProperty("aimPct",out _))throw new Exception("Mouse aim did not time out");
+        // the pad: RT (a trigger) passes, RB pokes and takes the draw, the NHL flag is set
+        _Input(new InputEventJoypadMotion{Device=0,Axis=JoyAxis.TriggerRight,AxisValue=1});
+        using(var d=JsonDocument.Parse(input.NextPad()))if(!Pad(d).GetProperty("pass").GetBoolean()||!On(d.RootElement.GetRawText(),"nhl"))throw new Exception("Pad trigger pass lost");
+        _Input(new InputEventJoypadMotion{Device=0,Axis=JoyAxis.TriggerRight,AxisValue=0});if(On(input.NextPad(),"pass"))throw new Exception("Pad trigger pass stuck");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.RightShoulder,Pressed=true});
+        using(var d=JsonDocument.Parse(input.NextPad()))if(!On(d.RootElement.GetRawText(),"poke")||!Pad(d).GetProperty("faceoff").GetBoolean())throw new Exception("Pad RB poke/faceoff lost");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.RightShoulder,Pressed=false});
+        ClearInput();
+    }
     internal void Smoke()
     {
         View3DSmoke();
@@ -970,11 +1030,7 @@ internal partial class InteractivePeriod : Control
         _Input(new InputEventKey{Keycode=Key.K,Pressed=true});_Input(new InputEventKey{Keycode=Key.K,Pressed=false});
         using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass press lost");
         using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period pass release lost");ClearInput();
-        var at=touch.GetGlobalTransformWithCanvas()*new Vector2(touch.Size.X*.94f,touch.Size.Y*.75f);
-        if(touch.Region(at)!=5)throw new Exception("Period touch pass region missing");
-        _Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=true});_Input(new InputEventScreenTouch{Index=1,Position=at,Pressed=false});
-        using(var p=JsonDocument.Parse(input.NextPad()))if(!p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass lost");
-        using(var p=JsonDocument.Parse(input.NextPad()))if(p.RootElement.GetProperty("pass").GetBoolean())throw new Exception("Period touch pass stuck");ClearInput();
+        ControlsSmoke();
         _Input(new InputEventKey{Keycode=Key.D,Pressed=true});
         bool controlled=false,moved=false;string id="";double? start=null;
         for(int i=0;i<1200&&!Ended&&!failed;i++)
@@ -1004,10 +1060,16 @@ internal partial class InteractivePeriod : Control
         if(state["bench"]?["pulled"]?.GetValue<bool>()!=false||!benchPull.Text.Contains("Снять")||!benchMessage.Text.Contains("Возврат"))throw new Exception("Return goalie request missing");
         _Process(.1);if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Bench advanced simulation");
         benchDialog.Hide();TogglePause();
-        _Input(new InputEventKey{Keycode=Key.B,Pressed=true});
-        if(!benchDialog.Visible||!paused)throw new Exception("Keyboard bench shortcut failed");benchDialog.Hide();TogglePause();
-        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=true});
-        if(!benchDialog.Visible||!paused)throw new Exception("Gamepad bench shortcut failed");
+        // the bench's calls during play, without a pause: B (breakout) on the keyboard, d-pad up (forecheck) on the pad
+        int breakout=state["bench"]?["breakout"]?.GetValue<int>()??0,forecheck=state["bench"]?["forecheck"]?.GetValue<int>()??0;
+        _Input(new InputEventKey{Keycode=Key.B,Pressed=true});_Input(new InputEventKey{Keycode=Key.B,Pressed=false});
+        if(paused||benchDialog.Visible||state["bench"]?["breakout"]?.GetValue<int>()==breakout||!rink.ToastText.Contains("Выход из зоны"))throw new Exception("Keyboard breakout call failed");
+        for(int i=0;i<2;i++){_Input(new InputEventKey{Keycode=Key.B,Pressed=true});_Input(new InputEventKey{Keycode=Key.B,Pressed=false});}
+        if(state["bench"]?["breakout"]?.GetValue<int>()!=breakout)throw new Exception("Breakout call did not cycle");
+        for(int i=0;i<3;i++){_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=true});if(i==0&&(paused||state["bench"]?["forecheck"]?.GetValue<int>()==forecheck))throw new Exception("Gamepad forecheck call failed");_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.DpadUp,Pressed=false});}
+        if(state["bench"]?["forecheck"]?.GetValue<int>()!=forecheck)throw new Exception("Forecheck call did not cycle");
+        OpenBench();
+        if(!benchDialog.Visible||!paused)throw new Exception("Bench did not open");
         if(benchDialog.FindChild("Bench_change",true,false) is not Button benchChange||!benchChange.HasFocus())throw new Exception("Bench dialog did not focus its first command");
         benchMessage.Text="";_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.A,Pressed=true});
         if(!benchDialog.Visible||!benchMessage.Text.Contains("Смена запрошена"))throw new Exception("Gamepad A did not press focused bench command");
@@ -1021,7 +1083,11 @@ internal partial class InteractivePeriod : Control
         if(!help.Visible||!paused||!helpText.Text.Contains("Скамейка"))throw new Exception("Period help failed");
         _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.B,Pressed=true});if(help.Visible||!paused)throw new Exception("Gamepad help close failed");TogglePause();
         _Input(new InputEventKey{Keycode=Key.F1,Pressed=true});if(!help.Visible||!paused)throw new Exception("Keyboard help shortcut failed");help.Hide();TogglePause();
-        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=true});if(!help.Visible||!paused)throw new Exception("Gamepad help shortcut failed");help.Hide();TogglePause();
+        // Back pulls and returns the goalie during play (the NHL scheme)
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=true});_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=false});
+        if(paused||help.Visible||state["bench"]?["pulled"]?.GetValue<bool>()!=true)throw new Exception("Gamepad pull call failed");
+        _Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=true});_Input(new InputEventJoypadButton{Device=0,ButtonIndex=JoyButton.Back,Pressed=false});
+        if(state["bench"]?["pulled"]?.GetValue<bool>()!=false)throw new Exception("Gamepad return call failed");
         if(state["tau"]!.GetValue<double>()!=initial)throw new Exception("Help advanced simulation");
         OpenBench();benchPull.EmitSignal(Godot.Button.SignalName.Pressed);benchDialog.Hide();TogglePause();
         for(int i=0;i<4000&&!Ended&&!failed&&GoalieStatus()!="Без вратаря";i++)_Process(1.0/60+.00000001);

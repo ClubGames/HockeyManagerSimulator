@@ -14152,6 +14152,33 @@ var HockeyCareerPlay = (() => {
   }
 
   // godot/runtime/interactive-shootout.ts
+  var EXTRA_BUTTONS = ["nhl", "poke", "lift", "pin", "lb", "vision", "hustle", "push", "r3", "fight", "o", "sq"];
+  var DEKE_KINDS = ["side", "toe", "between", "spin", "fake"];
+  function extraPad(raw, rink) {
+    const out = {};
+    const bad = () => {
+      throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
+    };
+    for (const k of EXTRA_BUTTONS) {
+      if (raw[k] === void 0) continue;
+      if (typeof raw[k] !== "boolean") bad();
+      if (raw[k]) out[k] = true;
+    }
+    if (raw.dekeKind !== void 0 && raw.dekeKind !== null) {
+      if (!DEKE_KINDS.includes(raw.dekeKind)) bad();
+      out.dekeKind = raw.dekeKind;
+    }
+    if (raw.dekeSide !== void 0 && raw.dekeSide !== null && raw.dekeSide !== 0) {
+      if (raw.dekeSide !== 1 && raw.dekeSide !== -1) bad();
+      out.dekeSide = raw.dekeSide;
+    }
+    if (raw.aimPct !== void 0 && raw.aimPct !== null) {
+      const a = raw.aimPct;
+      if (!a || typeof a !== "object" || !Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.x > 100 || a.y < 0 || a.y > 100) bad();
+      out.aimAt = rink.fromPercent(a.x, a.y);
+    }
+    return out;
+  }
   function benchCommand(rink, side, name) {
     if (!["change", "changeF", "changeD", "timeout", "pull", "forecheck", "breakout"].includes(name)) throw new Error("\u041D\u0435\u0438\u0437\u0432\u0435\u0441\u0442\u043D\u0430\u044F \u043A\u043E\u043C\u0430\u043D\u0434\u0430 \u0441\u043A\u0430\u043C\u0435\u0439\u043A\u0438");
     if (name === "forecheck") return JSON.stringify({ result: rink.cycleForecheck(side) });
@@ -14450,7 +14477,8 @@ var HockeyCareerPlay = (() => {
           deke: raw.deke,
           pass: raw.pass,
           swap: raw.swap,
-          faceoff: raw.faceoff
+          faceoff: raw.faceoff,
+          ...extraPad(raw, rink)
         };
         rink.advance(1 / 60, pad);
         const events = rink.drain();

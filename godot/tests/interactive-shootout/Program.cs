@@ -52,6 +52,30 @@ controls.SetTouchSkill(0,0,false);using(var p=JsonDocument.Parse(controls.NextPa
 controls.SetTouchSkill(double.NaN,double.PositiveInfinity,true);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=0||p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Invalid touch vector accepted");
 controls.SetTouchSkill(4,3,true);using(var p=JsonDocument.Parse(controls.NextPad()))if(Math.Abs(p.RootElement.GetProperty("sx").GetDouble()-.8)>1e-9||Math.Abs(p.RootElement.GetProperty("sy").GetDouble()-.6)>1e-9)throw new Exception("Touch vector not clamped");
 controls.Clear();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sx").GetDouble()!=0||p.RootElement.GetProperty("sy").GetDouble()!=0)throw new Exception("Clear left skill input active");
+// The original's extra actions (the gamepad's NHL buttons) reach the rink only while held; the pad sets the NHL flag.
+controls.Clear();
+if(InteractiveInput.Names.Length!=InteractiveInput.Count||InteractiveInput.IndexOf("fight")!=InteractiveInput.Fight)throw new Exception("Action names out of order");
+controls.SetAction(InteractiveInput.Lift,true);controls.SetMouseAction(InteractiveInput.Vision,true);
+using(var p=JsonDocument.Parse(controls.NextPad())){var r=p.RootElement;if(!r.TryGetProperty("lift",out _)||r.TryGetProperty("nhl",out _))throw new Exception("Extra keyboard action or NHL flag wrong");}
+using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.TryGetProperty("vision",out _)||!p.RootElement.TryGetProperty("lift",out _))throw new Exception("Mouse extra action lost");
+controls.SetAction(InteractiveInput.Lift,false);controls.SetMouseAction(InteractiveInput.Vision,false);controls.NextPad();controls.NextPad();
+using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("lift",out _)||p.RootElement.TryGetProperty("vision",out _))throw new Exception("Extra action stuck");
+controls.SetGamepadAction(InteractiveInput.Poke,true);
+using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.TryGetProperty("poke",out _)||!p.RootElement.TryGetProperty("nhl",out _))throw new Exception("Pad poke or NHL flag lost");
+controls.ClearGamepad();controls.NextPad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("nhl",out _)||p.RootElement.TryGetProperty("poke",out _))throw new Exception("Pad disconnect kept the NHL scheme");
+// A right-stick flick wins the draw on the pad (gamepadPad).
+controls.Clear();controls.SetGamepadSkill(0,-1);using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.GetProperty("faceoff").GetBoolean())throw new Exception("Right-stick faceoff lost");
+// A swiped deke travels with its press and is gone with its release.
+controls.Clear();controls.SetTouchDeke("toe",-3);controls.SetAction(InteractiveInput.Deke,true,true);controls.SetAction(InteractiveInput.Deke,false,true);
+using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("dekeKind").GetString()!="toe"||p.RootElement.GetProperty("dekeSide").GetInt32()!=-1)throw new Exception("Swiped deke kind lost");
+using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("dekeKind",out _))throw new Exception("Deke kind outlived the press");
+// The mouse's aim (rink percent, clamped), its drag skill stick, and both cleared.
+controls.Clear();controls.SetAim(120,-5);controls.SetMouseSkill(0,.5,true);
+using(var p=JsonDocument.Parse(controls.NextPad())){var r=p.RootElement;if(r.GetProperty("aimPct").GetProperty("x").GetDouble()!=100||r.GetProperty("aimPct").GetProperty("y").GetDouble()!=0||Math.Abs(r.GetProperty("sy").GetDouble()-.5)>1e-9)throw new Exception("Mouse aim or drag lost");}
+controls.SetAim(double.NaN,1);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("aimPct",out _))throw new Exception("Invalid aim accepted");
+controls.SetTouchSkill(0,-1,true);using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=-1)throw new Exception("Touch skill did not win over the mouse drag");
+controls.Clear();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("sy").GetDouble()!=0||p.RootElement.TryGetProperty("aimPct",out _))throw new Exception("Clear left mouse input");
+controls.Clear();
 
 // Only completed attempts become available; keep a bounded copy, never live/future frames.
 var recording = new InteractiveReplayBuffer();

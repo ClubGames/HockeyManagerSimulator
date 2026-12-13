@@ -62,6 +62,7 @@ jobs:
       - run: node godot/runtime/build-interactive-shootout.mjs
       - run: node godot/runtime/build-career-play.mjs
       - run: node godot/tests/interactive-shootout/bench-stress.mjs
+      - run: node godot/tests/interactive-shootout/extended-controls.mjs
       - run: node godot/tests/interactive-shootout/tactics-stress.mjs
       - run: node godot/tests/interactive-shootout/live-history-stress.mjs
       - run: node godot/tests/interactive-shootout/live-report-stress.mjs

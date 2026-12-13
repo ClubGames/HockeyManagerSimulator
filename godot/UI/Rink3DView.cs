@@ -708,6 +708,24 @@ internal partial class Rink3DView : SubViewportContainer
         return best;
     }
 
+    /// <summary>
+    /// The ice under a screen point (the mouse aiming, PlayMatch.tsx framePad's screenPick): the camera ray through it
+    /// meets the ice plane; the hit back in rink percent (LiveCameras.ToWorld inverted). Null off the view or off the ice.
+    /// </summary>
+    internal Vector2? PickPercent(Vector2 global)
+    {
+        if (_camera == null || !IsVisibleInTree() || !_camera.IsInsideTree()) return null;
+        var local = GetGlobalTransformWithCanvas().AffineInverse() * global;
+        if (local.X < 0 || local.Y < 0 || local.X > Size.X || local.Y > Size.Y) return null;
+        var p = local / Math.Max(1, StretchShrink);
+        Vector3 from = _camera.ProjectRayOrigin(p), dir = _camera.ProjectRayNormal(p);
+        if (dir.Y > -1e-4f) return null;
+        var hit = from + dir * (-from.Y / dir.Y);
+        double x = hit.X * 100 / 60 + 50, y = hit.Z * 100 / 30 + 50;
+        if (!double.IsFinite(x) || !double.IsFinite(y) || x < -2 || x > 102 || y < -2 || y > 102) return null;
+        return new Vector2((float)Math.Clamp(x, 0, 100), (float)Math.Clamp(y, 0, 100));
+    }
+
     /// <summary>Smoke: the arena, a frame with skaters, the puck and every camera stays finite and inside the building.</summary>
     internal void Smoke()
     {
