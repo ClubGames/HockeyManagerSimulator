@@ -423,9 +423,10 @@ void fragment() {
         if (icon is "play" or "settings" or "trophy" or "online")
         {
             float g = iconBox * .46f;
-            var image = new TextureRect { Texture = GD.Load<Texture2D>($"res://assets/ui/{icon}.svg"), Position = new Vector2((iconBox - g) / 2, (iconBox - g) / 2), Size = new Vector2(g, g),
-                Modulate = iconColor, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
-                MouseFilter = MouseFilterEnum.Ignore }; square.AddChild(image);
+            // ExpandMode before Size: with the default mode the 72 px texture would be the minimum size
+            var image = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+                Texture = GD.Load<Texture2D>($"res://assets/ui/{icon}.svg"), Modulate = iconColor, MouseFilter = MouseFilterEnum.Ignore };
+            square.AddChild(image); image.Position = new Vector2((iconBox - g) / 2, (iconBox - g) / 2); image.Size = new Vector2(g, g);
         }
         else { var symbol = Label(icon, iconColor, 20, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.VerticalAlignment = VerticalAlignment.Center; symbol.Position = Vector2.Zero; symbol.Size = new Vector2(iconBox, iconBox); square.AddChild(symbol); }
         float textX = pad + iconBox + 14, textW = width - textX - 36;
