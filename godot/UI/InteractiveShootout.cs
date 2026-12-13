@@ -53,7 +53,7 @@ internal partial class InteractiveShootout : Control
         var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string s in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(s,8);
-        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);margin.AddChild(body);
+        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
         var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);body.AddChild(row);
         var back=IconButton("back","Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
         score=Label("",16,Colors.White,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.VerticalAlignment=VerticalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;
@@ -89,7 +89,7 @@ internal partial class InteractiveShootout : Control
         touch=new ShootoutTouch{ Name="InteractiveTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };body.AddChild(touch);
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
-        restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
+        restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";MakePrimary(restart);restart.CustomMinimumSize=new Vector2(0,34);restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
         touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
