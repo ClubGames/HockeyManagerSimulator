@@ -71,15 +71,22 @@ public partial class LeagueScreen : Control
         _scroll = new ScrollContainer { Name = "PageScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 12); _scroll.AddChild(content);
         var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); content.AddChild(header);
-        var back = IconButton("back", "Меню"); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var back = IconButton("back", "Меню", "Меню"); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
-        head.AddChild(Label(_kind == ScreenKind.Career ? "HOCKEY SIMULATOR MANAGER · КАРЬЕРА" : "ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ", 11, Ice, true));
-        head.AddChild(Label(_kind == ScreenKind.Career ? "КАРЬЕРА" : _kind == ScreenKind.Shootout ? "СЕРИЯ БУЛЛИТОВ" : "ТОВАРИЩЕСКИЙ МАТЧ", 27, Text, true));
+        if (_kind == ScreenKind.Career) head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        else
+        {
+            // As QuickPlay.tsx: «ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ» over «ТОВАРИЩЕСКИЙ МАТЧ» with the last word in red.
+            head.AddChild(Label("ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ", 11, Ice, true));
+            var title = new HFlowContainer { Name = "ScreenTitle" }; title.AddThemeConstantOverride("h_separation", 8); head.AddChild(title);
+            var (first, last) = _kind == ScreenKind.Shootout ? ("СЕРИЯ", "БУЛЛИТОВ") : ("ТОВАРИЩЕСКИЙ", "МАТЧ");
+            foreach (var (word, tone) in new[] { (first, Text), (last, Accent) }) { var w = Label(word, 27, tone, true); w.AutowrapMode = TextServer.AutowrapMode.Off; w.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; title.AddChild(w); }
+        }
         var fullscreen = IconButton("cube", "Во весь экран", "Экран"); fullscreen.Icon = null; fullscreen.Visible = !OS.HasFeature("mobile"); fullscreen.SizeFlagsVertical = SizeFlags.ShrinkCenter; fullscreen.Pressed += () => {
             var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
             DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }; header.AddChild(fullscreen);
-        content.AddChild(Notice("Прототип Godot: карьера и управление реализованы частично, игровые режимы ещё не завершены."));
+        if (_kind == ScreenKind.Career) content.AddChild(CareerBanner());
         try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
         catch (Exception e) when (!LeagueCatalog.IsBuiltIn && ModError(e))
         {
@@ -101,19 +108,68 @@ public partial class LeagueScreen : Control
         float margin = Size.X >= 640 ? 16 : 12;
         float width = Math.Max(1, Math.Min(1024, Size.X - margin * 2));
         _scroll.Position = new Vector2((Size.X - width) / 2, 16); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32));
-        if (_grid != null) _grid.Columns = width >= 850 ? 3 : width >= 480 ? 2 : 1;
+        if (_grid != null) _grid.Columns = width >= 850 ? 3 : width >= 480 || _kind != ScreenKind.Career ? 2 : 1;
+        float bar = 0;
+        if (_startBar != null)
+        {
+            _startBar.Visible = _mine != null && _scroll.Visible;
+            if (_startBar.Visible) { _startBar.Size = new Vector2(Size.X, 0); _startBar.ResetSize(); bar = _startBar.GetCombinedMinimumSize().Y; _startBar.Size = new Vector2(Size.X, bar); _startBar.Position = new Vector2(0, Size.Y - bar); }
+        }
+        _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32 - bar));
+    }
+    /// <summary>Startup.tsx: the game emblem with «HOCKEY SIMULATOR MANAGER · КАРЬЕРА» and the Russian name.</summary>
+    private static Control CareerBanner()
+    {
+        var card = new PanelContainer { Name = "CareerBanner", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var style = Card(new Color(PreviewUi.Panel, .85f), 14); style.BorderColor = new Color(Accent, .35f); card.AddThemeStyleboxOverride("panel", style);
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 14); card.AddChild(row);
+        var logo = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(64, 64),
+            Texture = GD.Load<Texture2D>("res://assets/reference/icon-game.png"), SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
+        row.AddChild(logo);
+        var texts = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter }; texts.AddThemeConstantOverride("separation", 0); row.AddChild(texts);
+        texts.AddChild(Label("HOCKEY SIMULATOR MANAGER · КАРЬЕРА", 11, Ice, true));
+        var name = new HFlowContainer(); name.AddThemeConstantOverride("h_separation", 7); texts.AddChild(name);
+        foreach (var (word, tone) in new[] { ("ХОККЕЙНЫЙ", Text), ("СИМУЛЯТОР", Text), ("МЕНЕДЖЕРА", Accent) }) { var w = Label(word, 22, tone, true); w.AutowrapMode = TextServer.AutowrapMode.Off; w.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; name.AddChild(w); }
+        return card;
+    }
+    /* ---- the sticky bar of the club list (Startup.tsx, phones): the picked club, «Подробнее», «Начать карьеру» ---- */
+    private PanelContainer? _startBar; private HBoxContainer? _startClub;
+    private void BuildStartBar(Button start)
+    {
+        _startBar = new PanelContainer { Name = "StartBar", Visible = false };
+        _startBar.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(PreviewUi.Panel, .97f), BorderColor = Line, BorderWidthTop = 1, ShadowColor = new Color(0, 0, 0, .4f), ShadowSize = 14,
+            ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 10 });
+        AddChild(_startBar);
+        _scroll.VisibilityChanged += LayoutPage; // career, calendar and other screens hide the page and the bar with it
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); _startBar.AddChild(row);
+        _startClub = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _startClub.AddThemeConstantOverride("separation", 8); row.AddChild(_startClub);
+        var more = Button("Подробнее"); more.Name = "StartDetails"; more.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(more);
+        more.Pressed += () => { if (_details?.GetParent() is Control panel) _scroll.EnsureControlVisible(panel); };
+        start.Text = "Начать карьеру"; start.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(start);
+    }
+    private void RefreshStartBar()
+    {
+        if (_startBar == null || _startClub == null) return;
+        foreach (Node child in _startClub.GetChildren()) { _startClub.RemoveChild(child); child.QueueFree(); }
+        if (_mine != null)
+        {
+            var logo = Logo(_mine, 34); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; _startClub.AddChild(logo);
+            var texts = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter }; texts.AddThemeConstantOverride("separation", -2); _startClub.AddChild(texts);
+            var name = Label(_mine.Name, 15, Text, true); name.AutowrapMode = TextServer.AutowrapMode.Off; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; texts.AddChild(name);
+            var meta = Label($"{_mine.City} · сила {_mine.Strength}", 11, Muted); meta.AutowrapMode = TextServer.AutowrapMode.Off; meta.ClipText = true; meta.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; texts.AddChild(meta);
+        }
+        LayoutPage();
     }
     private void BuildCareer(VBoxContainer content)
     {
-        var slots = PanelBox(content, "Карьеры Godot · ранний прототип");
-        slots.AddChild(Label("Доступны симуляция дней, часть управления клубом и тренерский матч по периодам. Полная карьера ещё не завершена.", 13, Muted));
+        var slots = PanelBox(content, "Продолжить карьеру");
         _careers = new CareerSaveRepository(ProjectSettings.GlobalizePath("user://careers"));
         _careerSlots = new VBoxContainer { Name = "CareerSlots", SizeFlagsHorizontal = SizeFlags.ExpandFill }; slots.AddChild(_careerSlots);
         _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Слот Godot и его резервная копия будут удалены. Сохранения оригинальной игры не изменятся." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
         _restoreCareerConfirm = new ConfirmationDialog { Title = "Восстановить резервную копию?", DialogText = "Будет восстановлена предыдущая версия слота. Изменения после неё могут быть потеряны." }; AddChild(_restoreCareerConfirm); _restoreCareerConfirm.Confirmed += RestoreCareer;
         _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Будет создан отдельный слот Godot. Доступны симуляция и часть управленческих действий; перенос ещё не завершён." }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
         RefreshCareers();
-        var saves = PanelBox(content, "Сохранения оригинальной игры");
+        var saves = PanelBox(content, "Файл сохранения оригинальной игры");
         saves.AddChild(Label("Карьеры оригинала пока нельзя продолжить в Godot. Экспортированный JSON можно просмотреть или скопировать отдельно; оригинал не изменяется.", 13, Muted));
         _inspectSave = Button("Просмотреть карьеру из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
         _saveStatus = Label("Выберите сохранение, экспортированное из оригинальной игры.", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
@@ -131,8 +187,7 @@ public partial class LeagueScreen : Control
         _renameCopy.Confirmed += RenameSelectedCopy;
         RefreshCopies();
         content.AddChild(Label("НОВАЯ КАРЬЕРА", 22, Text, true));
-        content.AddChild(Label("Выберите мод и клуб — новая карьера займёт отдельный слот и не затронет существующие сохранения.", 13, Muted));
-        var mod = PanelBox(content, "Моды");
+        var mod = PanelBox(content, "Мод (лига)");
         BuildLeaguePicker(mod);
         _leagueSummary = Label(LeagueSummary(), 12, Muted); _leagueSummary.Name = "LeagueSummary"; content.AddChild(_leagueSummary);
         var tools = new HFlowContainer(); content.AddChild(tools);
@@ -145,7 +200,7 @@ public partial class LeagueScreen : Control
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
-        _createCareer = Button("Создать карьеру"); _createCareer.Name = "StartCareer"; MakePrimary(_createCareer, Accent); _createCareer.CustomMinimumSize = new Vector2(0, 46); _createCareer.Disabled = true; content.AddChild(_createCareer);
+        _createCareer = Button("Создать карьеру"); _createCareer.Name = "StartCareer"; MakePrimary(_createCareer, Accent); _createCareer.CustomMinimumSize = new Vector2(0, 44); _createCareer.Disabled = true; BuildStartBar(_createCareer);
         _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
         var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
         _details = PanelBox(content, "Клуб");
@@ -739,11 +794,13 @@ public partial class LeagueScreen : Control
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); tile.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 10; row.OffsetRight = -10;
             var logo = Logo(team, 32); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(logo);
             var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
-            var name = Label(team.Short, 15, Text, true); name.ClipText = true; name.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(name);
-            var city = Label(team.City, 11, Muted); city.ClipText = true; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
+            bool career = _kind == ScreenKind.Career;
+            var name = Label(career ? team.Name : team.Short, 15, Text, true); name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; name.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(name);
+            // Startup.tsx club card: city, budget and the strength rank in the league.
+            var city = Label(career ? $"{team.City} · бюджет {CareerChrome.Money(team.Budget)} · №{1 + _teams.Count(t => t.Id != team.Id && t.Strength > team.Strength)}" : team.City, 11, Muted); city.ClipText = true; city.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; city.AutowrapMode = TextServer.AutowrapMode.Off; info.AddChild(city);
             var strength = Chip(team.Strength.ToString(), team.Strength >= 80 ? Gold : Ice); strength.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; strength.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(strength);
             tile.CustomMinimumSize = new Vector2(0, 58);
-            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); if (_kind == ScreenKind.Career && _createCareer != null) _scroll.EnsureControlVisible(_createCareer); };
+            tile.Pressed += () => { ResetKits(); if (_kind == ScreenKind.Career || !_opponentTab) { _mine = team; _shooters.Clear(); if (_kind != ScreenKind.Career && _opponent == null) _opponentTab = true; } else _opponent = team; RefreshGrid(); RefreshSelection(); };
             _grid.AddChild(tile);
         }
     }
@@ -753,6 +810,7 @@ public partial class LeagueScreen : Control
         {
             if (_generateSchedule != null) _generateSchedule.Disabled = _mine == null;
             if (_createCareer != null) _createCareer.Disabled = _mine == null;
+            RefreshStartBar();
             foreach (Node child in _details.GetChildren()) { _details.RemoveChild(child); child.QueueFree(); }
             if (_mine == null) { _details.AddChild(Label("Выберите клуб — здесь появится его состав.", 13, Muted)); return; }
             var heading = new HBoxContainer(); _details.AddChild(heading); heading.AddChild(Logo(_mine, 56));

@@ -92,16 +92,19 @@ internal static class CareerChrome
         var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         var style = UiTheme.Flat(new Color(PreviewUi.Panel, .92f), UiTheme.Radius + 2, 10, 6, new Color(1, 1, 1, .06f), 1); bar.AddThemeStyleboxOverride("panel", style);
         parent.AddChild(bar);
-        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); bar.AddChild(row);
+        // Two rows as App.tsx on a phone: club · date · next game, then the phase and the tools (the bell).
+        var rows = new VBoxContainer(); rows.AddThemeConstantOverride("separation", 2); bar.AddChild(rows);
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); rows.AddChild(row);
+        var tools = new HBoxContainer(); tools.AddThemeConstantOverride("separation", 6); rows.AddChild(tools);
         back.GetParent()?.RemoveChild(back); row.AddChild(back); back.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         var logo = TeamLogo(club, 30); logo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; row.AddChild(logo);
         var clubBox = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }; clubBox.AddThemeConstantOverride("separation", -2); row.AddChild(clubBox);
         var shortLabel = Label(GetText(club, "short", user).ToUpperInvariant(), 15, Text, true); shortLabel.AutowrapMode = TextServer.AutowrapMode.Off; shortLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; clubBox.AddChild(shortLabel);
         var points = Label($"{Int(Member(club, "record"), "points") ?? 0} оч.", 11, Muted); points.AutowrapMode = TextServer.AutowrapMode.Off; clubBox.AddChild(points);
-        var dateBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }; dateBox.AddThemeConstantOverride("separation", -2); row.AddChild(dateBox);
-        var date = Label(SeasonDateText(state).ToUpperInvariant(), 14, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true; dateBox.AddChild(date);
+        var date = Label(SeasonDateText(state).ToUpperInvariant(), 14, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true;
+        date.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; date.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; date.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(date);
         string phase = GetText(state, "phase", "");
-        var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Регулярка", 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; dateBox.AddChild(phaseLabel);
+        var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Регулярный чемпионат · день " + ((Int(state, "day") ?? 0) + 1), 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; phaseLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; tools.AddChild(phaseLabel);
         if (NextGame(state, user) is { } next)
         {
             int today = Int(state, "day") ?? 0; bool isToday = next.Day == today;
@@ -122,12 +125,12 @@ internal static class CareerChrome
             chip.Pressed += () => navigate("overview");
         }
         int pending = Pending(state);
-        var bell = IconButton("nav-bell", pending > 0 ? $"Входящие: {pending}" : "Входящие"); bell.Name = "CareerBell"; bell.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; MakeGhost(bell); row.AddChild(bell);
+        var bell = IconButton("nav-bell", pending > 0 ? $"Входящие: {pending}" : "Входящие"); bell.Name = "CareerBell"; bell.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; bell.CustomMinimumSize = new Vector2(40, 32); MakeGhost(bell); tools.AddChild(bell);
         if (pending > 0)
         {
             var badge = Chip(pending.ToString(), Draw, 10); badge.MouseFilter = Control.MouseFilterEnum.Ignore; bell.AddChild(badge);
             badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 4, 3, 0)); badge.AddThemeColorOverride("font_color", Bg);
-            badge.Position = new Vector2(TouchHeight - 14, 1);
+            badge.Position = new Vector2(24, -2);
         }
         bell.Pressed += () => navigate("inbox");
         return bell;
