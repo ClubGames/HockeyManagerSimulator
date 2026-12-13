@@ -4,48 +4,132 @@ namespace HockeyManagerSimulator.UI;
 
 internal static class PreviewUi
 {
-    internal static readonly Color Bg = Color.FromHtml("#0b1420"), Panel = Color.FromHtml("#121d2e"), Panel2 = Color.FromHtml("#182639"),
-        Line = Color.FromHtml("#24354f"), Text = Color.FromHtml("#e8eef5"), Muted = Color.FromHtml("#93a4bc"),
-        Ice = Color.FromHtml("#8fd8f0"), Accent = Color.FromHtml("#e5323e");
+    // The palette of UiTheme under the names every screen already uses.
+    internal static readonly Color Bg = UiTheme.Bg, Panel = UiTheme.Surface, Panel2 = UiTheme.Surface2,
+        Line = UiTheme.Line, Text = UiTheme.Text, Muted = UiTheme.Muted,
+        Ice = Color.FromHtml("#6fd3f7"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good;
+    /// <summary>Minimum height of a tappable control (logical px; the content scale makes it ~44 dp on a phone).</summary>
+    internal const int TouchHeight = 38;
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
     {
         var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = pad, ContentMarginRight = pad, ContentMarginTop = pad, ContentMarginBottom = pad };
-        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(6); box.AntiAliasing = true; return box;
+        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(UiTheme.RadiusSmall); box.AntiAliasing = true; return box;
+    }
+    private static Font? _heading;
+    internal static Font? HeadingFont => _heading ??= LoadHeading();
+    private static Font? LoadHeading()
+    {
+        // Oswald's cyrillic file has no latin letters or digits: its latin file, then Inter, as fallbacks.
+        var font = GD.Load<FontFile>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
+        var latin = GD.Load<FontFile>("res://assets/reference/fonts/oswald-latin-500-normal.woff2");
+        if (font == null) return latin;
+        var chain = new Godot.Collections.Array<Font>(); if (latin != null) chain.Add(latin); if (UiTheme.Regular != null) chain.Add(UiTheme.Regular);
+        font.Fallbacks = chain; return font;
     }
     internal static Label Label(string text, int size = 14, Color? color = null, bool heading = false)
     {
         var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         label.AddThemeFontSizeOverride("font_size", size); label.AddThemeColorOverride("font_color", color ?? Text);
-        if (heading) { var font = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2"); if (font != null) label.AddThemeFontOverride("font", font); }
+        if (heading) { if (HeadingFont != null) label.AddThemeFontOverride("font", HeadingFont); }
+        else if (size <= 12 && UiTheme.Regular != null) label.AddThemeFontOverride("font", UiTheme.Regular);
         return label;
+    }
+    /// <summary>Small rounded tag (a status, a count): coloured text on a tint of the same colour.</summary>
+    internal static Label Chip(string text, Color tone, int size = 11)
+    {
+        var chip = new Label { Text = text, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, MouseFilter = Control.MouseFilterEnum.Ignore };
+        chip.AddThemeFontSizeOverride("font_size", size); chip.AddThemeColorOverride("font_color", tone);
+        if (UiTheme.Semibold != null) chip.AddThemeFontOverride("font", UiTheme.Semibold);
+        chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(tone, .16f), 99, 9, 3));
+        return chip;
+    }
+    private static StyleBoxFlat ButtonBox(Color fill, Color border, int width = 1)
+    {
+        var box = UiTheme.Flat(fill, UiTheme.Radius, 14, 7, border, width);
+        return box;
     }
     internal static Button Button(string text, bool selected = false)
     {
-        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.All };
-        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", selected ? Color.FromHtml("#dff6ff") : Text);
-        b.AddThemeColorOverride("font_hover_color", Colors.White); b.AddThemeColorOverride("font_pressed_color", Ice); b.AddThemeColorOverride("font_focus_color", selected ? Color.FromHtml("#dff6ff") : Text);
-        b.AddThemeColorOverride("font_disabled_color", new Color(Muted, .55f));
+        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, TouchHeight) };
+        b.AddThemeFontSizeOverride("font_size", 14); b.AddThemeColorOverride("font_color", selected ? Colors.White : Text);
+        if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
+        b.AddThemeColorOverride("font_hover_color", Colors.White); b.AddThemeColorOverride("font_pressed_color", Colors.White); b.AddThemeColorOverride("font_focus_color", selected ? Colors.White : Text);
+        b.AddThemeColorOverride("font_hover_pressed_color", Colors.White);
+        b.AddThemeColorOverride("font_disabled_color", new Color(Muted, .45f));
         // Same 1 px borders and padding in every state, so no state changes the layout.
-        b.AddThemeStyleboxOverride("normal", Box(selected ? new Color(Ice.R, Ice.G, Ice.B, .16f) : Panel2, selected ? Ice : Line));
-        b.AddThemeStyleboxOverride("hover", Box(selected ? new Color(Ice.R, Ice.G, Ice.B, .26f) : Color.FromHtml("#20324a"), Ice));
-        b.AddThemeStyleboxOverride("pressed", Box(new Color(Ice.R, Ice.G, Ice.B, .32f), Ice));
-        b.AddThemeStyleboxOverride("disabled", Box(new Color(Panel.R, Panel.G, Panel.B, .7f), new Color(Line, .6f)));
-        var focus = Box(new Color(0, 0, 0, 0), Ice); focus.SetBorderWidthAll(2); focus.ExpandMarginLeft = focus.ExpandMarginRight = focus.ExpandMarginTop = focus.ExpandMarginBottom = 1;
+        b.AddThemeStyleboxOverride("normal", ButtonBox(selected ? new Color(Ice, .22f) : Panel2, selected ? new Color(Ice, .9f) : new Color(1, 1, 1, .06f)));
+        b.AddThemeStyleboxOverride("hover", ButtonBox(selected ? new Color(Ice, .3f) : UiTheme.Raised, selected ? Ice : new Color(Ice, .4f)));
+        b.AddThemeStyleboxOverride("pressed", ButtonBox(new Color(Ice, .34f), Ice));
+        b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(new Color(Ice, .38f), Ice));
+        b.AddThemeStyleboxOverride("disabled", ButtonBox(new Color(Panel, .6f), new Color(1, 1, 1, .03f)));
+        var focus = ButtonBox(new Color(0, 0, 0, 0), Ice, 2); focus.ExpandMarginLeft = focus.ExpandMarginRight = focus.ExpandMarginTop = focus.ExpandMarginBottom = 2;
         b.AddThemeStyleboxOverride("focus", focus);
         return b;
     }
+    /// <summary>Loads one of the white UI icons in assets/ui (tinted through the button's icon colours).</summary>
+    internal static Texture2D? Icon(string name) => ResourceLoader.Exists($"res://assets/ui/{name}.svg") ? GD.Load<Texture2D>($"res://assets/ui/{name}.svg") : null;
+    /// <summary>A square touch-sized button with an icon; optional text next to it (wide layouts).</summary>
+    internal static Button IconButton(string icon, string tooltip, string text = "")
+    {
+        var b = Button(text);
+        b.Icon = Icon(icon); b.TooltipText = tooltip; b.ExpandIcon = false; b.IconAlignment = HorizontalAlignment.Center;
+        b.CustomMinimumSize = new Vector2(TouchHeight + 2, TouchHeight);
+        b.AddThemeConstantOverride("icon_max_width", 20); b.AddThemeConstantOverride("h_separation", 7);
+        b.AddThemeColorOverride("icon_normal_color", Text); b.AddThemeColorOverride("icon_hover_color", Colors.White);
+        b.AddThemeColorOverride("icon_pressed_color", Colors.White); b.AddThemeColorOverride("icon_focus_color", Text);
+        b.AddThemeColorOverride("icon_hover_pressed_color", Colors.White); b.AddThemeColorOverride("icon_disabled_color", new Color(Muted, .4f));
+        return b;
+    }
+    /// <summary>Switches an icon button between icon-only (narrow screens) and icon + text.</summary>
+    internal static void SetIconText(Button b, string icon, string text, bool showText)
+    {
+        b.Icon = Icon(icon); b.Text = showText ? text : ""; b.IconAlignment = showText ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        if (!showText) b.TooltipText = text;
+    }
+    /// <summary>The main call to action of a screen: filled with the given colour (ice by default), dark bold text.</summary>
+    internal static Button PrimaryButton(string text, Color? tone = null)
+    {
+        var c = tone ?? Ice; bool dark = c.Luminance > .5f;
+        var b = Button(text);
+        var fg = dark ? UiTheme.OnPrimary : Colors.White;
+        foreach (string k in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color" }) b.AddThemeColorOverride(k, fg);
+        if (UiTheme.Bold != null) b.AddThemeFontOverride("font", UiTheme.Bold);
+        b.AddThemeStyleboxOverride("normal", ButtonBox(c, c.Lightened(.15f)));
+        b.AddThemeStyleboxOverride("hover", ButtonBox(c.Lightened(.12f), c.Lightened(.3f)));
+        b.AddThemeStyleboxOverride("pressed", ButtonBox(c.Darkened(.15f), c));
+        b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(c.Darkened(.1f), c));
+        return b;
+    }
+    /// <summary>Restyles an existing PreviewUi button as the screen's main action (keeps its name, text and handlers).</summary>
+    internal static void MakePrimary(Button b, Color? tone = null)
+    {
+        var c = tone ?? Ice; var fg = c.Luminance > .5f ? UiTheme.OnPrimary : Colors.White;
+        foreach (string k in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color" }) b.AddThemeColorOverride(k, fg);
+        if (UiTheme.Bold != null) b.AddThemeFontOverride("font", UiTheme.Bold);
+        b.AddThemeStyleboxOverride("normal", ButtonBox(c, c.Lightened(.15f)));
+        b.AddThemeStyleboxOverride("hover", ButtonBox(c.Lightened(.12f), c.Lightened(.3f)));
+        b.AddThemeStyleboxOverride("pressed", ButtonBox(c.Darkened(.15f), c));
+        b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(c.Darkened(.1f), c));
+    }
+    /// <summary>A card: rounded surface with a soft shadow, no border.</summary>
+    internal static StyleBoxFlat Card(Color? fill = null, int pad = 14)
+    {
+        var style = UiTheme.Flat(fill ?? Panel, UiTheme.Radius + 2, pad, pad);
+        style.BorderColor = new Color(1, 1, 1, .045f); style.SetBorderWidthAll(1);
+        style.ShadowColor = new Color(0, 0, 0, .32f); style.ShadowSize = 10; style.ShadowOffset = new Vector2(0, 3);
+        return style;
+    }
     internal static VBoxContainer PanelBox(Control parent, string title)
     {
-        var style = Box(Panel, Line, 12); style.ShadowColor = new Color(0, 0, 0, .28f); style.ShadowSize = 6; style.ShadowOffset = new Vector2(0, 2);
-        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", style); parent.AddChild(panel);
-        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; body.AddThemeConstantOverride("separation", 8); panel.AddChild(body);
+        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", Card()); parent.AddChild(panel);
+        var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; body.AddThemeConstantOverride("separation", 10); panel.AddChild(body);
         if (title.Length > 0)
         {
-            // Title with the red-line accent of the web panels.
-            var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 8); body.AddChild(head);
-            head.AddChild(new ColorRect { Color = Accent, CustomMinimumSize = new Vector2(3, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore });
+            // Title with a rounded red accent pill.
+            var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 10); body.AddChild(head);
+            var pill = new Panel { CustomMinimumSize = new Vector2(4, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+            pill.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 2, 0, 0)); head.AddChild(pill);
             head.AddChild(Label(title.ToUpperInvariant(), 17, Text, true));
-            var line = new HSeparator(); line.AddThemeStyleboxOverride("separator", new StyleBoxLine { Color = Line, Thickness = 1 }); body.AddChild(line);
         }
         return body;
     }
@@ -71,11 +155,10 @@ internal static class PreviewUi
         var c = new ColorRect { Color = Bg, MouseFilter = Control.MouseFilterEnum.Ignore };
         c.Material = new ShaderMaterial { Shader = new Shader { Code = @"shader_type canvas_item;
 void fragment() {
- vec3 base = vec3(0.043, 0.078, 0.125);
- float glow = max(0.0, 1.0 - distance(UV, vec2(0.5, -0.1)) / 0.65) * 0.13;
- float line = step(abs(UV.x - 0.25), 0.001) + step(abs(UV.x - 0.75), 0.001);
- float red = step(abs(UV.x - 0.5), 0.001);
- COLOR = vec4(base + vec3(0.56, 0.85, 0.94) * glow + vec3(0.56, 0.85, 0.94) * line * 0.06 + vec3(0.9, 0.2, 0.24) * red * 0.08, 1.0);
+ vec3 base = mix(vec3(0.035, 0.058, 0.102), vec3(0.020, 0.035, 0.066), UV.y);
+ float glow = max(0.0, 1.0 - distance(UV * vec2(1.0, 1.4), vec2(0.5, -0.15)) / 0.8);
+ float red = max(0.0, 1.0 - distance(UV, vec2(1.05, 1.05)) / 0.7);
+ COLOR = vec4(base + vec3(0.24, 0.70, 0.96) * glow * glow * 0.16 + vec3(0.94, 0.23, 0.29) * red * red * 0.07, 1.0);
 }" } };
         return c;
     }

@@ -41,6 +41,8 @@ internal partial class InteractivePeriod : Control
     private string? liveGoalCaptureSnapshot, replayControlsCaptureSnapshot;
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
+    private Label homeName = null!, awayName = null!, periodLabel = null!, clockLabel = null!;
+    private HBoxContainer topBar = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud;
     private AcceptDialog help = null!;
     private RichTextLabel helpText = null!;
     private ConfirmationDialog exit = null!;
@@ -83,20 +85,29 @@ internal partial class InteractivePeriod : Control
         var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string key in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(key,8);
-        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
-        var row=new HBoxContainer();body.AddChild(row);
-        var back=Button("← Выход");back.Name="PeriodBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
-        title=Label("1 ПЕРИОД · 2D",12,Ice,true);title.Name="PeriodTitle";title.ClipText=true;title.AutowrapMode=TextServer.AutowrapMode.Off;title.HorizontalAlignment=HorizontalAlignment.Center;row.AddChild(title);
-        pause=Button("Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
-        touchToggle=Button("Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
-        var helpButton=Button("?");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
-        score=Label("",15,Ice,true);score.Name="PeriodScore";score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;score.VerticalAlignment=VerticalAlignment.Center;
-        // Broadcast-style scoreboard: both kits around the score and the clock.
-        var board=new PanelContainer{Name="PeriodScoreboard"};var boardStyle=new StyleBoxFlat{BgColor=Color.FromHtml("#0f1b2b"),BorderColor=Color.FromHtml("#2b4262"),ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=3,ContentMarginBottom=3};
-        boardStyle.SetBorderWidthAll(1);boardStyle.BorderWidthBottom=2;boardStyle.BorderColor=Color.FromHtml("#2b4262");boardStyle.SetCornerRadiusAll(6);board.AddThemeStyleboxOverride("panel",boardStyle);body.AddChild(board);
-        var boardRow=new HBoxContainer();boardRow.AddThemeConstantOverride("separation",6);board.AddChild(boardRow);
+        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);margin.AddChild(body);hudBody=body;
+        // Top bar: exit · (title or, on wide screens, the scoreboard) · help · touch · pause, all icon buttons.
+        var row=new HBoxContainer{Name="PeriodTopBar"};row.AddThemeConstantOverride("separation",6);body.AddChild(row);topBar=row;
+        var back=IconButton("back","Выход");back.Name="PeriodBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
+        title=Label("1 ПЕРИОД · 2D",14,Text,true);title.Name="PeriodTitle";title.ClipText=true;title.AutowrapMode=TextServer.AutowrapMode.Off;title.HorizontalAlignment=HorizontalAlignment.Center;title.VerticalAlignment=VerticalAlignment.Center;row.AddChild(title);
+        var helpButton=IconButton("help","Справка");helpButton.Name="PeriodHelp";helpButton.FocusMode=FocusModeEnum.None;row.AddChild(helpButton);
+        touchToggle=IconButton("touch","Сенсор");touchToggle.Name="PeriodTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
+        pause=IconButton("pause","Пауза");pause.Name="PeriodPause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=TogglePause;
+        // Broadcast-style scoreboard: kit · club · score · club · kit | period and clock.
+        board=new PanelContainer{Name="PeriodScoreboard",SizeFlagsHorizontal=SizeFlags.ExpandFill};var boardStyle=UiTheme.Flat(new Color(UiTheme.Surface,.94f),UiTheme.Radius,10,3,new Color(1,1,1,.06f),1);
+        boardStyle.ShadowColor=new Color(0,0,0,.35f);boardStyle.ShadowSize=8;boardStyle.ShadowOffset=new Vector2(0,2);board.AddThemeStyleboxOverride("panel",boardStyle);body.AddChild(board);
+        var boardRow=new HBoxContainer();boardRow.AddThemeConstantOverride("separation",8);board.AddChild(boardRow);
         var kits=RinkPainter.KitsFrom(metadata);var homeKit=new KitSwatch(kits[0],0){Name="ScoreboardHomeKit"};var awayKit=new KitSwatch(kits[1],1){Name="ScoreboardAwayKit"};
-        boardRow.AddChild(homeKit);boardRow.AddChild(score);boardRow.AddChild(awayKit);
+        static Label ClubLabel(string name,HorizontalAlignment align){var l=Label(name,15,Text,true);l.ClipText=true;l.AutowrapMode=TextServer.AutowrapMode.Off;l.HorizontalAlignment=align;l.VerticalAlignment=VerticalAlignment.Center;l.SizeFlagsHorizontal=SizeFlags.ExpandFill;l.SizeFlagsStretchRatio=1;return l;}
+        homeName=ClubLabel(Str(metadata["home"]?["short"],"ХОЗ"),HorizontalAlignment.Right);homeName.Name="ScoreboardHome";awayName=ClubLabel(Str(metadata["away"]?["short"],"ГОС"),HorizontalAlignment.Left);awayName.Name="ScoreboardAway";
+        score=Label("",24,Colors.White,true);score.Name="PeriodScore";score.AutowrapMode=TextServer.AutowrapMode.Off;score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;score.VerticalAlignment=VerticalAlignment.Center;score.CustomMinimumSize=new Vector2(58,0);
+        var scorePill=new PanelContainer{SizeFlagsVertical=SizeFlags.ShrinkCenter};scorePill.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(0,0,0,.28f),8,8,0));scorePill.AddChild(score);
+        var clockBox=new VBoxContainer{SizeFlagsVertical=SizeFlags.ShrinkCenter,CustomMinimumSize=new Vector2(54,0)};clockBox.AddThemeConstantOverride("separation",-3);
+        periodLabel=Label("П1",10,Muted);periodLabel.Name="ScoreboardPeriod";periodLabel.AutowrapMode=TextServer.AutowrapMode.Off;periodLabel.HorizontalAlignment=HorizontalAlignment.Center;if(UiTheme.Semibold!=null)periodLabel.AddThemeFontOverride("font",UiTheme.Semibold);
+        clockLabel=Label("20:00",16,Ice);clockLabel.Name="ScoreboardClock";clockLabel.AutowrapMode=TextServer.AutowrapMode.Off;clockLabel.HorizontalAlignment=HorizontalAlignment.Center;if(UiTheme.Bold!=null)clockLabel.AddThemeFontOverride("font",UiTheme.Bold);
+        clockBox.AddChild(periodLabel);clockBox.AddChild(clockLabel);
+        var divider=new Panel{CustomMinimumSize=new Vector2(1,26),SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};divider.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(1,1,1,.1f),0,0,0));
+        boardRow.AddChild(homeKit);boardRow.AddChild(homeName);boardRow.AddChild(scorePill);boardRow.AddChild(awayName);boardRow.AddChild(awayKit);boardRow.AddChild(divider);boardRow.AddChild(clockBox);
         string helpCopy="Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\nКлавиатура: WASD/стрелки — движение, Shift — рывок, пробел/J — зажать и отпустить бросок, K — пас (в обороне смена игрока), Q/E/L — финт или отбор, Tab — смена, F — вбрасывание при падении шайбы, Esc/P — пауза, F1 — справка.\nГеймпад: левый стик, LB — рывок, A — бросок, B — пас/смена, X — финт/отбор, Y — смена, RB — вбрасывание, Start — пауза, Back — справка. Правый стик: вверх — бросок, вбок — финт, вниз и вверх — замах. Схема упрощённая, переназначения нет.\nСенсор: зоны движения, клюшки, рывка, броска, финта/отбора и паса/смены; пас также работает на вбрасывании. В настройках можно включить управление, выбрать руку и отключить клюшку.\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Броски, смены звеньев, удаления и свистки рассчитывает оригинальный PlayRink. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Экспериментальный товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один экспериментальный период вне карьеры, не полный матч. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт ИИ оригинальной игры. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
@@ -110,9 +121,9 @@ internal partial class InteractivePeriod : Control
         help.WindowInput+=HandleHelpGamepad;GamepadUiBridge.MarkExplicit(help);
         helpButton.Pressed+=OpenHelp;
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText=career?"Матч не будет засчитан: сегодняшняя игра останется несыгранной, её можно сыграть снова или провести тренером. Выйти?":"Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
-        reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",4);body.AddChild(reportActions);
-        next=Button("Следующий период →",true);next.Name="MatchNext";next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
-        reportButton=Button("Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
+        reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",6);body.AddChild(reportActions);
+        next=Button("Следующий период →",true);next.Name="MatchNext";MakePrimary(next);next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
+        reportButton=IconButton("list","Протокол","Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
         shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.WindowInput+=HandleShootersGamepad;GamepadUiBridge.MarkExplicit(shootersDialog);
         var shooterBody=new VBoxContainer();shooterBody.AddThemeConstantOverride("separation",4);shootersDialog.AddChild(shooterBody);
@@ -125,43 +136,74 @@ internal partial class InteractivePeriod : Control
         }
         var defaults=Button("Лучшие по умолчанию");defaults.Name="MatchShootersDefault";shooterBody.AddChild(defaults);defaults.Pressed+=()=>{shooterSelection.Clear();shooterSelection.AddRange(shooterCandidates.Take(3));RefreshShooterChoices();};
         shootersDialog.Confirmed+=ApplyShooters;
-        status=Label("",12,Text);status.Name="PeriodStatus";status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
+        status=Label("",13,Text);status.Name="PeriodStatus";if(UiTheme.Semibold!=null)status.AddThemeFontOverride("font",UiTheme.Semibold);status.ClipText=true;status.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(status);
         detail=Label(Hint,11,Muted);detail.Name="PeriodDetail";detail.ClipText=true;detail.AutowrapMode=TextServer.AutowrapMode.Off;body.AddChild(detail);
-        var statsRow=new HBoxContainer();statsRow.AddThemeConstantOverride("separation",4);body.AddChild(statsRow);
-        totals=Label("",11,Ice);totals.Name="PeriodTotals";totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
-        replayButton=Button("Повтор");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
-        simRestButton=Button("Досимулировать");simRestButton.Name="MatchSimRest";simRestButton.FocusMode=FocusModeEnum.None;simRestButton.Visible=false;statsRow.AddChild(simRestButton);
+        var statsRow=new HBoxContainer{Name="PeriodActionBar"};statsRow.AddThemeConstantOverride("separation",6);body.AddChild(statsRow);
+        totals=Label("",12,Ice);totals.Name="PeriodTotals";totals.VerticalAlignment=VerticalAlignment.Center;totals.ClipText=true;totals.AutowrapMode=TextServer.AutowrapMode.Off;totals.SizeFlagsHorizontal=SizeFlags.ExpandFill;statsRow.AddChild(totals);
+        replayButton=IconButton("replay","Повтор гола");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
+        simRestButton=IconButton("forward","Досимулировать");simRestButton.Name="MatchSimRest";simRestButton.FocusMode=FocusModeEnum.None;simRestButton.Visible=false;statsRow.AddChild(simRestButton);
         simRestConfirm=new ConfirmationDialog{Name="MatchSimRestConfirm",Title="Досимулировать матч?",OkButtonText="Досимулировать",CancelButtonText="Отмена",
             DialogText="Остаток текущего периода доиграет ИИ площадки за обе команды, остальное рассчитает движок оригинала"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки остаются, остальные досчитывает движок."};
         AddChild(simRestConfirm);GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
         simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();simRestConfirm.PopupCentered();};
-        viewButton=Button("3D");viewButton.Name="PeriodView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";statsRow.AddChild(viewButton);viewButton.Pressed+=ToggleView;
-        benchButton=Button("Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
+        viewButton=IconButton("cube","3D","3D");viewButton.Name="PeriodView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";statsRow.AddChild(viewButton);viewButton.Pressed+=ToggleView;
+        benchButton=IconButton("bench","Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
         var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
-        benchStatus=Label("",13,Ice);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
+        benchStatus=Label("",15,Text,true);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
         benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
         benchMessage=Label("Пауза. Закройте и продолжите.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
-        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
+        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";MakePrimary(changeAll);benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
         HBoxContainer BenchRow(){var row=new HBoxContainer();row.AddThemeConstantOverride("separation",4);benchBody.AddChild(row);return row;}
         Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
         rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
+        // The rink right under the scoreboard; status, hints and actions below it, near the thumbs.
+        body.MoveChild(rinkStack,status.GetIndex());
         touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
         var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost;UpdateState();
+        Resized+=ApplyHudLayout;ApplyHudLayout();
+    }
+    /// <summary>
+    /// Phones in portrait: title row, then the scoreboard, icon-only buttons. Wider screens (landscape phones, tablets,
+    /// desktop): the scoreboard inside the top bar (one row less over the ice) and buttons with icon and text.
+    /// </summary>
+    private void ApplyHudLayout()
+    {
+        float width=Size.X>0?Size.X:GetViewportRect().Size.X;
+        bool wide=width>=620;
+        Node home=wide?topBar:hudBody;
+        if(board.GetParent()!=home)
+        {
+            board.GetParent()?.RemoveChild(board);home.AddChild(board);
+            home.MoveChild(board,wide?1:topBar.GetIndex()+1);
+        }
+        wideHud=wide;title.Visible=!wide;
+        bool roomy=width>=760;
+        SetIconText(replayButton,"replay","Повтор",roomy);SetIconText(simRestButton,"forward","Досимулировать",roomy);SetIconText(benchButton,"bench","Скамейка",roomy);
+        viewButton.IconAlignment=HorizontalAlignment.Left;
+        SetIconText(reportButton,"list","Протокол",true);
+        RefreshHudButtons();
+    }
+    private void RefreshHudButtons()
+    {
+        SetIconText(pause,paused?"resume":"pause",paused?"Продолжить":"Пауза",wideHud);
+        SetIconText(touchToggle,"touch",touch.Visible?"Сенсор ✓":"Сенсор",wideHud);
+        touchToggle.AddThemeColorOverride("icon_normal_color",touch.Visible?Ice:Text);
+        pause.AddThemeColorOverride("icon_normal_color",paused?Ice:Text);
     }
     public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
     private void ClearInput(){keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false);}
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
-    private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";}
+    private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;if(topBar!=null)RefreshHudButtons();}
     private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
-    private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();pause.Text=paused?"Продолжить":"Пауза";UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
+    private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
     private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
     private void HandleHelpGamepad(InputEvent e)
     {
@@ -251,7 +293,7 @@ internal partial class InteractivePeriod : Control
         if(!GodotObject.IsInstanceValid(this))return false;
         simBusy=false;simRestButton.Disabled=false;next.Disabled=false;
         if(result==null){failed=true;pause.Disabled=true;status.Text="Ошибка движка: "+error;return false;}
-        paused=false;pause.Text="Пауза";state=result;UpdateState();return Ended;
+        paused=false;RefreshHudButtons();state=result;UpdateState();return Ended;
     }
     /// <summary>Smoke: a few seconds of play, then «Досимулировать» through its confirmation ends the match.</summary>
     internal async Task<bool> SimRestSmoke()
@@ -403,7 +445,9 @@ internal partial class InteractivePeriod : Control
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
-        score.Text=$"Х {Str(metadata["home"]?["short"])} {home}:{away} {Str(metadata["away"]?["short"])} Г"+(shootout?$" · Б {so?[0]}:{so?[1]}":$" · {remaining/60:00}:{remaining%60:00}");
+        score.Text=$"{home}:{away}";
+        periodLabel.Text=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
+        clockLabel.Text=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
         string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
         if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
@@ -588,7 +632,7 @@ internal partial class InteractivePeriod : Control
         var tally=state["score"] as JsonArray;int h=tally?[0]?.GetValue<int>()??-1,a=tally?[1]?.GetValue<int>()??-1;
         double clock=state["clock"]?.GetValue<double>()??-1,length=state["length"]?.GetValue<double>()??1200;
         string before=game.Snapshot().ToJsonString();_Process(.1);
-        return h>=0&&a>=0&&clock>=length&&score.Text.Contains($"{h}:{a}")&&score.Text.Contains("00:00")&&game.Snapshot().ToJsonString()==before;
+        return h>=0&&a>=0&&clock>=length&&score.Text.Contains($"{h}:{a}")&&clockLabel.Text.Contains("00:00")&&game.Snapshot().ToJsonString()==before;
     }
     internal bool MatchForSmoke()
     {
@@ -882,11 +926,12 @@ internal partial class InteractivePeriod : Control
     internal bool LayoutForCapture()
     {
         var bounds=GetViewport().GetVisibleRect();
-        foreach(Control c in new Control[]{score,status,detail,totals,rink,touch,pause,touchToggle,benchButton,replayButton})
+        foreach(Control c in new Control[]{score,clockLabel,homeName,awayName,status,detail,totals,rink,touch,pause,touchToggle,benchButton,replayButton,viewButton})
         {if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Period control {c.Name} exceeds viewport: {r}/{bounds}");}
         if(touch.Visible)touch.ValidateRegions();
         var font=score.GetThemeFont("font");int fontSize=score.GetThemeFontSize("font_size");
         if(font!=null&&font.GetStringSize(score.Text,fontSize:fontSize).X>score.Size.X+1)throw new Exception("Period score text is clipped");
+        foreach(var l in new[]{clockLabel,periodLabel}){var f=l.GetThemeFont("font");if(f!=null&&f.GetStringSize(l.Text,fontSize:l.GetThemeFontSize("font_size")).X>l.Size.X+1)throw new Exception($"Scoreboard {l.Name} is clipped: {l.Text}/{l.Size}");}
         return true;
     }
     internal void Smoke()

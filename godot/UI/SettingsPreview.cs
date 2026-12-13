@@ -10,9 +10,9 @@ public partial class SettingsPreview : Control
 {
     private static readonly string[] Tabs = { "Матч", "Игра за хоккеиста", "Управление", "Повторы и видео", "Звук", "Прочее" };
     private static readonly string[] Ids = { "match", "play", "controls", "replays", "sound", "other" };
-    private static readonly Color Bg = Color.FromHtml("#0b1420"), Panel = Color.FromHtml("#121d2e"), Panel2 = Color.FromHtml("#182639"), Line = Color.FromHtml("#24354f"), Muted = Color.FromHtml("#93a4bc"), Ice = Color.FromHtml("#8fd8f0"), Text = Color.FromHtml("#e8eef5");
+    private static readonly Color Bg = PreviewUi.Bg, Panel = PreviewUi.Panel, Panel2 = PreviewUi.Panel2, Line = PreviewUi.Line, Muted = PreviewUi.Muted, Ice = PreviewUi.Ice, Text = PreviewUi.Text;
     private LineEdit _search = null!;
-    private HFlowContainer _tabs = null!;
+    private HBoxContainer _tabs = null!;
     private VBoxContainer _rows = null!;
     private ScrollContainer _scroll = null!;
     private PanelContainer _panel = null!;
@@ -28,7 +28,11 @@ public partial class SettingsPreview : Control
     private static StyleBoxFlat Box(Color fill, Color border, int margin = 0)
     {
         var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = margin, ContentMarginRight = margin, ContentMarginTop = margin, ContentMarginBottom = margin };
-        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(5); return box;
+        // small margins = a pill (tabs, choices), larger = a rounded card
+        box.SetBorderWidthAll(1); box.SetCornerRadiusAll(margin <= 5 ? 99 : margin >= 14 ? 18 : 12); box.AntiAliasing = true;
+        if (margin <= 5) { box.ContentMarginLeft = box.ContentMarginRight = 12; }
+        if (margin >= 14) { box.ShadowColor = new Color(0, 0, 0, .5f); box.ShadowSize = 24; box.BorderColor = new Color(1, 1, 1, .07f); }
+        return box;
     }
     private static Label TextLabel(string text, int size, Color color)
     {
@@ -38,8 +42,11 @@ public partial class SettingsPreview : Control
     private static Button StyledButton(string text, bool selected = false)
     {
         var b = new Button { Text = text, FocusMode = FocusModeEnum.All };
-        b.AddThemeFontSizeOverride("font_size", 12); b.AddThemeColorOverride("font_color", selected ? Bg : Text);
-        b.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Bg, selected ? Ice : Line, 5));
+        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", selected ? UiTheme.OnPrimary : Text);
+        b.AddThemeColorOverride("font_hover_color", selected ? UiTheme.OnPrimary : Colors.White); b.AddThemeColorOverride("font_focus_color", selected ? UiTheme.OnPrimary : Text);
+        if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
+        b.CustomMinimumSize = new Vector2(0, 32);
+        b.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Panel2, selected ? Ice : new Color(1, 1, 1, .06f), 5));
         b.AddThemeStyleboxOverride("hover", Box(selected ? Ice : Panel2, Ice, 5));
         b.AddThemeStyleboxOverride("focus", Box(new Color(0, 0, 0, 0), Ice, 5));
         return b;
@@ -55,12 +62,15 @@ public partial class SettingsPreview : Control
         Resized += LayoutPanel; LayoutPanel();
         var content = new VBoxContainer(); content.AddThemeConstantOverride("separation", 8); _panel.AddChild(content);
         var header = new HBoxContainer(); content.AddChild(header);
-        header.AddChild(TextLabel("НАСТРОЙКИ", 20, Text));
-        var closeX = StyledButton("×"); closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
+        var heading = TextLabel("НАСТРОЙКИ", 22, Text); if (PreviewUi.HeadingFont != null) heading.AddThemeFontOverride("font", PreviewUi.HeadingFont); heading.VerticalAlignment = VerticalAlignment.Center; header.AddChild(heading);
+        var closeX = StyledButton(""); closeX.Icon = PreviewUi.Icon("close"); closeX.AddThemeConstantOverride("icon_max_width", 18); closeX.IconAlignment = HorizontalAlignment.Center; closeX.CustomMinimumSize = new Vector2(38, 38); closeX.TooltipText = "Закрыть"; closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
         var warning = TextLabel("ПРОТОТИП: подключены скорости просмотра, сложность и включение/сторона сенсорных зон буллитов; остальные настройки пока не влияют на игру", 12, Ice); content.AddChild(warning);
         _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
-        _tabs = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddChild(_tabs);
+        // One row of pill tabs; on a phone it scrolls sideways under the finger instead of wrapping into rows.
+        var tabStrip = new ScrollContainer { Name = "TabStrip", SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        content.AddChild(tabStrip);
+        _tabs = new HBoxContainer(); _tabs.AddThemeConstantOverride("separation", 6); tabStrip.AddChild(_tabs);
         for (int i = 0; i < Tabs.Length; i++)
         {
             int index = i; var button = StyledButton(Tabs[i]); button.Name = "Tab" + Ids[i];
@@ -68,7 +78,7 @@ public partial class SettingsPreview : Control
         }
         _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
         content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _scroll.AddChild(_rows);
-        var close = StyledButton("Готово", true); close.Name = "Close"; close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; close.Pressed += RequestClose; content.AddChild(close);
+        var close = StyledButton("Готово", true); close.Name = "Close"; close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; close.CustomMinimumSize = new Vector2(120, 40); close.Pressed += RequestClose; content.AddChild(close);
         Refresh(false);
         closeX.GrabFocus();
         _panel.Modulate = new Color(1, 1, 1, 0); _backdrop.Modulate = new Color(1, 1, 1, 0);
@@ -79,8 +89,9 @@ public partial class SettingsPreview : Control
     private void LayoutPanel()
     {
         if (_panel == null) return;
-        var w = Math.Max(220, Math.Min(800, Size.X - 32));
-        var h = Math.Max(200, Math.Min(Size.Y - 32, Size.Y * .92f));
+        float edge = Size.X < 600 || Size.Y < 500 ? 12 : 32; // phones: nearly full screen
+        var w = Math.Max(220, Math.Min(800, Size.X - edge));
+        var h = Math.Max(200, Math.Min(Size.Y - edge, Size.Y * (edge < 32 ? .97f : .92f)));
         _panel.Position = new Vector2((Size.X - w) / 2, (Size.Y - h) / 2); _panel.Size = new Vector2(w, h);
     }
     private void RequestClose()
@@ -163,8 +174,10 @@ public partial class SettingsPreview : Control
         for (int i = 0; i < _tabs.GetChildCount(); i++)
         {
             var button = (Button)_tabs.GetChild(i); bool selected = _query.Length == 0 && Ids[i] == _tab;
-            button.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Bg, selected ? Ice : Line, 5));
-            button.AddThemeColorOverride("font_color", selected ? Bg : Muted);
+            button.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Panel2, selected ? Ice : new Color(1, 1, 1, .06f), 5));
+            button.AddThemeColorOverride("font_color", selected ? UiTheme.OnPrimary : Muted);
+            button.AddThemeColorOverride("font_hover_color", selected ? UiTheme.OnPrimary : Colors.White); button.AddThemeColorOverride("font_focus_color", selected ? UiTheme.OnPrimary : Muted);
+            button.AddThemeStyleboxOverride("hover", Box(selected ? Ice.Lightened(.1f) : PreviewUi.Panel2.Lightened(.06f), Ice, 5));
             bool changed = SettingsRows.All.Any(row => row.Tab == Ids[i] && _settings.Changed(row.Key));
             button.Text = Tabs[i] + (changed ? " •" : "");
         }

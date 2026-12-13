@@ -70,12 +70,12 @@ public partial class LeagueScreen : Control
         var bg = Background(); AddChild(bg); bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _scroll = new ScrollContainer { Name = "PageScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 12); _scroll.AddChild(content);
-        var header = new HBoxContainer(); content.AddChild(header);
-        var back = Button("← Меню"); back.Name = "Back"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); content.AddChild(header);
+        var back = IconButton("back", "Меню"); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         head.AddChild(Label(_kind == ScreenKind.Career ? "HOCKEY SIMULATOR MANAGER · КАРЬЕРА" : "ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ", 11, Ice, true));
         head.AddChild(Label(_kind == ScreenKind.Career ? "КАРЬЕРА" : _kind == ScreenKind.Shootout ? "СЕРИЯ БУЛЛИТОВ" : "ТОВАРИЩЕСКИЙ МАТЧ", 27, Text, true));
-        var fullscreen = Button("Экран"); fullscreen.TooltipText = "Во весь экран"; fullscreen.Pressed += () => {
+        var fullscreen = IconButton("cube", "Во весь экран", "Экран"); fullscreen.Icon = null; fullscreen.Visible = !OS.HasFeature("mobile"); fullscreen.SizeFlagsVertical = SizeFlags.ShrinkCenter; fullscreen.Pressed += () => {
             var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
             DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }; header.AddChild(fullscreen);
@@ -145,7 +145,7 @@ public partial class LeagueScreen : Control
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
-        _createCareer = Button("Создать карьеру"); _createCareer.Name = "StartCareer"; _createCareer.Disabled = true; content.AddChild(_createCareer);
+        _createCareer = Button("Создать карьеру"); _createCareer.Name = "StartCareer"; MakePrimary(_createCareer, Accent); _createCareer.CustomMinimumSize = new Vector2(0, 46); _createCareer.Disabled = true; content.AddChild(_createCareer);
         _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
         var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
         _details = PanelBox(content, "Клуб");
@@ -612,10 +612,10 @@ public partial class LeagueScreen : Control
         _kits = new VBoxContainer { Name = "UniformPicker" }; content.AddChild(_kits);
         _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
-        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов · 2D" : "Играть один период · 2D"); start.Name = "StartMatch"; start.Disabled = true; content.AddChild(start);
+        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов · 2D" : "Играть один период · 2D"); start.Name = "StartMatch"; MakePrimary(start); start.CustomMinimumSize = new Vector2(0, 46); start.Disabled = true; content.AddChild(start);
         _interactiveStart=start;
         start.Pressed+=()=>{if(!_quickBusy)_quickTask=_kind==ScreenKind.Shootout?RunInteractive():RunPeriod(_periodFixture);};
-        if(_kind==ScreenKind.Friendly){_matchStart=Button("Играть матч · 2D (эксперимент)");_matchStart.Name="StartPlayedMatch";_matchStart.Disabled=true;content.AddChild(_matchStart);_matchStart.Pressed+=()=>{if(!_quickBusy)_quickTask=RunPeriod(_periodFixture,true);};}
+        if(_kind==ScreenKind.Friendly){_matchStart=Button("Играть матч · 2D (эксперимент)");_matchStart.Name="StartPlayedMatch";MakePrimary(_matchStart,Accent);_matchStart.CustomMinimumSize=new Vector2(0,46);_matchStart.Disabled=true;content.AddChild(_matchStart);_matchStart.Pressed+=()=>{if(!_quickBusy)_quickTask=RunPeriod(_periodFixture,true);};}
         content.AddChild(Label(_kind==ScreenKind.Shootout?"Эксперимент: физика оригинала, вид сверху, серия не сохраняется. Форма на рисунок и расчёт не влияет.":"Один период или экспериментальный матч с физикой оригинала. Длина, сложность, часы удалений и автосмена — из настроек. Результат не сохраняется и не влияет на карьеру.", 12, Ice));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
         _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};

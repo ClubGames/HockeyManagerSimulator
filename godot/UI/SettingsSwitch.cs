@@ -5,7 +5,7 @@ namespace HockeyManagerSimulator.UI;
 /// <summary>A small animated switch matching SettingsPanel.tsx's 44×24 control.</summary>
 public partial class SettingsSwitch : Button
 {
-    private static readonly Color Bg = Color.FromHtml("#0b1420"), Line = Color.FromHtml("#24354f"), Muted = Color.FromHtml("#93a4bc"), Ice = Color.FromHtml("#8fd8f0");
+    private static readonly Color Bg = PreviewUi.Panel2, Line = PreviewUi.Line, Muted = PreviewUi.Muted, Ice = PreviewUi.Ice;
     private readonly bool _value;
     internal bool Value => _value;
     private readonly bool _previous;
@@ -33,6 +33,8 @@ public partial class SettingsSwitch : Button
         var track = new StyleBoxFlat { BgColor = Bg.Lerp(Ice, _position), BorderColor = Line.Lerp(Ice, _position) };
         track.SetCornerRadiusAll(12); track.SetBorderWidthAll(1);
         DrawStyleBox(track, new Rect2(Vector2.Zero, Size));
-        DrawCircle(new Vector2(Mathf.Lerp(11, Size.X - 11, _position), Size.Y / 2), 9, Muted.Lerp(Bg, _position));
+        var knob = new Vector2(Mathf.Lerp(12, Size.X - 12, _position), Size.Y / 2);
+        DrawCircle(knob + new Vector2(0, 1), 9.5f, new Color(0, 0, 0, .25f));
+        DrawCircle(knob, 9, Muted.Lerp(Colors.White, _position));
     }
 }

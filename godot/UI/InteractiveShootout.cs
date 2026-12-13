@@ -53,19 +53,20 @@ internal partial class InteractiveShootout : Control
         var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string s in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(s,8);
-        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
-        var row=new HBoxContainer();body.AddChild(row);
-        var back=Button("← Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
-        score=Label("",16,Ice,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(score);
+        var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);margin.AddChild(body);
+        var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);body.AddChild(row);
+        var back=IconButton("back","Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
+        score=Label("",16,Colors.White,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.VerticalAlignment=VerticalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;
+        var scoreCard=new PanelContainer{Name="InteractiveScoreboard",SizeFlagsHorizontal=SizeFlags.ExpandFill};scoreCard.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(UiTheme.Surface,.94f),UiTheme.Radius,10,3,new Color(1,1,1,.06f),1));scoreCard.AddChild(score);row.AddChild(scoreCard);
         pause=Button("Пауза");pause.Name="InteractivePause";pause.FocusMode=FocusModeEnum.None;row.AddChild(pause);pause.Pressed+=PauseControl;
-        touchToggle=Button("Сенсор");touchToggle.Name="InteractiveTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
-        status=Label("",12,Text);status.Name="InteractiveStatus";status.AutowrapMode=TextServer.AutowrapMode.Off;status.ClipText=true;body.AddChild(status);
+        touchToggle=IconButton("touch","Сенсор");touchToggle.Name="InteractiveTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
+        status=Label("",13,Text);status.Name="InteractiveStatus";if(UiTheme.Semibold!=null)status.AddThemeFontOverride("font",UiTheme.Semibold);status.AutowrapMode=TextServer.AutowrapMode.Off;status.ClipText=true;body.AddChild(status);
         detail=Label(ControlsHint,11,Muted);detail.AutowrapMode=TextServer.AutowrapMode.Off;detail.ClipText=true;body.AddChild(detail);
         var indicators=new HBoxContainer();body.AddChild(indicators);
         attemptsLabel=Label("",11,Muted);attemptsLabel.Name="InteractiveAttempts";attemptsLabel.ClipText=true;attemptsLabel.AutowrapMode=TextServer.AutowrapMode.Off;indicators.AddChild(attemptsLabel);
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
-        var helpButton=Button("?");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
+        var helpButton=IconButton("help","Справка");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
         string helpCopy="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\nКлавиатура: WASD/стрелки, Shift — рывок, пробел/J — бросок, Q/L/E — финт, Esc/P — пауза.\nГеймпад (упрощённая схема): левый стик — движение, A — бросок, X — финт, LB — рывок, Start — пауза. Правый стик: вверх — бросок, вбок — финт, назад и вверх — замах и бросок. Это не полная NHL-раскладка; переназначение пока недоступно.\nСенсорные зоны можно включить кнопкой «Сенсор». В зоне «Клюшка» проведите вверх для броска, вбок для финта, вниз и вверх для броска с замахом. В настройках можно отключить эту зону или выбрать вариант для левши.\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление, голубое кольцо — владелец шайбы. Жёлтая метка на воротах показывает исходный прицел до ошибки броска (не гарантию гола); в 2D высота не показана. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры недавних попыток, только в памяти; старые удаляются при достижении лимита. Повтор: R или крестовина вниз — открыть; пробел/A — пауза, стрелки или крестовина влево/вправо — перемотка, вверх/вниз — выбор попытки, Esc/Start/B — закрыть. F1 или Back открывает эту справку, крестовина прокручивает её. После закрытия справки игра остаётся на паузе. После завершения N или Y предлагает новую серию с подтверждением; Esc или B возвращает к выбору команд. Стрелки вверх/вниз или LB/RB прокручивают список попыток. Серия не сохраняется.";
         helpCopy+="\n\nКлавиши и кнопки геймпада переназначаются в настройках: Управление → Клавиатура или Геймпад"+(KeyBindings.IsDefault?".":" (сейчас своя раскладка: бросок — "+KeyBindings.Describe("shoot")+", финт — "+KeyBindings.Describe("deke")+").");
         help=new AcceptDialog{Name="InteractiveHelpDialog",Title="Управление буллитами",OkButtonText="Закрыть"};AddChild(help);
@@ -101,7 +102,7 @@ internal partial class InteractiveShootout : Control
     private void SetTouchVisible(bool visible)
     {
         // Changing layout releases active contacts instead of leaving a stuck action.
-        ClearInput();touch.Visible=visible;touchToggle.Text=visible?"Сенсор ✓":"Сенсор";
+        ClearInput();touch.Visible=visible;touchToggle.TooltipText=visible?"Сенсор ✓":"Сенсор";touchToggle.AddThemeColorOverride("icon_normal_color",visible?Ice:Text);
     }
     private void GamepadDisconnected()
     {
@@ -639,8 +640,8 @@ internal partial class LiveShootoutRink : Control
         float a=(float)Math.Clamp(Math.Min(flashLeft/.35,1),0,1),grow=(float)Math.Clamp((2.2-flashLeft)/.18,0,1);
         int big=(int)Math.Clamp(Size.Y*.16f,18,44),small=Math.Max(11,big/3);float h=big+small+18,w=Math.Min(Size.X-24,Math.Max(260,big*7))*(.6f+.4f*grow);
         var box=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);
-        DrawRect(new Rect2(box.Position+new Vector2(0,3),box.Size),new Color(0,0,0,.35f*a));
-        DrawRect(box,new Color(.04f,.08f,.13f,.9f*a));DrawRect(new Rect2(box.Position,new Vector2(w,4)),new Color(flashColor,a));DrawRect(new Rect2(box.Position+new Vector2(0,h-2),new Vector2(w,2)),new Color(flashColor,.6f*a));
+        var banner=new StyleBoxFlat{BgColor=new Color(.03f,.06f,.11f,.92f*a),BorderColor=new Color(flashColor,.85f*a),ShadowColor=new Color(0,0,0,.45f*a),ShadowSize=18,AntiAliasing=true};
+        banner.SetCornerRadiusAll(16);banner.SetBorderWidthAll(0);banner.BorderWidthTop=4;DrawStyleBox(banner,box);
         DrawString(font,box.Position+new Vector2(0,big+4),flash,HorizontalAlignment.Center,w,big,new Color(1,1,1,a));
         if(flashSub.Length>0)DrawString(font,box.Position+new Vector2(0,big+small+10),flashSub,HorizontalAlignment.Center,w,small,new Color(Color.FromHtml("#cfe6f5"),a));
     }
@@ -650,7 +651,8 @@ internal partial class LiveShootoutRink : Control
         if(hudName.Length>0&&Size.X>=220&&Size.Y>=90)
         {
             float w=Math.Min(190,Size.X*.42f);var box=new Rect2(6,6,w,hudPower>.01?40:30);
-            DrawRect(box,new Color(.04f,.08f,.13f,.78f));DrawRect(new Rect2(box.Position,new Vector2(3,box.Size.Y)),KitFor(hudSide).Jersey);
+            var card=new StyleBoxFlat{BgColor=new Color(.03f,.06f,.11f,.8f),AntiAliasing=true};card.SetCornerRadiusAll(8);DrawStyleBox(card,box);
+            var stripe=new StyleBoxFlat{BgColor=KitFor(hudSide).Jersey,AntiAliasing=true};stripe.CornerRadiusTopLeft=stripe.CornerRadiusBottomLeft=8;DrawStyleBox(stripe,new Rect2(box.Position,new Vector2(4,box.Size.Y)));
             DrawString(font,box.Position+new Vector2(9,14),hudName,HorizontalAlignment.Left,w-14,12,Colors.White);
             if(hudEnergy>=0){var bar=new Rect2(box.Position+new Vector2(9,20),new Vector2(w-16,5));float e=(float)Math.Clamp(hudEnergy,0,1);
                 DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*e,bar.Size.Y)),e>.6f?Color.FromHtml("#3ddc84"):e>.3f?Color.FromHtml("#ffd23f"):Color.FromHtml("#ff5a4f"));}
@@ -658,7 +660,7 @@ internal partial class LiveShootoutRink : Control
                 DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*pw,bar.Size.Y)),pw>.6f?Color.FromHtml("#ff3b30"):Color.FromHtml("#ffd23f"));}
         }
         if(hudMen.Length>0&&Size.X>=220){var size=font.GetStringSize(hudMen,HorizontalAlignment.Left,-1,13);var box=new Rect2(Size.X-size.X-20,6,size.X+14,22);
-            DrawRect(box,hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1]?new Color(Color.FromHtml("#e5323e"),.85f):new Color(.04f,.08f,.13f,.78f));
+            var menCard=new StyleBoxFlat{BgColor=hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1]?new Color(UiTheme.Accent,.9f):new Color(.03f,.06f,.11f,.8f),AntiAliasing=true};menCard.SetCornerRadiusAll(8);DrawStyleBox(menCard,box);
             DrawString(font,box.Position+new Vector2(7,16),hudMen,HorizontalAlignment.Left,-1,13,Colors.White);}
     }
     /// <summary>Over the 3D view (matchView 3d): no ice of its own, only the HUD, the banner and, with matchMinimap, a small 2D rink in the corner.</summary>
@@ -769,14 +771,29 @@ internal partial class ShootoutTouch : Control
     public override void _Draw()
     {
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
+        // Rounded translucent pads, each action with its own colour; sticks as a ring with a lit knob.
         foreach(int i in Regions)
         {
-            var r=Area(i);DrawRect(r,active[i]?Color.FromHtml(solid?"#2f6487":"#264d68"):solid?new Color(0,0,0,.5f):Color.FromHtml("#182639"));DrawRect(r,solid?new Color(1,1,1,.6f):Color.FromHtml("#64869f"),false,solid?2:1);
+            var r=Area(i).Grow(-2);
+            var tone=i switch {1=>UiTheme.Gold,2=>UiTheme.Accent,3=>Color.FromHtml("#a78bfa"),5=>PreviewUi.Ice,_=>Color.FromHtml("#9fb4cf")};
+            var pad=new StyleBoxFlat{BgColor=active[i]?new Color(tone,solid?.55f:.38f):solid?new Color(.03f,.06f,.11f,.82f):new Color(.06f,.10f,.17f,.62f),
+                BorderColor=active[i]?tone:new Color(tone,solid?.7f:.38f),AntiAliasing=true};
+            pad.SetCornerRadiusAll((int)Math.Clamp(Math.Min(r.Size.X,r.Size.Y)*.22f,8,22));pad.SetBorderWidthAll(active[i]||solid?2:1);
+            DrawStyleBox(pad,r);
             string text=i switch {0=>floating?"ДВИЖЕНИЕ · где коснулись":"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",4=>"КЛЮШКА",_=>"ПАС"};
-            int big=(int)Math.Round(11*Math.Min(1.3f,scale)),small=(int)Math.Round(10*Math.Min(1.3f,scale));
-            DrawString(font,r.Position+new Vector2(6,7+big),text,HorizontalAlignment.Left,r.Size.X-12,big,Colors.White);
-            if(i==2)DrawString(font,r.Position+new Vector2(6,14+big+small),"отпустить",HorizontalAlignment.Left,r.Size.X-12,small,Color.FromHtml("#b9ccda"));
-            if(i==0||i==4){Vector2 c=i==4&&active[4]?skillOrigin:i==0&&stickOrigin is Vector2 o?o:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;DrawArc(c,rad,0,Mathf.Tau,32,Color.FromHtml("#8fd8f0"),2);DrawCircle(c+v*rad,Math.Max(5,rad*.24f),Color.FromHtml("#8fd8f0"));}
+            int big=(int)Math.Round(12*Math.Min(1.3f,scale)),small=(int)Math.Round(10*Math.Min(1.3f,scale));
+            bool stickPad=i==0||i==4;
+            var labelColor=active[i]?Colors.White:new Color(tone.Lightened(.35f),.95f);
+            if(stickPad)DrawString(font,r.Position+new Vector2(8,7+big),text,HorizontalAlignment.Left,r.Size.X-16,small+1,new Color(labelColor,.8f));
+            else
+            {
+                float textY=r.Position.Y+r.Size.Y/2+big*.35f-(i==2?small*.6f:0);
+                DrawString(font,new Vector2(r.Position.X+4,textY),text,HorizontalAlignment.Center,r.Size.X-8,big,labelColor);
+                if(i==2)DrawString(font,new Vector2(r.Position.X+4,textY+small+3),"зажать · отпустить",HorizontalAlignment.Center,r.Size.X-8,small,new Color(labelColor,.7f));
+            }
+            if(stickPad){Vector2 c=i==4&&active[4]?skillOrigin:i==0&&stickOrigin is Vector2 o?o:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;
+                DrawCircle(c,rad,new Color(1,1,1,.05f));DrawArc(c,rad,0,Mathf.Tau,40,new Color(PreviewUi.Ice,.75f),2,true);
+                var knob=c+v*rad;float kr=Math.Max(6,rad*.34f);DrawCircle(knob+new Vector2(0,2),kr,new Color(0,0,0,.3f));DrawCircle(knob,kr,active[i]?PreviewUi.Ice:new Color(PreviewUi.Ice,.8f));DrawCircle(knob-new Vector2(kr*.25f,kr*.3f),kr*.35f,new Color(1,1,1,.35f));}
         }
     }
 }
