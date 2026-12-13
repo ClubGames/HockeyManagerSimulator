@@ -79,7 +79,7 @@ public partial class LeagueScreen : Control
             var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
             DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }; header.AddChild(fullscreen);
-        content.AddChild(Label("ПРОТОТИП GODOT: карьера и управление реализованы частично; игровые режимы ещё не завершены", 12, Ice));
+        content.AddChild(Notice("Прототип Godot: карьера и управление реализованы частично, игровые режимы ещё не завершены."));
         try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
         catch (Exception e) when (!LeagueCatalog.IsBuiltIn && ModError(e))
         {

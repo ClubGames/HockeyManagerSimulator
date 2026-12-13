@@ -7,7 +7,7 @@ internal static class PreviewUi
     // The palette of UiTheme under the names every screen already uses.
     internal static readonly Color Bg = UiTheme.Bg, Panel = UiTheme.Surface, Panel2 = UiTheme.Surface2,
         Line = UiTheme.Line, Text = UiTheme.Text, Muted = UiTheme.Muted,
-        Ice = Color.FromHtml("#6fd3f7"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good;
+        Ice = Color.FromHtml("#86cdea"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good;
     /// <summary>Minimum height of a tappable control (logical px; the content scale makes it ~44 dp on a phone).</summary>
     internal const int TouchHeight = 38;
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
@@ -85,6 +85,26 @@ internal static class PreviewUi
     {
         b.Icon = Icon(icon); b.Text = showText ? text : ""; b.IconAlignment = showText ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         if (!showText) b.TooltipText = text;
+    }
+    /// <summary>Quiet button for toolbars (match HUD): a faint glass fill, no border; lights up under the finger.</summary>
+    internal static void MakeGhost(Button b)
+    {
+        b.AddThemeStyleboxOverride("normal", ButtonBox(new Color(1, 1, 1, .055f), new Color(0, 0, 0, 0), 0));
+        b.AddThemeStyleboxOverride("hover", ButtonBox(new Color(1, 1, 1, .11f), new Color(0, 0, 0, 0), 0));
+        b.AddThemeStyleboxOverride("pressed", ButtonBox(new Color(Ice, .26f), new Color(0, 0, 0, 0), 0));
+        b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(new Color(Ice, .3f), new Color(0, 0, 0, 0), 0));
+        b.AddThemeStyleboxOverride("disabled", ButtonBox(new Color(1, 1, 1, .025f), new Color(0, 0, 0, 0), 0));
+    }
+    /// <summary>A low-key note (prototype warnings and the like): muted text on a faint rounded card instead of coloured paragraphs.</summary>
+    internal static PanelContainer Notice(string text, int size = 12)
+    {
+        var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
+        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .035f), UiTheme.Radius, 12, 8));
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); card.AddChild(row);
+        var dot = new Panel { CustomMinimumSize = new Vector2(6, 6), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(Gold, 3, 0, 0)); row.AddChild(dot);
+        row.AddChild(Label(text, size, Muted));
+        return card;
     }
     /// <summary>The main call to action of a screen: filled with the given colour (ice by default), dark bold text.</summary>
     internal static Button PrimaryButton(string text, Color? tone = null)

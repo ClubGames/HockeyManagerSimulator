@@ -64,7 +64,7 @@ public partial class SettingsPreview : Control
         var header = new HBoxContainer(); content.AddChild(header);
         var heading = TextLabel("НАСТРОЙКИ", 22, Text); if (PreviewUi.HeadingFont != null) heading.AddThemeFontOverride("font", PreviewUi.HeadingFont); heading.VerticalAlignment = VerticalAlignment.Center; header.AddChild(heading);
         var closeX = StyledButton(""); closeX.Icon = PreviewUi.Icon("close"); closeX.AddThemeConstantOverride("icon_max_width", 18); closeX.IconAlignment = HorizontalAlignment.Center; closeX.CustomMinimumSize = new Vector2(38, 38); closeX.TooltipText = "Закрыть"; closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
-        var warning = TextLabel("ПРОТОТИП: подключены скорости просмотра, сложность и включение/сторона сенсорных зон буллитов; остальные настройки пока не влияют на игру", 12, Ice); content.AddChild(warning);
+        var warning = PreviewUi.Notice("Прототип: подключены скорости просмотра, сложность и включение/сторона сенсорных зон буллитов; остальные настройки пока не влияют на игру.", 11); content.AddChild(warning);
         _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
         // One row of pill tabs; on a phone it scrolls sideways under the finger instead of wrapping into rows.

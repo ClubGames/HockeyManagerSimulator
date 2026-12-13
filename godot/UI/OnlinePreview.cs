@@ -20,7 +20,7 @@ public partial class OnlinePreview : Control
         var title = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(title);
         title.AddChild(Label("ВНЕ КАРЬЕРЫ", 11, Ice, true)); title.AddChild(Label("СЕТЕВАЯ ИГРА", 27, Text, true));
         var full = Button("⛶"); full.Pressed += () => { bool isFull = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen; DisplayServer.WindowSetMode(isFull ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen); }; header.AddChild(full);
-        page.AddChild(Label("ПРОТОТИП GODOT: сетевая игра, поиск и подключение ещё не перенесены", 13, Ice));
+        page.AddChild(Notice("Прототип Godot: сетевая игра, поиск и подключение ещё не перенесены.", 13));
         var me = PanelBox(page, "Вы"); me.AddChild(Label("Имя в сети", 12, Muted));
         var name = new LineEdit { Text = OS.HasFeature("mobile") ? "Игрок с телефона" : "Игрок с ПК", MaxLength = 24, Editable = false }; me.AddChild(name);
         var create = Button("＋ Создать игру"); create.Disabled = true; me.AddChild(create);

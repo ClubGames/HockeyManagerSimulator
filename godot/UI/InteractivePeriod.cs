@@ -53,6 +53,8 @@ internal partial class InteractivePeriod : Control
     private int gamepadDevice = -1;
     private float padX, padY, skillX, skillY;
     private Vector2 skillOrigin;
+    private const string TouchHint = "Сенсор: слева — движение, справа — рывок, бросок, финт и пас";
+    private string HintNow => touch!=null&&touch.Visible?TouchHint:Hint;
     private const string Hint = "WASD · Shift рывок · пробел бросок · K пас/смена · Q финт/отбор · F вбрасывание · F1 справка";
     internal event Action? Closed;
     internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false, bool career = false)
@@ -164,11 +166,14 @@ internal partial class InteractivePeriod : Control
         rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
         // The rink right under the scoreboard; status, hints and actions below it, near the thumbs.
         body.MoveChild(rinkStack,status.GetIndex());
-        touch=new ShootoutTouch{Name="PeriodTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};body.AddChild(touch);
+        // The touch controls lie over the lower part of the ice (transparent pads), not in a band of their own.
+        touch=new ShootoutTouch{Name="PeriodTouch",CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore};rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);
         var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
         GetWindow().FocusExited+=FocusLost;UpdateState();
+        // quiet toolbar buttons: fewer boxes around the ice
+        foreach(var ghost in new Button[]{back,helpButton,touchToggle,pause,replayButton,simRestButton,viewButton,benchButton})MakeGhost(ghost);
         Resized+=ApplyHudLayout;ApplyHudLayout();
     }
     /// <summary>
@@ -220,7 +225,7 @@ internal partial class InteractivePeriod : Control
     public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
     private void ClearInput(){keys.Clear();fingers.Clear();input.Clear();gamepadDevice=-1;padX=padY=skillX=skillY=0;touch.SetState(Vector2.Zero,false,false,false);}
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
-    private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;if(topBar!=null)RefreshHudButtons();}
+    private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}
     private void Disconnect(){input.ClearGamepad();gamepadDevice=-1;padX=padY=skillX=skillY=0;}
     private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
     private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
@@ -477,7 +482,7 @@ internal partial class InteractivePeriod : Control
         else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)status.Text=paused?"Пауза · "+goalie:goalie;
         if(Break){ClearInput();next.GrabFocus();}
         string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
-        detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:Hint;
+        detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:HintNow;
         var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
         {int userSide=metadata["userSide"]?.GetValue<int>()??0;string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
          double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;

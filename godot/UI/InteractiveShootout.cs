@@ -78,7 +78,9 @@ internal partial class InteractiveShootout : Control
         exitConfirm.WindowInput+=e=>HandleDialogGamepad(exitConfirm,e);GamepadUiBridge.MarkExplicit(exitConfirm);
         restartConfirm=new ConfirmationDialog{Name="InteractiveRestartConfirm",Title="Начать новую серию?",OkButtonText="Начать заново",CancelButtonText="Отмена",DialogText="Текущий результат и записи попыток не сохранятся. Начать заново с теми же клубами и настройками?"};AddChild(restartConfirm);restartConfirm.Confirmed+=ConfirmRestart;
         restartConfirm.WindowInput+=e=>HandleDialogGamepad(restartConfirm,e);GamepadUiBridge.MarkExplicit(restartConfirm);
-        rink=new LiveShootoutRink{ Name="InteractiveRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80) };body.AddChild(rink);rink.SetMetadata(metadata);
+        rink=new LiveShootoutRink{ Name="InteractiveRink",CustomMinimumSize=new Vector2(0,80) };
+        var rinkStack=new Control{Name="InteractiveRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);
+        rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
         replayNav=new HBoxContainer{Name="InteractiveReplayNavigation",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replayNav);
         replayPrev=Button("◀");replayPrev.Name="InteractiveReplayPrevious";replayPrev.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayPrev);replayPrev.Pressed+=()=>SelectReplay(replayIndex-1);
         replayCount=Label("",11,Ice);replayCount.Name="InteractiveReplayCount";replayCount.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;replayNav.AddChild(replayCount);
@@ -86,13 +88,15 @@ internal partial class InteractiveShootout : Control
         replayNext=Button("▶");replayNext.Name="InteractiveReplayNext";replayNext.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayNext);replayNext.Pressed+=()=>SelectReplay(replayIndex+1);
         replaySeek.ValueChanged+=value=>{if(!replaying||updatingSeek)return;var frames=SelectedReplay.Frames;replayTime=frames[0].Time+(frames[^1].Time-frames[0].Time)*value;ShowReplayFrame();};
         var settings=PreviewSettingsStore.Open();
-        touch=new ShootoutTouch{ Name="InteractiveTouch",SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };body.AddChild(touch);
+        // transparent pads over the lower part of the ice
+        touch=new ShootoutTouch{ Name="InteractiveTouch",CustomMinimumSize=new Vector2(0,110),MouseFilter=MouseFilterEnum.Ignore };rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
         restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";MakePrimary(restart);restart.CustomMinimumSize=new Vector2(0,34);restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
         touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
+        foreach(var ghost in new Button[]{back,touchToggle,helpButton})MakeGhost(ghost);
         GetWindow().FocusExited+=FocusLost; UpdateState();
     }
     public override void _ExitTree() { GetWindow().FocusExited-=FocusLost; }
@@ -102,7 +106,7 @@ internal partial class InteractiveShootout : Control
     private void SetTouchVisible(bool visible)
     {
         // Changing layout releases active contacts instead of leaving a stuck action.
-        ClearInput();touch.Visible=visible;touchToggle.TooltipText=visible?"Сенсор ✓":"Сенсор";touchToggle.AddThemeColorOverride("icon_normal_color",visible?Ice:Text);
+        ClearInput();touch.Visible=visible;rink.MinimapTop=visible;touchToggle.TooltipText=visible?"Сенсор ✓":"Сенсор";touchToggle.AddThemeColorOverride("icon_normal_color",visible?Ice:Text);
     }
     private void GamepadDisconnected()
     {
@@ -667,7 +671,9 @@ internal partial class LiveShootoutRink : Control
     internal bool Overlay3D{get=>overlay3D;set{overlay3D=value;QueueRedraw();}}
     internal bool Minimap{get=>minimap;set{minimap=value;QueueRedraw();}}
     private bool overlay3D,minimap=true;
-    internal Rect2 MinimapRect{get{float w=Math.Clamp(Size.X*.24f,110,240);return new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
+    // With the touch pads over the lower ice the minimap moves to the top right corner, under the men-on-ice tag.
+    internal Rect2 MinimapRect{get{float w=Math.Clamp(Size.X*.24f,110,240);return minimapTop?new Rect2(Size.X-w-8,36,w,w/2):new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
+    internal bool MinimapTop{get=>minimapTop;set{minimapTop=value;QueueRedraw();}}private bool minimapTop;
     public override void _Draw()
     {
         Rect2 r;
@@ -711,6 +717,12 @@ internal partial class ShootoutTouch : Control
     private readonly bool[] active = new bool[6];
     private int[] Regions => skillEnabled ? (passEnabled ? new[]{0,1,2,3,4,5} : new[]{0,1,2,3,4}) : (passEnabled ? new[]{0,1,2,3,5} : new[]{0,1,2,3});
     private float scale=1,shiftX,shiftY,opacity=1;private bool solid,floating;private Vector2? stickOrigin;
+    /// <summary>Anchors the pads to the bottom of their parent (the rink stack); the height comes from the touch settings.</summary>
+    internal static void DockBottom(ShootoutTouch t)
+    {
+        t.AnchorLeft=0;t.AnchorRight=1;t.AnchorTop=1;t.AnchorBottom=1;t.OffsetLeft=t.OffsetRight=t.OffsetTop=t.OffsetBottom=0;
+        t.GrowVertical=GrowDirection.Begin;t.GrowHorizontal=GrowDirection.Both;
+    }
     /// <summary>The period HUD on a narrow screen: action buttons in a 2×2 grid instead of one row.</summary>
     internal bool GridActions{get=>gridActions;set{gridActions=value;QueueRedraw();}}private bool gridActions;
     internal float ButtonScale=>scale;internal bool Floating=>floating;internal Vector2 Shift=>new(shiftX,shiftY);
@@ -780,29 +792,38 @@ internal partial class ShootoutTouch : Control
     public override void _Draw()
     {
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
-        // Rounded translucent pads, each action with its own colour; sticks as a ring with a lit knob.
+        // Transparent controls over the ice: a ring stick, round glass buttons with a thin coloured rim. The hit areas
+        // stay the full regions (bigger than what is drawn), so a thumb that lands near a button still presses it.
+        var outline=new Color(0,0,0,.55f);
         foreach(int i in Regions)
         {
-            var r=Area(i).Grow(-2);
-            var tone=i switch {1=>UiTheme.Gold,2=>UiTheme.Accent,3=>Color.FromHtml("#a78bfa"),5=>PreviewUi.Ice,_=>Color.FromHtml("#9fb4cf")};
-            var pad=new StyleBoxFlat{BgColor=active[i]?new Color(tone,solid?.55f:.38f):solid?new Color(.03f,.06f,.11f,.82f):new Color(.06f,.10f,.17f,.62f),
-                BorderColor=active[i]?tone:new Color(tone,solid?.7f:.38f),AntiAliasing=true};
-            pad.SetCornerRadiusAll((int)Math.Clamp(Math.Min(r.Size.X,r.Size.Y)*.22f,8,22));pad.SetBorderWidthAll(active[i]||solid?2:1);
-            DrawStyleBox(pad,r);
-            string text=i switch {0=>floating?"ДВИЖЕНИЕ · где коснулись":"ДВИЖЕНИЕ",1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",4=>"КЛЮШКА",_=>"ПАС"};
+            var r=Area(i);
+            var tone=i switch {1=>UiTheme.Gold,2=>UiTheme.Accent,3=>Color.FromHtml("#b49cf5"),5=>PreviewUi.Ice,_=>Colors.White};
+            float glass=solid?.5f:.16f;
             int big=(int)Math.Round(12*Math.Min(1.3f,scale)),small=(int)Math.Round(10*Math.Min(1.3f,scale));
-            bool stickPad=i==0||i==4;
-            var labelColor=active[i]?Colors.White:new Color(tone.Lightened(.35f),.95f);
-            if(stickPad)DrawString(font,r.Position+new Vector2(8,7+big),text,HorizontalAlignment.Left,r.Size.X-16,small+1,new Color(labelColor,.8f));
-            else
+            if(i==0||i==4)
             {
-                float textY=r.Position.Y+r.Size.Y/2+big*.35f-(i==2?small*.6f:0);
-                DrawString(font,new Vector2(r.Position.X+4,textY),text,HorizontalAlignment.Center,r.Size.X-8,big,labelColor);
-                if(i==2)DrawString(font,new Vector2(r.Position.X+4,textY+small+3),"зажать · отпустить",HorizontalAlignment.Center,r.Size.X-8,small,new Color(labelColor,.7f));
+                Vector2 c=i==4&&active[4]?skillOrigin:i==0&&stickOrigin is Vector2 o?o:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;
+                float rad=Math.Max(18,Math.Min(r.Size.X,r.Size.Y)*.40f);
+                DrawCircle(c,rad,new Color(.04f,.08f,.14f,active[i]?glass+.1f:glass));
+                DrawArc(c,rad,0,Mathf.Tau,48,new Color(1,1,1,active[i]?.75f:.4f),2,true);
+                var knob=c+v*rad*.85f;float kr=Math.Max(9,rad*.36f);
+                DrawCircle(knob+new Vector2(0,1.5f),kr,new Color(0,0,0,.25f));
+                DrawCircle(knob,kr,new Color(active[i]?PreviewUi.Ice:Colors.White,active[i]?.9f:.5f));
+                string caption=i==0?(floating?"ДВИЖЕНИЕ · где коснулись":"ДВИЖЕНИЕ"):"КЛЮШКА";
+                var at=new Vector2(r.Position.X,Math.Max(r.Position.Y+small+2,c.Y-rad-6));
+                DrawStringOutline(font,at,caption,HorizontalAlignment.Center,r.Size.X,small,4,outline);
+                DrawString(font,at,caption,HorizontalAlignment.Center,r.Size.X,small,new Color(1,1,1,.8f));
+                continue;
             }
-            if(stickPad){Vector2 c=i==4&&active[4]?skillOrigin:i==0&&stickOrigin is Vector2 o?o:r.Position+r.Size/2;Vector2 v=i==0?stick:skill;float rad=Math.Min(r.Size.X,r.Size.Y)*.28f;
-                DrawCircle(c,rad,new Color(1,1,1,.05f));DrawArc(c,rad,0,Mathf.Tau,40,new Color(PreviewUi.Ice,.75f),2,true);
-                var knob=c+v*rad;float kr=Math.Max(6,rad*.34f);DrawCircle(knob+new Vector2(0,2),kr,new Color(0,0,0,.3f));DrawCircle(knob,kr,active[i]?PreviewUi.Ice:new Color(PreviewUi.Ice,.8f));DrawCircle(knob-new Vector2(kr*.25f,kr*.3f),kr*.35f,new Color(1,1,1,.35f));}
+            var center=r.Position+r.Size/2;float radius=Math.Clamp(Math.Min(r.Size.X,r.Size.Y)*.42f,18,52);
+            DrawCircle(center,radius,active[i]?new Color(tone,.42f):new Color(.04f,.08f,.14f,glass));
+            DrawArc(center,radius,0,Mathf.Tau,40,new Color(tone,active[i]?1f:.75f),active[i]?3:2,true);
+            string text=i switch {1=>"РЫВОК",2=>"БРОСОК",3=>"ФИНТ",_=>"ПАС"};
+            int size=(int)Math.Min(big,Math.Max(9,radius*.36f));
+            var pos=new Vector2(center.X-radius,center.Y+size*.36f);
+            DrawStringOutline(font,pos,text,HorizontalAlignment.Center,radius*2,size,4,outline);
+            DrawString(font,pos,text,HorizontalAlignment.Center,radius*2,size,Colors.White);
         }
     }
 }

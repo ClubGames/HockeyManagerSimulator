@@ -12,8 +12,8 @@ internal static class UiTheme
 {
     // palette
     internal static readonly Color Bg = Color.FromHtml("#070c16"), Surface = Color.FromHtml("#0f1828"), Surface2 = Color.FromHtml("#16223a"),
-        Raised = Color.FromHtml("#1d2c48"), Line = Color.FromHtml("#26375a"), Text = Color.FromHtml("#eef3fa"), Muted = Color.FromHtml("#8c9db8"),
-        Primary = Color.FromHtml("#3cc4f5"), OnPrimary = Color.FromHtml("#04131f"), Accent = Color.FromHtml("#ef3b4a"), Gold = Color.FromHtml("#ffc94a"),
+        Raised = Color.FromHtml("#1d2c48"), Line = Color.FromHtml("#26375a"), Text = Color.FromHtml("#e6ecf4"), Muted = Color.FromHtml("#93a3bb"),
+        Primary = Color.FromHtml("#62c3ea"), OnPrimary = Color.FromHtml("#04131f"), Accent = Color.FromHtml("#e5484d"), Gold = Color.FromHtml("#ffc94a"),
         Good = Color.FromHtml("#34d399");
     internal const int Radius = 12, RadiusSmall = 9;
 
@@ -43,6 +43,7 @@ internal static class UiTheme
         // labels
         t.SetColor("font_color", "Label", Text);
         t.SetColor("font_shadow_color", "Label", new Color(0, 0, 0, 0));
+        t.SetConstant("line_spacing", "Label", 2);
         t.SetColor("default_color", "RichTextLabel", Text);
         if (Bold != null) t.SetFont("bold_font", "RichTextLabel", Bold);
 
