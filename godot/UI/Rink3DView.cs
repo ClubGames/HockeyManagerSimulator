@@ -115,7 +115,7 @@ internal partial class Rink3DView : SubViewportContainer
             if (!fig.Node.Visible) continue;
             bool carrier = _carrier == id;
             (fig.Act.Cheer, fig.Act.Pump) = Celebration(_goalT, _goalSide >= 0 && fig.Side == _goalSide, _scorer == id);
-            fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f);
+            fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
         }
         if (_official?.Node.Visible == true) _official.Animate(dt, null, false, 0, false);
     }
@@ -205,6 +205,7 @@ internal partial class Rink3DView : SubViewportContainer
             }
         }
         else _puck.Visible = false;
+        if (_puck.Visible) AimGoalies();
         if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
         {
             var aw = LiveCameras.ToWorld(target.X, target.Y, 0); double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
@@ -374,8 +375,10 @@ internal partial class Rink3DView : SubViewportContainer
         internal bool Down { get; private set; }
         internal PlayerFigure3D.Action Act;
         internal int Side;
+        internal readonly bool Goalie;
         internal Figure(RinkPainter.Kit kit, Kit3D kit3d, bool goalie, string number, char hand = 'L', bool official = false)
         {
+            Goalie = goalie;
             Node.AddChild(_body);
             if (PlayerFigure3D.Template() is PackedScene template)
             {
@@ -451,7 +454,7 @@ internal partial class Rink3DView : SubViewportContainer
             _body.Basis = new Basis(Vector3.Up, Heading) * new Basis(Vector3.Right, roll) * new Basis(Vector3.Back, -pitch);
             _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);
         }
-        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff)
+        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default)
         {
             Tilt(dt);
             if (Rig == null) return;
@@ -460,6 +463,8 @@ internal partial class Rink3DView : SubViewportContainer
             {
                 var rel = PlayerFigure3D.ToCharSpace(pw - World, Heading);
                 if (carrier || rel.Length() < (Rig.Goalie ? 4 : 1.6f)) puck = rel;
+                // a fast puck coming at the goalie: he reaches for the point where it will pass him, a moment before it gets there
+                if (Rig.Goalie && SavePoint(World, pw, puckVel) is Vector3 pass) puck = PlayerFigure3D.ToCharSpace(pass - World, Heading);
             }
             // a fight: its own clock between the match's frames (the punches are quicker than the frames come)
             if (Act.Move == "fight" && FightMe != null && FightFoe != null)
@@ -474,8 +479,42 @@ internal partial class Rink3DView : SubViewportContainer
         /// <summary>His fight (Rink3DView.PairFighters): his plan, the other man's, who that is, whether he wins.</summary>
         internal FightMotion.Plan? FightMe, FightFoe; internal string? FightFoeId; internal bool FightWin, FightPlannedWin;
         private float _fightS = -1;
+        /// <summary>
+        /// Where a fast puck (over 9 m/s, world velocity x/z) passes a goalie at `at` — the nearest point of its line,
+        /// no more than 2.4 m to the side — once it is under 0.3 s away (LiveScene3D's a.save); null otherwise.
+        /// </summary>
+        internal static Vector3? SavePoint(Vector3 at, Vector3 puck, Vector2 vel)
+        {
+            float sp = vel.Length(); if (sp < 9) return null;
+            float rx = at.X - puck.X, rz = at.Z - puck.Z, along = (rx * vel.X + rz * vel.Y) / sp, lat = Math.Abs(rx * vel.Y - rz * vel.X) / sp;
+            if (along < -.3f || along > 12 || lat > 2.4f || along / sp > .3f) return null;
+            return new Vector3(puck.X + vel.X / sp * along, Math.Max(0, puck.Y), puck.Z + vel.Y / sp * along);
+        }
+        /// <summary>A goalie turned to `h` (eased by k of the way; laid out: k = 1 keeps the frame's).</summary>
+        internal void FaceGoalie(float h, float k) { _aimH = float.IsNaN(_aimH) || k >= 1 ? h : _aimH + Mathf.Wrap(h - _aimH, -Mathf.Pi, Mathf.Pi) * k; Heading = _aimH; }
+        private float _aimH = float.NaN;
         /// <summary>Turned to face a point on the ice (world).</summary>
         internal void FaceToward(Vector3 at) { var d = at - World; if (d.X * d.X + d.Z * d.Z > 1e-4f) Heading = Mathf.Atan2(-d.Z, d.X); }
+    }
+
+    /// <summary>
+    /// The goalies (LiveScene3D): out of the net, turned a little toward the puck (up to ~35°); out of the crease (or
+    /// playing the puck, jumping out at it) facing it; laid out on the ice the way he jumped.
+    /// </summary>
+    private void AimGoalies()
+    {
+        float gl = (float)(RinkGeometry.Length / 2 - RinkGeometry.GoalLine);
+        foreach (var f in _figures.Values)
+        {
+            if (!f.Goalie || !f.Node.Visible) continue;
+            string? mv = f.Act.Move; float mt = f.Act.MoveT; var w = f.World;
+            if (mv == "gdown" || mv == "lie" || (mv == "gjump" && mt > .3f)) { f.FaceGoalie(f.Heading, 1); continue; }
+            float gx = w.X > 0 ? gl : -gl, outH = w.X > 0 ? Mathf.Pi : 0;
+            bool outOfCrease = new Vector2(w.X - gx, w.Z).Length() > 2.6f || Math.Abs(w.X) > Math.Abs(gx) + .3f || mv == "gplay";
+            float facePuck = Mathf.Atan2(-(_puckWorld.Z - w.Z), _puckWorld.X - w.X);
+            float body = outOfCrease || mv == "gjump" ? facePuck : outH + Math.Clamp(Mathf.Wrap(facePuck - outH, -Mathf.Pi, Mathf.Pi), -.6f, .6f);
+            f.FaceGoalie(body, mv == "gjump" ? .5f : .3f);
+        }
     }
 
     /// <summary>
@@ -536,6 +575,16 @@ internal partial class Rink3DView : SubViewportContainer
         SetFrame(frame, new JsonObject { ["x"] = 20.0, ["z"] = 1.0, ["charge"] = .5 });
         if (_figures.Count != 3 || _figures["b2"].Node.Visible || !_figures["a1"].Node.Visible || _official?.Node.Visible != true || !_aim.Visible) throw new Exception("3D frame not placed");
         if (_figures["a1"].Rig is not PlayerFigure3D skaterRig || _figures["b1"].Rig is not PlayerFigure3D goalieRig) throw new Exception("3D player model not available: " + PlayerFigure3D.LoadError);
+        // the goalie (no heading in the frame, at his net at +x) turned out of it toward the puck; a fast shot at him: the
+        // point where it will pass him, only once it is close
+        if (Math.Abs(Mathf.Wrap(_figures["b1"].Heading - Mathf.Pi, -Mathf.Pi, Mathf.Pi)) > .61f) throw new Exception($"3D goalie facing {_figures["b1"].Heading:0.00} (not out of his net)");
+        {
+            var at = new Vector3(24, 0, 0);
+            if (Figure.SavePoint(at, new Vector3(20, .5f, 1), new Vector2(25, 0)) is not Vector3 sp || Math.Abs(sp.X - 24) > 1e-3f || Math.Abs(sp.Z - 1) > 1e-3f || Math.Abs(sp.Y - .5f) > 1e-3f
+                || Figure.SavePoint(at, new Vector3(10, .5f, 1), new Vector2(25, 0)) != null || Figure.SavePoint(at, new Vector3(20, .5f, 4), new Vector2(25, 0)) != null
+                || Figure.SavePoint(at, new Vector3(20, .5f, 1), new Vector2(5, 0)) != null)
+                throw new Exception("3D goalie save point");
+        }
         GD.Print("3D rig: ", skaterRig.SelfTest(), "; ", goalieRig.SelfTest(), "; vertex colours sRGB-encoded: ", skaterRig.SrgbColors);
         // a fall followed at 60 fps: over in 0.5 s, down 1 s, up in 0.5 s — it lands, rebounds, gets up; onto the side he falls
         {
