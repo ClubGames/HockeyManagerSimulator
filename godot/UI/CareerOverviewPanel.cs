@@ -14,6 +14,8 @@ internal partial class CareerOverviewPanel : VBoxContainer
 {
     private readonly JsonElement state;
     internal event Action<string>? Navigate;
+    /// <summary>Simulation controls of the screen go here, right under the stat cards (as on Dashboard.tsx).</summary>
+    internal readonly VBoxContainer Actions=new(){Name="OverviewActions",SizeFlagsHorizontal=SizeFlags.ExpandFill};
     internal CareerOverviewPanel(JsonElement state){this.state=state;SizeFlagsHorizontal=SizeFlags.ExpandFill;}
     private void Link(Control parent,string label,string page)
     {var b=Button(label);b.Name="Overview_"+page;b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;parent.AddChild(b);b.Pressed+=()=>Navigate?.Invoke(page);}
@@ -22,15 +24,12 @@ internal partial class CareerOverviewPanel : VBoxContainer
         Name="CareerOverview";AddThemeConstantOverride("separation",10);var teams=Member(state,"teams");string user=GetText(state,"userTeamId","");var club=Member(teams,user);var record=Member(club,"record");var league=Member(state,"league");int day=Int(state,"day")??0;
         string Team(string id)=>GetText(Member(teams,id),"name",id);
         string Player(string id)=>GetText(Member(Member(state,"players"),id),"name",id);
-        AddChild(Label("ОБЗОР КАРЬЕРЫ",20,Text,true));
-        var summary=PanelBox(this,"Ваш сезон");var r=record;
+        var r=record;
         var order=Member(state,"teamOrder");var rankTeams=new Dictionary<string,Standings.Team>();var ids=new List<string>();
         if(order.ValueKind==JsonValueKind.Array)foreach(var entry in order.EnumerateArray())if(entry.ValueKind==JsonValueKind.String){string id=entry.GetString()??"";var t=Member(teams,id);var tr=Member(t,"record");ids.Add(id);rankTeams[id]=new Standings.Team(id,GetText(t,"conference",""),new Standings.Record(Int(tr,"points")??0,Int(tr,"w")??0,Int(tr,"otw")??0,Int(tr,"gf")??0,Int(tr,"ga")??0));}
         string conference=GetText(club,"conference","");int place=rankTeams.ContainsKey(user)?Standings.Rank(ids,rankTeams,conference).FindIndex(x=>x.Id==user)+1:0;
-        summary.AddChild(Label($"{Team(user)} · {GetText(league,"season")} · {(GetText(state,"phase","")=="playoffs"?"плей-офф":GetText(state,"phase","")=="offseason"?"межсезонье":"регулярный чемпионат")} · день {day+1}",14,Ice,true));
-        summary.AddChild(Label($"Матчи {Val(Int(r,"gp"))}/{Val(Int(league,"gamesPerTeam"))} · очки {Val(Int(r,"points"))} · место {place} ({conference})",13));
-        summary.AddChild(Label($"Победы {(Int(r,"w")??0)+(Int(r,"otw")??0)+(Int(r,"sow")??0)} · поражения {(Int(r,"l")??0)+(Int(r,"otl")??0)+(Int(r,"sol")??0)} · шайбы {Val(Int(r,"gf"))}:{Val(Int(r,"ga"))}",12,Muted));
-        var last=Member(r,"last");if(last.ValueKind==JsonValueKind.Array)summary.AddChild(Label("Последняя форма: "+string.Join(" ",last.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>x.GetString()).TakeLast(5)),12,Muted));
+        AddChild(CareerChrome.StatGrid(state,place,conference));Actions.AddThemeConstantOverride("separation",10);AddChild(Actions);
+        var summary=PanelBox(this,"Сезон и правление");
         var cap=LegacyCapData.Read(state);summary.AddChild(Label($"Бюджет {Money(Long(club,"budget"))}"+(cap!=null?$" · ФОТ {cap.TotalPayroll/1e6:0.##} / {cap.Cap/1e6:0.##} млн"+(cap.Over?" · превышение":""):""),12,cap?.Over==true?Accent:Muted));
         var board=Member(state,"board");summary.AddChild(Label($"Задача: {GetText(board,"text")} · доверие {Val(Int(board,"confidence"))}",12,Muted));
         var today=PanelBox(this,"Ближайший матч");var schedule=Member(state,"schedule");JsonElement upcoming=default;int upcomingDay=-1;

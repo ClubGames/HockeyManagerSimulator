@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.Json;
+using Godot;
+using static HockeyManagerSimulator.UI.PreviewUi;
+using static HockeyManagerSimulator.UI.LegacyViewData;
+
+namespace HockeyManagerSimulator.UI;
+
+/// <summary>
+/// The career frame of the original (App.tsx): the header with the club, the date and the next game,
+/// the stat cards of the overview (Dashboard.tsx) and the bottom bar / landscape rail of sections.
+/// </summary>
+internal static class CareerChrome
+{
+    internal static readonly Color StatIce = Color.FromHtml("#8FD8F0"), StatGood = Color.FromHtml("#3FCF8E"), Loss = Color.FromHtml("#E5323E"), Draw = Color.FromHtml("#F2B544");
+    private static readonly string[] Months = { "января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря" };
+    private static readonly string[] Weekdays = { "вс", "пн", "вт", "ср", "чт", "пт", "сб" };
+
+    /// <summary>regularSeasonLength (schedule.ts): the first playoff day, or the whole schedule.</summary>
+    internal static int RegularSeasonLength(JsonElement state)
+    {
+        var schedule = Member(state, "schedule"); if (schedule.ValueKind != JsonValueKind.Array) return 1;
+        int n = schedule.GetArrayLength();
+        for (int d = 0; d < n; d++) if (schedule[d].ValueKind == JsonValueKind.Array && schedule[d].EnumerateArray().Any(g => GetText(g, "kind", "") == "playoff")) return d;
+        return n;
+    }
+    /// <summary>seasonDateObj: day 0 is September 1 of the season's first year; playoff days go every other day.</summary>
+    internal static DateTime SeasonDate(JsonElement state)
+    {
+        int day = Math.Max(0, Int(state, "day") ?? 0), count = Math.Max(1, RegularSeasonLength(state));
+        string season = GetText(Member(state, "league"), "season", "2025/26");
+        int year = season.Length >= 4 && int.TryParse(season[..4], out int y) ? y : 2025;
+        var start = new DateTime(year, 9, 1);
+        return day < count ? start.AddDays(day) : start.AddDays(count + 1 + (day - count) * 2);
+    }
+    /// <summary>seasonDate: «1 сентября, вт».</summary>
+    internal static string SeasonDateText(JsonElement state) { var d = SeasonDate(state); return $"{d.Day} {Months[d.Month - 1]}, {Weekdays[(int)d.DayOfWeek]}"; }
+    /// <summary>money (ui.tsx): «1,35 млрд ₽», «12,5 млн ₽».</summary>
+    internal static string Money(double v)
+    {
+        string sign = v < 0 ? "−" : ""; double a = Math.Abs(v); var ru = CultureInfo.InvariantCulture;
+        if (a >= 1e9) return sign + (a / 1e9).ToString("0.00", ru).Replace('.', ',') + " млрд ₽";
+        if (a >= 1e6) return sign + (a / 1e6).ToString("0.0", ru).Replace('.', ',') + " млн ₽";
+        if (a >= 1e3) return sign + Math.Round(a / 1e3, MidpointRounding.AwayFromZero).ToString(ru) + " тыс. ₽";
+        return sign + a.ToString(ru) + " ₽";
+    }
+    /// <summary>The club as a catalog team, only for its emblem (Logo falls back to the short name on the club colour).</summary>
+    internal static Control TeamLogo(JsonElement team, int size)
+    {
+        var t = new LeagueCatalog.Team(GetText(team, "id", ""), GetText(team, "name", ""), GetText(team, "short", "?"), GetText(team, "city", ""), GetText(team, "conference", ""), "",
+            GetText(team, "logo", ""), 0, GetText(team, "primaryColor", "#16223a"), Array.Empty<LeagueCatalog.Player>(), Array.Empty<LeagueCatalog.Coach>());
+        try
+        {
+            // A missing res:// emblem would only log an import error: show the short-name badge instead.
+            if (LeagueCatalog.AssetPath(t.Logo) is string path && path.StartsWith("res://", StringComparison.Ordinal) && !ResourceLoader.Exists(path)) t = t with { Logo = "" };
+            return Logo(t, size);
+        }
+        catch (Exception) { return Logo(t with { Logo = "" }, size); }
+    }
+    /// <summary>Open decisions, the badge of «Входящие» (press, dressing-room events, offers).</summary>
+    internal static int Pending(JsonElement state)
+    {
+        int n = Member(state, "press").ValueKind == JsonValueKind.Object ? 1 : 0;
+        foreach (string key in new[] { "roomEvents", "offers", "rfaOffers" }) { var v = Member(state, key); if (v.ValueKind == JsonValueKind.Array) n += v.GetArrayLength(); }
+        return n;
+    }
+    /// <summary>The next unplayed game of the user's club from today on (none in the offseason).</summary>
+    internal static (JsonElement Game, int Day)? NextGame(JsonElement state, string user)
+    {
+        if (GetText(state, "phase", "") == "offseason") return null;
+        var schedule = Member(state, "schedule"); int day = Int(state, "day") ?? 0;
+        if (schedule.ValueKind != JsonValueKind.Array) return null;
+        for (int d = Math.Max(0, day); d < schedule.GetArrayLength(); d++)
+        {
+            if (schedule[d].ValueKind != JsonValueKind.Array) continue;
+            foreach (var g in schedule[d].EnumerateArray())
+                if ((GetText(g, "home", "") == user || GetText(g, "away", "") == user) && !(g.TryGetProperty("played", out var p) && p.ValueKind == JsonValueKind.True)) return (g, d);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Header of the career (App.tsx): back, the club emblem with its points, the date and the next opponent;
+    /// the bell opens «Входящие». Returns the bell so the screen can wire it.
+    /// </summary>
+    internal static Button TopBar(Control parent, JsonElement state, Button back, Action<string> navigate)
+    {
+        var teams = Member(state, "teams"); string user = GetText(state, "userTeamId", ""); var club = Member(teams, user);
+        var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var style = UiTheme.Flat(new Color(Panel, .92f), UiTheme.Radius + 2, 10, 6, new Color(1, 1, 1, .06f), 1); bar.AddThemeStyleboxOverride("panel", style);
+        parent.AddChild(bar);
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); bar.AddChild(row);
+        back.GetParent()?.RemoveChild(back); row.AddChild(back); back.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        var logo = TeamLogo(club, 30); logo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; row.AddChild(logo);
+        var clubBox = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }; clubBox.AddThemeConstantOverride("separation", -2); row.AddChild(clubBox);
+        var shortLabel = Label(GetText(club, "short", user).ToUpperInvariant(), 15, Text, true); shortLabel.AutowrapMode = TextServer.AutowrapMode.Off; shortLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; clubBox.AddChild(shortLabel);
+        var points = Label($"{Int(Member(club, "record"), "points") ?? 0} оч.", 11, Muted); points.AutowrapMode = TextServer.AutowrapMode.Off; clubBox.AddChild(points);
+        var dateBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }; dateBox.AddThemeConstantOverride("separation", -2); row.AddChild(dateBox);
+        var date = Label(SeasonDateText(state).ToUpperInvariant(), 14, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true; dateBox.AddChild(date);
+        string phase = GetText(state, "phase", "");
+        var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Регулярка", 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; dateBox.AddChild(phaseLabel);
+        if (NextGame(state, user) is { } next)
+        {
+            int today = Int(state, "day") ?? 0; bool isToday = next.Day == today;
+            string opp = GetText(next.Game, "home", "") == user ? GetText(next.Game, "away", "") : GetText(next.Game, "home", "");
+            var chip = new Godot.Button { Name = "CareerNextGame", Flat = false, FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 34), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+                TooltipText = isToday ? "Матч сегодня — на обзоре" : "Следующий матч — на обзоре" };
+            var tone = isToday ? Accent : Line;
+            chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(isToday ? new Color(Accent, .15f) : new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 6, 2, new Color(tone, .7f), 1));
+            chip.AddThemeStyleboxOverride("hover", UiTheme.Flat(isToday ? new Color(Accent, .25f) : Panel2, UiTheme.RadiusSmall, 6, 2, new Color(tone, .9f), 1));
+            chip.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Accent, .3f), UiTheme.RadiusSmall, 6, 2, Accent, 1));
+            chip.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 6, 2, Ice, 2));
+            row.AddChild(chip);
+            var inner = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; inner.AddThemeConstantOverride("separation", 5); chip.AddChild(inner); inner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); inner.OffsetLeft = 6; inner.OffsetRight = -6;
+            var oppLogo = TeamLogo(Member(teams, opp), 18); oppLogo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; inner.AddChild(oppLogo);
+            var oppShort = Label(GetText(Member(teams, opp), "short", opp), 12, Text); oppShort.AutowrapMode = TextServer.AutowrapMode.Off; oppShort.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; oppShort.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; oppShort.MouseFilter = Control.MouseFilterEnum.Ignore; inner.AddChild(oppShort);
+            var when = Label(isToday ? "сегодня" : next.Day == today + 1 ? "завтра" : $"{next.Day - today} дн.", 12, isToday ? Accent : Muted); when.AutowrapMode = TextServer.AutowrapMode.Off; when.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; when.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; when.MouseFilter = Control.MouseFilterEnum.Ignore; inner.AddChild(when);
+            chip.CustomMinimumSize = new Vector2(18 + 12 + 10 + 12 * oppShort.Text.Length * .62f + 12 * when.Text.Length * .55f + 10, 34);
+            chip.Pressed += () => navigate("overview");
+        }
+        int pending = Pending(state);
+        var bell = IconButton("nav-bell", pending > 0 ? $"Входящие: {pending}" : "Входящие"); bell.Name = "CareerBell"; bell.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; MakeGhost(bell); row.AddChild(bell);
+        if (pending > 0)
+        {
+            var badge = Chip(pending.ToString(), Draw, 10); badge.MouseFilter = Control.MouseFilterEnum.Ignore; bell.AddChild(badge);
+            badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 4, 3, 0)); badge.AddThemeColorOverride("font_color", Bg);
+            badge.Position = new Vector2(TouchHeight - 14, 1);
+        }
+        bell.Pressed += () => navigate("inbox");
+        return bell;
+    }
+
+    /// <summary>Stat (ui.tsx): label, big value, muted note — a card of the overview's 2×3 grid.</summary>
+    internal static PanelContainer Stat(string label, Control value, string sub)
+    {
+        var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
+        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .7f), UiTheme.RadiusSmall + 2, 11, 8, new Color(Line, .7f), 1));
+        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 1); card.AddChild(box);
+        var top = Label(label.ToUpperInvariant(), 10, Muted); top.AutowrapMode = TextServer.AutowrapMode.Off; top.ClipText = true; box.AddChild(top);
+        box.AddChild(value);
+        if (sub.Length > 0) { var note = Label(sub, 11, Muted); note.AutowrapMode = TextServer.AutowrapMode.Off; note.ClipText = true; note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; box.AddChild(note); }
+        return card;
+    }
+    internal static Label StatValue(string text, Color? color = null)
+    {
+        var l = Label(text, 19, color ?? Text, true); l.AutowrapMode = TextServer.AutowrapMode.Off; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; return l;
+    }
+    /// <summary>ResultPill: В… green, П red, the rest (ОТ/Б losses) amber.</summary>
+    internal static Label ResultPill(string code)
+    {
+        var c = code.StartsWith("В", StringComparison.Ordinal) ? StatGood : code == "П" ? Loss : Draw;
+        var pill = Chip(code, c, 10); pill.CustomMinimumSize = new Vector2(28, 20);
+        pill.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(c, .14f), 3, 2, 0));
+        return pill;
+    }
+    /// <summary>The six cards on top of Dashboard.tsx: date, games, points, balance, form, budget.</summary>
+    internal static GridContainer StatGrid(JsonElement state, int place, string conference)
+    {
+        var grid = new GridContainer { Name = "OverviewStats", Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8);
+        string user = GetText(state, "userTeamId", ""); var club = Member(Member(state, "teams"), user); var r = Member(club, "record"); var league = Member(state, "league");
+        int N(string k) => Int(r, k) ?? 0;
+        string phase = GetText(state, "phase", ""); int day = Int(state, "day") ?? 0;
+        grid.AddChild(Stat("Дата", StatValue(SeasonDateText(state)), phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : $"День {day + 1}"));
+        grid.AddChild(Stat("Матчи", StatValue($"{N("gp")} / {Int(league, "gamesPerTeam") ?? 0}"), $"сезон {GetText(league, "season", "—")}"));
+        grid.AddChild(Stat("Очки", StatValue(N("points").ToString(), StatIce), place > 0 ? $"{place}-е место, {conference}" : conference));
+        grid.AddChild(Stat("Баланс", StatValue($"{N("w") + N("otw") + N("sow")}−{N("otl") + N("sol") + N("l")}"), $"ВО {N("otw")} · ВБ {N("sow")} · ПО {N("otl")}"));
+        var form = new HBoxContainer { CustomMinimumSize = new Vector2(0, 27) }; form.AddThemeConstantOverride("separation", 4);
+        var last = Member(r, "last"); var codes = last.ValueKind == JsonValueKind.Array ? last.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "").TakeLast(5).ToList() : new List<string>();
+        foreach (var code in codes) { var pill = ResultPill(code); pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; form.AddChild(pill); }
+        if (codes.Count == 0) form.AddChild(StatValue("—", Muted));
+        string streakType = GetText(r, "streakType", ""); int streak = N("streak");
+        grid.AddChild(Stat("Форма", form, streakType == "W" ? $"Победная серия: {streak}" : streakType.Length > 0 ? $"Серия поражений: {streak}" : "—"));
+        var cap = LegacyCapData.Read(state);
+        grid.AddChild(Stat("Бюджет", StatValue(Money(Long(club, "budget") ?? 0), StatGood), cap != null ? $"ФОТ {Money(cap.TotalPayroll)}" : ""));
+        return grid;
+    }
+
+    /// <summary>One section button of the bottom bar / rail: icon over a short caption, ice when active.</summary>
+    internal static Godot.Button NavButton(string id, string icon, string label)
+    {
+        var b = new Godot.Button { Name = "CareerPage_" + id, Text = label, Icon = Icon(icon), IconAlignment = HorizontalAlignment.Center, VerticalIconAlignment = VerticalAlignment.Top,
+            ExpandIcon = false, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, FocusMode = Control.FocusModeEnum.All,
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 54), TooltipText = label };
+        b.AddThemeConstantOverride("icon_max_width", 20); b.AddThemeConstantOverride("h_separation", 2);
+        b.AddThemeFontSizeOverride("font_size", 10); if (UiTheme.Regular != null) b.AddThemeFontOverride("font", UiTheme.Regular);
+        SetNavActive(b, false);
+        return b;
+    }
+    internal static void SetNavActive(Godot.Button b, bool on, bool gold = false)
+    {
+        var fg = on ? Ice : gold ? Gold : Muted;
+        foreach (string k in new[] { "font_color", "font_focus_color", "icon_normal_color", "icon_focus_color" }) b.AddThemeColorOverride(k, fg);
+        foreach (string k in new[] { "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color" }) b.AddThemeColorOverride(k, on ? Ice : Text);
+        StyleBoxFlat Tab(Color fill, Color line, int width = 2)
+        {
+            var s = new StyleBoxFlat { BgColor = fill, BorderColor = line, BorderWidthTop = width, ContentMarginTop = 6, ContentMarginBottom = 5, ContentMarginLeft = 2, ContentMarginRight = 2 };
+            return s;
+        }
+        b.AddThemeStyleboxOverride("normal", Tab(on ? new Color(Ice, .05f) : new Color(0, 0, 0, 0), on ? Ice : new Color(0, 0, 0, 0)));
+        b.AddThemeStyleboxOverride("hover", Tab(new Color(1, 1, 1, .04f), on ? Ice : new Color(0, 0, 0, 0)));
+        b.AddThemeStyleboxOverride("pressed", Tab(new Color(Ice, .1f), Ice));
+        b.AddThemeStyleboxOverride("hover_pressed", Tab(new Color(Ice, .1f), Ice));
+        var focus = Tab(new Color(0, 0, 0, 0), Ice, 0); focus.SetBorderWidthAll(2); focus.SetCornerRadiusAll(6); b.AddThemeStyleboxOverride("focus", focus);
+    }
+}
