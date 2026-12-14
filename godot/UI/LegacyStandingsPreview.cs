@@ -256,13 +256,13 @@ public partial class LegacyStandingsPreview : Control
         }
         var settings = SheetButton("Настройки", "settings", 0); settings.Name = "CareerMoreSettings"; tools.AddChild(settings);
         settings.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); CareerChrome.OpenSettings(_moreButton ?? settings); };
-        var menu = SheetButton("Главное меню", "back", 0); menu.Name = "CareerMoreMenu"; tools.AddChild(menu);
+        var menu = SheetButton(_careerSlot ? "Меню" : "Главное меню", "back", 0); menu.TooltipText = "Главное меню"; menu.Name = "CareerMoreMenu"; tools.AddChild(menu);
         menu.Pressed += () => { _moreSheet.Visible = false; _backButton?.EmitSignal(Godot.Button.SignalName.Pressed); };
         // three across on a phone: centred, tighter, so «Сохранения» / «Настройки» / «Главное меню» fit
         foreach (var child in tools.GetChildren())
             if (child is Godot.Button tool)
             {
-                tool.Alignment = HorizontalAlignment.Center; tool.AddThemeConstantOverride("h_separation", 6); tool.AddThemeFontSizeOverride("font_size", 12);
+                tool.Alignment = HorizontalAlignment.Center; tool.AutowrapMode = TextServer.AutowrapMode.Off; tool.AddThemeConstantOverride("h_separation", 6); tool.AddThemeFontSizeOverride("font_size", 12);
                 foreach (string look in new[] { "normal", "hover", "pressed" })
                     if (tool.GetThemeStylebox(look) is StyleBoxFlat box) { var tight = (StyleBoxFlat)box.Duplicate(); tight.ContentMarginLeft = tight.ContentMarginRight = 6; tool.AddThemeStyleboxOverride(look, tight); }
             }

@@ -25,6 +25,8 @@ internal partial class Rink3DView : SubViewportContainer
     private OfficialCrew _crew = new();
     private Arena3D? _arena; private Arena3D.Club _homeClub = Arena3D.DefaultHome, _awayClub = Arena3D.DefaultAway;
     internal Arena3D? Arena => _arena;
+    /// <summary>The live score and clock on the scoreboard over centre ice.</summary>
+    internal void SetScoreboard(int home, int away, string clock) => _arena?.SetScore(home, away, clock);
     private readonly Figure?[] _crewFigs = new Figure?[4];
     private readonly List<OfficialCrew.Call> _calls = new();
     private string? _lastCaption; private readonly ulong _crewT0 = Time.GetTicksUsec();
@@ -420,12 +422,21 @@ internal partial class Rink3DView : SubViewportContainer
 
     private static ImageTexture? _iceTexture;
     /// <summary>The ice with its markings, 20 px per metre (rinkGeometry.ts), transparent outside the rounded corners.</summary>
+    /// <summary>Smooth value noise in [0, 1] (a hashed lattice, smoothstep-blended) for the ice's wear.</summary>
+    private static double IceNoise(double x, double y)
+    {
+        static double H(int i, int j) { uint h = unchecked((uint)(i * 374761393 + j * 668265263)); h = unchecked((h ^ (h >> 13)) * 1274126177u); return ((h ^ (h >> 16)) & 0xffff) / 65535.0; }
+        int ix = (int)Math.Floor(x), iy = (int)Math.Floor(y); double fx = x - ix, fy = y - iy;
+        fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+        double a = H(ix, iy) + (H(ix + 1, iy) - H(ix, iy)) * fx, b = H(ix, iy + 1) + (H(ix + 1, iy + 1) - H(ix, iy + 1)) * fx;
+        return a + (b - a) * fy;
+    }
     internal static ImageTexture IceTexture()
     {
         if (_iceTexture != null) return _iceTexture;
         const int ppm = 20, w = (int)(RinkGeometry.Length * ppm), h = (int)(RinkGeometry.Width * ppm);
         var data = new byte[w * h * 4];
-        Color ice = Color.FromHtml("#eef5fb"), red = Color.FromHtml("#c8102e"), blue = Color.FromHtml("#0b3d91"), crease = Color.FromHtml("#8fc4ec");
+        Color snow2 = Color.FromHtml("#dfe7ee"), ice = Color.FromHtml("#eef5fb"), red = Color.FromHtml("#c8102e"), blue = Color.FromHtml("#0b3d91"), crease = Color.FromHtml("#8fc4ec");
         double L = RinkGeometry.Length, Wd = RinkGeometry.Width, cy = Wd / 2;
         var dots = new List<(double X, double Y, bool Red)> { (L / 2, cy, false) };
         foreach (double x in new[] { RinkGeometry.EndDot, L - RinkGeometry.EndDot, RinkGeometry.NeutralDot, L - RinkGeometry.NeutralDot })
@@ -457,7 +468,14 @@ internal partial class Rink3DView : SubViewportContainer
                     if (Math.Abs(Math.Sqrt((x - L / 2) * (x - L / 2) + (y - cy) * (y - cy)) - RinkGeometry.CircleRadius) <= lw / 2) c = blue;
                     foreach (var d in dots) if ((x - d.X) * (x - d.X) + (y - d.Y) * (y - d.Y) <= RinkGeometry.DotRadius * RinkGeometry.DotRadius) c = d.Red ? red : blue;
                 }
-                int i = (py * w + px) * 4; data[i] = (byte)(c.R * 255); data[i + 1] = (byte)(c.G * 255); data[i + 2] = (byte)(c.B * 255); data[i + 3] = (byte)(c.A * 255);
+                if (c.A > 0)
+                {
+                    // worn ice: soft cloudy patches (two octaves of value noise) and the snow the skates push to the boards
+                    double len = Math.Sqrt((x - qx) * (x - qx) + (y - qy) * (y - qy)), db = len > 1e-9 ? RinkGeometry.Corner - len : Math.Min(Math.Min(x, L - x), Math.Min(y, Wd - y));
+                    float snow = (float)Math.Exp(-Math.Max(0, db) / .8), cloud = (float)(IceNoise(x / 1.6, y / 1.6) * .6 + IceNoise(x / .35 + 31, y / .35 + 17) * .4);
+                    c = c.Lerp(snow2, snow * .55f) * (1 - .045f * cloud - .03f * snow); c.A = 1;
+                }
+                int i = (py * w + px) * 4; data[i] = (byte)(Math.Clamp(c.R, 0, 1) * 255); data[i + 1] = (byte)(Math.Clamp(c.G, 0, 1) * 255); data[i + 2] = (byte)(Math.Clamp(c.B, 0, 1) * 255); data[i + 3] = (byte)(c.A * 255);
             }
         var image = Image.CreateFromData(w, h, false, Image.Format.Rgba8, data); image.GenerateMipmaps();
         return _iceTexture = ImageTexture.CreateFromImage(image);
@@ -730,6 +748,8 @@ internal partial class Rink3DView : SubViewportContainer
         Arena3D.SelfCheck();
         if (_arena == null || _arena.CrowdTiers != 2 || _arena.BoardAdCount < 30) throw new Exception($"Arena bowl missing ({_arena?.CrowdTiers}, {_arena?.BoardAdCount} board panels)");
         var club = Arena3D.ClubFrom(new JsonObject { ["name"] = "Тест", ["short"] = "ТСТ", ["primaryColor"] = "#2a8a3a" }, Arena3D.DefaultHome);
+        _arena.SetScore(2, 1, "2 ПЕРИОД · 12:34");
+        if (_arena.ScoreText != "2:1 2 ПЕРИОД · 12:34") throw new Exception("Scoreboard score: " + _arena.ScoreText);
         if (club.Short != "ТСТ" || club.Primary != Color.FromHtml("#2a8a3a") || club.Secondary != Arena3D.DefaultHome.Secondary) throw new Exception("Arena club colours not read");
         {
             var keep = _camera.GlobalTransform;

@@ -46,6 +46,7 @@ internal partial class Arena3D : Node3D
     internal void Dress(Club home, Club away)
     {
         foreach (var child in GetChildren()) { RemoveChild(child); child.QueueFree(); }
+        _scoreHome.Clear(); _scoreAway.Clear(); _clock.Clear();
         _scoreboard.Clear(); _roof.Clear(); _rigs.Clear(); _ribbon = _led = null; BoardAdCount = 0; CrowdTiers = 0;
         Build(home, away);
     }
@@ -334,7 +335,7 @@ internal partial class Arena3D : Node3D
             int i = 1; while (i < ring.Count - 1 && ring[i].U < uc) i++;
             var a = ring[i - 1]; var b = ring[i]; float t = (uc - a.U) / Math.Max(1e-4f, b.U - a.U);
             float x = Mathf.Lerp(a.X, b.X, t), z = Mathf.Lerp(a.Z, b.Z, t), nx = Mathf.Lerp(a.Nx, b.Nx, t), nz = Mathf.Lerp(a.Nz, b.Nz, t);
-            var label = new Label3D { Text = text, Font = UiTheme.Bold, FontSize = 72, PixelSize = .0042f, Modulate = tone, OutlineSize = 0, Shaded = false, DoubleSided = false,
+            var label = new Label3D { Text = text, Font = UiTheme.Bold, FontSize = 72, PixelSize = .0056f, Modulate = tone, OutlineSize = 0, Shaded = false, DoubleSided = false,
                 Width = 520, AutowrapMode = TextServer.AutowrapMode.Off, Position = new Vector3(x, .6f, z), FixedSize = false };
             // Label3D faces +z; turn it to face the ice (−normal)
             label.Rotation = new Vector3(0, Mathf.Atan2(-nx, -nz), 0);
@@ -358,12 +359,19 @@ internal partial class Arena3D : Node3D
         {
             var face = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(width, 3.25f) }, MaterialOverride = screenMat, Position = pos, Rotation = new Vector3(0, rotY, 0) }; root.AddChild(face);
             var dir = new Vector3(Mathf.Sin(rotY), 0, Mathf.Cos(rotY)); var side = new Vector3(Mathf.Cos(rotY), 0, -Mathf.Sin(rotY));
-            void Text(string s, Vector3 at, int size, Color col) => root.AddChild(new Label3D { Text = s, Font = UiTheme.Bold, FontSize = size, PixelSize = .01f * width / 6.3f, Modulate = col, OutlineSize = 0, Shaded = false,
-                Position = at + dir * .02f, Rotation = new Vector3(0, rotY, 0) });
-            Text(home.Short.ToUpperInvariant(), pos - side * width * .25f + Vector3.Up * .05f, 64, Colors.White);
-            Text(away.Short.ToUpperInvariant(), pos + side * width * .25f + Vector3.Up * .05f, 64, Colors.White);
+            Label3D Text(string s, Vector3 at, int size, Color col)
+            {
+                var l = new Label3D { Text = s, Font = UiTheme.Bold, FontSize = size, PixelSize = .01f * width / 6.3f, Modulate = col, OutlineSize = 0, Shaded = false,
+                    Position = at + dir * .02f, Rotation = new Vector3(0, rotY, 0) };
+                root.AddChild(l); return l;
+            }
+            // each club's block: its short name over its goals; the league over them, the period and clock under them
+            Text(home.Short.ToUpperInvariant(), pos - side * width * .25f + Vector3.Up * .55f, 38, Colors.White);
+            Text(away.Short.ToUpperInvariant(), pos + side * width * .25f + Vector3.Up * .55f, 38, Colors.White);
+            _scoreHome.Add(Text(Goals(_score.H), pos - side * width * .25f - Vector3.Up * .2f, 70, Colors.White));
+            _scoreAway.Add(Text(Goals(_score.A), pos + side * width * .25f - Vector3.Up * .2f, 70, Colors.White));
             Text(League, pos + Vector3.Up * 1.25f, 36, Color.FromHtml("#9fb6c4"));
-            Text("ХОККЕЙ", pos - Vector3.Up * 1.25f, 34, Color.FromHtml("#f5b942"));
+            _clock.Add(Text(_score.Clock, pos - Vector3.Up * 1.25f, 30, Color.FromHtml("#f5b942")));
         }
         var ledC = new Canvas(512, 32, home.Primary);
         for (int x = 0; x < 512; x += 4) ledC.Rect(x, 0, 1, 32, new Color(1, 1, 1, .14f));
@@ -374,6 +382,20 @@ internal partial class Arena3D : Node3D
         root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 2.1f, BottomRadius = 2.1f, Height = 1, RadialSegments = 8, CapTop = false, CapBottom = false }, MaterialOverride = Mat(Colors.White, drum.Texture(), unshaded: true), Position = new Vector3(0, 12.75f, 0) });
         root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .06f, BottomRadius = .06f, Height = 4.6f, RadialSegments = 6 }, MaterialOverride = frame, Position = new Vector3(0, 19.9f, 0) });
     }
+
+    private (int H, int A, string Clock) _score = (-1, -1, "ХОККЕЙ"); // no score until a live match sets one (replays keep the clubs only)
+    private static string Goals(int n) => n < 0 ? "" : n.ToString();
+    private readonly List<Label3D> _scoreHome = new(), _scoreAway = new(), _clock = new();
+    /// <summary>The live score on the four screens (kept over a re-dress).</summary>
+    internal void SetScore(int home, int away, string clock)
+    {
+        if (_score == (home, away, clock)) return;
+        _score = (home, away, clock);
+        foreach (var l in _scoreHome) l.Text = Goals(home);
+        foreach (var l in _scoreAway) l.Text = Goals(away);
+        foreach (var l in _clock) l.Text = clock;
+    }
+    internal string ScoreText => _scoreHome.Count > 0 ? $"{_scoreHome[0].Text}:{_scoreAway[0].Text} {_clock[0].Text}" : "";
 
     /// <summary>tick(): the ribbon and the LED rings scroll.</summary>
     internal void Tick(double seconds)

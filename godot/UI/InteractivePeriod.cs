@@ -474,6 +474,7 @@ internal partial class InteractivePeriod : Control
         score.Text=$"{home}:{away}";
         periodLabel.Text=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
         clockLabel.Text=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
+        rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{periodLabel.Text} · {clockLabel.Text}");
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
         {var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
          controls.Situation(context.Length>0?context:null,Str(hud?["labels"]?["shoot"]),Str(hud?["labels"]?["pass"]),Str(hud?["labels"]?["deke"]),hud?["faceoff"]?.GetValue<bool>()==true,
