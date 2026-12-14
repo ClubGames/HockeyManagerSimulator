@@ -680,6 +680,10 @@ public partial class LeagueScreen : Control
             if (GetNodeOrNull("CareerSavesSheet") is not CareerSavesSheet sheet || sheet.FindChild("SaveCopyCurrent", true, false) is not Godot.Button copy) return false;
             copy.EmitSignal(Godot.Button.SignalName.Pressed);
             var slots = _careers.List(); if (slots.Count != 2 || !slots.Any(x => x.Name.EndsWith(" (копия)", StringComparison.Ordinal))) return false;
+            // the header's «Сохранения» (SaveIndicator) opens the same sheet
+            RemoveChild(sheet); sheet.QueueFree();
+            if (_saveView?.FindChild("CareerSavesButton", true, false) is not Godot.Button headSaves) return false;
+            headSaves.EmitSignal(Godot.Button.SignalName.Pressed); if (GetNodeOrNull("CareerSavesSheet") == null) return false;
             return CareerSavesSheet.CopyName("Клуб (копия)") == "Клуб (копия 2)" && CareerSavesSheet.CopyName("Клуб (копия 2)") == "Клуб (копия 3)";
         }
         finally { _careers = previous; }

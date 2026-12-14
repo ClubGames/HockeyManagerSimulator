@@ -86,7 +86,7 @@ internal static class CareerChrome
     /// Header of the career (App.tsx): back, the club emblem with its points, the date and the next opponent;
     /// the bell opens «Входящие». Returns the bell so the screen can wire it.
     /// </summary>
-    internal static Button TopBar(Control parent, JsonElement state, Button back, Action<string> navigate)
+    internal static Button TopBar(Control parent, JsonElement state, Button back, Action<string> navigate, Action? saves = null)
     {
         var teams = Member(state, "teams"); string user = GetText(state, "userTeamId", ""); var club = Member(teams, user);
         var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -140,6 +140,14 @@ internal static class CareerChrome
         {
             var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(40, 32); MakeGhost(full); tools.AddChild(full);
             full.Pressed += () => DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+        }
+        // SaveIndicator (Saves.tsx): «Сохранения» with the status dot — the career is saved after every action, so it is green
+        if (saves != null)
+        {
+            var save = IconButton("nav-save", "Сохранения · сохранено автоматически"); save.Name = "CareerSavesButton"; save.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; save.CustomMinimumSize = new Vector2(40, 32); MakeGhost(save); date.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; row.AddChild(save); // the first row's right end: the date gives way, the tools row stays as it was
+            var dot = new Panel { Name = "CareerSaveDot", MouseFilter = Control.MouseFilterEnum.Ignore, Size = new Vector2(8, 8), Position = new Vector2(28, 4) };
+            dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(StatGood, 4, 0, 0)); save.AddChild(dot);
+            save.Pressed += () => saves();
         }
         return bell;
     }
