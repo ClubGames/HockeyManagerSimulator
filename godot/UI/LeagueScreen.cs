@@ -636,6 +636,7 @@ public partial class LeagueScreen : Control
         _saveView = view; _scroll.Hide(); AddChild(view);
         view.Closed += CloseSaveView;
         if (slot != null) view.CareerAction += (action, args) => RunCareerStep(slot, view, action, args);
+        if (slot != null) view.SavesRequested += () => OpenSavesSheet(slot.Id);
         return true;
     }
     private void OpenGeneratedSchedule()
@@ -660,6 +661,35 @@ public partial class LeagueScreen : Control
     {
         _mine = _teams.FirstOrDefault(); OpenGeneratedSchedule(); return _generatedSchedule != null;
     }
+    private void OpenSavesSheet(string currentId)
+    {
+        if (_saveView == null || _careerBusy || GetNodeOrNull("CareerSavesSheet") != null) return;
+        var sheet = new CareerSavesSheet(_careers, currentId); AddChild(sheet);
+        sheet.LoadRequested += id => { if (_careerBusy) return; CloseSaveView(); if (_saveView == null) OpenCareer(id); };
+        sheet.ExitRequested += CloseSaveView;
+        sheet.Closed += () => RefreshCareers();
+    }
+    private string? _savesSmokeTemp;
+    /// <summary>Fresh career in a temporary folder, «Сохранения» opened and «Сделать копию» pressed: two slots, the copy named like state.ts.</summary>
+    internal bool ShowSavesFixtureForSmoke()
+    {
+        string temp = Path.Combine(OS.GetUserDataDir(), "smoke-saves-" + Guid.NewGuid().ToString("N")); var previous = _careers; _savesSmokeTemp = temp;
+        try
+        {
+            _careers = new CareerSaveRepository(temp); _mine = _teams[0]; CreateCareer(); if (_saveView == null || !OpenSavesForSmoke()) return false;
+            if (GetNodeOrNull("CareerSavesSheet") is not CareerSavesSheet sheet || sheet.FindChild("SaveCopyCurrent", true, false) is not Godot.Button copy) return false;
+            copy.EmitSignal(Godot.Button.SignalName.Pressed);
+            var slots = _careers.List(); if (slots.Count != 2 || !slots.Any(x => x.Name.EndsWith(" (копия)", StringComparison.Ordinal))) return false;
+            return CareerSavesSheet.CopyName("Клуб (копия)") == "Клуб (копия 2)" && CareerSavesSheet.CopyName("Клуб (копия 2)") == "Клуб (копия 3)";
+        }
+        finally { _careers = previous; }
+    }
+    internal void CleanupSavesFixtureForSmoke()
+    {
+        if (GetNodeOrNull("CareerSavesSheet") is Node sheet) { RemoveChild(sheet); sheet.QueueFree(); }
+        CloseSaveView(); if (_savesSmokeTemp != null && Directory.Exists(_savesSmokeTemp)) Directory.Delete(_savesSmokeTemp, true); _savesSmokeTemp = null;
+    }
+    internal bool OpenSavesForSmoke() { if (_saveView == null) return false; _saveView.OpenMoreSheetForSmoke(); if (_saveView.FindChild("CareerMoreSaves", true, false) is not Godot.Button b) return false; b.EmitSignal(Godot.Button.SignalName.Pressed); return GetNodeOrNull("CareerSavesSheet") != null; }
     private void CloseSaveView()
     {
         if (_saveView == null || _careerBusy) return;

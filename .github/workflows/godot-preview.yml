@@ -63,8 +63,8 @@ jobs:
             echo "::error title=Layout capture failed::scaled $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
           fi
           count=$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)
-          if [ "$count" -ne 240 ]; then
-            echo "::error title=Layout capture count mismatch::Expected 240 screenshots, found $count"
+          if [ "$count" -ne 252 ]; then
+            echo "::error title=Layout capture count mismatch::Expected 252 screenshots, found $count"
             exit 1
           fi
       - name: UI review sheets (phone, temporary)
@@ -83,7 +83,7 @@ jobs:
         run: |
           SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
             "career=career_390x844,management_390x844,coach_match_390x844" \
-            "sections=career_more_390x844,career_trades_390x844,career_inbox_390x844"
+            "sections=career_more_390x844,career_trades_390x844,career_saves_390x844"
       - name: 3D rig review picture (temporary)
         if: matrix.platform == 'windows'
         run: |

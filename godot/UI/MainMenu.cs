@@ -758,6 +758,9 @@ void fragment() {
                 if(!management.OpenMoreSheetForSmoke())throw new Exception("All sections sheet missing"); await Wait(); await Capture("career_more_" + suffix);
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
+                if (_screen is not LeagueScreen saves || !saves.ShowSavesFixtureForSmoke()) throw new Exception("Saves sheet or copy failed");
+                await Wait(); await Capture("career_saves_" + suffix); saves.CleanupSavesFixtureForSmoke(); CloseScreen();
+                OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen decisions || !decisions.ShowDecisionFixtureForSmoke()||!await decisions.InboxReadyForSmoke()) throw new Exception("Decision fixture missing");
                 await Wait(); if(!decisions.SaveLayoutIsVisible())throw new Exception("Decision layout exceeds viewport");
                 await Capture("decisions_" + suffix); CloseScreen();

@@ -57,6 +57,8 @@ public partial class LegacyStandingsPreview : Control
     private ScrollContainer _scroll = null!;
     private VBoxContainer _table = null!;
     public event Action? Closed;
+    /// <summary>«Сохранения» in «Все разделы»; the league screen owns the slots and opens the sheet.</summary>
+    public event Action? SavesRequested;
 
     private static string Str(JsonElement obj, string key, string fallback = "") => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
     private static int Num(JsonElement obj, string key)
@@ -246,7 +248,12 @@ public partial class LegacyStandingsPreview : Control
                 else { b.Name = "CareerPage_" + id; _pages[id] = b; }
             }
         }
-        var tools = new GridContainer { Columns = 2 }; tools.AddThemeConstantOverride("h_separation", 8); tools.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(new HSeparator()); sheet.AddChild(tools);
+        var tools = new GridContainer { Columns = _careerSlot ? 3 : 2 }; tools.AddThemeConstantOverride("h_separation", 8); tools.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(new HSeparator()); sheet.AddChild(tools);
+        if (_careerSlot)
+        {
+            var saves = SheetButton("Сохранения", "nav-save", 0); saves.Name = "CareerMoreSaves"; tools.AddChild(saves);
+            saves.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); SavesRequested?.Invoke(); };
+        }
         var settings = SheetButton("Настройки", "settings", 0); settings.Name = "CareerMoreSettings"; tools.AddChild(settings);
         settings.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); CareerChrome.OpenSettings(_moreButton ?? settings); };
         var menu = SheetButton("Главное меню", "back", 0); menu.Name = "CareerMoreMenu"; tools.AddChild(menu);
