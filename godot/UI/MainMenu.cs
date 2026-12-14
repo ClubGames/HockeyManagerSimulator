@@ -754,7 +754,8 @@ void fragment() {
                 if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");
                 await Wait(); if (!management.SaveLayoutIsVisible()) throw new Exception("Management layout exceeds viewport");
                 await Capture("management_" + suffix); management.SetSavePageForSmoke("overview"); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Overview layout exceeds viewport"); await Capture("overview_" + suffix);
-                foreach (string page in new[] { "lineup", "inbox" }) { management.SetSavePageForSmoke(page); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Career " + page + " layout exceeds viewport"); await Capture("career_" + page + "_" + suffix); }
+                foreach (string page in new[] { "lineup", "inbox", "trades" }) { management.SetSavePageForSmoke(page); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Career " + page + " layout exceeds viewport"); await Capture("career_" + page + "_" + suffix); }
+                if(!management.OpenMoreSheetForSmoke())throw new Exception("All sections sheet missing"); await Wait(); await Capture("career_more_" + suffix);
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen decisions || !decisions.ShowDecisionFixtureForSmoke()||!await decisions.InboxReadyForSmoke()) throw new Exception("Decision fixture missing");

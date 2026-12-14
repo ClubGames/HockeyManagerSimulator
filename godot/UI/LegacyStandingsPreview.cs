@@ -276,6 +276,7 @@ public partial class LegacyStandingsPreview : Control
         foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) b.AddThemeColorOverride(k, on || k == "font_hover_color" ? Text : new Color(Text, .85f));
     }
     /// <summary>The club card of «Все разделы»: emblem, name, season · points · budget, payroll · legionnaires.</summary>
+    internal bool OpenMoreSheetForSmoke() { if (_moreButton == null || _moreSheet == null) return false; if (!_moreSheet.Visible) _moreButton.EmitSignal(Godot.Button.SignalName.Pressed); return _moreSheet.Visible; }
     private static Label OneLine(string text) { var l = PreviewUi.Label(text, 11, Muted); l.AutowrapMode = TextServer.AutowrapMode.Off; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; return l; }
     private Control ClubCard()
     {

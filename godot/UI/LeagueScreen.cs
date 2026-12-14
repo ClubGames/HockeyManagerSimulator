@@ -327,6 +327,7 @@ public partial class LeagueScreen : Control
     internal void ScrollOffseasonForSmoke(bool draft) => _saveView?.ScrollOffseasonForSmoke(draft);
     internal string MatchLayoutReport() => _saveView?.MatchLayoutReport() ?? "missing view";
     internal void SetSavePageForSmoke(string page) => _saveView?.SetPage(page);
+    internal bool OpenMoreSheetForSmoke() => _saveView?.OpenMoreSheetForSmoke() == true;
     internal void ShowReportForSmoke() => _saveView?.OpenCalendarReportForSmoke();
     internal void ScrollReportForSmoke() => _saveView?.ScrollReportForSmoke();
     private CareerSaveRepository.Loaded MakeOffseasonFixture(CareerSaveRepository.Loaded slot)
