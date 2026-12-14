@@ -152,12 +152,14 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs HockeyManagerGodotPreview-Android-arm64.apk | tee "$RUNNER_TEMP/apk-signature.txt"
           # the committed preview key, so every release installs over the previous one
           grep -qi 'certificate SHA-256 digest: 3d476d988955d8aff2f6022bde39427db1deca221ec9250a9cda77ffff262386' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK signed with another key::$(grep -i 'digest\|DN' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ' | cut -c1-800)"; exit 1; }
-          "$BT/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging.txt"
+          # aapt exits 1 on some resources it cannot resolve while still printing the badging; report, do not stop
+          "$BT/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging.txt" 2>&1 || echo "::warning title=aapt badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
+          "$BT/aapt2" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging2.txt" 2>&1 || echo "::warning title=aapt2 badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging2.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
           grep -q "package: name='com.clubgames.hockeymanager.godotpreview'" "$RUNNER_TEMP/apk-badging.txt"
           "$BT/aapt" dump xmltree HockeyManagerGodotPreview-Android-arm64.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest.txt" || true
           align=ok; "$BT/zipalign" -c -p 4 HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1 || align="$(grep -c 'BAD' "$RUNNER_TEMP/apk-align.txt" || true) bad entries"
           stored=$(unzip -v HockeyManagerGodotPreview-Android-arm64.apk | awk '/\.so$/ && $2=="Stored"' | wc -l)
-          echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ') | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
+          echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-icon-160|application:)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-900) | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
       - name: Export x86_64 APK for the emulator run
         if: matrix.platform == 'android'
         run: |
