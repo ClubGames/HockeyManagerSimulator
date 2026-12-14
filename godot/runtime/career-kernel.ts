@@ -124,7 +124,7 @@ export function apply(input: string, action: string, seed: number, now: number, 
       case 'scoutCancel': if(!['player','team'].includes(args.kind)||typeof args.target!=='string')throw new Error('Недопустимое задание');cancelUserScout(args.kind,args.target);message='Задание скаута отменено.';break;
       case 'autoLineup': autoFillLineup(); message = 'Звенья подобраны автоматически.'; break;
       // Lines.tsx «Автосостав»: the best lineup under the legionnaire limit and league suspensions («Сбросить» is autoLineup above)
-      case 'autoLineupBest': { const U=state.teams[state.userTeamId]; setUserLineup(autoLineup(U.players,state.players,lineupConstraintsFor(state,U.id))); message='Автосостав собран с учётом лимитов.'; break; }
+      case 'autoLineupBest': { const U=state.teams[state.userTeamId]; setUserLineup(autoLineup(U.players,state.players,lineupConstraintsFor(state,U.id))); message='Звенья собраны с учётом лимитов (автосостав).'; break; }
       case 'swapGoalies': swapStarterBackup(); message = 'Вратари поменялись местами.'; break;
       case 'role': {
         const id = playerId(); if (![null, 'C', 'A'].includes(args.role) || state.players[id].position === 'G') throw new Error('Недопустимая роль игрока');

@@ -14,7 +14,7 @@ try{
  const own=state.teams[state.userTeamId].players.map(id=>state.players[id]);const farm=own.find(p=>p.inVhl), skater=own.find(p=>p.position!=='G'&&!p.inVhl), youth=own.find(p=>p.age<=23&&p.position!=='G'), fa=state.players[state.freeAgents[0]], rival=chosen[1];
  const actions=[
   ['autoLineup',{},()=>{game.autoFillLineup();return 'Звенья подобраны автоматически.'}],
-  ['autoLineupBest',{},()=>{const s=game.store.get(),U=s.teams[s.userTeamId];game.setUserLineup(autoLineup(U.players,s.players,lineupConstraintsFor(s,U.id)));return 'Автосостав собран с учётом лимитов.'}],
+  ['autoLineupBest',{},()=>{const s=game.store.get(),U=s.teams[s.userTeamId];game.setUserLineup(autoLineup(U.players,s.players,lineupConstraintsFor(s,U.id)));return 'Звенья собраны с учётом лимитов (автосостав).'}],
   ['swapGoalies',{},()=>{game.swapStarterBackup();return 'Вратари поменялись местами.'}],
   ['role',{id:skater.id,role:'C'},a=>{game.setTeamRole(a.id,a.role);return 'Роль игрока обновлена.'}],
   ['tactics',{forecheck:'aggressive',style:'cycle',pullGoalie:'early'},a=>{game.setUserTactics(a);return 'Тактика обновлена.'}],
