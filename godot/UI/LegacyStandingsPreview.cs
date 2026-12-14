@@ -40,7 +40,8 @@ public partial class LegacyStandingsPreview : Control
     private LegacyClubPanel _club = null!;
     private LegacyLineupPanel _lineup = null!;
     private string _page = "standings";
-    private string _mode = "both";
+    private string _mode = "both", _confPick = "both";
+    private PanelContainer _confBox = null!;
     private bool _full;
     private readonly Dictionary<string, Button> _modeButtons = new();
     private Button _columns = null!;
@@ -164,13 +165,21 @@ public partial class LegacyStandingsPreview : Control
             if (_careerSlot) { var button = Button("Управление"); button.Name = "CareerPage_manage"; navigation.AddChild(button); _pages["manage"] = button; button.Pressed += () => SetPage("manage"); }
         }
         _standings = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddThemeConstantOverride("separation", 10); page.AddChild(_standings);
-        var modes = new HFlowContainer(); _standings.AddChild(modes);
-        foreach (var (id, title) in new[] { ("both", "Обе конференции"), ("Запад", "Запад"), ("Восток", "Восток"), ("all", "Общая таблица") })
+        // Standings.tsx: «По конференциям» / «Общая таблица» (red when on), the conference pick (ice) and «Все колонки»
+        var modes = new HFlowContainer(); modes.AddThemeConstantOverride("h_separation", 6); modes.AddThemeConstantOverride("v_separation", 6); _standings.AddChild(modes);
+        foreach (var (id, title) in new[] { ("conf", "По конференциям"), ("all", "Общая таблица") })
         {
-            var b = Button(title); b.Name = "Standings_" + id; modes.AddChild(b); _modeButtons[id] = b;
-            b.Pressed += () => { _mode = id; DrawTables(); };
+            var b = Button(title); b.Name = "Standings_" + id; b.CustomMinimumSize = new Vector2(0, 32); modes.AddChild(b); _modeButtons[id] = b;
+            b.Pressed += () => { _mode = id == "all" ? "all" : _confPick; DrawTables(); };
         }
-        _columns = Button("Все колонки"); _columns.Name = "StandingsColumns"; modes.AddChild(_columns);
+        _confBox = new PanelContainer { Name = "StandingsConference" }; _confBox.AddThemeStyleboxOverride("panel", UiTheme.Flat(PreviewUi.Panel, UiTheme.RadiusSmall, 2, 2, Line, 1)); modes.AddChild(_confBox);
+        var confRow = new HBoxContainer(); confRow.AddThemeConstantOverride("separation", 2); _confBox.AddChild(confRow);
+        foreach (var (id, title) in new[] { ("both", "Обе"), ("Запад", "Запад"), ("Восток", "Восток") })
+        {
+            var b = new Godot.Button { Name = "Standings_" + id, Text = title, FocusMode = FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 28) }; b.AddThemeFontSizeOverride("font_size", 11); confRow.AddChild(b); _modeButtons[id] = b;
+            b.Pressed += () => { _confPick = id; _mode = id; DrawTables(); };
+        }
+        _columns = Button("Все колонки"); _columns.Name = "StandingsColumns"; _columns.CustomMinimumSize = new Vector2(0, 32); modes.AddChild(_columns);
         _columns.Pressed += () => { _full = !_full; DrawTables(); };
         _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
@@ -269,8 +278,17 @@ public partial class LegacyStandingsPreview : Control
     }
     private void DrawTables()
     {
+        bool all = _mode == "all";
         foreach (var (id, button) in _modeButtons)
-            button.AddThemeStyleboxOverride("normal", Box(id == _mode ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, id == _mode ? Ice : Line));
+        {
+            bool main = id is "conf" or "all", on = main ? (id == "all") == all : !all && id == _mode;
+            var fill = on ? (main ? Accent : Ice) : main ? Panel2 : new Color(0, 0, 0, 0);
+            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(fill, UiTheme.RadiusSmall - (main ? 0 : 3), main ? 12 : 9, main ? 4 : 2));
+            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? fill : Panel2, UiTheme.RadiusSmall - (main ? 0 : 3), main ? 12 : 9, main ? 4 : 2));
+            var fg = on ? (main ? Colors.White : Bg) : Muted;
+            foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Text : fg);
+        }
+        _confBox.Visible = !all;
         _columns.Text = _full ? "Компактно" : "Все колонки";
         foreach (Node child in _table.GetChildren()) { _table.RemoveChild(child); child.QueueFree(); }
         if (_mode == "both") { AddTable("Конференция «Запад»", "Запад"); AddTable("Конференция «Восток»", "Восток"); }
