@@ -73,7 +73,13 @@ public partial class LeagueScreen : Control
         var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); content.AddChild(header);
         var back = IconButton("back", "Меню"); SetIconText(back, "back", "Меню", true); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
-        if (_kind == ScreenKind.Career) head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        if (_kind == ScreenKind.Career)
+        {
+            head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+            // Startup.tsx: «Настройки» in the top right corner, opposite «← Меню»
+            var settings = IconButton("settings", "Настройки"); SetIconText(settings, "settings", "Настройки", true); settings.Name = "StartupSettings"; settings.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            settings.Pressed += () => CareerChrome.OpenSettings(settings); header.AddChild(settings);
+        }
         else
         {
             // As QuickPlay.tsx: «ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ» over «ТОВАРИЩЕСКИЙ МАТЧ» with the last word in red.

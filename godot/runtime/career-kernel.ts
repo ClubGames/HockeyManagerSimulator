@@ -2,7 +2,7 @@
 import { store, simulateDay, __godotSetNewsId, autoFillLineup, swapStarterBackup, setTeamRole, setUserTactics, setUserTeamFocus, setTrainingPlan, autoAssignYouthPlans, sendToVhlOrWaivers, recallFromVhl, placePlayerInLtir, activatePlayerFromLtir, togglePlayThroughInjury, releasePlayer, offerContract, proposeTrade, pickJuniorProspect, finishJuniorDraftAuto, upgradeClubFacility, tenderQualifyingOffer, setUserLineup, simulateDays, simulateToNextUserGame, playPreseason, answerRoomEvent, answerPress, respondOffer, respondRfaOfferSheet, claimFromWaivers, setTradeFlag, shopTradeBlockNow, pitchToPlayer, offerCoachContract, fireUserCoach, holdTeamMeeting, assignUserScout, cancelUserScout, pitchToCoach, setUserTrainingWeek, prepareUserOpponent, markUserDecision, makeUserSim, commitUserResult, letGo, acquireRfaRights, setTradeBlockWants, toggleHallOfFameJersey } from '../../src/game/state';
 import { __godotResetPressSeq } from '../../src/game/press';
 import { beginNewSeason } from '../../src/game/offseason';
-import { clearTradeCache, tradeWindow } from '../../src/game/ai';
+import { clearTradeCache, tradeWindow, autoLineup, lineupConstraintsFor } from '../../src/game/ai';
 import { offerSheetCompensation, isRfaEligibleAge } from '../../src/game/khlRules';
 import { cloneLineup, dedupeLineup, assignSpecial, autoSpecialTeams, dressedSkaters } from '../../src/game/lineupEdit';
 import { countLineupLegionnaires, teamForeignLimit } from '../../src/game/legionnaires';
@@ -123,6 +123,8 @@ export function apply(input: string, action: string, seed: number, now: number, 
       case 'scout': if(!['player','team'].includes(args.kind)||typeof args.target!=='string'||!(args.kind==='player'?state.players[args.target]:state.teams[args.target]))throw new Error('Объект скаутинга недоступен');message=assignUserScout(args.kind,args.target) ?? 'Задание скауту выдано.';break;
       case 'scoutCancel': if(!['player','team'].includes(args.kind)||typeof args.target!=='string')throw new Error('Недопустимое задание');cancelUserScout(args.kind,args.target);message='Задание скаута отменено.';break;
       case 'autoLineup': autoFillLineup(); message = 'Звенья подобраны автоматически.'; break;
+      // Lines.tsx «Автосостав»: the best lineup under the legionnaire limit and league suspensions («Сбросить» is autoLineup above)
+      case 'autoLineupBest': { const U=state.teams[state.userTeamId]; setUserLineup(autoLineup(U.players,state.players,lineupConstraintsFor(state,U.id))); message='Автосостав собран с учётом лимитов.'; break; }
       case 'swapGoalies': swapStarterBackup(); message = 'Вратари поменялись местами.'; break;
       case 'role': {
         const id = playerId(); if (![null, 'C', 'A'].includes(args.role) || state.players[id].position === 'G') throw new Error('Недопустимая роль игрока');

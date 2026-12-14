@@ -133,7 +133,8 @@ internal partial class LegacyLineupPanel : VBoxContainer
         int legs=new[]{"F","D","starterG","backupG","u20F","u20D"}.SelectMany(k=>_slots[k]).Where(id=>!string.IsNullOrEmpty(id)).Distinct().Count(id=>NationalityRules.IsLegionnaire(GetText(Member(_players,id!),"country","")));
         var tag=limit is int fl?Chip($"Легионеры: {legs} / {fl}",legs>fl?Accent:legs==fl?Gold:Ice,11):Chip($"Без лимита легионеров ({legs})",Good,11);
         tag.Name="LineupLegionnaires";tag.SizeFlagsVertical=SizeFlags.ShrinkCenter;head.AddChild(tag);
-        var auto=Button("Автосостав");auto.Name="LineupAuto";auto.CustomMinimumSize=new Vector2(0,32);head.AddChild(auto);auto.Pressed+=()=>ActionRequested?.Invoke("autoLineup",new JsonObject());
+        var auto=Button("Автосостав");auto.Name="LineupAuto";auto.CustomMinimumSize=new Vector2(0,32);head.AddChild(auto);auto.Pressed+=()=>ActionRequested?.Invoke("autoLineupBest",new JsonObject());
+        var reset=Button("Сбросить");reset.Name="LineupReset";reset.CustomMinimumSize=new Vector2(0,32);MakeGhost(reset);head.AddChild(reset);reset.Pressed+=()=>ActionRequested?.Invoke("autoLineup",new JsonObject());
         var tabs=new GridContainer{Name="LineupSections",Columns=4,SizeFlagsHorizontal=SizeFlags.ExpandFill};tabs.AddThemeConstantOverride("h_separation",4);
         var tabsBox=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};tabsBox.AddThemeStyleboxOverride("panel",UiTheme.Flat(PreviewUi.Panel,UiTheme.RadiusSmall,4,4,Line,1));tabsBox.AddChild(tabs);AddChild(tabsBox);MoveChild(tabsBox,3);
         var sections=new (string Id,string Title,Control Box)[]{("5v5","5×5 Звенья",even),("special","ЧБ и ЧМ",special),("goalies","Вратари U20",goalies),("tactics","Тактика",leaders)};

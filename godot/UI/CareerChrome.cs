@@ -135,12 +135,7 @@ internal static class CareerChrome
         bell.Pressed += () => navigate("inbox");
         // App.tsx keeps «Настройки» and «Во весь экран» next to the bell (the full-screen switch only where it exists).
         var gear = IconButton("settings", "Настройки"); gear.Name = "CareerSettings"; gear.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; gear.CustomMinimumSize = new Vector2(40, 32); MakeGhost(gear); tools.AddChild(gear);
-        gear.Pressed += () =>
-        {
-            var root = gear.GetTree().Root; if (root.GetNodeOrNull("CareerSettingsSheet") != null) return;
-            var sheet = new SettingsPreview { Name = "CareerSettingsSheet" }; root.AddChild(sheet);
-            sheet.Closed += () => { if (GodotObject.IsInstanceValid(sheet)) { sheet.GetParent()?.RemoveChild(sheet); sheet.QueueFree(); } if (GodotObject.IsInstanceValid(gear)) gear.GrabFocus(); };
-        };
+        gear.Pressed += () => OpenSettings(gear);
         if (OS.HasFeature("pc"))
         {
             var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(40, 32); MakeGhost(full); tools.AddChild(full);
@@ -195,6 +190,13 @@ internal static class CareerChrome
         return grid;
     }
 
+    /// <summary>The settings sheet of the main menu over the current screen (App.tsx/Startup.tsx «Настройки»).</summary>
+    internal static void OpenSettings(Control from)
+    {
+        var root = from.GetTree().Root; if (root.GetNodeOrNull("CareerSettingsSheet") != null) return;
+        var sheet = new SettingsPreview { Name = "CareerSettingsSheet" }; root.AddChild(sheet);
+        sheet.Closed += () => { if (GodotObject.IsInstanceValid(sheet)) { sheet.GetParent()?.RemoveChild(sheet); sheet.QueueFree(); } if (GodotObject.IsInstanceValid(from)) from.GrabFocus(); };
+    }
     /// <summary>recentTeamForm (coaching.ts): the club's last eight played games.</summary>
     internal static (int Played, int Wins, int Gf, int Ga, bool Crisis) RecentForm(JsonElement state, string tid)
     {
@@ -256,6 +258,30 @@ internal static class CareerChrome
         var lines = new VBoxContainer(); lines.AddThemeConstantOverride("separation", 4); note.AddChild(lines);
         lines.AddChild(Label((form.Crisis ? "Кризис результатов. " : "Последние восемь матчей. ") + (form.Played > 0 ? $"{form.Wins} побед, {form.Played - form.Wins} поражений; шайбы {form.Gf}:{form.Ga}." : "Для диагностики сначала сыграйте несколько матчей."), 12, Text));
         foreach (var hint in hints) lines.AddChild(Label("• " + hint, 12, Muted));
+        // coachingEffects (coaching.ts): staff 65% head / 35% assistant, the dressing room, load, adaptation, preparation
+        var coaches = Member(team, "coaches");
+        double attack = 0, defense = 0, special = 0, development = 1, goalie = 0;
+        if (m.ValueKind == JsonValueKind.Object && coaches.ValueKind == JsonValueKind.Array && coaches.GetArrayLength() > 0)
+        {
+            double Skill(string key)
+            {
+                double Of(string role) { foreach (var c in coaches.EnumerateArray()) if (GetText(c, "role", "") == role) { var v = Member(c, key); return v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 65; } return 65; }
+                return Of("head") * .65 + Of("assistant") * .35;
+            }
+            double mood = morales.Count > 0 ? morale : 65;
+            double mental = (mood - 65) * .055 + (Num("cohesion") - 65) * .025 + (Num("trust") - 65) * .025;
+            double overload = Math.Max(0, load - 50) * .07, adaptation = (100 - Num("familiarity")) * .035, prepared = Math.Min(1, Num("focusDays") / 3);
+            var (fa, fd, fs) = GetText(m, "focus", "balanced") switch { "attack" => (3.0, -1.0, 0.0), "defense" => (-1.0, 3.0, 0.0), "special" => (-1.0, 0.0, .07), "recovery" => (-2.0, -1.0, 0.0), _ => (0.0, 0.0, 0.0) };
+            attack = Math.Clamp((Skill("attack") - 65) * .09 + mental - overload - adaptation + fa * prepared, -8, 8);
+            defense = Math.Clamp((Skill("defense") - 65) * .09 + mental - overload - adaptation + fd * prepared + (Num("disciplineDays") > 0 ? 2 : 0), -8, 8);
+            special = Math.Clamp((Skill("special") - 65) * .002 + fs * prepared, -.08, .13);
+            development = Math.Clamp(1 + (Skill("development") - 65) * .006, .85, 1.18);
+            goalie = Math.Clamp((Skill("defense") - 65) * .025 - overload * .3, -1.5, 1);
+        }
+        static string Signed(double n) => (n >= 0 ? "+" : "") + n.ToString("0.0", CultureInfo.InvariantCulture);
+        var effects = new HFlowContainer { Name = "CoachingEffects" }; effects.AddThemeConstantOverride("h_separation", 6); effects.AddThemeConstantOverride("v_separation", 6); body.AddChild(effects);
+        foreach (var text in new[] { "Атака " + Signed(attack), "Оборона " + Signed(defense), "Спецбригады " + Signed(special * 100) + "%", "Развитие U23 ×" + development.ToString("0.00", CultureInfo.InvariantCulture), "Вратарь " + Signed(goalie) })
+            effects.AddChild(Chip(text, Ice, 11));
         return panel;
     }
     /// <summary>One section button of the bottom bar / rail: icon over a short caption, ice when active.</summary>

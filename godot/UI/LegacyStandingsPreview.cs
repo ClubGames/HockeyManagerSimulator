@@ -174,7 +174,7 @@ public partial class LegacyStandingsPreview : Control
         _columns.Pressed += () => { _full = !_full; DrawTables(); };
         _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
-        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster);
+        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster); _roster.ActionRequested += (action, args) => CareerAction?.Invoke(action, args);
         _calendar = new LegacySchedulePanel(_state); page.AddChild(_calendar);
         _club = new LegacyClubPanel(_state); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);

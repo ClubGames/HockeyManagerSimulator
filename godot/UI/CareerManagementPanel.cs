@@ -110,7 +110,7 @@ public partial class CareerManagementPanel : VBoxContainer
         AddAction(roster,"Расторгнуть контракт",()=>Send("release",new JsonObject { ["id"]=Selected(_own) }),"Расторгнуть контракт выбранного игрока? Оригинальные правила могут предусматривать расходы.");
         var lines=PanelBox(this,"Звенья и подготовка");lines.Name="ManageLines";
         var lineupActions=new HFlowContainer(); lines.AddChild(lineupActions);
-        AddAction(lineupActions,"Автосостав",()=>Send("autoLineup"),"Заменить текущие звенья автоматически?", "ManageAutoLineup");
+        AddAction(lineupActions,"Автосостав",()=>Send("autoLineupBest"),"Заменить текущие звенья автоматически?", "ManageAutoLineup");
         AddAction(lineupActions,"Поменять вратарей",()=>Send("swapGoalies"));
         var focus=Picker(lines,"Командная подготовка"); foreach(var (name,id) in new[]{("Баланс","balanced"),("Атака","attack"),("Защита","defense"),("Спецбригады","special"),("Восстановление","recovery"),("Сыгранность","chemistry"),("Навыки","skills")})Add(focus,name,id);
         AddAction(lines,"Применить подготовку",()=>Send("focus",new JsonObject { ["focus"]=Selected(focus) }));

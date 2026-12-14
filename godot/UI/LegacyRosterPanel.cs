@@ -26,6 +26,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private readonly Dictionary<string, Button> _tabs = new();
     private readonly bool _careerSlot;
     private readonly JsonElement _state;
+    internal event Action<string, JsonObject>? ActionRequested;
+    private bool _hofLeague;
     internal LegacyRosterPanel(JsonElement state, bool careerSlot = false)
     {
         _careerSlot = careerSlot; _state = state;
@@ -57,7 +59,10 @@ internal partial class LegacyRosterPanel : VBoxContainer
         var tabs = new HFlowContainer(); AddChild(tabs);
         // Roster.tsx on a phone: «Нап (16) · Защ (6) · Вр (3)», then U23 (gold) and the farm (ice).
         int Count(string g) => _players.Count(p => Matches(p, g));
-        foreach (var (id, title) in new[] { ("F", $"Нап ({Count("F")})"), ("D", $"Защ ({Count("D")})"), ("G", $"Вр ({Count("G")})"), ("U23", $"U23 ({Count("U23")})"), ("VHL", $"ВЛ ({Count("VHL")})") })
+        var groups = new List<(string, string)> { ("F", $"Нап ({Count("F")})"), ("D", $"Защ ({Count("D")})"), ("G", $"Вр ({Count("G")})"), ("U23", $"U23 ({Count("U23")})"), ("VHL", $"ВЛ ({Count("VHL")})") };
+        // Roster.tsx keeps the waiver draft next to the farm and the Hall of Fame (gold) after it
+        if (_careerSlot) { groups.Add(("WAIVERS", $"Отказы ({ActiveWaivers().Count})")); groups.Add(("HOF", $"Зал славы ({Hall().Count})")); }
+        foreach (var (id, title) in groups)
         {
             var button = Button(title); button.CustomMinimumSize = new Vector2(0, 34); button.Name = "RosterTab_" + id; _tabs[id] = button; tabs.AddChild(button);
             button.Pressed += () => { _group = id; ClearDetail(); Refresh(); };
@@ -77,13 +82,15 @@ internal partial class LegacyRosterPanel : VBoxContainer
     {
         foreach (var (id, button) in _tabs)
         {
-            bool on = id == _group; var tone = id == "U23" ? Gold : id == "VHL" ? Ice : Accent;
-            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? tone : PreviewUi.Panel, UiTheme.RadiusSmall, 12, 4, on ? tone : id is "U23" or "VHL" ? new Color(tone, .4f) : Line, 1));
+            bool on = id == _group; var tone = id is "U23" or "HOF" ? Gold : id is "VHL" or "WAIVERS" ? Ice : Accent; bool tinted = id is "U23" or "VHL" or "WAIVERS" or "HOF";
+            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? tone : PreviewUi.Panel, UiTheme.RadiusSmall, 12, 4, on ? tone : tinted ? new Color(tone, .4f) : Line, 1));
             button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? tone.Lightened(.1f) : Panel2, UiTheme.RadiusSmall, 12, 4, tone, 1));
-            var fg = on ? (id == "F" || id == "D" || id == "G" ? Colors.White : Bg) : id is "U23" or "VHL" ? tone : Muted;
+            var fg = on ? (id == "F" || id == "D" || id == "G" ? Colors.White : Bg) : tinted ? tone : Muted;
             foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Text : fg);
         }
         foreach (Node child in _list.GetChildren()) { _list.RemoveChild(child); child.QueueFree(); }
+        if (_group == "WAIVERS") { ShowWaivers(); return; }
+        if (_group == "HOF") { ShowHall(); return; }
         bool Match(Player p) => Matches(p, _group);
         var selected = _players.Where(p => Match(p) && (_query.Length == 0 || p.Name.Contains(_query, StringComparison.OrdinalIgnoreCase))).ToList();
         selected.Sort((a, b) =>
@@ -163,6 +170,87 @@ internal partial class LegacyRosterPanel : VBoxContainer
         string captain = WhoIs(Member(team, "captainId")); var alts = Member(team, "assistantIds");
         var altNames = alts.ValueKind == JsonValueKind.Array ? alts.EnumerateArray().Select(WhoIs).Where(n => n.Length > 0).ToList() : new List<string>();
         if (captain.Length > 0) { var c = Label($"К: {captain}{(altNames.Count > 0 ? " · А: " + string.Join(", ", altNames) : "")}", 11, Gold); c.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; flow.AddChild(c); }
+    }
+    private List<JsonElement> ActiveWaivers()
+    {
+        var list = new List<JsonElement>(); var waivers = Member(_state, "waivers"); var players = Member(_state, "players"); int day = Int(_state, "day") ?? 0;
+        if (waivers.ValueKind == JsonValueKind.Array)
+            foreach (var w in waivers.EnumerateArray())
+                if ((Int(w, "expiresDay") ?? -1) > day && Member(players, GetText(w, "playerId", "")).ValueKind == JsonValueKind.Object) list.Add(w);
+        return list;
+    }
+    private List<JsonElement> Hall()
+    {
+        var hall = Member(_state, "hallOfFame"); return hall.ValueKind == JsonValueKind.Array ? hall.EnumerateArray().ToList() : new List<JsonElement>();
+    }
+    /// <summary>Roster.tsx: «Драфт отказов (48 часов)» — lots of other clubs can be claimed, our own are marked.</summary>
+    private void ShowWaivers()
+    {
+        var waivers = ActiveWaivers(); var players = Member(_state, "players"); var teams = Member(_state, "teams"); string user = GetText(_state, "userTeamId", "");
+        _count.Text = $"Драфт отказов: {waivers.Count} лотов";
+        var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 8); _list.AddChild(head);
+        var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; head.AddChild(text);
+        text.AddChild(Label("ДРАФТ ОТКАЗОВ (48 ЧАСОВ)", 13, Gold, true));
+        text.AddChild(Label("Любой клуб с местом под потолком может бесплатно забрать выставленного игрока.", 11, Muted));
+        var lots = Chip($"{waivers.Count} лотов", Gold, 11); lots.SizeFlagsVertical = SizeFlags.ShrinkCenter; head.AddChild(lots);
+        if (waivers.Count == 0) { _list.AddChild(Label("На драфте отказов сейчас никого нет.", 12, Muted)); return; }
+        foreach (var w in waivers)
+        {
+            string id = GetText(w, "playerId", ""), from = GetText(w, "fromTeamId", ""); var p = Member(players, id); var fromTeam = Member(teams, from);
+            var row = new PanelContainer { Name = "Waiver_" + id, SizeFlagsHorizontal = SizeFlags.ExpandFill }; row.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .6f), UiTheme.RadiusSmall, 10, 8, Line, 1)); _list.AddChild(row);
+            var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 8); row.AddChild(line);
+            var who = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; who.AddThemeConstantOverride("separation", 0); line.AddChild(who);
+            var name = new HBoxContainer(); name.AddThemeConstantOverride("separation", 6); who.AddChild(name);
+            var badge = Chip(Position(GetText(p, "position", "")), Ice, 10); badge.SizeFlagsVertical = SizeFlags.ShrinkCenter; name.AddChild(badge);
+            var n = Label($"{GetText(p, "name", id)}  {Int(p, "overall")?.ToString() ?? ""}", 13, Text); n.AutowrapMode = TextServer.AutowrapMode.Off; n.ClipText = true; n.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; n.SizeFlagsHorizontal = SizeFlags.ExpandFill; name.AddChild(n);
+            var contract = Member(p, "contract");
+            who.AddChild(Label($"Из {GetText(fromTeam, "short", from)} · {Int(p, "age")?.ToString() ?? "—"} л. · {CareerChrome.Money(Long(contract, "salary") ?? 0)} ({Int(contract, "years") ?? 0} г.) · до дня {(Int(w, "expiresDay") ?? 0) + 1}", 11, Muted));
+            if (from != user)
+            {
+                var claim = Button("Забрать"); claim.Name = "WaiverClaim_" + id; claim.SizeFlagsVertical = SizeFlags.ShrinkCenter; line.AddChild(claim);
+                claim.Pressed += () => ActionRequested?.Invoke("claim", new JsonObject { ["id"] = id });
+            }
+            else { var own = Chip("Ваш лот", Muted, 11); own.SizeFlagsVertical = SizeFlags.ShrinkCenter; line.AddChild(own); }
+        }
+    }
+    /// <summary>Roster.tsx «Зал славы»: retired numbers and dynasty legends, club or the whole league.</summary>
+    private void ShowHall()
+    {
+        var all = Hall(); string user = GetText(_state, "userTeamId", ""); var teams = Member(_state, "teams");
+        var list = _hofLeague ? all : all.Where(e => GetText(e, "teamId", "") == user).ToList();
+        _count.Text = $"Зал славы: {list.Count}";
+        _list.AddChild(Label("Выведенные номера и легенды династии (ветераны 35+ лет с выдающейся статистикой, завершившие карьеру по итогам сезона).", 11, Muted));
+        var scope = new HBoxContainer(); scope.AddThemeConstantOverride("separation", 6); _list.AddChild(scope);
+        foreach (var (league, title) in new[] { (false, "Клуб " + GetText(Member(teams, user), "short", user)), (true, $"Вся лига ({all.Count})") })
+        {
+            var b = Button(title); b.Name = league ? "HallLeague" : "HallClub"; b.CustomMinimumSize = new Vector2(0, 30); bool on = league == _hofLeague;
+            b.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? Gold : Panel2, UiTheme.RadiusSmall, 10, 3)); b.AddThemeColorOverride("font_color", on ? Bg : Muted);
+            bool target = league; b.Pressed += () => { _hofLeague = target; Refresh(); }; scope.AddChild(b);
+        }
+        if (list.Count == 0) { _list.AddChild(Label("Зал славы пока пуст — первые легенды появятся после завершения карьеры заслуженных ветеранов в межсезонье.", 12, Muted)); return; }
+        foreach (var e in list)
+        {
+            string id = GetText(e, "id", ""); bool retired = Bool(e, "jerseyRetired"), mine = GetText(e, "teamId", "") == user;
+            var card = new PanelContainer { Name = "Hall_" + id, SizeFlagsHorizontal = SizeFlags.ExpandFill }; card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .7f), UiTheme.RadiusSmall, 10, 8, new Color(Gold, .4f), 1)); _list.AddChild(card);
+            var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 10); card.AddChild(line);
+            var jersey = new Godot.Button { Name = "HallJersey_" + id, CustomMinimumSize = new Vector2(48, 56), FocusMode = mine ? FocusModeEnum.All : FocusModeEnum.None, Disabled = !mine, TooltipText = mine ? "Нажмите, чтобы вывести или вернуть номер из обращения" : "" };
+            var jStyle = UiTheme.Flat(Bg, UiTheme.RadiusSmall - 3, 2, 2, retired ? Gold : Line, 1);
+            foreach (var st in new[] { "normal", "hover", "pressed", "disabled", "focus" }) jersey.AddThemeStyleboxOverride(st, st == "hover" && mine ? UiTheme.Flat(Bg, UiTheme.RadiusSmall - 3, 2, 2, Gold, 1) : jStyle);
+            line.AddChild(jersey);
+            var jBox = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore, Alignment = BoxContainer.AlignmentMode.Center }; jBox.AddThemeConstantOverride("separation", -2); jersey.AddChild(jBox); jBox.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            string teamShort = GetText(Member(teams, GetText(e, "teamId", "")), "short", GetText(e, "teamName", ""));
+            foreach (var (t, size, color) in new[] { (teamShort.ToUpperInvariant(), 9, Muted), ("#" + (Int(e, "number")?.ToString() ?? "—"), 19, retired ? Gold : Ice) })
+            { var l = Label(t, size, color, size > 10); l.HorizontalAlignment = HorizontalAlignment.Center; l.AutowrapMode = TextServer.AutowrapMode.Off; l.MouseFilter = MouseFilterEnum.Ignore; jBox.AddChild(l); }
+            if (mine) jersey.Pressed += () => ActionRequested?.Invoke("hallJersey", new JsonObject { ["id"] = id });
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; info.AddThemeConstantOverride("separation", 0); line.AddChild(info);
+            var title = new HBoxContainer(); title.AddThemeConstantOverride("separation", 6); info.AddChild(title);
+            string pos = GetText(e, "position", ""); var badge = Chip(Position(pos), Gold, 10); badge.SizeFlagsVertical = SizeFlags.ShrinkCenter; title.AddChild(badge);
+            var name = Label(GetText(e, "name", id), 15, Text, true); name.AutowrapMode = TextServer.AutowrapMode.Off; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; name.SizeFlagsHorizontal = SizeFlags.ExpandFill; title.AddChild(name);
+            info.AddChild(Label($"Пик OVR {Int(e, "peakOverall") ?? 0} · Ушёл в {Int(e, "age") ?? 0} л. · Сезон {GetText(e, "retiredSeason", "—")}", 11, Muted));
+            int gp = Int(e, "gp") ?? 0, goals = Int(e, "goals") ?? 0, assists = Int(e, "assists") ?? 0;
+            info.AddChild(Label(pos == "G" ? $"{gp} И · {Int(e, "wins") ?? 0} побед ({Int(e, "shutouts") ?? 0} СО)" : $"{gp} И · {goals} Ш + {assists} П = {goals + assists} О", 12, Ice));
+            info.AddChild(Label(retired ? "★ Номер выведен из обращения" : "Член Зала славы", 11, Gold));
+        }
     }
     private static bool Matches(Player p, string group) => group switch { "F" => p.Position is "C" or "LW" or "RW" or "Ц" or "ЛК" or "ПК", "D" => p.Position is "D" or "З", "G" => p.Position is "G" or "В", "U23" => p.Age <= 23, "VHL" => p.Farm, _ => false };
     private void ClearDetail() { foreach (Node child in _detail.GetChildren()) { _detail.RemoveChild(child); child.QueueFree(); } }
