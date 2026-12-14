@@ -119,6 +119,44 @@ internal partial class LegacyLineupPanel : VBoxContainer
         else leaders.AddChild(Label("Тактика: нет данных",12,Muted));
         var special=PanelBox(this,"Спецбригады");special.Name="SpecialUnits";
         foreach(var (key,title) in new[]{("pp1","Большинство 1"),("pp2","Большинство 2"),("pk1","Меньшинство 1"),("pk2","Меньшинство 2")})AddLine(special,title,_slots[key]);
+        if(_careerSlot)AddSections(even,special,goalies,leaders);
+    }
+    /// <summary>
+    /// Lines.tsx on a phone: the legionnaire tag with «Автосостав», then four section tabs
+    /// (5×5 Звенья · ЧБ и ЧМ · Вратари U20 · Тактика) so every block is one tap away; the slot editor follows.
+    /// </summary>
+    private void AddSections(Control even,Control special,Control goalies,Control leaders)
+    {
+        var head=new HFlowContainer{Name="LineupHead"};head.AddThemeConstantOverride("h_separation",8);head.AddThemeConstantOverride("v_separation",6);AddChild(head);MoveChild(head,2);
+        var team=_team;int leagueLimit=Int(Member(_state,"league"),"foreignLimit")??NationalityRules.DefaultForeignLimit;
+        int? limit=NationalityRules.TeamForeignLimit(GetText(team,"id",""),GetText(team,"city",""),GetText(team,"name",""),leagueLimit);
+        int legs=new[]{"F","D","starterG","backupG","u20F","u20D"}.SelectMany(k=>_slots[k]).Where(id=>!string.IsNullOrEmpty(id)).Distinct().Count(id=>NationalityRules.IsLegionnaire(GetText(Member(_players,id!),"country","")));
+        var tag=limit is int fl?Chip($"Легионеры: {legs} / {fl}",legs>fl?Accent:legs==fl?Gold:Ice,11):Chip($"Без лимита легионеров ({legs})",Good,11);
+        tag.Name="LineupLegionnaires";tag.SizeFlagsVertical=SizeFlags.ShrinkCenter;head.AddChild(tag);
+        var auto=Button("Автосостав");auto.Name="LineupAuto";auto.CustomMinimumSize=new Vector2(0,32);head.AddChild(auto);auto.Pressed+=()=>ActionRequested?.Invoke("autoLineup",new JsonObject());
+        var tabs=new GridContainer{Name="LineupSections",Columns=4,SizeFlagsHorizontal=SizeFlags.ExpandFill};tabs.AddThemeConstantOverride("h_separation",4);
+        var tabsBox=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};tabsBox.AddThemeStyleboxOverride("panel",UiTheme.Flat(PreviewUi.Panel,UiTheme.RadiusSmall,4,4,Line,1));tabsBox.AddChild(tabs);AddChild(tabsBox);MoveChild(tabsBox,3);
+        var sections=new (string Id,string Title,Control Box)[]{("5v5","5×5 Звенья",even),("special","ЧБ и ЧМ",special),("goalies","Вратари U20",goalies),("tactics","Тактика",leaders)};
+        var buttons=new List<Godot.Button>();
+        void Show(string id)
+        {
+            foreach(var (sid,_,box) in sections)if(box.GetParent() is Control card)card.Visible=sid==id;
+            for(int i=0;i<buttons.Count;i++)
+            {
+                bool on=sections[i].Id==id;var b=buttons[i];
+                b.AddThemeStyleboxOverride("normal",UiTheme.Flat(on?Accent:new Color(Panel2,.5f),UiTheme.RadiusSmall-3,4,4));
+                b.AddThemeStyleboxOverride("hover",UiTheme.Flat(on?Accent:Panel2,UiTheme.RadiusSmall-3,4,4));
+                b.AddThemeColorOverride("font_color",on?Colors.White:Muted);b.AddThemeColorOverride("font_hover_color",on?Colors.White:Text);
+            }
+        }
+        foreach(var (id,title,_) in sections)
+        {
+            var b=new Godot.Button{Name="LineupSection_"+id,Text=title,FocusMode=FocusModeEnum.All,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,36),ClipText=true,TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis};
+            b.AddThemeFontSizeOverride("font_size",11);b.AddThemeStyleboxOverride("pressed",UiTheme.Flat(Accent,UiTheme.RadiusSmall-3,4,4));b.AddThemeStyleboxOverride("focus",UiTheme.Flat(new Color(0,0,0,0),UiTheme.RadiusSmall-3,4,4,Ice,2));
+            string sid=id;b.Pressed+=()=>Show(sid);tabs.AddChild(b);buttons.Add(b);
+        }
+        if(_editor!=null)MoveChild(_editor,GetChildCount()-1);
+        Show("5v5");
     }
     private void AddLine(VBoxContainer parent,string title,IEnumerable<string?> ids,string? chemistry=null,string? labelName=null)
     {

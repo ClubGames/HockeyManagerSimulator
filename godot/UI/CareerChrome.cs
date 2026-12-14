@@ -133,6 +133,19 @@ internal static class CareerChrome
             badge.Position = new Vector2(24, -2);
         }
         bell.Pressed += () => navigate("inbox");
+        // App.tsx keeps «Настройки» and «Во весь экран» next to the bell (the full-screen switch only where it exists).
+        var gear = IconButton("settings", "Настройки"); gear.Name = "CareerSettings"; gear.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; gear.CustomMinimumSize = new Vector2(40, 32); MakeGhost(gear); tools.AddChild(gear);
+        gear.Pressed += () =>
+        {
+            var root = gear.GetTree().Root; if (root.GetNodeOrNull("CareerSettingsSheet") != null) return;
+            var sheet = new SettingsPreview { Name = "CareerSettingsSheet" }; root.AddChild(sheet);
+            sheet.Closed += () => { if (GodotObject.IsInstanceValid(sheet)) { sheet.GetParent()?.RemoveChild(sheet); sheet.QueueFree(); } if (GodotObject.IsInstanceValid(gear)) gear.GrabFocus(); };
+        };
+        if (OS.HasFeature("pc"))
+        {
+            var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(40, 32); MakeGhost(full); tools.AddChild(full);
+            full.Pressed += () => DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+        }
         return bell;
     }
 
