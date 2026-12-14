@@ -88,8 +88,7 @@ public partial class CareerManagementPanel : VBoxContainer
     public override void _Ready()
     {
         Name="CareerManagement"; SizeFlagsHorizontal=SizeFlags.ExpandFill; AddThemeConstantOverride("separation",10);
-        AddChild(Label("УПРАВЛЕНИЕ КЛУБОМ",20,Text,true));
-        AddChild(Label("Действия выполняются по правилам оригинала и сохраняются в этом слоте. Ручная расстановка доступна на вкладке «Звенья». Некоторые расширенные переговоры и разделы ещё не перенесены.",12,Ice));
+        AddChild(CareerChrome.ManagementSummary(_state));
         _status=Label("",13,Ice); _status.Name="ManagementStatus"; AddChild(_status);
         var navigation=new HFlowContainer();navigation.Name="ManagementSections";AddChild(navigation);
         foreach(var (title,section) in new[]{("Состав","ManageRoster"),("Подготовка","ManageLines"),("Контракты","ManageContracts"),("Обмены","TradeDesk"),("Штаб","ManageStaff"),("Скауты","ScoutingPanel"),("Инфраструктура","ManageFacilities")})

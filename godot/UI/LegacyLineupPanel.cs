@@ -89,7 +89,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
     public override void _Ready()
     {
         Name="LineupView";SizeFlagsHorizontal=SizeFlags.ExpandFill;AddThemeConstantOverride("separation",10);
-        AddChild(Label("ЗВЕНЬЯ · СОХРАНЕНИЕ",20,Text,true));
+        AddChild(Label(_careerSlot?"ЗВЕНЬЯ":"ЗВЕНЬЯ · СОХРАНЕНИЕ",20,Text,true));
         AddChild(Label(_careerSlot ? "Заявка сохраняется в этом слоте и используется симуляцией." : "Только просмотр записанных звеньев. Изменения недоступны.",12,Ice));
         if(_careerSlot) { _editor=new CareerLineupEditor(_state); AddChild(_editor); _editor.ActionRequested += (action,args)=>ActionRequested?.Invoke(action,args); }
         if(_lineup.ValueKind!=JsonValueKind.Object){AddChild(Label("В файле нет данных о звеньях",13,Muted));return;}

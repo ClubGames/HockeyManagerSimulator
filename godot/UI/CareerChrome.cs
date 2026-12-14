@@ -182,6 +182,69 @@ internal static class CareerChrome
         return grid;
     }
 
+    /// <summary>recentTeamForm (coaching.ts): the club's last eight played games.</summary>
+    internal static (int Played, int Wins, int Gf, int Ga, bool Crisis) RecentForm(JsonElement state, string tid)
+    {
+        var games = new List<(int Day, int Id, JsonElement Game)>(); var schedule = Member(state, "schedule");
+        if (schedule.ValueKind == JsonValueKind.Array)
+            for (int d = 0; d < schedule.GetArrayLength(); d++)
+                if (schedule[d].ValueKind == JsonValueKind.Array)
+                    foreach (var g in schedule[d].EnumerateArray())
+                        if (g.TryGetProperty("played", out var pl) && pl.ValueKind == JsonValueKind.True && Member(g, "result").ValueKind == JsonValueKind.Object && (GetText(g, "home", "") == tid || GetText(g, "away", "") == tid))
+                            games.Add((Int(g, "day") ?? d, Int(g, "id") ?? 0, g));
+        int wins = 0, gf = 0, ga = 0; var last = games.OrderBy(x => x.Day).ThenBy(x => x.Id).TakeLast(8).ToList();
+        foreach (var (_, _, g) in last)
+        {
+            var r = Member(g, "result"); bool home = GetText(g, "home", "") == tid;
+            int scored = Int(r, home ? "homeScore" : "awayScore") ?? 0, allowed = Int(r, home ? "awayScore" : "homeScore") ?? 0;
+            gf += scored; ga += allowed; if (scored > allowed) wins++;
+        }
+        return (last.Count, wins, gf, ga, last.Count >= 5 && wins <= 1);
+    }
+    /// <summary>
+    /// The head of Coaching.tsx: «Управление командой» with the form tag, the four cards (morale / trust, load,
+    /// cohesion, system familiarity) and the staff's diagnosis of the last eight games.
+    /// </summary>
+    internal static Control ManagementSummary(JsonElement state)
+    {
+        string user = GetText(state, "userTeamId", ""); var team = Member(Member(state, "teams"), user); var m = Member(team, "management");
+        var panel = new PanelContainer { Name = "ManagementSummary", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", Card());
+        var body = new VBoxContainer(); body.AddThemeConstantOverride("separation", 10); panel.AddChild(body);
+        var form = RecentForm(state, user);
+        var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 10); body.AddChild(head);
+        var pill = new Godot.Panel { CustomMinimumSize = new Vector2(4, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+        pill.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 2, 0, 0)); head.AddChild(pill);
+        head.AddChild(Label("УПРАВЛЕНИЕ КОМАНДОЙ", 17, Text, true));
+        var tag = Chip(form.Played > 0 ? $"{form.Wins} побед / {form.Played} матчей" : "Начало сезона", form.Crisis ? Loss : StatGood, 11); tag.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; head.AddChild(tag);
+        double Num(string k) { var v = Member(m, k); return v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0; }
+        var players = Member(state, "players"); var ids = Member(team, "players"); var morales = new List<double>();
+        if (ids.ValueKind == JsonValueKind.Array)
+            foreach (var id in ids.EnumerateArray())
+            {
+                var p = Member(players, id.ValueKind == JsonValueKind.String ? id.GetString() ?? "" : "");
+                if (p.ValueKind != JsonValueKind.Object || (p.TryGetProperty("inVhl", out var vhl) && vhl.ValueKind == JsonValueKind.True)) continue;
+                if (p.TryGetProperty("morale", out var mo) && mo.ValueKind == JsonValueKind.Number) morales.Add(mo.GetDouble());
+            }
+        double morale = morales.Count > 0 ? morales.Average() : 0, load = Num("load");
+        var grid = new GridContainer { Name = "ManagementStats", Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); body.AddChild(grid);
+        static string R(double v) => Math.Round(v, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
+        grid.AddChild(Stat("Мораль / доверие штабу", StatValue($"{R(morale)} / {R(Num("trust"))}"), "Влияют на атаку и оборону"));
+        grid.AddChild(Stat("Нагрузка команды", StatValue($"{R(load)} / 100", load > 60 ? Loss : StatGood), "Каждый матч +8; штраф выше 50"));
+        grid.AddChild(Stat("Сплочённость", StatValue($"{R(Num("cohesion"))} / 100"), "Победы и мероприятия укрепляют связи"));
+        grid.AddChild(Stat("Освоение системы", StatValue($"{R(Num("familiarity"))}%"), "+3 в календарный день после смены штаба"));
+        var hints = new List<string>();
+        if (load > 60) hints.Add("Высокая нагрузка снижает игровые рейтинги. Дайте восстановление и ротируйте вратаря.");
+        if (morale < 55 || Num("trust") < 45) hints.Add("Команде не хватает уверенности: поддержка сейчас полезнее жёсткого разбора.");
+        if (form.Played >= 5 && form.Gf < form.Played * 2) hints.Add("Меньше двух заброшенных за матч: попробуйте атакующий цикл или специалиста по атаке.");
+        if (form.Played >= 5 && form.Ga > form.Played * 3) hints.Add("Больше трёх пропущенных за матч: оборонительная подготовка и разбор помогут сократить риск.");
+        if (Num("familiarity") < 80) hints.Add("Новый штаб ещё адаптируется. Частые перестановки снова замедлят освоение системы.");
+        var note = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; note.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .5f), UiTheme.RadiusSmall, 12, 10, Line, 1)); body.AddChild(note);
+        var lines = new VBoxContainer(); lines.AddThemeConstantOverride("separation", 4); note.AddChild(lines);
+        lines.AddChild(Label((form.Crisis ? "Кризис результатов. " : "Последние восемь матчей. ") + (form.Played > 0 ? $"{form.Wins} побед, {form.Played - form.Wins} поражений; шайбы {form.Gf}:{form.Ga}." : "Для диагностики сначала сыграйте несколько матчей."), 12, Text));
+        foreach (var hint in hints) lines.AddChild(Label("• " + hint, 12, Muted));
+        return panel;
+    }
     /// <summary>One section button of the bottom bar / rail: icon over a short caption, ice when active.</summary>
     internal static Godot.Button NavButton(string id, string icon, string label)
     {
