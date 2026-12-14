@@ -14227,8 +14227,8 @@ var HockeyCareerPlay = (() => {
     return [resolveUniform(home, 0), resolveUniform(away, 1)];
   }
   function playedMatchSession(setup) {
-    const { sim, home, away, players, lineups, side, request, seed } = setup;
-    sim.userSide = side;
+    const { sim, home, away, players, lineups, side, request, seed } = setup, spectator = setup.spectator === true;
+    sim.userSide = spectator ? null : side;
     let rink, kind = "reg", phase = "playing", block = 0;
     let carry, timeouts = [true, true];
     let customizedTactics = false, plannedBreakout = 0;
@@ -14242,7 +14242,7 @@ var HockeyCareerPlay = (() => {
         away,
         players,
         lineups,
-        userSide: side,
+        userSide: spectator ? null : side,
         periodMinutes: request.periodMinutes,
         penaltyClock: request.penaltyClock,
         autoSwitch: request.autoSwitch,

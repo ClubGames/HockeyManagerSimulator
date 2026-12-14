@@ -700,6 +700,21 @@ public partial class LeagueScreen : Control
         content.AddChild(Label(_kind == ScreenKind.Shootout
             ? "Серия буллитов вне карьеры: экспериментальное управление на 2D-льду или автоматический расчёт и схематический просмотр."
             : "Вне карьеры: экспериментальная игра на 2D-льду или автоматический расчёт. Это разные режимы.", 13, Muted));
+        Action applyWho = () => { };
+        if (_kind == ScreenKind.Friendly)
+        {
+            // QuickPlay.tsx «Кто играет»: «Игрок против бота» / «Боты против ботов» (the full match only).
+            var who = new VBoxContainer { Name = "QuickControl" }; who.AddThemeConstantOverride("separation", 4); content.AddChild(who);
+            who.AddChild(Label("Кто играет", 12, Muted));
+            var whoRow = new HFlowContainer(); whoRow.AddThemeConstantOverride("h_separation", 8); whoRow.AddThemeConstantOverride("v_separation", 8); who.AddChild(whoRow);
+            var whoNote = Label("Обе команды под управлением ИИ. Вы смотрите матч, ставите паузу, меняете вид и смотрите повторы.", 11, Muted); whoNote.Name = "QuickSpectatorNote"; whoNote.Visible = false;
+            foreach (bool watch in new[] { false, true })
+            {
+                var b = Button(watch ? "Боты против ботов" : "Игрок против бота", !watch); b.Name = "QuickSpectator_" + (watch ? "true" : "false"); whoRow.AddChild(b);
+                bool value = watch; b.Pressed += () => { _spectator = value; applyWho(); };
+            }
+            who.AddChild(whoNote);
+        }
         _selection = new VBoxContainer(); content.AddChild(_selection);
         var picker = PanelBox(content, "Выберите клуб");
         BuildLeaguePicker(picker);
@@ -721,6 +736,21 @@ public partial class LeagueScreen : Control
         content.AddChild(Label(_kind==ScreenKind.Shootout?"Эксперимент: физика оригинала, вид сверху, серия не сохраняется. Форма на рисунок и расчёт не влияет.":"Один период или экспериментальный матч с физикой оригинала. Длина, сложность, часы удалений и автосмена — из настроек. Результат не сохраняется и не влияет на карьеру.", 12, Ice));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
         _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
+        applyWho = () =>
+        {
+            foreach (bool watch in new[] { false, true })
+                if (content.FindChild("QuickSpectator_" + (watch ? "true" : "false"), true, false) is Godot.Button b)
+                {
+                    bool on = watch == _spectator;
+                    b.AddThemeStyleboxOverride("normal", Box(on ? new Color(Ice.R, Ice.G, Ice.B, .15f) : Panel2, on ? Ice : Line));
+                    b.AddThemeColorOverride("font_color", on ? Ice : Muted);
+                }
+            if (content.FindChild("QuickSpectatorNote", true, false) is Control note) note.Visible = _spectator;
+            home.Text = _spectator ? "Команда 1 дома" : "Вы дома"; away.Text = _spectator ? "Команда 1 в гостях" : "Вы в гостях";
+            start.Visible = !_spectator; // a single period stays the player's
+            if (_matchStart != null) _matchStart.Text = _spectator ? "Смотреть матч · 2D (боты против ботов)" : "Играть матч · 2D (эксперимент)";
+            RefreshSelection();
+        };
         _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
         content.AddChild(Label("Отдельная симуляция без управления и сохранения; форма на расчёт не влияет.",11,Muted));
         RefreshGrid(); RefreshSelection();
@@ -968,6 +998,7 @@ public partial class LeagueScreen : Control
             ["periodMinutes"]=fixture?1:int.Parse(settings.Get("playPeriod"),CultureInfo.InvariantCulture),
             ["penaltyClock"]=penalty is "2" or "4"?JsonValue.Create(int.Parse(penalty,CultureInfo.InvariantCulture)):JsonValue.Create(penalty),
             ["autoSwitch"]=settings.Get("playAutoSwitch")=="true"};
+        if(match&&_spectator)request["spectator"]=true;
         string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text=match?"Подготовка матча…":"Подготовка периода…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;

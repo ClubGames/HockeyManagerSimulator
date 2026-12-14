@@ -9188,9 +9188,9 @@ var HockeyInteractiveShootout = (() => {
   }
   function createMatch(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
-    if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !validPlayRequest(request))
+    if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !validPlayRequest(request) || request.spectator !== void 0 && typeof request.spectator !== "boolean")
       throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u044B\u0435 \u043F\u0430\u0440\u0430\u043C\u0435\u0442\u0440\u044B \u043C\u0430\u0442\u0447\u0430");
-    const side = request.side, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs);
+    const side = request.side, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs), spectator = request.spectator === true;
     const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
     const sim = new GameSim({ id: h.team.id, lineup: h.lineup, name: h.team.name }, { id: a.team.id, lineup: a.lineup, name: a.team.name }, players, false, null);
     return playedMatchSession({
@@ -9202,15 +9202,16 @@ var HockeyInteractiveShootout = (() => {
       side,
       request,
       seed,
-      metadata: { home: h.team, away: a.team, players, userSide: side, kits: kitsOf(h.team, a.team) }
+      spectator,
+      metadata: { home: h.team, away: a.team, players, userSide: side, spectator, kits: kitsOf(h.team, a.team) }
     });
   }
   function kitsOf(home, away) {
     return [resolveUniform(home, 0), resolveUniform(away, 1)];
   }
   function playedMatchSession(setup) {
-    const { sim, home, away, players, lineups, side, request, seed } = setup;
-    sim.userSide = side;
+    const { sim, home, away, players, lineups, side, request, seed } = setup, spectator = setup.spectator === true;
+    sim.userSide = spectator ? null : side;
     let rink, kind = "reg", phase = "playing", block = 0;
     let carry, timeouts = [true, true];
     let customizedTactics = false, plannedBreakout = 0;
@@ -9224,7 +9225,7 @@ var HockeyInteractiveShootout = (() => {
         away,
         players,
         lineups,
-        userSide: side,
+        userSide: spectator ? null : side,
         periodMinutes: request.periodMinutes,
         penaltyClock: request.penaltyClock,
         autoSwitch: request.autoSwitch,

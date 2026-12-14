@@ -51,7 +51,7 @@ internal partial class InteractivePeriod : Control
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
     private const string TouchHint = "Сенсор: слева — стик, справа — бросок, пас, финт (свайп), рывок и кнопки по ситуации";
-    private string HintNow => touch!=null&&touch.Visible?TouchHint:Hint;
+    private string HintNow => Spectator?"Боты против ботов: обе команды, смены и вратари под управлением ИИ · Пауза, камера и повторы доступны":touch!=null&&touch.Visible?TouchHint:Hint;
     private const string Hint = "WASD · Shift рывок · пробел/ЛКМ бросок · K/ПКМ пас · L финт · F вбрасывание · V смена · F1 справка";
     internal event Action? Closed;
     internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false, bool career = false)
@@ -63,6 +63,8 @@ internal partial class InteractivePeriod : Control
         if(!ok)status.AddThemeColorOverride("font_color",Accent);
     }
     private bool Ended => state["ended"]?.GetValue<bool>()==true;
+    /// <summary>QuickPlay «Боты против ботов»: both teams are the AI's, the viewer only watches.</summary>
+    internal bool Spectator => metadata["spectator"] is JsonValue sv && sv.TryGetValue<bool>(out bool spectating) && spectating;
     private bool Break => match && Str(state["phase"])=="break";
     private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
     private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
@@ -167,7 +169,13 @@ internal partial class InteractivePeriod : Control
         controls=new PlayControls(input,touch){Pick=PickRink,OverRink=screenAt=>rinkArea.GetGlobalRect().HasPoint(screenAt)};controls.Command+=LiveCommand;
         var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
-        SetTouchVisible(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile")));
+        SetTouchVisible(!Spectator&&(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile"))));
+        if(Spectator)
+        {
+            // PlayMatch spectator: no pad, no bench calls; the «ИИ × ИИ» badge next to the title (data-spectator-badge).
+            touchToggle.Visible=false;benchButton.Visible=false;
+            var badge=Label("ИИ × ИИ",10,Ice);badge.Name="PeriodSpectatorBadge";badge.AutowrapMode=TextServer.AutowrapMode.Off;badge.SizeFlagsVertical=SizeFlags.ShrinkCenter;topBar.AddChild(badge);topBar.MoveChild(badge,title.GetIndex()+1);
+        }
         GetWindow().FocusExited+=FocusLost;UpdateState();
         // quiet toolbar buttons: fewer boxes around the ice
         foreach(var ghost in new Button[]{back,helpButton,touchToggle,pause,replayButton,simRestButton,viewButton,benchButton})MakeGhost(ghost);

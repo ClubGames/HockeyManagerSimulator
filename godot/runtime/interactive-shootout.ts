@@ -191,6 +191,8 @@ export type PlayedSetup = {
   sim: GameSim; home: Team; away: Team; players: Record<string, Player>; lineups: [Lineup, Lineup]; side: 0 | 1;
   request: { difficulty: 'rookie' | 'pro' | 'star'; periodMinutes: number; penaltyClock: 'period' | 'real' | 2 | 4; autoSwitch: boolean };
   seed: number; metadata: Record<string, unknown>;
+  /** QuickPlay «Боты против ботов»: both benches are the AI's (PlayMatch passes userSide null to PlayRink). */
+  spectator?: boolean;
 };
 
 /** Unsaved friendly match. PlayRink controls the ice; GameSim keeps the original books. */
@@ -198,13 +200,14 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
   if (!roster || !Array.isArray(roster.teams) || !roster.players || !request ||
       typeof request.mine !== 'string' || typeof request.theirs !== 'string' ||
-      ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !validPlayRequest(request))
+      ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff || !validPlayRequest(request) ||
+      (request.spectator !== undefined && typeof request.spectator !== 'boolean'))
     throw new Error('Недопустимые параметры матча');
-  const side = request.side as 0 | 1, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs);
+  const side = request.side as 0 | 1, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs), spectator = request.spectator === true;
   const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
   const sim = new GameSim({ id:h.team.id, lineup:h.lineup, name:h.team.name }, { id:a.team.id, lineup:a.lineup, name:a.team.name }, players, false, null);
-  return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed,
-    metadata:{ home:h.team, away:a.team, players, userSide:side, kits:kitsOf(h.team as Team, a.team as Team) } });
+  return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed, spectator,
+    metadata:{ home:h.team, away:a.team, players, userSide:side, spectator, kits:kitsOf(h.team as Team, a.team as Team) } });
 }
 
 /** Presentation colours exactly as the original resolves them (home dark, away light, mod kits). */
@@ -215,8 +218,8 @@ export function kitsOf(home: Team, away: Team) { return [resolveUniform(home, 0)
  * The caller supplies the GameSim (a friendly or the career's makeUserSim); playoff overtime is 5×5.
  */
 export function playedMatchSession(setup: PlayedSetup) {
-  const { sim, home, away, players, lineups, side, request, seed } = setup;
-  sim.userSide = side;
+  const { sim, home, away, players, lineups, side, request, seed } = setup, spectator = setup.spectator === true;
+  sim.userSide = spectator ? null : side;
   let rink: PlayRink, kind: 'reg' | 'ot3' | 'ot5' | 'so' = 'reg', phase: 'playing' | 'break' | 'done' = 'playing', block = 0;
   let carry: ReturnType<GameSim['playedBox']> | undefined, timeouts: [boolean, boolean] = [true, true];
   let customizedTactics = false, plannedBreakout = 0;
@@ -228,7 +231,7 @@ export function playedMatchSession(setup: PlayedSetup) {
     if (phase === 'done') throw new Error('Матч уже завершён');
     kind = sim.status === 'so' ? 'so' : sim.status === 'ot' ? (sim.playoff ? 'ot5' : 'ot3') : 'reg';
     const options = { home, away, players, lineups,
-      userSide:side, periodMinutes:request.periodMinutes, penaltyClock:request.penaltyClock, autoSwitch:request.autoSwitch,
+      userSide:spectator ? null : side, periodMinutes:request.periodMinutes, penaltyClock:request.penaltyClock, autoSwitch:request.autoSwitch,
       difficulty:request.difficulty, seed:(seed + block++) >>> 0,
       goalies:[sim.goalies[0] ?? lineups[0].starterG, sim.goalies[1] ?? lineups[1].starterG] as [string | null, string | null],
       score:[sim.score[0], sim.score[1]] as [number, number], timeouts };
