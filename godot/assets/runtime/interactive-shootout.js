@@ -9203,7 +9203,7 @@ var HockeyInteractiveShootout = (() => {
       request,
       seed,
       spectator,
-      metadata: { home: h.team, away: a.team, players, userSide: side, spectator, kits: kitsOf(h.team, a.team) }
+      metadata: { home: h.team, away: a.team, players, userSide: side, kits: kitsOf(h.team, a.team), ...spectator ? { spectator: true } : {} }
     });
   }
   function kitsOf(home, away) {

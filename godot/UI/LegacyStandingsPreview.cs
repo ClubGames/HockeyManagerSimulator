@@ -240,7 +240,7 @@ public partial class LegacyStandingsPreview : Control
         foreach (var (title, items) in groups)
         {
             var caption = PreviewUi.Label(title.ToUpperInvariant(), 10, Muted, true); caption.AddThemeConstantOverride("outline_size", 0); sheet.AddChild(caption);
-            var grid = new GridContainer { Columns = 2 }; grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(grid);
+            var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill }; grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(grid);
             foreach (var (id, icon, label, badge) in items)
             {
                 var b = SheetButton(label, icon, badge); grid.AddChild(b); _sheetMembers.Add(b); string target = id; b.Pressed += () => SetPage(target);
@@ -248,7 +248,7 @@ public partial class LegacyStandingsPreview : Control
                 else { b.Name = "CareerPage_" + id; _pages[id] = b; }
             }
         }
-        var tools = new GridContainer { Columns = _careerSlot ? 3 : 2 }; tools.AddThemeConstantOverride("h_separation", 8); tools.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(new HSeparator()); sheet.AddChild(tools);
+        var tools = new GridContainer { Columns = _careerSlot ? 3 : 2, SizeFlagsHorizontal = SizeFlags.ExpandFill }; tools.AddThemeConstantOverride("h_separation", 8); tools.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(new HSeparator()); sheet.AddChild(tools);
         if (_careerSlot)
         {
             var saves = SheetButton("Сохранения", "nav-save", 0); saves.Name = "CareerMoreSaves"; tools.AddChild(saves);
@@ -258,6 +258,14 @@ public partial class LegacyStandingsPreview : Control
         settings.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); CareerChrome.OpenSettings(_moreButton ?? settings); };
         var menu = SheetButton("Главное меню", "back", 0); menu.Name = "CareerMoreMenu"; tools.AddChild(menu);
         menu.Pressed += () => { _moreSheet.Visible = false; _backButton?.EmitSignal(Godot.Button.SignalName.Pressed); };
+        // three across on a phone: centred, tighter, so «Сохранения» / «Настройки» / «Главное меню» fit
+        foreach (var child in tools.GetChildren())
+            if (child is Godot.Button tool)
+            {
+                tool.Alignment = HorizontalAlignment.Center; tool.AddThemeConstantOverride("h_separation", 6); tool.AddThemeFontSizeOverride("font_size", 12);
+                foreach (string look in new[] { "normal", "hover", "pressed" })
+                    if (tool.GetThemeStylebox(look) is StyleBoxFlat box) { var tight = (StyleBoxFlat)box.Duplicate(); tight.ContentMarginLeft = tight.ContentMarginRight = 6; tool.AddThemeStyleboxOverride(look, tight); }
+            }
         _moreButton.Pressed += () => { _moreSheet.Visible = !_moreSheet.Visible; LayoutPage(); if (_moreSheet.Visible && _pages.TryGetValue("inbox", out var first)) first.GrabFocus(); };
     }
     private Godot.Button SheetButton(string label, string icon, int badge)

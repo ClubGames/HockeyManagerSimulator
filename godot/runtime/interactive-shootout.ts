@@ -207,7 +207,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
   const sim = new GameSim({ id:h.team.id, lineup:h.lineup, name:h.team.name }, { id:a.team.id, lineup:a.lineup, name:a.team.name }, players, false, null);
   return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed, spectator,
-    metadata:{ home:h.team, away:a.team, players, userSide:side, spectator, kits:kitsOf(h.team as Team, a.team as Team) } });
+    metadata:{ home:h.team, away:a.team, players, userSide:side, kits:kitsOf(h.team as Team, a.team as Team), ...(spectator ? { spectator:true } : {}) } });
 }
 
 /** Presentation colours exactly as the original resolves them (home dark, away light, mod kits). */

@@ -20,5 +20,5 @@ for(const seed of [901,902,903]){
   }
   assert(sa.ended,'spectator match did not finish');assert.equal(a.snapshot(),b.snapshot(),'input changed an AI-only match');games++;
 }
-assert.equal(JSON.parse(ctx.HockeyInteractiveShootout.createMatch(text,req(),5).metadata()).spectator,false);
+assert.equal(JSON.parse(ctx.HockeyInteractiveShootout.createMatch(text,req(),5).metadata()).spectator,undefined,'player metadata stays as before');
 console.log(`Spectator match: ${games} AI-only friendlies, ${ticks} ticks, input ignored.`);
