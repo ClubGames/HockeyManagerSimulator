@@ -90,13 +90,13 @@ public partial class CareerManagementPanel : VBoxContainer
         Name="CareerManagement"; SizeFlagsHorizontal=SizeFlags.ExpandFill; AddThemeConstantOverride("separation",10);
         AddChild(CareerChrome.ManagementSummary(_state));
         _status=Label("",13,Ice); _status.Name="ManagementStatus"; AddChild(_status);
-        var navigation=new HFlowContainer();navigation.Name="ManagementSections";AddChild(navigation);
-        foreach(var (title,section) in new[]{("Состав","ManageRoster"),("Подготовка","ManageLines"),("Контракты","ManageContracts"),("Обмены","TradeDesk"),("Штаб","ManageStaff"),("Скауты","ScoutingPanel"),("Инфраструктура","ManageFacilities")})
+        // Coaching.tsx: «Штаб и рынок» / «Подготовка и раздевалка» (ice when on); roles and farm moves get a third tab.
+        _groupTitle=Label("",20,Text,true);_groupTitle.Name="ManagementPageTitle";_groupTitle.Visible=false;AddChild(_groupTitle);MoveChild(_groupTitle,0);
+        _tabsRow=new HFlowContainer{Name="ManagementSections"};_tabsRow.AddThemeConstantOverride("h_separation",8);_tabsRow.AddThemeConstantOverride("v_separation",8);AddChild(_tabsRow);
+        foreach(var (id,title) in new[]{("staff","Штаб и рынок"),("preparation","Подготовка и раздевалка"),("roster","Состав и роли")})
         {
-            string sectionName=section;AddAction(navigation,title,()=>{
-                if(FindChild(sectionName,true,false) is not Control control)return;
-                for(Node? node=GetParent();node!=null;node=node.GetParent())if(node is ScrollContainer scroll){Callable.From(()=>{if(GodotObject.IsInstanceValid(scroll)&&GodotObject.IsInstanceValid(control))scroll.EnsureControlVisible(control);}).CallDeferred();break;}
-            },null,"ManageGo_"+section);
+            var b=Button(title);b.Name="ManageTab_"+id;b.CustomMinimumSize=new Vector2(0,36);_tabsRow.AddChild(b);_tabButtons[id]=b;string tab=id;
+            b.Pressed+=()=>{_tab=tab;ShowGroup("manage");};
         }
         var players=Get(_state,"players"); var teams=Get(_state,"teams"); string user=Str(_state,"userTeamId"); var team=Get(teams,user);
         var roster=PanelBox(this,"Состав и роли");roster.Name="ManageRoster";
@@ -285,14 +285,40 @@ public partial class CareerManagementPanel : VBoxContainer
         foreach(var (name,key) in new[]{("Медицина","medical"),("Академия","academy"),("Арена","arena"),("Скаутинг","scouting")}) { string k=key; AddAction(departments,name,()=>Send("upgrade",new JsonObject { ["key"]=k }),"Улучшить отдел? Стоимость будет списана по правилам игры."); }
         if(Str(_state,"phase")=="offseason")
         {
-            var draft=Get(Get(_state,"offseason"),"draft"); var prospects=Get(draft,"prospects"); var box=PanelBox(this,"Юниорский драфт");
+            var draft=Get(Get(_state,"offseason"),"draft"); var prospects=Get(draft,"prospects"); var box=PanelBox(this,"Юниорский драфт");box.Name="ManageDraft";
             box.AddChild(Label("Выбор выполняется только в очередь вашего клуба; остальные выборы можно завершить автоматически.",12,Muted));
             var pick=Picker(box,"Доступный юниор");
             if(prospects.ValueKind==JsonValueKind.Array) foreach(var prospect in prospects.EnumerateArray()) { string id=Str(prospect,"id"); var p=Get(players,id); Add(pick,$"{Str(p,"name")} · {Str(prospect,"grade")} · {Str(prospect,"tag")}",id); }
             AddAction(box,"Выбрать юниора",()=>Send("draft",new JsonObject { ["id"]=Selected(pick) }));
             AddAction(box,"Завершить драфт автоматически",()=>Send("draftAuto"),"Все оставшиеся выборы будут выполнены автоматически.");
         }
+        ShowGroup(_group);
     }
     internal void SetStatus(string message) { if(_status!=null)_status.Text=message; }
+    private Label _groupTitle=null!; private HFlowContainer _tabsRow=null!; private string _group="manage"; private static string _tab="staff"; // the tab survives the rebuild after a decision
+    private readonly Dictionary<string,Godot.Button> _tabButtons=new();
+    /// <summary>
+    /// The original has separate sections for the team (Coaching.tsx), trades, the market, contracts and the club;
+    /// here one panel holds their forms and each career page shows its own part.
+    /// </summary>
+    internal void ShowGroup(string page)
+    {
+        if(page is not ("manage" or "trades" or "market" or "contracts" or "club"))return;
+        _group=page; bool manage=page=="manage";
+        if(FindChild("ManagementSummary",false,false) is Control summary)summary.Visible=manage;
+        _tabsRow.Visible=manage;
+        _groupTitle.Text=page switch{"trades"=>"ОБМЕНЫ","market"=>"РЫНОК","contracts"=>"КОНТРАКТЫ",_=>""};_groupTitle.Visible=_groupTitle.Text.Length>0;
+        void Section(string name,bool on){if(FindChild(name,true,false) is Control body && body.GetParent() is Control card)card.Visible=on;}
+        Section("ManageStaff",manage&&_tab=="staff");Section("ManageLines",manage&&_tab=="preparation");Section("ManageRoster",manage&&_tab=="roster");Section("ManageDraft",manage&&_tab=="roster");
+        Section("TradeDesk",page=="trades");Section("ManageContracts",page is "market" or "contracts");Section("ScoutingPanel",page=="market");Section("ManageFacilities",page=="club");
+        foreach(var (id,b) in _tabButtons)
+        {
+            bool on=id==_tab;
+            b.AddThemeStyleboxOverride("normal",UiTheme.Flat(on?Ice:Panel2,UiTheme.RadiusSmall,14,6,on?Ice:Line,1));
+            b.AddThemeStyleboxOverride("hover",UiTheme.Flat(on?Ice.Lightened(.1f):UiTheme.Raised,UiTheme.RadiusSmall,14,6,Ice,1));
+            foreach(string k in new[]{"font_color","font_hover_color","font_focus_color"})b.AddThemeColorOverride(k,on?Bg:k=="font_hover_color"?Colors.White:Text);
+        }
+    }
+    internal string Group=>_group;
     internal void RestorePlayer(string id) { if(_own!=null)Restore(_own,id); }
 }

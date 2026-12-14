@@ -1366,7 +1366,11 @@ public partial class LeagueScreen : Control
             _saveView.OpenCalendarReportForSmoke();
             _saveView!.SetPage("manage");
             if (_saveView.FindChild("ManageAutoLineup", true, false) is not Godot.Button auto || _saveView.FindChild("CareerManagement", true, false) is not CareerManagementPanel management) throw new Exception("Management controls missing");
-            if(_saveView.FindChild("ManageGo_TradeDesk",true,false) is not Godot.Button tradeLink)throw new Exception("Management section navigation missing");tradeLink.EmitSignal(Godot.Button.SignalName.Pressed);await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);if(_saveView.ScrollOffset<=0)throw new Exception("Management trade navigation did not scroll");
+            // «Обмены» is its own section, as in App.tsx: the trade desk shows there and hides on «Управление командой»
+            if(_saveView.FindChild("TradeDesk",true,false) is not Control tradeDesk||_saveView.FindChild("ManageTab_preparation",true,false) is not Godot.Button prepTab)throw new Exception("Management sections missing");
+            if(tradeDesk.IsVisibleInTree())throw new Exception("Trade desk shown on the team management page");
+            _saveView.SetPage("trades");if(!tradeDesk.IsVisibleInTree()||auto.IsVisibleInTree())throw new Exception("Trades page does not show the trade desk alone");
+            _saveView.SetPage("manage");prepTab.EmitSignal(Godot.Button.SignalName.Pressed);if(!auto.IsVisibleInTree())throw new Exception("Preparation tab does not show lineup actions");
             if(_saveView.FindChild("TradeToggleOwn",true,false) is not Godot.Button tradeOwn || _saveView.FindChild("TradeToggleOther",true,false) is not Godot.Button tradeOther || _saveView.FindChild("TradeVerdict",true,false) is not Godot.Label tradeVerdict || _saveView.FindChild("TradeSelection",true,false) is not Godot.Label tradeSelection)throw new Exception("Trade preview controls missing");
             tradeOwn.EmitSignal(Godot.Button.SignalName.Pressed);tradeOther.EmitSignal(Godot.Button.SignalName.Pressed);
             for(int i=0;i<600&&!tradeVerdict.HasMeta("verdict");i++)await ToSignal(GetTree().CreateTimer(.1),SceneTreeTimer.SignalName.Timeout);

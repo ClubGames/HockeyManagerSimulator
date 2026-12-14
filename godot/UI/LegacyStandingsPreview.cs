@@ -49,8 +49,11 @@ public partial class LegacyStandingsPreview : Control
     private readonly HashSet<Button> _navButtons = new();
     private Button? _moreButton;
     private PanelContainer? _navBar, _moreSheet;
+    private ScrollContainer? _sheetScroll;
+    private readonly Dictionary<string, Godot.Button> _sheetButtons = new();
+    private readonly HashSet<Godot.Button> _sheetMembers = new();
     private BoxContainer? _navBox;
-    private static readonly HashSet<string> MorePages = new() { "inbox", "manage", "schedule", "leaders", "club", "offseason" };
+    private static readonly HashSet<string> MorePages = new() { "inbox", "manage", "schedule", "leaders", "club", "offseason", "trades", "market", "contracts" };
     private ScrollContainer _scroll = null!;
     private VBoxContainer _table = null!;
     public event Action? Closed;
@@ -214,16 +217,82 @@ public partial class LegacyStandingsPreview : Control
         if (pending > 0) _moreButton.TooltipText = $"Ещё · входящих: {pending}";
         _moreSheet = new PanelContainer { Name = "CareerMoreSheet", Visible = false };
         var sheetStyle = Card(PreviewUi.Panel, 12); sheetStyle.BorderColor = Line; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
-        var grid = new GridContainer { Columns = 3 }; grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 6); _moreSheet.AddChild(grid);
+        // App.tsx «Все разделы»: the club card, the sections under group headings in two columns, then settings and the menu.
+        _sheetScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; _moreSheet.AddChild(_sheetScroll);
+        var sheet = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; sheet.AddThemeConstantOverride("separation", 8); _sheetScroll.AddChild(sheet);
+        var sheetHead = new HBoxContainer(); sheetHead.AddThemeConstantOverride("separation", 8); sheet.AddChild(sheetHead);
+        var sheetTitle = PreviewUi.Label("ВСЕ РАЗДЕЛЫ", 15, Text, true); sheetTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill; sheetTitle.SizeFlagsVertical = SizeFlags.ShrinkCenter; sheetHead.AddChild(sheetTitle);
+        var closeSheet = IconButton("close", "Закрыть"); closeSheet.Name = "CareerMoreClose"; closeSheet.CustomMinimumSize = new Vector2(36, 32); MakeGhost(closeSheet); sheetHead.AddChild(closeSheet);
+        closeSheet.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); _moreButton?.GrabFocus(); };
+        sheet.AddChild(ClubCard());
         bool offseason = Str(_state, "phase") == "offseason";
-        foreach (var (id, icon, label) in new[] { ("inbox", "nav-news", pending > 0 ? $"Входящие · {pending}" : "Входящие"), ("manage", "nav-contract", "Управление"), ("schedule", "nav-calendar", "Календарь"), ("leaders", "nav-chart", "Статистика"), ("club", "nav-market", "Клуб"), ("offseason", "trophy", offseason ? "Межсезонье" : "Сезон") })
+        int offers = LegacyViewData.Member(_state, "offers").ValueKind == JsonValueKind.Array ? LegacyViewData.Member(_state, "offers").GetArrayLength() : 0;
+        var groups = new (string Title, (string Id, string Icon, string Label, int Badge)[] Items)[]
         {
-            var b = Button(label); b.Name = "CareerPage_" + id; b.Icon = Icon(icon); b.ExpandIcon = false; b.AddThemeConstantOverride("icon_max_width", 18);
-            b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.ClipText = true; b.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; b.CustomMinimumSize = new Vector2(0, 44);
-            b.AddThemeColorOverride("icon_normal_color", id == "offseason" && offseason ? Gold : Muted); b.AddThemeColorOverride("icon_hover_color", Text);
-            grid.AddChild(b); _pages[id] = b; string target = id; b.Pressed += () => SetPage(target);
+            ("Главное", new[] { ("overview", "nav-dashboard", "Обзор", 0), ("offseason", "trophy", offseason ? "Межсезонье" : "Сезон и межсезонье", 0), ("inbox", "nav-bell", "Входящие", pending) }),
+            ("Команда", new[] { ("roster", "nav-roster", "Состав", 0), ("lineup", "nav-lines", "Звенья", 0), ("manage", "nav-roster", "Управление командой", 0) }),
+            ("Сезон", new[] { ("schedule", "nav-calendar", "Календарь", 0), ("standings", "nav-table", "Таблица", 0), ("leaders", "nav-chart", "Статистика", 0) }),
+            ("Трансферы", new[] { ("trades", "nav-trade", "Обмены", offers), ("market", "nav-market", "Рынок", 0), ("contracts", "nav-contract", "Контракты", 0) }),
+            ("Клуб", new[] { ("club", "trophy", "Инфраструктура", 0) }),
+        };
+        foreach (var (title, items) in groups)
+        {
+            var caption = PreviewUi.Label(title.ToUpperInvariant(), 10, Muted, true); caption.AddThemeConstantOverride("outline_size", 0); sheet.AddChild(caption);
+            var grid = new GridContainer { Columns = 2 }; grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(grid);
+            foreach (var (id, icon, label, badge) in items)
+            {
+                var b = SheetButton(label, icon, badge); grid.AddChild(b); _sheetMembers.Add(b); string target = id; b.Pressed += () => SetPage(target);
+                if (_pages.ContainsKey(id)) { b.Name = "CareerMore_" + id; _sheetButtons[id] = b; }
+                else { b.Name = "CareerPage_" + id; _pages[id] = b; }
+            }
         }
+        var tools = new GridContainer { Columns = 2 }; tools.AddThemeConstantOverride("h_separation", 8); tools.AddThemeConstantOverride("v_separation", 8); sheet.AddChild(new HSeparator()); sheet.AddChild(tools);
+        var settings = SheetButton("Настройки", "settings", 0); settings.Name = "CareerMoreSettings"; tools.AddChild(settings);
+        settings.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); CareerChrome.OpenSettings(_moreButton ?? settings); };
+        var menu = SheetButton("Главное меню", "back", 0); menu.Name = "CareerMoreMenu"; tools.AddChild(menu);
+        menu.Pressed += () => { _moreSheet.Visible = false; _backButton?.EmitSignal(Godot.Button.SignalName.Pressed); };
         _moreButton.Pressed += () => { _moreSheet.Visible = !_moreSheet.Visible; LayoutPage(); if (_moreSheet.Visible && _pages.TryGetValue("inbox", out var first)) first.GrabFocus(); };
+    }
+    private Godot.Button SheetButton(string label, string icon, int badge)
+    {
+        var b = new Godot.Button { Text = label, Icon = Icon(icon), ExpandIcon = false, FocusMode = FocusModeEnum.All, Alignment = HorizontalAlignment.Left, SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, 44) };
+        b.AddThemeConstantOverride("icon_max_width", 18); b.AddThemeConstantOverride("h_separation", 10); b.AddThemeFontSizeOverride("font_size", 13);
+        b.AddThemeColorOverride("icon_normal_color", Muted); b.AddThemeColorOverride("icon_hover_color", Text);
+        StyleSheetButton(b, false);
+        if (badge > 0)
+        {
+            var chip = Chip(badge.ToString(), Gold, 10); chip.MouseFilter = MouseFilterEnum.Ignore; chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(Gold, 4, 4, 0)); chip.AddThemeColorOverride("font_color", Bg);
+            b.AddChild(chip); chip.SetAnchorsAndOffsetsPreset(LayoutPreset.CenterRight); chip.OffsetLeft = -30; chip.OffsetRight = -8; chip.OffsetTop = -9; chip.OffsetBottom = 9;
+        }
+        return b;
+    }
+    private static void StyleSheetButton(Godot.Button b, bool on)
+    {
+        b.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? new Color(Accent, .15f) : Panel2, UiTheme.RadiusSmall - 2, 12, 6, on ? Accent : Line, 1));
+        b.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? new Color(Accent, .22f) : UiTheme.Raised, UiTheme.RadiusSmall - 2, 12, 6, on ? Accent : Muted, 1));
+        b.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Accent, .25f), UiTheme.RadiusSmall - 2, 12, 6, Accent, 1));
+        b.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall - 2, 12, 6, Ice, 2));
+        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) b.AddThemeColorOverride(k, on || k == "font_hover_color" ? Text : new Color(Text, .85f));
+    }
+    /// <summary>The club card of «Все разделы»: emblem, name, season · points · budget, payroll · legionnaires.</summary>
+    private static Label OneLine(string text) { var l = PreviewUi.Label(text, 11, Muted); l.AutowrapMode = TextServer.AutowrapMode.Off; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; return l; }
+    private Control ClubCard()
+    {
+        var team = LegacyViewData.Member(LegacyViewData.Member(_state, "teams"), _userId);
+        var card = new PanelContainer { Name = "CareerMoreClub" }; card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Bg, .6f), UiTheme.RadiusSmall - 2, 10, 8, Line, 1));
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); card.AddChild(row);
+        var logo = CareerChrome.TeamLogo(team, 36); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(logo);
+        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
+        var name = PreviewUi.Label(LegacyViewData.GetText(team, "name", _userId), 14, Text); name.AutowrapMode = TextServer.AutowrapMode.Off; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; info.AddChild(name);
+        double budget = LegacyViewData.Member(team, "budget").ValueKind == JsonValueKind.Number ? LegacyViewData.Member(team, "budget").GetDouble() : 0;
+        info.AddChild(OneLine($"{_season} · {LegacyViewData.Int(LegacyViewData.Member(team, "record"), "points") ?? 0} очк. · Бюджет {CareerChrome.Money(budget)}"));
+        var players = LegacyViewData.Member(_state, "players"); var ids = LegacyViewData.Member(team, "players"); int legs = 0;
+        if (ids.ValueKind == JsonValueKind.Array) foreach (var id in ids.EnumerateArray()) { var p = LegacyViewData.Member(players, id.ValueKind == JsonValueKind.String ? id.GetString() ?? "" : ""); if (p.ValueKind == JsonValueKind.Object && !LegacyViewData.Bool(p, "inVhl") && !LegacyViewData.Bool(p, "inLtir") && NationalityRules.IsLegionnaire(LegacyViewData.GetText(p, "country", ""))) legs++; }
+        int? limit = NationalityRules.TeamForeignLimit(_userId, LegacyViewData.GetText(team, "city", ""), LegacyViewData.GetText(team, "name", ""), LegacyViewData.Int(LegacyViewData.Member(_state, "league"), "foreignLimit") ?? NationalityRules.DefaultForeignLimit);
+        string payroll = LegacyCapData.Read(_state) is { } cap ? CareerChrome.Money(cap.TotalPayroll) : "—";
+        info.AddChild(OneLine($"ФОТ {payroll} · Лег. {(limit is int l ? $"{legs}/{l}" : legs.ToString())}"));
+        return card;
     }
     internal void SetCareerBusy(bool busy, string message)
     {
@@ -240,13 +309,15 @@ public partial class LegacyStandingsPreview : Control
     internal void SetPage(string page)
     {
         if(page=="inbox"&&_inbox!=null)_=_inbox.TasksReady();
-        _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) _management.Visible = page == "manage"; if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";if(page=="manage")_management?.EnsureTradePreview();
+        _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "trades" => "ОБМЕНЫ", "market" => "РЫНОК", "contracts" => "КОНТРАКТЫ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) { _management.Visible = page is "manage" or "trades" or "market" or "contracts" or "club"; _management.ShowGroup(page); } if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";if(page is "manage" or "trades")_management?.EnsureTradePreview();
         if (_moreSheet != null) _moreSheet.Visible = false;
         if (_moreButton != null) CareerChrome.SetNavActive(_moreButton, MorePages.Contains(page));
+        foreach (var (id, button) in _sheetButtons) StyleSheetButton(button, id == page);
         foreach (var (id, button) in _pages)
         {
             bool on = id == page;
             if (_navButtons.Contains(button)) { CareerChrome.SetNavActive(button, on); continue; }
+            if (_sheetMembers.Contains(button)) { StyleSheetButton(button, on); continue; }
             button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? Ice : Panel2, 99, 14, 6, on ? Ice : new Color(1, 1, 1, .06f), 1));
             button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? Ice.Lightened(.1f) : UiTheme.Raised, 99, 14, 6, Ice, 1));
             button.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), 99, 14, 6, on ? Colors.White : Ice, 2));
@@ -267,9 +338,14 @@ public partial class LegacyStandingsPreview : Control
             else { bottom = 58; _navBar.Position = new Vector2(0, Size.Y - bottom); _navBar.Size = new Vector2(Size.X, bottom); }
             if (_moreSheet != null)
             {
-                float sheetW = rail ? Math.Min(420, Size.X - left - 16) : Size.X - 16;
+                float sheetW = rail ? Math.Min(420, Size.X - left - 16) : Math.Min(460, Size.X - 16);
+                if (_sheetScroll?.GetChild(0) is Control content)
+                {
+                    float avail = rail ? Size.Y - 16 : Size.Y - bottom - 22;
+                    _sheetScroll.CustomMinimumSize = new Vector2(0, Math.Max(80, Math.Min(content.GetCombinedMinimumSize().Y, avail - 24)));
+                }
                 _moreSheet.Size = new Vector2(sheetW, 0); _moreSheet.ResetSize(); _moreSheet.Size = new Vector2(sheetW, _moreSheet.GetCombinedMinimumSize().Y);
-                _moreSheet.Position = rail ? new Vector2(left + 8, Math.Max(8, Size.Y - _moreSheet.Size.Y - 8)) : new Vector2(8, Size.Y - bottom - _moreSheet.Size.Y - 6);
+                _moreSheet.Position = rail ? new Vector2(left + 8, Math.Max(8, Size.Y - _moreSheet.Size.Y - 8)) : new Vector2((Size.X - sheetW) / 2, Size.Y - bottom - _moreSheet.Size.Y - 6);
             }
         }
         float width = Math.Max(1, Math.Min(1024, Size.X - left - 24));
