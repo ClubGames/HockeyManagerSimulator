@@ -137,14 +137,14 @@ internal static class CareerChrome
     }
 
     /// <summary>Stat (ui.tsx): label, big value, muted note — a card of the overview's 2×3 grid.</summary>
-    internal static PanelContainer Stat(string label, Control value, string sub)
+    internal static PanelContainer Stat(string label, Control value, string sub, bool wrapSub = false)
     {
         var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
         card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .7f), UiTheme.RadiusSmall + 2, 11, 8, new Color(Line, .7f), 1));
         var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 1); card.AddChild(box);
         var top = Label(label.ToUpperInvariant(), 10, Muted); top.AutowrapMode = TextServer.AutowrapMode.Off; top.ClipText = true; box.AddChild(top);
         box.AddChild(value);
-        if (sub.Length > 0) { var note = Label(sub, 11, Muted); note.AutowrapMode = TextServer.AutowrapMode.Off; note.ClipText = true; note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; box.AddChild(note); }
+        if (sub.Length > 0) { var note = Label(sub, 11, Muted); if (!wrapSub) { note.AutowrapMode = TextServer.AutowrapMode.Off; note.ClipText = true; note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; } box.AddChild(note); }
         return card;
     }
     internal static Label StatValue(string text, Color? color = null)
@@ -226,19 +226,19 @@ internal static class CareerChrome
                 if (p.TryGetProperty("morale", out var mo) && mo.ValueKind == JsonValueKind.Number) morales.Add(mo.GetDouble());
             }
         double morale = morales.Count > 0 ? morales.Average() : 0, load = Num("load");
-        var grid = new GridContainer { Name = "ManagementStats", Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        var grid = new GridContainer { Name = "ManagementStats", Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = m.ValueKind == JsonValueKind.Object };
         grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); body.AddChild(grid);
         static string R(double v) => Math.Round(v, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
-        grid.AddChild(Stat("Мораль / доверие штабу", StatValue($"{R(morale)} / {R(Num("trust"))}"), "Влияют на атаку и оборону"));
-        grid.AddChild(Stat("Нагрузка команды", StatValue($"{R(load)} / 100", load > 60 ? Loss : StatGood), "Каждый матч +8; штраф выше 50"));
-        grid.AddChild(Stat("Сплочённость", StatValue($"{R(Num("cohesion"))} / 100"), "Победы и мероприятия укрепляют связи"));
-        grid.AddChild(Stat("Освоение системы", StatValue($"{R(Num("familiarity"))}%"), "+3 в календарный день после смены штаба"));
+        grid.AddChild(Stat("Мораль / доверие штабу", StatValue($"{R(morale)} / {R(Num("trust"))}"), "Влияют на атаку и оборону", true));
+        grid.AddChild(Stat("Нагрузка команды", StatValue($"{R(load)} / 100", load > 60 ? Loss : StatGood), "Каждый матч +8; штраф выше 50", true));
+        grid.AddChild(Stat("Сплочённость", StatValue($"{R(Num("cohesion"))} / 100"), "Победы и мероприятия укрепляют связи", true));
+        grid.AddChild(Stat("Освоение системы", StatValue($"{R(Num("familiarity"))}%"), "+3 в календарный день после смены штаба", true));
         var hints = new List<string>();
         if (load > 60) hints.Add("Высокая нагрузка снижает игровые рейтинги. Дайте восстановление и ротируйте вратаря.");
-        if (morale < 55 || Num("trust") < 45) hints.Add("Команде не хватает уверенности: поддержка сейчас полезнее жёсткого разбора.");
+        if (m.ValueKind == JsonValueKind.Object && (morale < 55 || Num("trust") < 45)) hints.Add("Команде не хватает уверенности: поддержка сейчас полезнее жёсткого разбора.");
         if (form.Played >= 5 && form.Gf < form.Played * 2) hints.Add("Меньше двух заброшенных за матч: попробуйте атакующий цикл или специалиста по атаке.");
         if (form.Played >= 5 && form.Ga > form.Played * 3) hints.Add("Больше трёх пропущенных за матч: оборонительная подготовка и разбор помогут сократить риск.");
-        if (Num("familiarity") < 80) hints.Add("Новый штаб ещё адаптируется. Частые перестановки снова замедлят освоение системы.");
+        if (m.ValueKind == JsonValueKind.Object && Num("familiarity") < 80) hints.Add("Новый штаб ещё адаптируется. Частые перестановки снова замедлят освоение системы.");
         var note = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; note.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .5f), UiTheme.RadiusSmall, 12, 10, Line, 1)); body.AddChild(note);
         var lines = new VBoxContainer(); lines.AddThemeConstantOverride("separation", 4); note.AddChild(lines);
         lines.AddChild(Label((form.Crisis ? "Кризис результатов. " : "Последние восемь матчей. ") + (form.Played > 0 ? $"{form.Wins} побед, {form.Played - form.Wins} поражений; шайбы {form.Gf}:{form.Ga}." : "Для диагностики сначала сыграйте несколько матчей."), 12, Text));

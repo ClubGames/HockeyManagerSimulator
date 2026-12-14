@@ -25,9 +25,10 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private Label _count = null!;
     private readonly Dictionary<string, Button> _tabs = new();
     private readonly bool _careerSlot;
+    private readonly JsonElement _state;
     internal LegacyRosterPanel(JsonElement state, bool careerSlot = false)
     {
-        _careerSlot = careerSlot;
+        _careerSlot = careerSlot; _state = state;
         var teams = Member(state, "teams");
         var team = Member(teams, GetText(state, "userTeamId", ""));
         _teamName = GetText(team, "name"); _season = GetText(Member(state, "league"), "season", "2025/26"); _day = Int(state, "day");
@@ -51,7 +52,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
     {
         Name = "RosterView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
         AddChild(Label($"СОСТАВ · {_teamName}", 20, Text, true));
-        AddChild(Label(_careerSlot ? "Карточки состава. Роли, переходы и контракты доступны на вкладке «Управление»." : "Просмотр данных файла. Изменение состава недоступно.", 12, Ice));
+        if (_careerSlot) { AddStaff(); AddLimits(); }
+        else AddChild(Label("Просмотр данных файла. Изменение состава недоступно.", 12, Ice));
         var tabs = new HFlowContainer(); AddChild(tabs);
         // Roster.tsx on a phone: «Нап (16) · Защ (6) · Вр (3)», then U23 (gold) and the farm (ice).
         int Count(string g) => _players.Count(p => Matches(p, g));
@@ -120,6 +122,47 @@ internal partial class LegacyRosterPanel : VBoxContainer
             rating.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Accent, .08f), 4, 0, 0, new Color(Accent, .75f), 1)); if (PreviewUi.HeadingFont != null) rating.AddThemeFontOverride("font", PreviewUi.HeadingFont); row.AddChild(rating);
             b.Pressed += () => ShowPlayer(player);
         }
+    }
+    /// <summary>StaffSummary (Coaching.tsx): «Тренерский штаб» — role, name and the coach's profile.</summary>
+    private void AddStaff()
+    {
+        var team = Member(Member(_state, "teams"), GetText(_state, "userTeamId", "")); var coaches = Member(team, "coaches");
+        if (coaches.ValueKind != JsonValueKind.Array || coaches.GetArrayLength() == 0) return;
+        var box = PanelBox(this, "Тренерский штаб"); box.Name = "StaffSummary";
+        var flow = new HFlowContainer(); flow.AddThemeConstantOverride("h_separation", 18); flow.AddThemeConstantOverride("v_separation", 4); box.AddChild(flow);
+        foreach (var c in coaches.EnumerateArray())
+        {
+            string role = Bool(c, "acting") ? "И. о. главного тренера" : GetText(c, "role", "") == "head" ? "Главный тренер" : "Ассистент";
+            string profile = GetText(c, "label", "") is { Length: > 0 } label ? label : GetText(c, "profile", "") switch { "attack" => "Атакующий", "defense" => "Оборонительный", "development" => "Наставник", "motivator" => "Мотиватор", _ => "Системный" };
+            var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 5); flow.AddChild(line);
+            foreach (var (text, size, color) in new[] { (role + ":", 11, Muted), (GetText(c, "name", "—"), 13, Text), (profile, 11, Ice) })
+            { var l = Label(text, size, color); l.AutowrapMode = TextServer.AutowrapMode.Off; l.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; l.SizeFlagsVertical = SizeFlags.ShrinkCenter; line.AddChild(l); }
+        }
+    }
+    /// <summary>The limits strip of Roster.tsx: the main roster of 30, the farm, the legionnaire limit, the cap, captains.</summary>
+    private void AddLimits()
+    {
+        var team = Member(Member(_state, "teams"), GetText(_state, "userTeamId", ""));
+        var strip = new PanelContainer { Name = "RosterLimits", SizeFlagsHorizontal = SizeFlags.ExpandFill }; strip.AddThemeStyleboxOverride("panel", UiTheme.Flat(PreviewUi.Panel, UiTheme.Radius, 12, 9, Line, 1)); AddChild(strip);
+        var flow = new HFlowContainer(); flow.AddThemeConstantOverride("h_separation", 8); flow.AddThemeConstantOverride("v_separation", 6); strip.AddChild(flow);
+        void Item(string caption, string value, Color tone)
+        {
+            var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); flow.AddChild(row);
+            var l = Label(caption, 11, Muted); l.AutowrapMode = TextServer.AutowrapMode.Off; l.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; l.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(l);
+            var chip = Chip(value, tone, 11); chip.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(chip);
+        }
+        var active = _players.Where(p => !p.Farm && !Bool(p.Raw, "inLtir")).ToList(); int farm = _players.Count(p => p.Farm);
+        Item("Заявка:", $"{active.Count} / 30{(farm > 0 ? $" · ВЛ {farm}/10" : "")}", active.Count >= 30 ? Gold : Good);
+        int leagueLimit = Int(Member(_state, "league"), "foreignLimit") ?? NationalityRules.DefaultForeignLimit;
+        int? limit = NationalityRules.TeamForeignLimit(GetText(team, "id", ""), GetText(team, "city", ""), GetText(team, "name", ""), leagueLimit);
+        int legs = active.Count(p => NationalityRules.IsLegionnaire(GetText(p.Raw, "country", "")));
+        if (limit is int fl) Item("Лимит легионеров:", $"{legs} / {fl}{(legs > fl ? " (лишние вне заявки)" : "")}", legs > fl ? Accent : legs == fl ? Gold : Ice);
+        else Item("Легионеры:", $"иностранный клуб · без лимита ({legs})", Good);
+        if (LegacyCapData.Read(_state) is { } cap) Item("ФОТ под потолком:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Good);
+        string WhoIs(JsonElement id) => id.ValueKind == JsonValueKind.String ? _players.FirstOrDefault(p => p.Id == id.GetString())?.Name ?? "" : "";
+        string captain = WhoIs(Member(team, "captainId")); var alts = Member(team, "assistantIds");
+        var altNames = alts.ValueKind == JsonValueKind.Array ? alts.EnumerateArray().Select(WhoIs).Where(n => n.Length > 0).ToList() : new List<string>();
+        if (captain.Length > 0) { var c = Label($"К: {captain}{(altNames.Count > 0 ? " · А: " + string.Join(", ", altNames) : "")}", 11, Gold); c.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; flow.AddChild(c); }
     }
     private static bool Matches(Player p, string group) => group switch { "F" => p.Position is "C" or "LW" or "RW" or "Ц" or "ЛК" or "ПК", "D" => p.Position is "D" or "З", "G" => p.Position is "G" or "В", "U23" => p.Age <= 23, "VHL" => p.Farm, _ => false };
     private void ClearDetail() { foreach (Node child in _detail.GetChildren()) { _detail.RemoveChild(child); child.QueueFree(); } }
