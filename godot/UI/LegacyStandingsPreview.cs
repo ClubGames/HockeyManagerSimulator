@@ -271,7 +271,9 @@ public partial class LegacyStandingsPreview : Control
     private Godot.Button SheetButton(string label, string icon, int badge)
     {
         var b = new Godot.Button { Text = label, Icon = Icon(icon), ExpandIcon = false, FocusMode = FocusModeEnum.All, Alignment = HorizontalAlignment.Left, SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, CustomMinimumSize = new Vector2(0, 44) };
+            // a long label («Сезон и межсезонье», «Управление командой», «Главное меню») goes to a second line on a phone
+            // instead of losing its end to an ellipsis
+            AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(0, 44) };
         b.AddThemeConstantOverride("icon_max_width", 18); b.AddThemeConstantOverride("h_separation", 10); b.AddThemeFontSizeOverride("font_size", 13);
         b.AddThemeColorOverride("icon_normal_color", Muted); b.AddThemeColorOverride("icon_hover_color", Text);
         StyleSheetButton(b, false);

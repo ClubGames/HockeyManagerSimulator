@@ -76,7 +76,7 @@ internal partial class Arena3D : Node3D
     }
 
     /// <summary>Sweeps profile segments round the rink into one mesh; u = metres along the outline / uMetres.</summary>
-    internal static ArrayMesh Sweep(IEnumerable<(P A, P B)> segments, float uMetres, int seg = 14)
+    private static ArrayMesh Sweep(IEnumerable<(P A, P B)> segments, float uMetres, int seg = 14)
     {
         var verts = new List<Vector3>(); var normals = new List<Vector3>(); var uvs = new List<Vector2>(); var index = new List<int>();
         foreach (var (a, b) in segments)
