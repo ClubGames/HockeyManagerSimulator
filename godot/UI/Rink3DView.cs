@@ -23,6 +23,8 @@ internal partial class Rink3DView : SubViewportContainer
     private readonly Queue<(ulong T, Vector3 P)> _trailPts = new();
     /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
     private OfficialCrew _crew = new();
+    private Arena3D? _arena; private Arena3D.Club _homeClub = Arena3D.DefaultHome, _awayClub = Arena3D.DefaultAway;
+    internal Arena3D? Arena => _arena;
     private readonly Figure?[] _crewFigs = new Figure?[4];
     private readonly List<OfficialCrew.Call> _calls = new();
     private string? _lastCaption; private readonly ulong _crewT0 = Time.GetTicksUsec();
@@ -101,6 +103,9 @@ internal partial class Rink3DView : SubViewportContainer
     internal void SetMetadata(JsonObject? metadata)
     {
         _kits = RinkPainter.KitsFrom(metadata); _numbers.Clear(); _hands.Clear();
+        var homeClub = Arena3D.ClubFrom(metadata?["home"], Arena3D.DefaultHome with { Primary = _kits[0].Jersey });
+        var awayClub = Arena3D.ClubFrom(metadata?["away"], Arena3D.DefaultAway with { Primary = _kits[1].Jersey });
+        if (homeClub != _homeClub || awayClub != _awayClub) { _homeClub = homeClub; _awayClub = awayClub; _arena?.Dress(_homeClub, _awayClub); }
         var kits = metadata?["kits"] as JsonArray;
         _kits3d = new[] { Kit3D.From(kits?.Count == 2 ? kits[0] : null, _kits[0]), Kit3D.From(kits?.Count == 2 ? kits[1] : null, _kits[1]) };
         if (metadata?["players"] is JsonObject players) foreach (var (id, p) in players)
@@ -117,6 +122,7 @@ internal partial class Rink3DView : SubViewportContainer
     {
         if (_viewport == null || !IsVisibleInTree()) return;
         ApplyCamera(Math.Clamp(delta, 0, .1), false);
+        if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
         Animate(Math.Clamp(delta, 0, .1));
     }
     /// <summary>The rigs' motion between frames: stride from their speed, the blade on the puck, a charged shot.</summary>
@@ -341,18 +347,9 @@ internal partial class Rink3DView : SubViewportContainer
         var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         ice.MaterialOverride = new StandardMaterial3D { AlbedoTexture = IceTexture(), Roughness = .25f, Metallic = .05f, Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
         _world.AddChild(ice);
-        // The floor round the rink and simple stands rising behind the glass.
-        _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 30, W + 30) }, Color.FromHtml("#1a2533"), new Vector3(0, -.02f, 0)));
-        foreach (var (pos, size, rot) in new (Vector3, Vector2, float)[] {
-            (new(0, 4.2f, W / 2 + 6.5f), new(L + 16, 11), -55), (new(0, 4.2f, -W / 2 - 6.5f), new(L + 16, 11), 55),
-        })
-        {
-            var stand = Mesh(new PlaneMesh { Size = size }, Color.FromHtml("#253447"), pos); stand.RotationDegrees = new Vector3(rot, 0, 0); _world.AddChild(stand);
-        }
-        foreach (int dir in new[] { -1, 1 })
-        {
-            var stand = Mesh(new PlaneMesh { Size = new Vector2(11, W + 12) }, Color.FromHtml("#253447"), new Vector3(dir * (L / 2 + 6.5f), 4.2f, 0)); stand.RotationDegrees = new Vector3(0, 0, dir * 55); _world.AddChild(stand);
-        }
+        // The floor under everything; the bowl (stands, roof, scoreboard, board ads) is Arena3D, dressed per match.
+        _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0)));
+        _arena = new Arena3D { Name = "Bowl" }; _world.AddChild(_arena); _arena.Dress(_homeClub, _awayClub);
         // Boards (white with the yellow kick plate) and glass along the rounded outline.
         var boardMat = Mat(Color.FromHtml("#eef2f5")); var kickMat = Mat(Color.FromHtml("#f2c230")); var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), transparent: true);
         var outline = Outline();
@@ -729,6 +726,19 @@ internal partial class Rink3DView : SubViewportContainer
     /// <summary>Smoke: the arena, a frame with skaters, the puck and every camera stays finite and inside the building.</summary>
     internal void Smoke()
     {
+        // the bowl (Arena3D): geometry, painted crowd, scoreboard ray test; dressed in the clubs; hidden from above
+        Arena3D.SelfCheck();
+        if (_arena == null || _arena.CrowdTiers != 2 || _arena.BoardAdCount < 30) throw new Exception($"Arena bowl missing ({_arena?.CrowdTiers}, {_arena?.BoardAdCount} board panels)");
+        var club = Arena3D.ClubFrom(new JsonObject { ["name"] = "Тест", ["short"] = "ТСТ", ["primaryColor"] = "#2a8a3a" }, Arena3D.DefaultHome);
+        if (club.Short != "ТСТ" || club.Primary != Color.FromHtml("#2a8a3a") || club.Secondary != Arena3D.DefaultHome.Secondary) throw new Exception("Arena club colours not read");
+        {
+            var keep = _camera.GlobalTransform;
+            _camera.LookAtFromPosition(new Vector3(0, 40, .5f), Vector3.Zero, Vector3.Up); _arena.View(_camera);
+            if (_arena.ScoreboardShown) throw new Exception("Scoreboard drawn under the overhead camera");
+            _camera.LookAtFromPosition(new Vector3(0, 2.6f, 14.6f), new Vector3(0, .6f, 0), Vector3.Up); _arena.View(_camera);
+            if (!_arena.ScoreboardShown) throw new Exception("Scoreboard hidden from the ice-level camera");
+            _camera.GlobalTransform = keep;
+        }
         ClearFigures();
         var frame = new JsonObject
         {

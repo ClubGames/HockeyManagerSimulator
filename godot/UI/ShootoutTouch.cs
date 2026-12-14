@@ -221,10 +221,15 @@ internal partial class ShootoutTouch : Control
     /// <summary>playInput.ts stickVector: the thumb's offset as a vector of length ≤ 1, a 12 % dead zone.</summary>
     internal static Vector2 StickVector(Vector2 d,float radius){float len=d.Length();if(len<radius*.12f)return Vector2.Zero;return d*(Math.Min(1,len/radius)/len);}
     internal void SetStick(Vector2 value){stick=value;active.Add(Move);QueueRedraw();}
-    internal void SetSkill(Vector2 origin,Vector2 value){skillOrigin=origin;skill=value;active.Add(Skill);QueueRedraw();}
-    internal void SetActive(int region,bool value){if(value)active.Add(region);else active.Remove(region);if(region==Move&&!value){stick=Vector2.Zero;stickOrigin=null;}if(region==Skill&&!value)skill=Vector2.Zero;QueueRedraw();}
+    internal void SetSkill(Vector2 origin,Vector2 value){skillOrigin=origin;skill=value;active.Add(Skill);skillUsed=true;QueueRedraw();}
+    internal void SetActive(int region,bool value){if(value)active.Add(region);else active.Remove(region);if(region==Move&&!value){stick=Vector2.Zero;stickOrigin=null;}if(region==Skill&&!value)skill=Vector2.Zero;if(region==Skill&&value)skillUsed=true;QueueRedraw();}
     internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;stickOrigin=null;active.Clear();skill=Vector2.Zero;QueueRedraw();}
-    public override void _Process(double delta){if(swipeFlash!=null&&Time.GetTicksMsec()-swipeAt>520){swipeFlash=null;QueueRedraw();}}
+    public override void _Process(double delta)
+    {
+        if(swipeFlash!=null&&Time.GetTicksMsec()-swipeAt>520){swipeFlash=null;QueueRedraw();}
+        if(!skillHintGone&&Time.GetTicksMsec()>=skillHintUntil){skillHintGone=true;QueueRedraw();}
+    }
+    private ulong skillHintUntil=Time.GetTicksMsec()+9000;private bool skillUsed,skillHintGone;
 
     // ---- drawing: see-through, a faint tint and a thin outline; the labels keep a shadow so they read over the ice ----
     public override void _Draw()
@@ -264,10 +269,16 @@ internal partial class ShootoutTouch : Control
             {
                 var c=new Vector2(lefty?zone.Position.X+8+56:zone.End.X-8-56,Size.Y-40-56);
                 Dashed(c,56,new Color(PreviewUi.Ice,.35f*a));
-                Text(c+new Vector2(0,-14),"клюшка",10,new Color(PreviewUi.Ice,.8f*a),112);
-                Text(c+new Vector2(0,2),"назад и вперёд — щелчок",8,new Color(1,1,1,.55f*a),112);
-                Text(c+new Vector2(0,14),"рывок вперёд — кистевой",8,new Color(1,1,1,.55f*a),112);
-                Text(c+new Vector2(0,26),"вбок — финт",8,new Color(1,1,1,.55f*a),112);
+                // the three ways are spelled out only for the first seconds (and until the stick is used): then just its name,
+                // so the words do not sit on the ice for the whole match
+                bool explain=!skillUsed&&Time.GetTicksMsec()<skillHintUntil;
+                Text(c+new Vector2(0,explain?-14:0),"клюшка",10,new Color(PreviewUi.Ice,.8f*a),112);
+                if(explain)
+                {
+                    Text(c+new Vector2(0,2),"назад и вперёд — щелчок",8,new Color(1,1,1,.55f*a),112);
+                    Text(c+new Vector2(0,14),"рывок вперёд — кистевой",8,new Color(1,1,1,.55f*a),112);
+                    Text(c+new Vector2(0,26),"вбок — финт",8,new Color(1,1,1,.55f*a),112);
+                }
             }
         }
         // the cluster

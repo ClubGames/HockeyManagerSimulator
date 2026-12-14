@@ -692,7 +692,9 @@ internal partial class LiveShootoutRink : Control
     internal bool Minimap{get=>minimap;set{minimap=value;QueueRedraw();}}
     private bool overlay3D,minimap=true;
     // With the touch pads over the lower ice the minimap moves to the top right corner, under the men-on-ice tag.
-    internal Rect2 MinimapRect{get{float w=minimapTop?Math.Clamp(Size.X*.19f,100,190):Math.Clamp(Size.X*.24f,110,240);return minimapTop?new Rect2(Size.X-w-8,ShootoutTouch.CallsTop+34,w,w/2):new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
+    internal Rect2 MinimapRect{get{float w=minimapTop?Math.Clamp(Size.X*.19f,100,190):Math.Clamp(Size.X*.24f,110,240);// landscape with the touch pad: top centre, clear of the thumb cluster on the right and the name chip on the left
+            if(minimapTop&&Size.X>Size.Y*1.3f){w=Math.Clamp(Size.X*.17f,96,170);return new Rect2((Size.X-w)/2,8,w,w/2);}
+            return minimapTop?new Rect2(Size.X-w-8,ShootoutTouch.CallsTop+34,w,w/2):new Rect2(Size.X-w-8,Size.Y-w/2-8,w,w/2);}}
     internal bool MinimapTop{get=>minimapTop;set{minimapTop=value;QueueRedraw();}}private bool minimapTop;
     public override void _Draw()
     {
