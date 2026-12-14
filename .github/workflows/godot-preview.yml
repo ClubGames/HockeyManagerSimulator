@@ -113,13 +113,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          trap 'echo "::error title=Android signing setup failed::line $LINENO: $BASH_COMMAND"' ERR
           test -f "$ANDROID_HOME/platform-tools/adb"
           test -f "$ANDROID_HOME/build-tools/34.0.0/apksigner"
           mkdir -p "$HOME/.config/godot"
           # One public test key for every preview build (not the original app's key): with a fresh key per run a
           # phone refuses each new APK as an update of the installed one. It only signs this preview package.
-          cp .github/android/preview-debug.keystore "$RUNNER_TEMP/preview.keystore"
-          keytool -list -keystore "$RUNNER_TEMP/preview.keystore" -storepass android -alias androiddebugkey > /dev/null
+          # re-encoded by the JDK's keytool (the committed file comes from OpenSSL); the key and certificate stay the same
+          keytool -importkeystore -noprompt -srckeystore .github/android/preview-debug.keystore -srcstoretype PKCS12 -srcstorepass android \
+            -srcalias androiddebugkey -destkeystore "$RUNNER_TEMP/preview.keystore" -deststoretype JKS -deststorepass android -destkeypass android -destalias androiddebugkey
+          keytool -list -v -keystore "$RUNNER_TEMP/preview.keystore" -storepass android -alias androiddebugkey | grep -i 'SHA256:'
           cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<SETTINGS
           [gd_resource type="EditorSettings" format=3]
 
@@ -133,7 +136,13 @@ jobs:
       - name: Export and inspect Android preview
         if: matrix.platform == 'android'
         run: |
-          "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk"
+          trap 'echo "::error title=Android export step failed::line $LINENO: $BASH_COMMAND"' ERR
+          if ! "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk" > "$RUNNER_TEMP/android-export.log" 2>&1; then
+            cat "$RUNNER_TEMP/android-export.log"
+            echo "::error title=Android export failed::$(grep -iE 'error|fail|sign|keystore' "$RUNNER_TEMP/android-export.log" | tail -15 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/android-export.log"
           test -s HockeyManagerGodotPreview-Android-arm64.apk
           unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
@@ -142,7 +151,7 @@ jobs:
           BT="$ANDROID_HOME/build-tools/34.0.0"
           "$BT/apksigner" verify --verbose --print-certs HockeyManagerGodotPreview-Android-arm64.apk | tee "$RUNNER_TEMP/apk-signature.txt"
           # the committed preview key, so every release installs over the previous one
-          grep -qi 'certificate SHA-256 digest: 3d476d988955d8aff2f6022bde39427db1deca221ec9250a9cda77ffff262386' "$RUNNER_TEMP/apk-signature.txt"
+          grep -qi 'certificate SHA-256 digest: 3d476d988955d8aff2f6022bde39427db1deca221ec9250a9cda77ffff262386' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK signed with another key::$(grep -i 'digest\|DN' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ' | cut -c1-800)"; exit 1; }
           "$BT/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging.txt"
           grep -q "package: name='com.clubgames.hockeymanager.godotpreview'" "$RUNNER_TEMP/apk-badging.txt"
           "$BT/aapt" dump xmltree HockeyManagerGodotPreview-Android-arm64.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest.txt" || true
