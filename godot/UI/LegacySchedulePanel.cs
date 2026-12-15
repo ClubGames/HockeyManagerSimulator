@@ -273,7 +273,9 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var shown = _dates.Events?.Where(e => e.From < _regular).ToList();
         if (shown == null || shown.Count == 0) return;
         var box = PanelBox(_body, "Календарь КХЛ: даты сезона"); if (box.GetParent() is Control card) card.Name = "CalendarSeasonEvents";
-        var flow = new HFlowContainer(); flow.AddThemeConstantOverride("h_separation", 6); flow.AddThemeConstantOverride("v_separation", 6); box.AddChild(flow);
+        // one row that scrolls sideways on a phone (overflow-x-auto), as the windows strip
+        var strip = new ScrollContainer { Name = "CalendarEventsStrip", HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill }; box.AddChild(strip);
+        var flow = new HBoxContainer(); flow.AddThemeConstantOverride("separation", 6); strip.AddChild(flow);
         foreach (var e in shown)
         {
             string status = _phase != "season" || _today > e.To ? "past" : _today >= e.From ? "active" : "upcoming";
