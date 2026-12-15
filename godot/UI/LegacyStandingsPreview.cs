@@ -31,6 +31,11 @@ public partial class LegacyStandingsPreview : Control
     internal string SelectedPlayer => _management?.SelectedPlayer ?? "";
     internal int SelectedLineupSlot => _lineup?.SelectedSlot ?? 0;
     internal int ScrollOffset => _scroll.ScrollVertical;
+    /// <summary>Layout capture: the page scrolled so the named control sits at the top.</summary>
+    internal void ScrollToForSmoke(string name)
+    {
+        if (FindChild(name, true, false) is Control c) _scroll.ScrollVertical = Math.Max(0, (int)(c.GlobalPosition.Y - _scroll.GlobalPosition.Y) + _scroll.ScrollVertical - 8);
+    }
     internal CareerManagementPanel.Form? ManagementForm => _management?.Capture();
     private readonly JsonElement _state;
     private readonly Dictionary<string, Button> _pages = new();
