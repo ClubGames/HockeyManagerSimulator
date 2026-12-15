@@ -71,22 +71,30 @@ public partial class CareerMatchPanel : VBoxContainer
         string Team(string id)=>teams.TryGetProperty(id,out var t)?S(t,"name",id):id;
         string Player(string id)=>state.GetProperty("players").TryGetProperty(id,out var p)?S(p,"name",id):id;
         var score=view.GetProperty("score");var shots=view.GetProperty("shots");
-        box.AddChild(Label($"{Team(home)}  {score[0].GetInt32()} : {score[1].GetInt32()}  {Team(away)}",20,Ice,true));
         string stage=status switch {"done"=>"Матч завершён", "so"=>"Серия буллитов", "ot"=>"Овертайм", _=>view.GetProperty("period").GetInt32()==0?"Перед матчем":$"Перерыв после периода {view.GetProperty("period").GetInt32()}"};
-        box.AddChild(Label($"{stage} · броски {shots[0].GetInt32()} : {shots[1].GetInt32()}",13,Text));
-        if(view.TryGetProperty("periodScores",out var periods)&&periods.ValueKind==JsonValueKind.Array&&periods.GetArrayLength()>0)
-            box.AddChild(Label("По периодам: "+string.Join(" · ",periods.EnumerateArray().Select(p=>$"{p[0].GetInt32()}:{p[1].GetInt32()}")),12,Muted));
-        if(view.TryGetProperty("stats",out var stats)&&stats.ValueKind==JsonValueKind.Array&&stats.GetArrayLength()==2)
+        int Stat(int side,string key)=>view.TryGetProperty("stats",out var st)&&st.ValueKind==JsonValueKind.Array&&st.GetArrayLength()==2&&st[side].TryGetProperty(key,out var value)&&value.TryGetInt32(out int n)?n:0;
+        bool hasStats=view.TryGetProperty("stats",out var statsArr)&&statsArr.ValueKind==JsonValueKind.Array&&statsArr.GetArrayLength()==2;
+        string periodLine=view.TryGetProperty("periodScores",out var periods)&&periods.ValueKind==JsonValueKind.Array&&periods.GetArrayLength()>0?string.Join(" · ",periods.EnumerateArray().Select(p=>$"{p[0].GetInt32()}:{p[1].GetInt32()}")):"";
+        box.AddChild(MatchScoreboard(teams,home,away,score[0].GetInt32(),score[1].GetInt32(),stage,periodLine,status));
+        // the same lines as before for the screen readers and the smoke: the compare bars below draw them
+        var sr=Label($"{Team(home)}  {score[0].GetInt32()} : {score[1].GetInt32()}  {Team(away)} · {stage} · броски {shots[0].GetInt32()} : {shots[1].GetInt32()}",1,new Color(0,0,0,0));sr.Name="MatchSummaryText";sr.Visible=false;box.AddChild(sr);
+        var compare=new VBoxContainer{Name="MatchCompare",SizeFlagsHorizontal=SizeFlags.ExpandFill};compare.AddThemeConstantOverride("separation",6);box.AddChild(compare);
+        CompareRow(compare,"Броски",shots[0].GetInt32(),shots[1].GetInt32());
+        if(hasStats)
         {
-            int Stat(int side,string key)=>stats[side].TryGetProperty(key,out var value)&&value.TryGetInt32(out int n)?n:0;
-            box.AddChild(Label($"Большинство {Stat(0,"ppGoals")}/{Stat(0,"ppChances")} : {Stat(1,"ppGoals")}/{Stat(1,"ppChances")} · штраф {Stat(0,"pim")} : {Stat(1,"pim")} мин · силовые {Stat(0,"hits")} : {Stat(1,"hits")}",12,Muted));
+            CompareRow(compare,"Силовые",Stat(0,"hits"),Stat(1,"hits"));
+            CompareRow(compare,"Штраф, мин",Stat(0,"pim"),Stat(1,"pim"),true);
+            var pp=Label($"Большинство {Stat(0,"ppGoals")}/{Stat(0,"ppChances")} : {Stat(1,"ppGoals")}/{Stat(1,"ppChances")}",11,Muted);pp.HorizontalAlignment=HorizontalAlignment.Center;compare.AddChild(pp);
         }
 
-        var goalie=S(view,"goalie");var backup=S(view,"backup");box.AddChild(Label($"Вратарь: {Player(goalie)} · запасной: {(backup.Length>0?Player(backup):"нет")}",12,Muted));
+        var goalie=S(view,"goalie");var backup=S(view,"backup");
+        var goalies=new HFlowContainer{Name="MatchGoalies"};goalies.AddThemeConstantOverride("h_separation",6);goalies.AddThemeConstantOverride("v_separation",4);box.AddChild(goalies);
+        goalies.AddChild(Chip("ВРАТАРЬ",Ice,10));goalies.AddChild(Label(Player(goalie),12,Text));
+        goalies.AddChild(Chip("ЗАПАСНОЙ",Muted,10));goalies.AddChild(Label(backup.Length>0?Player(backup):"нет",12,Muted));
         var log=PanelBox(box,"Последние события");
         if(view.TryGetProperty("events",out var events)&&events.ValueKind==JsonValueKind.Array)
         {
-            goalEvents=events;foreach(var e in events.EnumerateArray().TakeLast(10))log.AddChild(Label($"{S(e,"time")}  {S(e,"text")}",12,Muted));
+            goalEvents=events;foreach(var e in events.EnumerateArray().TakeLast(10))log.AddChild(EventRow(S(e,"time"),S(e,"text"),S(e,"type")));
         }
         var replayEvents=goalEvents.ValueKind==JsonValueKind.Array?goalEvents.EnumerateArray().Where(e=>(S(e,"type") is "goal" or "so_goal" or "so_miss")&&S(e,"player").Length>0).ToArray():Array.Empty<JsonElement>();
         if(replayEvents.Length>0)
@@ -346,4 +354,51 @@ public partial class CareerMatchPanel : VBoxContainer
         if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Replay control missing");replay.Smoke();return true;
     }
 
+    /// <summary>The intermission's scoreboard (PlayMatch.tsx header in the new palette): the clubs' emblems and names, the
+    /// big score, the stage chip and the periods.</summary>
+    private static Control MatchScoreboard(JsonElement teams,string home,string away,int hs,int @as,string stage,string periods,string status)
+    {
+        var card=new PanelContainer{Name="MatchScoreboard",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        var style=UiTheme.Flat(new Color(Bg,.7f),UiTheme.Radius,12,10,new Color(Ice,.25f),1);card.AddThemeStyleboxOverride("panel",style);
+        var v=new VBoxContainer();v.AddThemeConstantOverride("separation",6);card.AddChild(v);
+        var row=new HBoxContainer{Alignment=BoxContainer.AlignmentMode.Center};row.AddThemeConstantOverride("separation",10);v.AddChild(row);
+        Control Side(string id)
+        {
+            var team=teams.TryGetProperty(id,out var t)?t:default;
+            var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,Alignment=BoxContainer.AlignmentMode.Center};col.AddThemeConstantOverride("separation",3);
+            var logo=CareerChrome.TeamLogo(team,40);logo.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;col.AddChild(logo);
+            var name=Label(team.ValueKind==JsonValueKind.Object?S(team,"short",id):id,12,Text,true);name.HorizontalAlignment=HorizontalAlignment.Center;name.AutowrapMode=TextServer.AutowrapMode.Off;name.ClipText=true;col.AddChild(name);
+            return col;
+        }
+        row.AddChild(Side(home));
+        var mid=new VBoxContainer{Alignment=BoxContainer.AlignmentMode.Center};mid.AddThemeConstantOverride("separation",2);row.AddChild(mid);
+        var sc=Label($"{hs} : {@as}",30,Colors.White,true);sc.HorizontalAlignment=HorizontalAlignment.Center;sc.AutowrapMode=TextServer.AutowrapMode.Off;mid.AddChild(sc);
+        var chip=Chip(stage.ToUpperInvariant(),status=="done"?Good:status is "so" or "ot"?Gold:Accent,10);chip.HorizontalAlignment=HorizontalAlignment.Center;mid.AddChild(chip);
+        row.AddChild(Side(away));
+        if(periods.Length>0){var p=Label("По периодам: "+periods,11,Muted);p.HorizontalAlignment=HorizontalAlignment.Center;v.AddChild(p);}
+        return card;
+    }
+    /// <summary>A compare bar (MatchReview.tsx stat rows): the numbers at the ends, the shares as ice (home) and red (away).</summary>
+    private static void CompareRow(VBoxContainer parent,string title,int a,int b,bool lowerBetter=false)
+    {
+        var v=new VBoxContainer();v.AddThemeConstantOverride("separation",2);parent.AddChild(v);
+        var head=new HBoxContainer();v.AddChild(head);
+        var left=Label(a.ToString(),12,lowerBetter?(a<b?Good:Text):(a>b?Good:Text),true);left.AutowrapMode=TextServer.AutowrapMode.Off;head.AddChild(left);
+        var t=Label(title,11,Muted);t.HorizontalAlignment=HorizontalAlignment.Center;t.SizeFlagsHorizontal=SizeFlags.ExpandFill;head.AddChild(t);
+        var right=Label(b.ToString(),12,lowerBetter?(b<a?Good:Text):(b>a?Good:Text),true);right.AutowrapMode=TextServer.AutowrapMode.Off;head.AddChild(right);
+        var bar=new HBoxContainer{CustomMinimumSize=new Vector2(0,5)};bar.AddThemeConstantOverride("separation",2);v.AddChild(bar);
+        float total=Math.Max(1,a+b);
+        var l=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,a/total),CustomMinimumSize=new Vector2(0,5)};l.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Ice,3,0,0));bar.AddChild(l);
+        var r=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,b/total),CustomMinimumSize=new Vector2(0,5)};r.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Accent,3,0,0));bar.AddChild(r);
+    }
+    /// <summary>A journal line: the time as a pill, a goal in gold with a green edge, a penalty in red.</summary>
+    private static Control EventRow(string time,string text,string type)
+    {
+        bool goal=type is "goal" or "so_goal",pen=type.Contains("pen",StringComparison.Ordinal);
+        var row=new HBoxContainer{Name="MatchEventRow"};row.AddThemeConstantOverride("separation",8);
+        var t=Label(time.Length>0?time:"—",10,goal?Bg:Ice,true);t.AutowrapMode=TextServer.AutowrapMode.Off;t.CustomMinimumSize=new Vector2(44,0);t.HorizontalAlignment=HorizontalAlignment.Center;t.SizeFlagsVertical=SizeFlags.ShrinkBegin;
+        t.AddThemeStyleboxOverride("normal",UiTheme.Flat(goal?Gold:new Color(Bg,.7f),4,4,2,goal?Gold:new Color(Line,.8f),1));row.AddChild(t);
+        var body=Label(text,12,goal?Text:pen?new Color(1f,.62f,.62f):Muted,goal);body.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(body);
+        return row;
+    }
 }
