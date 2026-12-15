@@ -122,15 +122,23 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var title = Label(_months[_month].ToString("MMMM yyyy", ru).ToUpperInvariant(), 15, Text, true); title.HorizontalAlignment = HorizontalAlignment.Center; title.SizeFlagsHorizontal = SizeFlags.ExpandFill; title.SizeFlagsVertical = SizeFlags.ShrinkCenter; nav.AddChild(title);
         var next = Button("›"); next.Name = "CalendarNext"; next.Disabled = _month >= _months.Count - 1; nav.AddChild(next); next.Pressed += () => { _month++; Refresh(); };
         // the compact month (max-w-[30rem]): centred, the cells square
-        var holder = new CenterContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _body.AddChild(holder);
+        // a plain Control: the grid's square cells must not push their width up the containers (it would never shrink back)
+        var holder = new Control { Name = "CalendarGridHolder", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true }; _body.AddChild(holder);
         var grid = new GridContainer { Name = "CalendarGrid", Columns = 7 }; grid.AddThemeConstantOverride("h_separation", 4); grid.AddThemeConstantOverride("v_separation", 4); holder.AddChild(grid);
         var cells = new List<Control>();
         void Fit()
         {
             float avail = Math.Min(480, Math.Max(196, holder.Size.X)); float side = MathF.Floor((avail - 6 * 4) / 7);
             foreach (var c in cells) if (GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion()) c.CustomMinimumSize = new Vector2(side, c.Name.ToString().StartsWith("CalendarHead", StringComparison.Ordinal) ? 0 : side);
+            Place();
         }
-        holder.Resized += Fit;
+        void Place()
+        {
+            if (!GodotObject.IsInstanceValid(grid) || !GodotObject.IsInstanceValid(holder)) return;
+            var m = grid.GetCombinedMinimumSize(); grid.Size = m; grid.Position = new Vector2(MathF.Max(0, MathF.Floor((holder.Size.X - m.X) / 2)), 0);
+            if (!Mathf.IsEqualApprox(holder.CustomMinimumSize.Y, m.Y)) holder.CustomMinimumSize = new Vector2(0, m.Y);
+        }
+        holder.Resized += Fit; grid.MinimumSizeChanged += Place;
         string[] weekdays = { "Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс" };
         for (int i = 0; i < 7; i++)
         {
