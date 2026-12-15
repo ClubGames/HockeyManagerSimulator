@@ -67,6 +67,31 @@ internal static class CareerChrome
         foreach (string key in new[] { "roomEvents", "offers", "rfaOffers" }) { var v = Member(state, key); if (v.ValueKind == JsonValueKind.Array) n += v.GetArrayLength(); }
         return n;
     }
+    /// <summary>App.tsx badges of «Ещё»: trade offers (Обмены), RFA offer sheets (Контракты), players back from LTIR (Инфраструктура).</summary>
+    internal static (int Offers, int Rfa, int Ltir) SectionBadges(JsonElement state)
+    {
+        int Count(string key) { var v = Member(state, key); return v.ValueKind == JsonValueKind.Array ? v.GetArrayLength() : 0; }
+        var team = Member(Member(state, "teams"), GetText(state, "userTeamId", "")); var players = Member(state, "players"); int ltir = 0;
+        var ids = Member(team, "players");
+        if (ids.ValueKind == JsonValueKind.Array)
+            foreach (var id in ids.EnumerateArray())
+            {
+                if (id.ValueKind != JsonValueKind.String) continue; var p = Member(players, id.GetString()!);
+                bool inLtir = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("inLtir", out var l) && l.ValueKind == JsonValueKind.True;
+                bool hurt = p.ValueKind == JsonValueKind.Object && p.TryGetProperty("injury", out var inj) && inj.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined or JsonValueKind.False);
+                if (inLtir && !hurt) ltir++;
+            }
+        return (Count("offers"), Count("rfaOffers"), ltir);
+    }
+    /// <summary>The amber count in a nav button's top right corner (App.tsx: absolute -top-1.5 -right-2 bg-amber).</summary>
+    internal static void NavBadge(Godot.Button b, int count)
+    {
+        if (b.GetNodeOrNull("NavBadge") is Node old) { b.RemoveChild(old); old.QueueFree(); }
+        if (count <= 0) return;
+        var chip = Chip(count.ToString(), Draw, 9); chip.Name = "NavBadge"; chip.MouseFilter = Control.MouseFilterEnum.Ignore;
+        chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 3, 3, 0)); chip.AddThemeColorOverride("font_color", Bg);
+        b.AddChild(chip); chip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop); chip.OffsetLeft = 6; chip.OffsetRight = 24; chip.OffsetTop = 3; chip.OffsetBottom = 17;
+    }
     /// <summary>The next unplayed game of the user's club from today on (none in the offseason).</summary>
     internal static (JsonElement Game, int Day)? NextGame(JsonElement state, string user)
     {

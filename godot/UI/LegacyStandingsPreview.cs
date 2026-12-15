@@ -217,6 +217,7 @@ public partial class LegacyStandingsPreview : Control
         int pending = CareerChrome.Pending(_state);
         _moreButton = CareerChrome.NavButton("more", "nav-more", "Ещё"); _moreButton.Name = "CareerMore"; _navBox.AddChild(_moreButton);
         if (pending > 0) _moreButton.TooltipText = $"Ещё · входящих: {pending}";
+        var badges = CareerChrome.SectionBadges(_state); CareerChrome.NavBadge(_moreButton, badges.Offers + badges.Rfa + badges.Ltir);
         _moreSheet = new PanelContainer { Name = "CareerMoreSheet", Visible = false };
         var sheetStyle = Card(PreviewUi.Panel, 12); sheetStyle.BorderColor = Line; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
         // App.tsx «Все разделы»: the club card, the sections under group headings in two columns, then settings and the menu.
@@ -234,8 +235,8 @@ public partial class LegacyStandingsPreview : Control
             ("Главное", new[] { ("overview", "nav-dashboard", "Обзор", 0), ("offseason", "trophy", offseason ? "Межсезонье" : "Сезон и межсезонье", 0), ("inbox", "nav-bell", "Входящие", pending) }),
             ("Команда", new[] { ("roster", "nav-roster", "Состав", 0), ("lineup", "nav-lines", "Звенья", 0), ("manage", "nav-roster", "Управление командой", 0) }),
             ("Сезон", new[] { ("schedule", "nav-calendar", "Календарь", 0), ("standings", "nav-table", "Таблица", 0), ("leaders", "nav-chart", "Статистика", 0) }),
-            ("Трансферы", new[] { ("trades", "nav-trade", "Обмены", offers), ("market", "nav-market", "Рынок", 0), ("contracts", "nav-contract", "Контракты", 0) }),
-            ("Клуб", new[] { ("club", "trophy", "Инфраструктура", 0) }),
+            ("Трансферы", new[] { ("trades", "nav-trade", "Обмены", offers), ("market", "nav-market", "Рынок", 0), ("contracts", "nav-contract", "Контракты", badges.Rfa) }),
+            ("Клуб", new[] { ("club", "trophy", "Инфраструктура", badges.Ltir) }),
         };
         foreach (var (title, items) in groups)
         {

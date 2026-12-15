@@ -68,6 +68,9 @@ internal sealed class PlayerFigure3D
     /// <summary>+1 when the blade is on the player's left (+x): a left-handed shot. Goalies: +1 = catching glove on the left.</summary>
     private readonly int _bladeSide;
     private readonly Node3D _stick = new() { Name = "Stick" }, _helmet = new() { Name = "Helmet" };
+    /// <summary>In a fight: what lies on the ice (bit 0/1 the gloves, bit 2 the helmet) and his punching side.</summary>
+    private int _offGear; private float _offSide = 1;
+    internal int GearOff => _offGear;
     private readonly MeshInstance3D _shaft, _blade;
     private readonly Node3D[] _gloves = new Node3D[2], _blades = new Node3D[2], _pads = new Node3D[2];
     private readonly Label3D? _number;
@@ -273,7 +276,7 @@ internal sealed class PlayerFigure3D
     {
         for (int i = 0; i < _rot.Length; i++) { _sk.SetBonePoseRotation(i, _rot[i]); _sk.SetBonePosePosition(i, _pos[i]); }
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)
-        for (int s = 0; s < 2; s++) _sk.SetBonePoseScale(_hand[s], _restScale[_hand[s]] * (_official ? 1 : .6f));
+        for (int s = 0; s < 2; s++) _sk.SetBonePoseScale(_hand[s], _restScale[_hand[s]] * (_official || (_offGear & (1 << s)) != 0 ? 1 : .6f));
     }
 
     /* ---------------- the motion ---------------- */
@@ -397,7 +400,7 @@ internal sealed class PlayerFigure3D
         // (knocked sideways: the body goes with the hit)
         float jw = _act.JoltK > 0 ? C01(_act.JoltK) * Smooth(C01(_act.Stagger * 1.8f)) : 0;
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank + _act.Jolt.X * jw * .34f), Vector3.Zero);
-        ResetPose(); Solve();
+        ResetPose(); Solve(); _offGear = 0;
         if (_act.Sit && !_official) { _sitUp += (Smooth(C01(_act.Up)) - _sitUp) * (1 - Mathf.Exp(-6 * dt)); PoseSit(_sitUp); }
         else if (_goalie) PoseGoalie(dt, puckChar); else PoseSkater(amp, backward, puckChar, windup, faceoff, dt);
         Commit(); PlaceGear();
@@ -783,6 +786,8 @@ internal sealed class PlayerFigure3D
         SetStick(fit.Heel, fit.Dir, SkaterStick, false);
         LastGrip[top] = topC; LastGrip[bottom] = lowC;
         _stick.Visible = fp is null ? fgt < .5f : true;
+        // fightGear.ts: the gloves shaken off and the helmet pulled off lie on the ice where they fell (bare fists then)
+        if (fp is FightMotion.Pose fo) { _offGear = (fo.Glove0Off ? 1 : 0) | (fo.Glove1Off ? 2 : 0) | (fo.HelmetOff ? 4 : 0); _offSide = fpX; }
         if (fp is { StickOff: true })
         {
             // the stick let go of: lying on the ice at his skates, across in front of him
@@ -1167,6 +1172,14 @@ internal sealed class PlayerFigure3D
                 _pads[s].Transform = new Transform3D(new Basis(x, up, fwd), knee + seg * .5f + fwd * .07f).ScaledLocal(new Vector3(1, l + .14f, 1));
             }
         }
+        if (_offGear != 0)
+        {
+            // flat on the ice by his skates, a glove to each side in front, the helmet tipped over behind him
+            for (int s = 0; s < 2; s++)
+                if ((_offGear & (1 << s)) != 0)
+                    _gloves[s].Transform = new Transform3D(new Basis(Vector3.Up, .6f + 1.9f * s) * new Basis(Vector3.Back, Mathf.Pi / 2), new Vector3((s == 0 ? .46f : -.4f) * _offSide, .058f, .42f + .22f * s));
+            if ((_offGear & 4) != 0) _helmet.Transform = new Transform3D(new Basis(Vector3.Up, 2.2f * _offSide) * new Basis(Vector3.Right, 1.75f), new Vector3(-.55f * _offSide, .13f, -.4f));
+        }
         if (_number != null) { var chest = CharOf(_chest); _number.Transform = new Transform3D(chest.Basis * Yaw(Mathf.Pi), chest.Origin + chest.Basis * new Vector3(0, -.1f, -.21f)); }
     }
 
@@ -1384,6 +1397,8 @@ internal sealed class PlayerFigure3D
             var fHand = ToChar(_g[_hand[fIdx]].Origin);
             if (!_stick.Visible || LastBlade.Y > .05f || fHand.Y < 1.0f || fHand.Z < .3f || !float.IsFinite(fHand.X + fHand.Y + fHand.Z))
                 throw new Exception($"3D rig: no choreographed punch (fist {fHand}, stick at {LastBlade})");
+            if ((_offGear & 3) == 0 || ((_offGear & 1) != 0 && _gloves[0].Position.Y > .15f) || ((_offGear & 2) != 0 && _gloves[1].Position.Y > .15f))
+                throw new Exception($"3D rig: the gloves are not on the ice in the fight (off {_offGear}, {_gloves[0].Position}, {_gloves[1].Position})");
             Hold(new Action { Move = "fight", MoveT = (fT + .06f) / FightMotion.Dur, Fight = FightMotion.PoseAt(fLose, fWin, fT + .06f, false), FoeAhead = 1 }, 5);
             if (!float.IsFinite(ToChar(_g[_head].Origin).Y)) throw new Exception("3D rig: a punch landing broke the head");
         }
