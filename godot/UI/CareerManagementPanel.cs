@@ -158,6 +158,11 @@ public partial class CareerManagementPanel : VBoxContainer
         AddAction(contract,"Отправить предложение",()=> {var bonuses=new JsonArray();foreach(var b in _bonuses)bonuses.Add(new JsonObject{["kind"]=b.Kind,["target"]=b.Target,["amount"]=b.Amount*1000000});Send("contract",new JsonObject { ["id"]=Selected(_target),["salary"]=salary.Value*1000000,["years"]=(int)years.Value,["nmc"]=nmc.ButtonPressed,["twoWay"]=twoWay.ButtonPressed,["signing"]=signing.Value*1000000,["bonuses"]=bonuses });},"Отправить предложение выбранному игроку? Попытка переговоров может быть потрачена.","ManageContract");
         var pitch=Picker(contract,"Заинтересовать игрока"); foreach(var (name,id) in new[]{("Обещать ведущую роль","role"),("Амбиции","ambition"),("Тренер","coach"),("Развитие","development"),("Переезд · 2 млн","relocation")})Add(pitch,name,id);
         AddAction(contract,"Обсудить проект",()=>Send("pitch",new JsonObject{["id"]=Selected(_target),["pitch"]=Selected(pitch)}),"Ведущая роль создаёт обязательство, а помощь с переездом стоит 2 млн. Применить выбранный аргумент?");
+        // Market.tsx / Contracts.tsx: the list cards above the negotiation form; a card's button opens the form with the player
+        void Negotiate(string id){SelectContract(id);if(contract.GetParent() is Control form)Callable.From(()=>{for(Node? n=form.GetParent();n!=null;n=n.GetParent())if(n is ScrollContainer sc){sc.EnsureControlVisible(form);break;}}).CallDeferred();}
+        var marketList=PanelBox(this,"Рынок свободных агентов (НСА и ОСА)");marketList.Name="MarketList";CareerPlayerList.BuildMarket(marketList,_state,Negotiate);
+        var contractsList=PanelBox(this,"Контракты · "+Str(team,"name"));contractsList.Name="ContractsList";CareerPlayerList.BuildContracts(contractsList,_state,Negotiate);
+        if(contract.GetParent() is Control contractCard){int at=contractCard.GetIndex();if(marketList.GetParent() is Control mc)MoveChild(mc,at);if(contractsList.GetParent() is Control cc)MoveChild(cc,at+1);}
         var trade=PanelBox(this,"Обмен и денежные сделки");trade.Name="TradeDesk";
         trade.AddChild(Label("Выберите игрока в списке и нажмите кнопку, чтобы добавить или убрать его. До трёх игроков с каждой стороны; положительная сумма — платит ваш клуб, отрицательная — партнёр.",12,Muted));
         var partner=_tradePartner=Picker(trade,"Клуб-партнёр");partner.Name="TradePartner";
@@ -310,7 +315,7 @@ public partial class CareerManagementPanel : VBoxContainer
         _groupTitle.Text=page switch{"trades"=>"ОБМЕНЫ","market"=>"РЫНОК","contracts"=>"КОНТРАКТЫ",_=>""};_groupTitle.Visible=_groupTitle.Text.Length>0;
         void Section(string name,bool on){if(FindChild(name,true,false) is Control body && body.GetParent() is Control card)card.Visible=on;}
         Section("ManageStaff",manage&&_tab=="staff");Section("ManageLines",manage&&_tab=="preparation");Section("ManageRoster",manage&&_tab=="roster");Section("ManageDraft",manage&&_tab=="roster");
-        Section("TradeDesk",page=="trades");Section("ManageContracts",page is "market" or "contracts");Section("ScoutingPanel",page=="market");Section("ManageFacilities",page=="club");
+        Section("TradeDesk",page=="trades");Section("ManageContracts",page is "market" or "contracts");Section("ScoutingPanel",page=="market");Section("MarketList",page=="market");Section("ContractsList",page=="contracts");Section("ManageFacilities",page=="club");
         foreach(var (id,b) in _tabButtons)
         {
             bool on=id==_tab;
