@@ -135,7 +135,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         for (int i = 0; i < 7; i++)
         {
             var head = new PanelContainer { Name = "CalendarHead" + i }; head.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Bg, .6f), 4, 0, 3));
-            var label = Label(weekdays[i].ToUpperInvariant(), 10, i >= 5 ? Gold : Muted, true); label.HorizontalAlignment = HorizontalAlignment.Center; head.AddChild(label);
+            var label = Label(weekdays[i].ToUpperInvariant(), 10, i >= 5 ? Gold : Muted, true); label.AutowrapMode = TextServer.AutowrapMode.Off; label.HorizontalAlignment = HorizontalAlignment.Center; head.AddChild(label);
             grid.AddChild(head); cells.Add(head);
         }
         var month = _months[_month]; int lead = ((int)month.DayOfWeek + 6) % 7;
@@ -167,7 +167,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 var logo = CareerChrome.TeamLogo(Member(_teams, opponent), 26); logo.MouseFilter = MouseFilterEnum.Ignore; cell.AddChild(logo);
                 logo.SetAnchorsAndOffsetsPreset(LayoutPreset.Center); logo.OffsetLeft = -13; logo.OffsetRight = 13; logo.OffsetTop = -17; logo.OffsetBottom = 9;
                 if (won != null) logo.Modulate = new Color(1, 1, 1, .8f);
-                var chip = Label(dom.ToString(), 10, dateTone, true); chip.MouseFilter = MouseFilterEnum.Ignore; chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .7f), 3, 3, 0));
+                var chip = Label(dom.ToString(), 10, dateTone, true); chip.AutowrapMode = TextServer.AutowrapMode.Off; chip.MouseFilter = MouseFilterEnum.Ignore; chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .7f), 3, 3, 0));
                 cell.AddChild(chip); chip.Position = new Vector2(2, 2);
                 string score = own.HomeScore.HasValue && own.AwayScore.HasValue ? home ? $"{own.HomeScore}:{own.AwayScore}" : $"{own.AwayScore}:{own.HomeScore}" : home ? "дом" : "выезд";
                 var strip = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore }; strip.AddThemeStyleboxOverride("panel", UiTheme.Flat(won == true ? new Color(Good, .85f) : won == false ? new Color(CareerChrome.Loss, .85f) : new Color(Bg, .85f), 0, 2, 0));
@@ -177,7 +177,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
             }
             else
             {
-                var num = Label(dom.ToString(), 12, dateTone, true); num.MouseFilter = MouseFilterEnum.Ignore; cell.AddChild(num); num.Position = new Vector2(5, 3);
+                var num = Label(dom.ToString(), 12, dateTone, true); num.AutowrapMode = TextServer.AutowrapMode.Off; num.MouseFilter = MouseFilterEnum.Ignore; cell.AddChild(num); num.Position = new Vector2(5, 3);
                 if (today) { var dot = new Panel { MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(6, 6) }; dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 3, 0, 0)); cell.AddChild(dot); dot.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight); dot.OffsetLeft = -10; dot.OffsetRight = -4; dot.OffsetTop = 5; dot.OffsetBottom = 11; }
                 if (exists && _days[index].Count > 0) cell.TooltipText = $"{_days[index].Count} м.";
             }
