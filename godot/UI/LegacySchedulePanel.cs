@@ -133,6 +133,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var cells = new List<Control>(); var captions = new List<Control>();
         void Fit()
         {
+            if (!GodotObject.IsInstanceValid(holder) || holder.IsQueuedForDeletion()) return;
             float avail = Math.Min(480, Math.Max(196, holder.Size.X)); float side = MathF.Floor((avail - 6 * 4) / 7);
             foreach (var c in cells) if (GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion()) c.CustomMinimumSize = new Vector2(side, c.Name.ToString().StartsWith("CalendarHead", StringComparison.Ordinal) ? 0 : side);
             foreach (var c in captions) if (GodotObject.IsInstanceValid(c)) c.Visible = side >= 60;
