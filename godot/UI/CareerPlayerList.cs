@@ -71,7 +71,7 @@ internal static class CareerPlayerList
 
     private static Button ActButton(string text, bool primary, System.Action pressed, string name)
     {
-        var b = Button(text, primary); b.Name = name; b.CustomMinimumSize = new Vector2(96, 34); b.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        var b = Button(text, primary); b.Name = name; b.CustomMinimumSize = new Vector2(0, 34); b.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         b.Pressed += pressed; return b;
     }
 
@@ -114,7 +114,7 @@ internal static class CareerPlayerList
                 var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 6); info.AddChild(head);
                 head.AddChild(One(Str(p, "name"), 14, Text, true));
                 var ovr = Label(Rating(state, id, p, false), 13, Ice, true); ovr.AutowrapMode = TextServer.AutowrapMode.Off; head.AddChild(ovr);
-                var meta = new HBoxContainer(); meta.AddThemeConstantOverride("separation", 5); info.AddChild(meta);
+                var meta = new HFlowContainer(); meta.AddThemeConstantOverride("h_separation", 5); meta.AddThemeConstantOverride("v_separation", 3); info.AddChild(meta);
                 meta.AddChild(Plain($"{(int)Num(p, "age")} л. · {Str(p, "country").ToUpperInvariant()}", 11, Muted));
                 string rightsTeam = Str(p, "rightsTeamId");
                 string holder = rightsTeam.Length > 0 ? Str(Get(teams, rightsTeam), "short") : ""; if (holder.Length == 0) holder = "КХЛ";
@@ -170,7 +170,7 @@ internal static class CareerPlayerList
             var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 6); info.AddChild(head);
             head.AddChild(One(Str(p, "name"), 14, Text, true));
             var ovr = Label(Rating(state, id, p, true), 13, Ice, true); ovr.AutowrapMode = TextServer.AutowrapMode.Off; head.AddChild(ovr);
-            var meta = new HBoxContainer(); meta.AddThemeConstantOverride("separation", 5); info.AddChild(meta);
+            var meta = new HFlowContainer(); meta.AddThemeConstantOverride("h_separation", 5); meta.AddThemeConstantOverride("v_separation", 3); info.AddChild(meta);
             meta.AddChild(Plain($"{(int)Num(p, "age")} л. · {CareerChrome.Money(Num(c, "salary"))}/г.", 11, Text));
             meta.AddChild(Chip(extended ? "продлён" : years <= 1 ? "последний год" : $"{years} г.", extended ? Good : years <= 1 ? Gold : Muted, 10));
             if (Get(c, "twoWay").ValueKind == JsonValueKind.True) meta.AddChild(Chip("2-ст.", Ice, 10));
