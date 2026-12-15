@@ -26,7 +26,9 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private readonly List<DateTime> _months = new();
     private readonly string _userId;
     private readonly bool _generated;
-    private readonly int _today, _regular, _year;
+    private readonly int _today, _regular, _year, _firstMatch;
+    private readonly string _phase;
+    private readonly LegacySeasonDates _dates;
     private int _month, _selected, _listPage;
     private string _view = "grid", _filter = "all";
     private VBoxContainer _body = null!;
@@ -59,6 +61,8 @@ internal partial class LegacySchedulePanel : VBoxContainer
             }
         }
         _regular = firstPlayoff < 0 ? _days.Count : firstPlayoff;
+        _phase = GetText(state, "phase", "season"); _firstMatch = Math.Max(0, _days.FindIndex(d => d.Count > 0));
+        _dates = new LegacySeasonDates(state, _regular, _days.Count);
         for (int day = 0; day < _days.Count; day++)
         {
             var d = Date(day); var m = new DateTime(d.Year, d.Month, 1);
@@ -92,6 +96,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         foreach (Node child in _body.GetChildren()) { _body.RemoveChild(child); child.QueueFree(); }
         _reports.Clear();
         if (_days.Count == 0) { _body.AddChild(Label("В сохранении нет календаря", 13, Muted)); return; }
+        DrawWindows(); DrawEvents();
         var views = new HFlowContainer(); _body.AddChild(views);
         foreach (var (id, text) in new[] { ("grid", "Календарь по дням недели (Пн–Вс)"), ("list", "Список матчей") })
         {
@@ -125,11 +130,12 @@ internal partial class LegacySchedulePanel : VBoxContainer
         // a plain Control: the grid's square cells must not push their width up the containers (it would never shrink back)
         var holder = new Control { Name = "CalendarGridHolder", SizeFlagsHorizontal = SizeFlags.ExpandFill, ClipContents = true }; _body.AddChild(holder);
         var grid = new GridContainer { Name = "CalendarGrid", Columns = 7 }; grid.AddThemeConstantOverride("h_separation", 4); grid.AddThemeConstantOverride("v_separation", 4); holder.AddChild(grid);
-        var cells = new List<Control>();
+        var cells = new List<Control>(); var captions = new List<Control>();
         void Fit()
         {
             float avail = Math.Min(480, Math.Max(196, holder.Size.X)); float side = MathF.Floor((avail - 6 * 4) / 7);
             foreach (var c in cells) if (GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion()) c.CustomMinimumSize = new Vector2(side, c.Name.ToString().StartsWith("CalendarHead", StringComparison.Ordinal) ? 0 : side);
+            foreach (var c in captions) if (GodotObject.IsInstanceValid(c)) c.Visible = side >= 60;
             Place();
         }
         void Place()
@@ -189,11 +195,109 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 if (today) { var dot = new Panel { MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(6, 6) }; dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 3, 0, 0)); cell.AddChild(dot); dot.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight); dot.OffsetLeft = -10; dot.OffsetRight = -4; dot.OffsetTop = 5; dot.OffsetBottom = 11; }
                 if (exists && _days[index].Count > 0) cell.TooltipText = $"{_days[index].Count} м.";
             }
+            if (exists) Marks(cell, index, own, captions);
             if (exists) cell.Pressed += () => { _selected = index; Refresh(); };
             grid.AddChild(cell); cells.Add(cell);
         }
         Callable.From(Fit).CallDeferred();
         AddDayGames(_selected);
+    }
+    private static readonly Dictionary<string, (string Label, Color Fill, Color Ink)> EventBadge = new()
+    {
+        ["break"] = ("Пауза", new Color(Ice, .15f), Ice), ["allstar"] = ("Звёзды", new Color(Gold, .8f), Bg), ["deadline"] = ("Дедлайн", new Color(CareerChrome.Loss, .8f), Colors.White),
+        ["freeze"] = ("Мораторий", new Color(Gold, .25f), Gold), ["custom"] = ("Событие", new Color(Accent, .8f), Colors.White),
+    };
+    private static Color EventDot(string type) => type switch { "break" => Ice, "allstar" => Gold, "deadline" => CareerChrome.Loss, "freeze" => new Color(Gold, .6f), _ => Accent };
+    private string DateOnly(int day) => Date(day).ToString("d MMMM", CultureInfo.GetCultureInfo("ru-RU"));
+    /// <summary>Schedule.tsx: the league's dates as dots under the date (a phone has no room for the marks), the game's own
+    /// trade milestones (deadline, the winter window's opening, the moratorium), the derby flame, the empty day's caption.</summary>
+    private void Marks(Button cell, int day, Game? own, List<Control> captions)
+    {
+        var events = _dates.OnDay(day).Where(e => e.Type != "deadline" || e.Day == day).ToList();
+        bool modDeadline = events.Any(e => e.Type == "deadline"), modFreeze = events.Any(e => e.Type == "freeze");
+        bool isDeadline = day == _dates.DeadlineMark, inFreeze = _dates.Freeze is { } f && day >= f.From && day < f.To, winter = _dates.Freeze is { } g && day == g.To;
+        var dots = new List<(Color Tone, string Title)>(events.Select(e => (EventDot(e.Type), e.Title)));
+        if (isDeadline && !modDeadline) dots.Add((CareerChrome.Loss, "Дедлайн обменов"));
+        if (winter) dots.Add((Good, "Зимнее окно обменов"));
+        if (inFreeze && !isDeadline && !modFreeze) dots.Add((new Color(Gold, .6f), "Мораторий на обмены"));
+        if (dots.Count > 0)
+        {
+            var row = new HBoxContainer { Name = "CalendarDots", MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 2);
+            foreach (var (tone, _) in dots.Take(4)) { var dot = new Panel { CustomMinimumSize = new Vector2(5, 5), MouseFilter = MouseFilterEnum.Ignore }; dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(tone, 3, 0, 0)); row.AddChild(dot); }
+            cell.AddChild(row); row.Position = new Vector2(4, own != null ? 17 : 18);
+            cell.TooltipText = string.Join("\n", new[] { cell.TooltipText }.Where(t => t.Length > 0).Concat(dots.Select(d => d.Title)));
+        }
+        if (own != null && LegacySeasonDates.Derby(Member(_teams, own.Home), Member(_teams, own.Away)) is { } derby)
+        {
+            var flame = new Panel { Name = "CalendarDerby", MouseFilter = MouseFilterEnum.Ignore }; flame.AddThemeStyleboxOverride("panel", UiTheme.Flat(Color.FromHtml("#ff7a1a"), 4, 0, 0, Color.FromHtml("#ffd166"), 1));
+            cell.AddChild(flame); flame.SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight); flame.OffsetLeft = -11; flame.OffsetRight = -3; flame.OffsetTop = 3; flame.OffsetBottom = 11;
+            cell.TooltipText += "\n🔥 " + derby;
+        }
+        if (own == null)
+        {
+            var pause = events.FirstOrDefault(e => e.Type is "break" or "allstar");
+            string caption = day < _regular && _days[day].Count == 0
+                ? day == _dates.AllStar ? (pause?.Type == "allstar" ? pause.Title : "Матч звёзд") : day < _firstMatch ? "до старта" : pause != null ? pause.Title : "пауза КХЛ"
+                : _days[day].Count > 0 ? $"{_days[day].Count} м." : "выходной клуба";
+            if (!events.Any(e => e.Title == caption))
+            {
+                var cap = Label(caption, 8, new Color(Muted, .75f)); cap.Name = "CalendarCaption"; cap.MouseFilter = MouseFilterEnum.Ignore; cap.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                cap.ClipText = true; cap.MaxLinesVisible = 2; cell.AddChild(cap); cap.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide); cap.OffsetLeft = 4; cap.OffsetRight = -3; cap.OffsetTop = -22; cap.OffsetBottom = -2;
+                cap.VerticalAlignment = VerticalAlignment.Bottom; captions.Add(cap);
+            }
+        }
+    }
+    /// <summary>Schedule.tsx «Окна обменов и трансферный регламент сезона»: a card per window, the current one green (open) or gold.</summary>
+    private void DrawWindows()
+    {
+        var box = PanelBox(_body, "Окна обменов и трансферный регламент сезона"); if (box.GetParent() is Control card) card.Name = "CalendarTradeWindows";
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill }; box.AddChild(scroll);
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); scroll.AddChild(row);
+        foreach (var w in _dates.Windows)
+        {
+            bool active = w.Status == "active";
+            var c = new PanelContainer { Name = "TradeWindow_" + w.Id, CustomMinimumSize = new Vector2(205, 0) };
+            var fill = active ? new Color(w.Open ? Good : Gold, .1f) : new Color(Bg, .45f); var edge = active ? new Color(w.Open ? Good : Gold, .6f) : new Color(Line, .7f);
+            c.AddThemeStyleboxOverride("panel", UiTheme.Flat(fill, 8, 10, 8, edge, 1)); if (!active) c.Modulate = new Color(1, 1, 1, .8f); row.AddChild(c);
+            var v = new VBoxContainer(); v.AddThemeConstantOverride("separation", 3); c.AddChild(v);
+            var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 4); v.AddChild(head);
+            var title = Label(w.Title.ToUpperInvariant(), 11, Text, true); title.AutowrapMode = TextServer.AutowrapMode.Off; title.ClipText = true; title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; title.SizeFlagsHorizontal = SizeFlags.ExpandFill; head.AddChild(title);
+            head.AddChild(Chip(w.Open ? "Открыто" : "Закрыто", w.Open ? Good : CareerChrome.Loss, 9));
+            v.AddChild(Label(w.Id == "offseason" ? "Май – Август" : $"{DateOnly(w.StartDay)} — {DateOnly(w.EndDay)}", 11, Ice));
+            var note = Label(w.Note, 10, Muted); note.CustomMinimumSize = new Vector2(185, 0); v.AddChild(note);
+        }
+    }
+    /// <summary>Schedule.tsx «Календарь КХЛ: даты сезона» (a mod's calendar): a button per date opens its day in the month.</summary>
+    private void DrawEvents()
+    {
+        var shown = _dates.Events?.Where(e => e.From < _regular).ToList();
+        if (shown == null || shown.Count == 0) return;
+        var box = PanelBox(_body, "Календарь КХЛ: даты сезона"); if (box.GetParent() is Control card) card.Name = "CalendarSeasonEvents";
+        var flow = new HFlowContainer(); flow.AddThemeConstantOverride("h_separation", 6); flow.AddThemeConstantOverride("v_separation", 6); box.AddChild(flow);
+        foreach (var e in shown)
+        {
+            string status = _phase != "season" || _today > e.To ? "past" : _today >= e.From ? "active" : "upcoming";
+            string when = e.Type == "allstar" || e.From == e.To ? DateOnly(e.Day) : $"{DateOnly(e.From)} — {DateOnly(Math.Min(e.To, _regular - 1))}";
+            var b = new Button { Name = "CalendarEvent_" + e.Index, TooltipText = e.Note ?? e.Title, CustomMinimumSize = new Vector2(170, 46), FocusMode = FocusModeEnum.All };
+            var fill = status == "active" ? new Color(Accent, .1f) : status == "past" ? new Color(Bg, .4f) : new Color(Panel2, .5f);
+            var edge = status == "active" ? new Color(Accent, .6f) : status == "past" ? new Color(Line, .5f) : Line;
+            foreach (string look in new[] { "normal", "pressed" }) b.AddThemeStyleboxOverride(look, UiTheme.Flat(fill, 8, 8, 5, edge, 1));
+            b.AddThemeStyleboxOverride("hover", UiTheme.Flat(fill, 8, 8, 5, new Color(Accent, .6f), 1)); b.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), 8, 8, 5, Ice, 2));
+            if (status == "past") b.Modulate = new Color(1, 1, 1, .6f);
+            var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; v.AddThemeConstantOverride("separation", 2); b.AddChild(v); v.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); v.OffsetLeft = 8; v.OffsetTop = 5; v.OffsetRight = -8; v.OffsetBottom = -5;
+            var head = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; head.AddThemeConstantOverride("separation", 5); v.AddChild(head);
+            var badge = EventBadge.TryGetValue(e.Type, out var eb) ? eb : EventBadge["custom"];
+            var tag = Label(badge.Label.ToUpperInvariant(), 9, badge.Ink, true); tag.AutowrapMode = TextServer.AutowrapMode.Off; tag.MouseFilter = MouseFilterEnum.Ignore; tag.AddThemeStyleboxOverride("normal", UiTheme.Flat(badge.Fill, 3, 4, 1)); head.AddChild(tag);
+            var title = Label(e.Title, 12, Ice, true); title.AutowrapMode = TextServer.AutowrapMode.Off; title.ClipText = true; title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; title.SizeFlagsHorizontal = SizeFlags.ExpandFill; title.MouseFilter = MouseFilterEnum.Ignore; head.AddChild(title);
+            var whenLabel = Label(when, 11, Muted); whenLabel.MouseFilter = MouseFilterEnum.Ignore; v.AddChild(whenLabel);
+            int day = e.Day;
+            b.Pressed += () =>
+            {
+                var d = Date(day); int m = _months.FindIndex(x => x.Year == d.Year && x.Month == d.Month); if (m >= 0) _month = m;
+                if (day >= 0 && day < _days.Count) _selected = day; _view = "grid"; Refresh();
+            };
+            flow.AddChild(b);
+        }
     }
     private void AddDayGames(int day)
     {
