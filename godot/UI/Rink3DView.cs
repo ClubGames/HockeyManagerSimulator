@@ -81,6 +81,12 @@ internal partial class Rink3DView : SubViewportContainer
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Color.FromHtml("#0b1420"),
             AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Color.FromHtml("#c8d8ea"), AmbientLightEnergy = .55f,
+            // a broadcast look: filmic highlights (the ice keeps its white, the lamps and LED ribbons stop clipping flat)
+            // and a soft glow only above the white point — the roof lamps, the scoreboard, the goal light
+            TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.18f, TonemapWhite = 1.35f,
+            GlowEnabled = true, GlowIntensity = .45f, GlowStrength = 1f, GlowBloom = 0f, GlowHdrThreshold = 1.05f,
+            GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Screen,
+            AdjustmentEnabled = true, AdjustmentContrast = 1.06f, AdjustmentSaturation = 1.08f,
         };
         _world.AddChild(new WorldEnvironment { Environment = env });
         _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-62, 25, 0), LightEnergy = .9f });
