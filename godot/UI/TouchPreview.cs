@@ -4,7 +4,8 @@ using Godot;
 
 namespace HockeyManagerSimulator.UI;
 
-// Preview geometry follows src/components/touchLayout.ts at its 844×390 reference size.
+// The touch layout on an 844×390 rink (touchLayout.ts reference size): the real match control layer (ShootoutTouch)
+// with the current settings, scaled into the box — what is shown is exactly what the match draws.
 internal partial class TouchPreview : Control
 {
     private readonly PreviewSettingsStore _settings;
@@ -16,6 +17,19 @@ internal partial class TouchPreview : Control
         SizeFlagsHorizontal = SizeFlags.ExpandFill; FocusMode = FocusModeEnum.All;
         TooltipText = "Перетащите кнопки или используйте стрелки";
     }
+    private readonly ShootoutTouch _touch = new() { Name = "TouchLayer", MouseFilter = MouseFilterEnum.Ignore, Size = new Vector2(844, 390) };
+    private string _synced = "";
+    public override void _Ready() { AddChild(_touch); _touch.SetPassEnabled(true); _touch.SetSituation("carry", null, null, null, false, true, false, true); Sync(); }
+    public override void _Process(double delta) => Sync();
+    private void Sync()
+    {
+        string key = string.Join("|", _settings.Get("touchSize"), _settings.Get("touchAlpha"), _settings.Get("touchStick"), _settings.Get("touchShiftX"), _settings.Get("touchShiftY"), _settings.Get("touchLefty"), _settings.Get("touchSkill"), Size.X, Size.Y);
+        if (key == _synced) return; _synced = key;
+        _touch.ApplySettings(_settings, 390); _touch.SetLefty(Left); _touch.SetSkillEnabled(_settings.Get("touchSkill") == "true");
+        _touch.Size = new Vector2(844, 390); _touch.Scale = Vector2.One * ScaleFactor; _touch.Position = Offset;
+        QueueRedraw();
+    }
+    internal ShootoutTouch Layer => _touch;
     private float ScaleFactor => Math.Min(Size.X / 844f, Size.Y / 390f);
     private float K => float.Parse(_settings.Get("touchSize"), CultureInfo.InvariantCulture);
     private bool Left => _settings.Get("touchLefty") == "true";
@@ -56,36 +70,5 @@ internal partial class TouchPreview : Control
         DrawRect(new Rect2(off, new Vector2(844,390) * scale), Color.FromHtml("#dfe9f1"));
         foreach (var (x, color) in new[] { (281f, "#8fd8f0"), (422f, "#e5323e"), (563f, "#8fd8f0") })
             DrawLine(P(x,117), P(x,273), Color.FromHtml(color), 3 * scale);
-        float opacity = _settings.Get("touchAlpha") == "faint" ? .45f : 1f;
-        void Spot(string text, float x, float y, float size, bool shot = false)
-        {
-            float cx = Left ? 8 + x + size/2 : 844 - 8 - x - size/2;
-            var center = P(cx, 390 - 8 - y - size/2);
-            var color = shot ? new Color(.9f,.2f,.24f,.65f * opacity) : new Color(.04f,.1f,.16f,.52f * opacity);
-            DrawCircle(center, size / 2 * scale, color);
-            var font = ThemeDB.FallbackFont; int fs = Mathf.Max(5, Mathf.RoundToInt(13 * scale));
-            float tw = font.GetStringSize(text, fontSize: fs).X;
-            DrawString(font, center + new Vector2(-tw / 2, fs * .35f), text, fontSize: fs, modulate: Colors.White);
-        }
-        Spot("стик", 844-28-112, 24, 112);
-        if (_settings.Get("touchSkill") == "true")
-        {
-            float zoneStart = Left ? 8 + 250 * K + X : 844 * .44f;
-            float zoneEnd = Left ? 844 * .56f : 844 - 8 - 250 * K - X;
-            if (zoneEnd > zoneStart) DrawRect(new Rect2(P(zoneStart, 62), new Vector2((zoneEnd - zoneStart) * scale, 320 * scale)), new Color(.56f,.85f,.94f,.14f));
-        }
-        float fx = 232 * K + X, fy = 10 * K + DisplayY, fw = 136 * K, fh = 64 * K;
-        float faceX = Left ? 8 + fx : 844 - 8 - fx - fw;
-        DrawRect(new Rect2(P(faceX, 390 - 8 - fy - fh), new Vector2(fw * scale, fh * scale)), new Color(.2f,.55f,.7f,.35f * opacity));
-        void Arc(string text, float angle, float radius, float size)
-        {
-            float x = Math.Max(2, 40 * K - Mathf.Cos(angle) * radius - size * K / 2) + X;
-            float y = 40 * K + Mathf.Sin(angle) * radius - size * K / 2 + DisplayY;
-            Spot(text, x, y, size * K);
-        }
-        Spot("Бросок", X, DisplayY, 80 * K, true);
-        Arc("Пас", Mathf.Pi, 100 * K, 64); Arc("Финт", Mathf.Pi * .75f, 100 * K, 54); Arc("Рывок", Mathf.Pi * .5f, 100 * K, 54);
-        string[] outer = { "Смена", "Верхом", "Прикрыть", "У борта", "Конёк", "Ускор." };
-        for (int i = 0; i < outer.Length; i++) Arc(outer[i], Mathf.Pi - Mathf.Pi * .5f * i / (outer.Length - 1), Math.Max(180, 155 * K + 6), 50);
     }
 }
