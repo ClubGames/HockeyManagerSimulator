@@ -47,6 +47,11 @@ internal static class CareerPlayerList
         parent.AddChild(card); return card;
     }
 
+    private static Label Plain(string text, int size, Color color, bool heading = false)
+    {
+        var l = Label(text, size, color, heading); l.AutowrapMode = TextServer.AutowrapMode.Off; return l;
+    }
+
     private static Label One(string text, int size, Color color, bool heading = false)
     {
         var l = Label(text, size, color, heading); l.AutowrapMode = TextServer.AutowrapMode.Off; l.ClipText = true;
@@ -60,7 +65,7 @@ internal static class CareerPlayerList
         foreach (var (label, value, tone) in items)
         {
             var pair = new HBoxContainer(); pair.AddThemeConstantOverride("separation", 4); flow.AddChild(pair);
-            pair.AddChild(Label(label, 11, Muted)); pair.AddChild(Label(value, 11, tone, true));
+            pair.AddChild(Plain(label, 11, Muted)); pair.AddChild(Plain(value, 11, tone, true));
         }
     }
 
@@ -110,7 +115,7 @@ internal static class CareerPlayerList
                 head.AddChild(One(Str(p, "name"), 14, Text, true));
                 var ovr = Label(Rating(state, id, p, false), 13, Ice, true); ovr.AutowrapMode = TextServer.AutowrapMode.Off; head.AddChild(ovr);
                 var meta = new HBoxContainer(); meta.AddThemeConstantOverride("separation", 5); info.AddChild(meta);
-                meta.AddChild(Label($"{(int)Num(p, "age")} л. · {Str(p, "country").ToUpperInvariant()}", 11, Muted));
+                meta.AddChild(Plain($"{(int)Num(p, "age")} л. · {Str(p, "country").ToUpperInvariant()}", 11, Muted));
                 string rightsTeam = Str(p, "rightsTeamId");
                 string holder = rightsTeam.Length > 0 ? Str(Get(teams, rightsTeam), "short") : ""; if (holder.Length == 0) holder = "КХЛ";
                 if (rightsTeam.Length > 0 && Num(p, "age") < 28) meta.AddChild(Chip("ОСА (" + holder + ")", rightsTeam == user ? Good : Accent, 10));
@@ -166,7 +171,7 @@ internal static class CareerPlayerList
             head.AddChild(One(Str(p, "name"), 14, Text, true));
             var ovr = Label(Rating(state, id, p, true), 13, Ice, true); ovr.AutowrapMode = TextServer.AutowrapMode.Off; head.AddChild(ovr);
             var meta = new HBoxContainer(); meta.AddThemeConstantOverride("separation", 5); info.AddChild(meta);
-            meta.AddChild(Label($"{(int)Num(p, "age")} л. · {CareerChrome.Money(Num(c, "salary"))}/г.", 11, Text));
+            meta.AddChild(Plain($"{(int)Num(p, "age")} л. · {CareerChrome.Money(Num(c, "salary"))}/г.", 11, Text));
             meta.AddChild(Chip(extended ? "продлён" : years <= 1 ? "последний год" : $"{years} г.", extended ? Good : years <= 1 ? Gold : Muted, 10));
             if (Get(c, "twoWay").ValueKind == JsonValueKind.True) meta.AddChild(Chip("2-ст.", Ice, 10));
             if (Get(p, "inVhl").ValueKind == JsonValueKind.True) meta.AddChild(Chip("ВХЛ", Ice, 10));
