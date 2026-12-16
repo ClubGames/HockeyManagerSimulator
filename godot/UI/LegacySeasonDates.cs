@@ -70,7 +70,7 @@ internal sealed class LegacySeasonDates
         else
         {
             int ae = Math.Max(0, Deadline - 1);
-            w.Add(new("autumn", "Регулярное окно обменов", true, 0, ae, StatusOf(0, ae), $"Обмены разрешены до наступления дедлайна {(Str(Get(state, \"league\"), \"name\") is { Length: > 0 } lg ? lg : \"ХЛ\")}."));
+            w.Add(new("autumn", "Регулярное окно обменов", true, 0, ae, StatusOf(0, ae), "Обмены разрешены до наступления дедлайна " + (Str(Get(state, "league"), "name") is { Length: > 0 } lg ? lg : "ХЛ") + "."));
         }
         w.Add(new("closed", "Запрет после дедлайна и плей-офф", false, Deadline, Math.Max(Deadline, end - 1), off ? "past" : d >= Deadline || phase == "playoffs" ? "active" : "upcoming", "Обмены закрыты до конца Кубка Гагарина; доступно только подписание свободных агентов."));
         w.Add(new("offseason", "Межсезонное окно обменов", true, end, end, off ? "active" : "upcoming", "После финала Кубка Гагарина все ограничения на переходы снимаются."));

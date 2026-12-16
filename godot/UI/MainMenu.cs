@@ -106,6 +106,7 @@ void fragment() {
         _fullscreen.Pressed += ToggleFullscreen; AddChild(_fullscreen); _fullscreen.Text = IsFullscreen ? "Обычный режим" : "Во весь экран"; _fullscreen.TooltipText = "F11"; AppWindow.Changed += FullscreenChanged;
         _unavailable = new AcceptDialog { Title = "Перенос интерфейса", DialogText = "Этот раздел ещё не перенесён в Godot. Исходная игра остаётся доступной." };
         AddChild(_unavailable);
+        AddChild(new UpdateBanner(() => _screen == null && _settings == null && _nav.Visible)); // UpdateBanner.tsx: only over the idle menu
         Resized += Layout;
         Layout();
         _brand.Modulate = new Color(1, 1, 1, 0);
@@ -857,6 +858,7 @@ void fragment() {
             if (coachData?["staff"] is not System.Text.Json.Nodes.JsonObject staff || staff.Count == 0)
                 throw new Exception("Coach resource missing or empty");
             if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
+            UpdateBanner.Smoke(); if (FindChild("UpdateBanner", false, false) is not UpdateBanner) throw new Exception("Update banner missing");
             if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             _items[0].EmitSignal(Button.SignalName.Pressed);
             if (!_play || _items.Count != 3 || _items[0].Name.ToString() != "career") throw new Exception("Play submenu failed");

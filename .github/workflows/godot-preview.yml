@@ -19,6 +19,9 @@ jobs:
         platform: [windows, android]
     steps:
       - uses: actions/checkout@v4
+      - name: Build stamp for the update check
+        # UpdateBanner.cs: the build compares this run id with the newest godot-preview-<run> release
+        run: echo "{\"build\":${{ github.run_id }},\"time\":$(date +%s),\"sha\":\"${GITHUB_SHA::7}\"}" > godot/build-stamp.json && cat godot/build-stamp.json
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
