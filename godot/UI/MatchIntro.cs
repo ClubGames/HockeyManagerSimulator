@@ -53,7 +53,7 @@ internal static class MatchIntro
     internal static double BenchSeatZ => -(HW + 1.35);
     /// <summary>The officials' door (arenaBenches.ts has it at 6.2 beside its boxes at ±2.6; this rink's penalty boxes run
     /// 3…6.5 m out from centre ice, so the door is just past the visitors' box).</summary>
-    internal const double OfficialsDoorX = 7.3;
+    internal static double OfficialsDoorX { get; set; } = 7.3; // (the parity run sets the original's 6.2)
     /// <summary>The outer bench door a team comes out of the tunnel through.</summary>
     internal static P2 GateDoor(int side) => new(BenchX[side] + (BenchX[side] < 0 ? -1 : 1) * 3.7, -HW);
     internal static double TunnelZ => -(HW + 4.7);
@@ -472,7 +472,7 @@ internal static class MatchIntro
         var shot = plan.Shots.FirstOrDefault(s => t >= s.T0 && t < s.T1); bool hasShot = shot.Id != null;
         int team = t < T.Away - .3 ? -1 : t < T.Home - .2 ? 1 : t < T.Anthem ? 0 : hasShot ? shot.Side : -1;
         var focus = new P2(0, 0);
-        if (hasShot) { if (poses.TryGetValue(shot.Id, out var p)) focus = new P2(p.X, p.Z); }
+        if (hasShot) { if (poses.TryGetValue(shot.Id!, out var p)) focus = new P2(p.X, p.Z); }
         else if (team != -1) focus = TeamFocus(plan, poses, team) ?? focus;
         double burst = Math.Max(0, 1 - Math.Abs(t - T.Home) / .6) + Math.Max(0, 1 - Math.Abs(t - T.Away) / .6) * .6 + (hasShot ? Math.Max(0, 1 - (t - shot.T0) / .5) * .35 : 0);
         return (level, team, focus, burst);

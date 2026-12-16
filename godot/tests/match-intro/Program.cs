@@ -10,6 +10,8 @@ double[] PoseArr(MatchIntro.Pose p) => new[] { p.X, p.Y, p.Z, p.Heading, p.Speed
 string[] PoseNames = { "x", "y", "z", "heading", "speed", "visible", "wave", "sit", "shake", "walk", "idle", "look", "tap", "still", "stop", "vault", "vault.u", "vault.lead", "vault.from", "vault.to", "vault.x", "vault.z" };
 // headings compare as angles (the same direction one turn apart is the same)
 void SameAngle(double a, double b, string what) { double d = Math.IEEERemainder(a - b, Math.PI * 2); if (!(Math.Abs(d) <= 1e-7)) throw new Exception($"{what}: {a} != {b}"); checks++; }
+// (this rink's officials' door is further out than the original's: the original's for the comparison)
+MatchIntro.OfficialsDoorX = doc.RootElement.GetProperty("officialsDoorX").GetDouble();
 int ci = 0;
 foreach (var c in doc.RootElement.GetProperty("cases").EnumerateArray())
 {
@@ -69,5 +71,5 @@ foreach (var c in doc.RootElement.GetProperty("cases").EnumerateArray())
     }
     ci++;
 }
-MatchIntro.SelfTest();
+MatchIntro.OfficialsDoorX = 7.3; MatchIntro.SelfTest();
 Console.WriteLine($"MatchIntro matches matchIntro.ts: {checks} checks.");

@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const dir = mkdtempSync(join(tmpdir(), 'hockey-match-intro-'));
 try {
   const bundle = join(dir, 'original.mjs');
-  await build({ stdin: { contents: `export * from './src/components/matchIntro.ts'; export { benchSeat } from './src/components/arenaBenches.ts';`, resolveDir: resolve('.') }, bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent' });
+  await build({ stdin: { contents: `export * from './src/components/matchIntro.ts'; export { benchSeat, OFFICIALS_DOOR_X } from './src/components/arenaBenches.ts';`, resolveDir: resolve('.') }, bundle: true, platform: 'node', format: 'esm', outfile: bundle, logLevel: 'silent' });
   const M = await import(pathToFileURL(bundle));
   let seed = 424242; const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const P = p => [p.x, p.y, p.z, p.heading, p.speed, p.visible ? 1 : 0, p.wave, p.sit ? 1 : 0, p.shake, p.walk ?? 0, p.idle ?? 0, p.look ?? 0, p.tap ?? 0, p.still ?? 0, p.stop ?? 0,
@@ -46,7 +46,7 @@ try {
       shots: plan.shots.map(s => [s.id, s.side, s.kind, s.t0, s.t1]), samples });
   }
   const fixture = join(dir, 'reference.json');
-  writeFileSync(fixture, JSON.stringify({ cases }));
+  writeFileSync(fixture, JSON.stringify({ officialsDoorX: M.OFFICIALS_DOOR_X, cases }));
   const project = join(dirname(fileURLToPath(import.meta.url)), 'MatchIntro.csproj');
   const result = spawnSync(process.env.DOTNET || 'dotnet', ['run', '--project', project, '--', fixture], { stdio: 'inherit' });
   if (result.error) throw result.error;
