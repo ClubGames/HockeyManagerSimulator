@@ -686,6 +686,19 @@ void fragment() {
                     close=close.GetRegion(rect);close.Resize(480,Math.Max(1,rect.Size.Y*480/rect.Size.X),Image.Interpolation.Bilinear);
                     if(close.SaveJpg(preview3d+"-close.jpg",.5f)!=Error.Ok)throw new Exception("3D close preview failed");
                     friendly.Period3DCameraForCapture(null,0);await Wait();
+                    // the teams' entrance (matchIntro): four moments of it on one sheet
+                    var moments=friendly.PeriodIntroMomentsForCapture();if(moments.Length!=4)throw new Exception("3D intro did not start for the review picture");
+                    Image? introSheet=null;
+                    for(int m=0;m<moments.Length;m++)
+                    {
+                        if(!friendly.PeriodIntroForCapture(moments[m]))throw new Exception("3D intro capture failed at "+moments[m]);
+                        await Wait();await Wait();
+                        var shot=GetViewport().GetTexture().GetImage();shot.Resize(400,225,Image.Interpolation.Bilinear);
+                        introSheet??=Image.CreateEmpty(800,450,false,shot.GetFormat());
+                        introSheet.BlitRect(shot,new Rect2I(Vector2I.Zero,shot.GetSize()),new Vector2I(m%2*400,m/2*225));
+                    }
+                    friendly.PeriodIntroForCapture(-1);await Wait();
+                    if(introSheet==null||introSheet.SaveJpg(preview3d+"-intro.jpg",.45f)!=Error.Ok)throw new Exception("3D intro picture failed");
                     // the rig itself in fixed poses on Godot's renderer: front three-quarter, then side
                     var studio=new RigStudio();AddChild(studio);await Wait();await Wait();
                     var front=studio.Snapshot();studio.View(true);await Wait();await Wait();var sideView=studio.Snapshot();

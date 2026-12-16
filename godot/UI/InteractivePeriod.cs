@@ -205,6 +205,7 @@ internal partial class InteractivePeriod : Control
         // quiet toolbar buttons: fewer boxes around the ice
         foreach(var ghost in new Button[]{back,helpButton,touchToggle,pause,replayButton,simRestButton,viewButton,benchButton})MakeGhost(ghost);
         Resized+=ApplyHudLayout;ApplyHudLayout();
+        Callable.From(MaybeStartIntro).CallDeferred();
     }
     /// <summary>
     /// Phones in portrait: title row, then the scoreboard, icon-only buttons. Wider screens (landscape phones, tablets,
@@ -281,6 +282,7 @@ internal partial class InteractivePeriod : Control
     public override void _Process(double delta)
     {
         controls.Tick(delta);
+        if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
@@ -459,6 +461,7 @@ internal partial class InteractivePeriod : Control
     internal bool View3D=>view3d;
     private void SetView3D(bool on)
     {
+        if(!on&&rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
         view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
         if(on&&state!=null)PushFrame3D();
         if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
@@ -529,6 +532,7 @@ internal partial class InteractivePeriod : Control
     }
     public override void _Input(InputEvent e)
     {
+        if(IntroInput(e))return;
         if(report!=null){
             if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){if(!report.CloseReplay())CloseReport();GetViewport().SetInputAsHandled();}
             else if(e is InputEventKey reportKey&&!reportKey.Echo&&reportKey.Pressed){Key reportK=reportKey.PhysicalKeycode!=Key.None?reportKey.PhysicalKeycode:reportKey.Keycode;if(report.PlaybackKey(reportK))GetViewport().SetInputAsHandled();}
@@ -729,7 +733,7 @@ internal partial class InteractivePeriod : Control
     }
     internal bool MatchForSmoke()
     {
-        if(!match)return false;int breaks=0,steps=0;
+        if(!match)return false;IntroSmoke();int breaks=0,steps=0;
         // A timeout can start synchronously at a faceoff; its event must survive snapshots and a skip.
         for(int i=0;i<1000&&!failed&&!Ended&&state["hud"]?["faceoff"]?.GetValue<bool>()!=true;i++)_Process(1.0/60+.00000001);
         if(failed||Ended||state["hud"]?["faceoff"]?.GetValue<bool>()!=true||reportActions.Visible)return false;
@@ -785,7 +789,7 @@ internal partial class InteractivePeriod : Control
     /// <summary>Career fixture: neutral input through every break to the final siren and the save request.</summary>
     internal bool CareerPlayForSmoke()
     {
-        if(!career)return false;if(paused&&!Ended&&!Break)TogglePause();
+        if(!career)return false;IntroSmoke();if(paused&&!Ended&&!Break)TogglePause();
         for(int i=0;i<200000&&!Ended&&!failed;i++){if(Break)NextBlock();else _Process(1.0/60+.00000001);}
         var tally=state["score"] as JsonArray;
         return !failed&&Ended&&careerRequested&&tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();

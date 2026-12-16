@@ -276,8 +276,20 @@ export function playedMatchSession(setup: PlayedSetup) {
       shootout:rink.shootout, attempts:rink.soAttempts, events });
   }
   start();
+  // The 3D entrance (matchIntro.ts in LiveScene3D): everyone dressed, as PlayMatch's roster3d, and the captains.
+  const introRoster = (() => {
+    const out: { id: string; side: 0 | 1; goalie: boolean; rating: number | null }[] = [], seen = new Set<string>();
+    ([0, 1] as const).forEach((s) => {
+      const L = lineups[s];
+      const add = (id: string | null | undefined, goalie: boolean) => { if (id && !seen.has(id)) { seen.add(id); out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null }); } };
+      [...L.F.flat(), ...L.D.flat(), L.u20F, L.u20D, ...L.pp1, ...L.pp2, ...L.pk1, ...L.pk2].forEach((id) => add(id, false));
+      add(L.starterG, true); add(L.backupG, true);
+    });
+    return JSON.stringify({ roster: out, captains: [home.captainId ?? null, away.captainId ?? null] });
+  })();
   return {
     metadata: () => metadata,
+    introRoster: () => introRoster,
     snapshot: () => state([]),
     // Career commit needs the books and the actual goal clips (in goal-event order).
     finished: () => { if (phase !== 'done') throw new Error('Матч ещё не завершён'); return { result:sim.result(), clips:replays.map(r => r.clip) }; },

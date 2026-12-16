@@ -337,6 +337,15 @@ internal sealed class PlayerFigure3D
         /// <summary>On the bench or in the penalty box (playerModel.ts sit): seated, the head and shoulders turned `Look`
         /// rad toward the play (+ to his left), standing up `Up` 0…1 (his team scored).</summary>
         public bool Sit; public float Look, Up;
+        /// <summary>
+        /// The entrance and the end of the match (matchIntro.ts IntroPose): the stick raised to the crowd `Wave` 0…1; the
+        /// right hand out for a handshake `Shake` 0…1; walking on his skates off the ice `Walk` 0…1; standing about `Idle`
+        /// 0…1 (the weight shifting, the blade worked on the ice; `Look` then turns the head, + to his left); the stick
+        /// tapped on the ice `Tap` 0…1; upright and quiet for the anthem `Still` 0…1; pulling up hard `Stop` 0…1; climbing
+        /// over the boards `Vault` 0…1 (null: not); `T` the scene's clock and `Seed` his own rhythm.
+        /// </summary>
+        public float Wave, Shake, Walk, Idle, Tap, Still, Stop, T, Seed;
+        public float? Vault;
     }
     private Action _act;
     private static float C01(float v) => Math.Clamp(v, 0, 1);
@@ -344,7 +353,8 @@ internal sealed class PlayerFigure3D
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff, in Action act)
     {
         // (a goalie keeps only his own moves: the puck held in the glove, covered, pressed to his chest, lain on)
-        _act = _official ? new Action { Gesture = act.Gesture, GestureT = act.GestureT, Aim = act.Aim, Windup = act.Windup } : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT, Sit = act.Sit, Look = act.Look, Up = act.Up } : act;
+        _act = _official ? new Action { Gesture = act.Gesture, GestureT = act.GestureT, Aim = act.Aim, Windup = act.Windup, Walk = act.Walk, T = act.T }
+            : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT, Sit = act.Sit, Look = act.Look, Up = act.Up, Walk = act.Walk, Wave = act.Wave, Shake = act.Shake, Vault = act.Vault, T = act.T } : act;
         Update(delta, world, heading, puckChar, windup, faceoff);
     }
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff)
@@ -375,10 +385,11 @@ internal sealed class PlayerFigure3D
         if (speed < .5f || busy) _stopHold = 0;
         float stopT = _stopHold > 0 ? 1 : 0;
         _stop += (stopT - _stop) * (1 - Mathf.Exp(-(stopT > _stop ? 16 : 5) * dt));
+        if (_act.Stop > 0 && !_official) _stop = Math.Max(_stop, Smooth(C01(_act.Stop))); // (the entrance's pull-up on the spot)
         // the rest of the gait (skateGait.ts): an explosive start, crossovers through a turn, a lateral shuffle — not while
         // the match has him doing something else
         var a = _act;
-        bool acting = busy || a.Move != null || a.Check > 0 || a.Poke > 0 || a.Fall > 0 || a.Stagger > 0 || (a.Stance != null && a.Stance != "hustle");
+        bool acting = busy || a.Move != null || a.Check > 0 || a.Poke > 0 || a.Fall > 0 || a.Stagger > 0 || (a.Stance != null && a.Stance != "hustle") || a.Walk > .3f || a.Vault != null;
         float vl = _vel.Dot(new Vector2(-Mathf.Sin(heading), -Mathf.Cos(heading))); // to his left
         float burstT = acting || stopT > 0 ? 0 : _acc > 3.4f && vf > .5f ? Smooth((_acc - 3.4f) / 2.5f) * (1 - Smooth((speed - 4.5f) / 1.5f)) : 0;
         float crossT = acting || stopT > 0 || vf <= 0 || _acc < -2.5f ? 0 : Math.Sign(_turn) * Smooth((Math.Abs(_turn) - .45f) / .8f) * Smooth((speed - 3.2f) / 1.5f);
@@ -393,7 +404,9 @@ internal sealed class PlayerFigure3D
         _oneHand += (oneT - _oneHand) * (1 - Mathf.Exp(-3 * dt));
         // strides per metre: short quick ones in a start, steps in a shuffle, none in a stop (a shuffle steps even slowly)
         float rate = (1 + 1.5f * _burst + .6f * Math.Abs(_shuffle) + .25f * Math.Abs(_cross)) * (1 - .9f * _stop);
-        _phase += dt * Math.Max(.6, speed) / 3.6 * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f ? 1 : 0) * rate;
+        // (walking off the ice: matchIntro's WALK_CYCLE, 1.3 m per two steps; the long glides of the entrance a little longer)
+        float walkW = Smooth(C01(_act.Walk)), cycle = Mathf.Lerp(3.6f, 1.3f, walkW);
+        _phase += dt * Math.Max(.6, speed) / cycle * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f || (walkW > 0 && speed > .2f) ? 1 : 0) * (walkW > 0 ? 1 : rate);
         _release = Math.Max(0, _release - dt / .45f);
         if (puckChar is Vector3 pc && pc.Y < .2f && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f) { _lastCarry = pc; _carrySince = 0; } else _carrySince += dt;
         _bank += (Mathf.Clamp(-_turn * speed * .05f, -.32f, .32f) - _bank) * Math.Min(1, dt * 4);
@@ -402,6 +415,7 @@ internal sealed class PlayerFigure3D
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank + _act.Jolt.X * jw * .34f), Vector3.Zero);
         ResetPose(); Solve(); _offGear = 0;
         if (_act.Sit && !_official) { _sitUp += (Smooth(C01(_act.Up)) - _sitUp) * (1 - Mathf.Exp(-6 * dt)); PoseSit(_sitUp); }
+        else if (_act.Vault is float vault && !_official) PoseVault(C01(vault));
         else if (_goalie) PoseGoalie(dt, puckChar); else PoseSkater(amp, backward, puckChar, windup, faceoff, dt);
         Commit(); PlaceGear();
     }
@@ -665,6 +679,7 @@ internal sealed class PlayerFigure3D
         // a goal celebration (moveT over the whole of it): in quickly, held, out at the end — the stick raised
         float cheer = a.Move != null && a.Move.StartsWith("cel") ? Smooth(mu / .25f) * (1 - Smooth((mu - .7f) / .3f)) : 0;
         cheer = Math.Max(cheer, Smooth(C01(a.Cheer))); // (a goal of his team)
+        cheer = Math.Max(cheer, Smooth(C01(a.Wave)) * .8f); // (the entrance: the stick raised to the crowd)
         float stw = Smooth(C01(a.StanceT));
         float Sk(string k) => a.Stance == k ? stw : 0;
         float blk = Sk("block"), ot = Sk("oneTimer"), call = Sk("call"), vis = Sk("vision"), hus = Sk("hustle"), prot = Sk("protect"), brd = Sk("board"), swp = Sk("sweep");
@@ -730,7 +745,29 @@ internal sealed class PlayerFigure3D
         // a stop: lower, back against it, the hips turned across the way he slides, no sway
         // a start: low, far forward over the toes; a shuffle: low, the hips carried the way he steps
         crouch += _burst * .08f + Math.Abs(_shuffle) * .07f; lean += _burst * .5f; sway += _shuffle * .05f;
+        // the entrance and the end (matchIntro.ts): walking on his skates off the ice — upright, short steps, the skates
+        // under the hips, lifted clear as they swing through; standing about alive (the weight from one skate to the
+        // other, breathing); upright and quiet for the anthem; the head (and a little of the chest) turned where he looks
+        float walk = Smooth(C01(a.Walk)), still = Smooth(C01(a.Still)), idl = Smooth(C01(a.Idle)) * (1 - C01(amp * 3)) * (1 - walk);
+        float fid = idl * (1 - .85f * still), it = a.T, sd = a.Seed;
+        float breath = Mathf.Sin(it * 1.7f + sd * 3), shift = Mathf.Sin(it * .55f + sd * 6.28f);
+        if (walk > 0)
+        {
+            crouch = Mathf.Lerp(crouch, .05f + .018f * Mathf.Cos((float)_phase * 2), walk); lean = Mathf.Lerp(lean, .14f, walk);
+            bob *= 1 - walk; sway = Mathf.Lerp(sway, .025f * Mathf.Sin((float)_phase), walk); twist *= 1 - walk;
+            for (int s = 0; s < 2; s++)
+            {
+                float side = s == 0 ? 1 : -1; double ph = _phase + (s == 0 ? 0 : Math.PI); float raise = (float)Math.Max(0, Math.Cos(ph));
+                Leg(s, new Vector3(.13f * side, Lift + .023f + .14f * Mathf.Pow(raise, 1.5f), .02f + .3f * (float)Math.Sin(ph)), side * .07f, walk);
+            }
+        }
+        crouch = Mathf.Lerp(crouch, .05f, still) + fid * .012f * breath; lean = Mathf.Lerp(lean, .16f, still);
+        sway = sway * (1 - still) + fid * .05f * shift;
+        float look = Math.Clamp(a.Look, -1.2f, 1.2f) * (1 - .9f * still);
+        if (_official) look = 0;
+        twist += look * .3f;
         Body(crouch + bob + .14f * st, lean - .3f * st, twist, sway * (1 - st), _stopSide * st * .8f, .06f * st - a.Jolt.Z * jw * .08f);
+        if (Math.Abs(look) > 1e-3f) SetCharRot(_neck, Pitch((lean - .3f * st) * .45f) * Yaw(twist * .6f + look * .55f));
         // a punch landing: the head snapped back (an uppercut) or round away from it
         if (hitUp + Math.Abs(hitTurn) > 0) SetCharRot(_head, Pitch((lean - .3f * st) * .15f - hitUp * .6f) * Yaw(twist * .3f - hitTurn * .6f) * Roll(hitTurn * .25f));
         Stride(amp, backward, crouch, .15f + .03f * idle);
@@ -749,6 +786,12 @@ internal sealed class PlayerFigure3D
         ActionStick(ref heelO, ref topO, crouch, a, chk, poke, mu, bell, toe, btw, spin, hip, pin, lift, shove, blk, ot, call, vis, hus, prot, brd, swp, cheer);
         // a stop: the stick lifted a little off the ice to the side, out of the way of the skates
         if (st > 0) { heelO = heelO.Lerp(new Vector3(-.62f, .12f, .78f), st * .7f); topO = topO.Lerp(new Vector3(.14f, 1.02f - crouch, .26f), st * .7f); }
+        // standing about: the blade worked on the ice; the anthem: the stick planted in front; a few taps on the ice
+        heelO.X += .07f * Mathf.Sin(it * 1.3f + sd * 5) * fid; heelO.Z += .05f * Mathf.Sin(it * .8f + sd * 2) * fid;
+        if (still > 0) { heelO = heelO.Lerp(new Vector3(-.12f, 0, .62f), still); topO = topO.Lerp(new Vector3(.06f, 1.0f - crouch, .28f), still); }
+        float tap = Smooth(C01(a.Tap)) * (1 - still);
+        if (tap > 0) heelO.Y += .14f * tap * Math.Max(0, Mathf.Sin(it * 9 + sd * 4));
+        if (walk > 0) { heelO = heelO.Lerp(new Vector3(-.42f, .16f, .74f + .06f * Mathf.Sin((float)_phase)), walk); topO = topO.Lerp(new Vector3(.12f, .98f - crouch, .24f), walk); }
         if (w > 0)
         {
             // a short drag back on the forehand side, then (charged further) the full backswing over the shoulder
@@ -835,6 +878,39 @@ internal sealed class PlayerFigure3D
             }
         }
         if (fp is FightMotion.Pose fa && fgt > 0) FightArms(fa, fgt, crouch, now, a.FoeAhead);
+        // a handshake (the captains with the officials and each other): the right hand out, shaking; the stick in the other
+        float shake = Smooth(C01(a.Shake));
+        if (shake > .01f)
+        {
+            Limb(_upperArm[1], _lowerArm[1], _hand[1], ToChar(_g[_hand[1]].Origin).Lerp(new Vector3(-.12f, 1.02f - crouch + .035f * Mathf.Sin(it * 13), .52f), shake), new Vector3(-1, -.8f, -.2f));
+            LastGrip[1] = ToChar(_g[_hand[1]].Origin); if (bottom == 1) LowFree = Math.Max(LowFree, shake);
+        }
+    }
+    /// <summary>
+    /// Over the boards onto the bench (playerModel.ts vault, simplified): crouched over the boards' top, the gloves on it,
+    /// the lead leg up and over, then the other one, the stick upright in his hand; `u` 0…1 the move's progress (the
+    /// figure's root rises onto the boards and comes down on the bench floor in Rink3DView).
+    /// </summary>
+    private void PoseVault(float u)
+    {
+        float bell = Mathf.Sin(Mathf.Pi * u), lead = _act.Seed < .5f ? 1 : -1, crouch = .12f + .22f * bell;
+        Body(crouch, .25f + .35f * bell, 0, 0);
+        for (int s = 0; s < 2; s++)
+        {
+            float side = s == 0 ? 1 : -1, first = side == lead ? 1 : 0;
+            float k = Smooth(C01((u - .1f - (1 - first) * .22f) / .5f)), up = Mathf.Sin(Mathf.Pi * k);
+            Leg(s, new Vector3(side * .18f, Lift + .023f + .55f * up, .1f + .28f * up - .15f * (1 - k) * first), side * .2f, 1);
+        }
+        Stride(0, false, crouch, .15f);
+        for (int s = 0; s < 2; s++)
+        {
+            float side = s == 0 ? 1 : -1;
+            Limb(_upperArm[s], _lowerArm[s], _hand[s], new Vector3(side * .26f, 1.02f - crouch * .5f, .36f + .1f * bell), new Vector3(side, -.6f, -.3f));
+            LastGrip[s] = ToChar(_g[_hand[s]].Origin);
+        }
+        var grip = LastGrip[_bladeSide > 0 ? 1 : 0]; var dir = new Vector3(0, -1, .25f).Normalized();
+        float L = _goalie ? GoalieStick : SkaterStick;
+        _stickDir = -dir; _stick.Visible = true; SetStick(grip + dir * (L - .3f), -dir, L, _goalie);
     }
     /// <summary>
     /// An official's arms (playerModel.ts officiate): at his sides swinging with the stride, or the signals of the IIHF
@@ -890,6 +966,7 @@ internal sealed class PlayerFigure3D
             case "behind": { float k = (Osc(6) + 1) / 2; L = V(.14f, sy - .02f, front + .1f + .28f * k); R = V(-.14f, sy - .02f, front + .1f + .28f * k); PL = V(.1f, 1, .1f); PR = V(-.1f, 1, .1f); break; }
             case "knee": R = V(-.14f, .62f + .06f * Math.Abs(Osc(8)), sz + .28f); PR = PoleDown(-1); break;
             case "delay": { float k = Smooth(Math.Clamp((t - .5f) / .4f, 0, 1)); R = V(-sx + sx * 1.6f * (1 - k), chest + .04f + .1f * k, front + .02f + .45f * k); PR = V(0, 1, .1f); break; }
+            case "shake": R = V(-.1f, chest - .14f + .035f * Osc(13), front + .42f); PR = PoleDown(-1); break;
             case "separate": { float tug = .03f * Mathf.Sin(t * 7); L = V(.2f, chest + .02f, front + .3f - tug); R = V(-.2f, chest + .02f, front + .3f - tug); PL = V(1, -.4f, -.3f); PR = V(-1, -.4f, -.3f); break; }
             case "ready": case "drop":
             {

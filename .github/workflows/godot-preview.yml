@@ -103,6 +103,13 @@ jobs:
         with:
           name: godot-layout-captures
           path: ${{ runner.temp }}/layout-captures/*.png
+      - name: 3D intro review picture (temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          p="$RUNNER_TEMP/preview3d-intro.jpg"
+          if [ ! -f "$p" ]; then echo "::warning title=3d-intro::no picture"; exit 0; fi
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-intro $((i+1))/$n::${b:$((i*4000)):4000}"; done
       - name: Export Windows preview
         if: matrix.platform == 'windows'
         run: |

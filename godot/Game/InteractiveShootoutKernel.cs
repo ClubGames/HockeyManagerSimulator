@@ -70,6 +70,8 @@ public sealed class InteractiveShootoutKernel
         return JsonNode.Parse(json) as JsonObject ?? throw new FormatException("Некорректное состояние серии.");
     }
     public JsonObject Metadata() => Read("__rinkSession.metadata()");
+    /// <summary>The dressed players of both teams for the 3D entrance (PlayMatch roster3d) and the captains' ids.</summary>
+    public JsonObject IntroRoster() => Read("__rinkSession.introRoster()");
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
     /// <summary>«Досимулировать»: the rest of the period by the rink AI, the rest of the match by the engine.</summary>

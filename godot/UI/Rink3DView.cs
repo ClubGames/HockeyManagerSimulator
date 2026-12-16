@@ -88,10 +88,12 @@ internal partial class Rink3DView : SubViewportContainer
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Screen,
             AdjustmentEnabled = true, AdjustmentContrast = 1.06f, AdjustmentSaturation = 1.08f,
         };
-        _world.AddChild(new WorldEnvironment { Environment = env });
-        _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-62, 25, 0), LightEnergy = .9f });
-        _world.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-50, -150, 0), LightEnergy = .35f });
+        _world.AddChild(new WorldEnvironment { Environment = env }); _env = env;
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-62, 25, 0), LightEnergy = .9f });
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-50, -150, 0), LightEnergy = .35f });
+        foreach (var light in _lights) _world.AddChild(light);
         BuildArena();
+        _show = new ArenaShow(); _world.AddChild(_show);
         _tracks = new SkateTracks(); _world.AddChild(_tracks); _spray = new IceSpray(); _world.AddChild(_spray);
         _puck = new Node3D { Name = "Puck" }; _world.AddChild(_puck);
         // A real puck is 7.6 cm across; it is drawn half again as large so it reads from the broadcast camera.
@@ -124,11 +126,12 @@ internal partial class Rink3DView : SubViewportContainer
         ClearFigures();
     }
     private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); _tracks?.Clear(); }
-    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null) Sync(); }
+    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null && _intro == null) Sync(); }
 
     public override void _Process(double delta)
     {
         if (_viewport == null || !IsVisibleInTree()) return;
+        if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
         ApplyCamera(Math.Clamp(delta, 0, .1), false);
         if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
         Animate(Math.Clamp(delta, 0, .1));
@@ -205,7 +208,20 @@ internal partial class Rink3DView : SubViewportContainer
     private readonly Dictionary<string, int> _benchSlot = new();
     private const int BenchSlots = 16;
     private const float BenchFloor = .05f;
+    /// <summary>The seat slot in front of the passage from the tunnel (arenaBenches.ts SEAT_GAP: the last one used) and
+    /// half the width of that passage; half a door in the boards; the doors (hinge, side of the ice, middle x).</summary>
+    internal const int GapSlot = 7; private const double SeatGap = .36; private const float DoorHalf = .4f;
+    private readonly List<(Node3D Hinge, int Z, float X)> _doors = new();
+    private float _doorsOpen;
+    /// <summary>The doors in the boards swung open 0…1 (away from the ice).</summary>
+    private void OpenDoors(float k)
+    {
+        _doorsOpen = k;
+        foreach (var (hinge, z, _) in _doors) hinge.Rotation = new Vector3(0, (z < 0 ? 1 : -1) * Mathf.Pi / 2 * .92f * k, 0);
+    }
     private static readonly float W = (float)RinkGeometry.Width;
+    /// <summary>The order the bench fills: from its middle out, the seat in front of the tunnel's passage last.</summary>
+    internal static readonly int[] BenchSlotOrder = Enumerable.Range(0, BenchSlots).Select(k => BenchSlots / 2 + (k % 2 == 0 ? k / 2 : -(k + 1) / 2)).Where(c => c != GapSlot).Append(GapSlot).ToArray();
     /// <summary>A seat on a team's bench (arenaBenches.ts benchSeat): the home bench left of centre (x −6), the visitors' right; facing the ice.</summary>
     internal static Vector3 BenchSeat(int side, int slot)
     {
@@ -262,7 +278,7 @@ internal partial class Rink3DView : SubViewportContainer
                 slot = -1;
                 for (int k = 0; k < BenchSlots && slot < 0; k++)
                 {
-                    int cand = BenchSlots / 2 + (k % 2 == 0 ? k / 2 : -(k + 1) / 2);
+                    int cand = BenchSlotOrder[k];
                     if (!_benchSlot.Any(e => e.Value == cand && _figures.TryGetValue(e.Key, out var other) && other.Side == fig.Side)) slot = cand;
                 }
                 if (slot < 0) { fig.Node.Visible = false; continue; }
@@ -361,9 +377,30 @@ internal partial class Rink3DView : SubViewportContainer
         // Boards (white with the yellow kick plate) and glass along the rounded outline.
         var boardMat = Mat(Color.FromHtml("#eef2f5")); var kickMat = Mat(Color.FromHtml("#f2c230")); var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), transparent: true);
         var outline = Outline();
+        // the doors in the boards (arenaBenches.ts DOORS): two per bench, the officials' beside the visitors' penalty box
+        // (here at x 7.3 — this rink's boxes run 3…6.5 m out from centre); the straight boards leave a gap for each
+        var doorGaps = new List<(float X, int Z)>();
+        foreach (float x0 in MatchIntro.BenchX.Select(v => (float)v)) foreach (int sx in new[] { -1, 1 }) doorGaps.Add((x0 + sx * 3.7f, -1));
+        doorGaps.Add(((float)MatchIntro.OfficialsDoorX, 1));
+        var segs = new List<(Vector2 A, Vector2 B)>();
         for (int i = 0; i < outline.Count; i++)
         {
-            var a = outline[i]; var b = outline[(i + 1) % outline.Count]; var mid = (a + b) / 2; float len = a.DistanceTo(b) + .02f;
+            var a0 = outline[i]; var b0 = outline[(i + 1) % outline.Count];
+            if (Math.Abs(a0.Y - b0.Y) > 1e-3f) { segs.Add((a0, b0)); continue; }
+            int zs = a0.Y < 0 ? -1 : 1; float lo = Math.Min(a0.X, b0.X), hi = Math.Max(a0.X, b0.X), from = lo;
+            foreach (var g in doorGaps.Where(g => g.Z == zs && g.X > lo && g.X < hi).OrderBy(g => g.X))
+            {
+                segs.Add((new Vector2(from, a0.Y), new Vector2(g.X - DoorHalf, a0.Y))); from = g.X + DoorHalf;
+                var hinge = new Node3D { Name = "Door_" + (zs < 0 ? "Bench" : "Officials") + "_" + g.X.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), Position = new Vector3(g.X - DoorHalf, 0, a0.Y) };
+                hinge.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(DoorHalf * 2 - .02f, (float)RinkGeometry.BoardsHeight, .1f) }, MaterialOverride = boardMat, Position = new Vector3(DoorHalf, (float)RinkGeometry.BoardsHeight / 2, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                hinge.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(DoorHalf * 2 - .02f, .2f, .105f) }, MaterialOverride = kickMat, Position = new Vector3(DoorHalf, .1f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                _world.AddChild(hinge); _doors.Add((hinge, zs, g.X));
+            }
+            segs.Add((new Vector2(from, a0.Y), new Vector2(hi, a0.Y)));
+        }
+        foreach (var (a, b) in segs)
+        {
+            var mid = (a + b) / 2; float len = a.DistanceTo(b) + .02f; if (len < .05f) continue;
             float yaw = Mathf.Atan2(-(b.Y - a.Y), b.X - a.X);
             var board = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, (float)RinkGeometry.BoardsHeight, .12f) }, MaterialOverride = boardMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             _world.AddChild(board);
@@ -382,14 +419,28 @@ internal partial class Rink3DView : SubViewportContainer
             float cx = dir * (float)((RinkGeometry.BenchFrontMin + RinkGeometry.BenchFrontMax) / 2), blen = (float)(RinkGeometry.BenchFrontMax - RinkGeometry.BenchFrontMin);
             float wb = W / 2 + .06f; // the back of the boards
             Block(new Vector3(blen, BenchFloor, 3.1f), new Vector3(cx, BenchFloor / 2, -(wb + 1.55f)), floorMat);
-            Block(new Vector3(blen - .3f, PlayerFigure3D.SeatHeight, .44f), new Vector3(cx, BenchFloor + PlayerFigure3D.SeatHeight / 2, -(W / 2 + 1.72f)), seatMat);
-            Block(new Vector3(blen, 1.25f, .1f), new Vector3(cx, BenchFloor + .62f, -(W / 2 + 2.62f)), wallMat);
+            // the bench and its back wall with the passage the players walk through from the tunnel (arenaBenches.ts
+            // TUNNEL.gapX, SEAT_GAP): a gap in the seat in front of it, a doorway in the wall; the tunnel to the stands behind
+            float gx = (float)MatchIntro.TunnelGapX(dir < 0 ? 0 : 1), seatL = cx - (blen - .3f) / 2, seatR = cx + (blen - .3f) / 2;
+            float gapL = gx - (float)SeatGap, gapR = gx + (float)SeatGap;
+            Block(new Vector3(gapL - seatL, PlayerFigure3D.SeatHeight, .44f), new Vector3((seatL + gapL) / 2, BenchFloor + PlayerFigure3D.SeatHeight / 2, -(W / 2 + 1.72f)), seatMat);
+            Block(new Vector3(seatR - gapR, PlayerFigure3D.SeatHeight, .44f), new Vector3((gapR + seatR) / 2, BenchFloor + PlayerFigure3D.SeatHeight / 2, -(W / 2 + 1.72f)), seatMat);
+            float wallL = cx - blen / 2, wallR = cx + blen / 2, doorL = gx - .6f, doorR = gx + .6f;
+            Block(new Vector3(doorL - wallL, 1.25f, .1f), new Vector3((wallL + doorL) / 2, BenchFloor + .62f, -(W / 2 + 2.62f)), wallMat);
+            Block(new Vector3(wallR - doorR, 1.25f, .1f), new Vector3((doorR + wallR) / 2, BenchFloor + .62f, -(W / 2 + 2.62f)), wallMat);
+            float tz0 = W / 2 + 2.67f, tz1 = W / 2 + 5.02f, tl = tz1 - tz0;
+            Block(new Vector3(1.3f, BenchFloor, tl), new Vector3(gx, BenchFloor / 2, -(tz0 + tl / 2)), floorMat);
+            foreach (int sx in new[] { -1, 1 }) Block(new Vector3(.12f, 2.3f, tl), new Vector3(gx + sx * .71f, 1.15f, -(tz0 + tl / 2)), wallMat);
+            Block(new Vector3(1.54f, .12f, tl), new Vector3(gx, 2.36f, -(tz0 + tl / 2)), wallMat);
+            // the tunnel's mouth in the stands: dark, lit a little from inside
+            _world.AddChild(new MeshInstance3D { Name = "TunnelMouth" + (dir < 0 ? "Home" : "Away"), Mesh = new BoxMesh { Size = new Vector3(1.3f, 2.3f, .05f) }, MaterialOverride = Mat(Color.FromHtml("#05080c"), unshaded: true), Position = new Vector3(gx, 1.15f, -(tz1 + .02f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.1f, .05f, .05f) }, MaterialOverride = Mat(Color.FromHtml("#ffe9b0"), unshaded: true), Position = new Vector3(gx, 2.25f, -(tz1 - .1f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
             // the coaches standing behind the players (arenaBenches.ts COACH_DX, COACH_Z): the head coach with the line card
             int team = dir < 0 ? 0 : 1; float[] dxs = { -2.4f, 1.2f, 2.6f };
             for (int k = 0; k < 3; k++)
             {
                 var coach = CoachFigure.Make(k == 0 ? CoachFigure.Pose.Point : k == 1 ? CoachFigure.Pose.Clip : CoachFigure.Pose.Cross, k == 1, team * 3 + k + 1, Color.FromHtml(team == 0 ? "#8a1c24" : "#1c3a8a"));
-                coach.Position = new Vector3(cx + dxs[k], BenchFloor, -(W / 2 + 2.15f)); _world.AddChild(coach); _coaches.Add((team, coach));
+                coach.Position = new Vector3(cx + dxs[k], BenchFloor, -(W / 2 + 2.15f)); _world.AddChild(coach); _coaches.Add((team, coach)); _coachHome.Add(coach.Position);
             }
             // the penalty box: from its door (x ±3) out along the boards
             float bx = dir * 4.75f, blenB = 3.5f;
@@ -398,6 +449,13 @@ internal partial class Rink3DView : SubViewportContainer
             Block(new Vector3(blenB, 1.25f, .1f), new Vector3(bx, BenchFloor + .62f, W / 2 + 1.95f), wallMat);
             foreach (float end in new[] { -1f, 1f })
                 _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.04f, 1.1f, 1.9f) }, MaterialOverride = glassMat, Position = new Vector3(bx + end * blenB / 2, (float)RinkGeometry.BoardsHeight + .55f, wb + .95f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+        // the officials' corridor: from their door back under the stands (a dark passage between low walls)
+        {
+            float ox = (float)MatchIntro.OfficialsDoorX, oz0 = W / 2 + .1f, oz1 = W / 2 + 5.02f, ol = oz1 - oz0;
+            Block(new Vector3(1.3f, BenchFloor, ol), new Vector3(ox, BenchFloor / 2, oz0 + ol / 2), floorMat);
+            foreach (int sx in new[] { -1, 1 }) Block(new Vector3(.1f, 1.25f, ol - .1f), new Vector3(ox + sx * .7f, BenchFloor + .62f, oz0 + .1f + (ol - .1f) / 2), wallMat);
+            _world.AddChild(new MeshInstance3D { Name = "OfficialsCorridor", Mesh = new BoxMesh { Size = new Vector3(1.3f, 2.3f, .05f) }, MaterialOverride = Mat(Color.FromHtml("#05080c"), unshaded: true), Position = new Vector3(ox, 1.15f, oz1 + .02f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
         // the timekeepers' desk between the boxes
         Block(new Vector3(2.2f, .9f, .6f), new Vector3(0, .45f, W / 2 + 1.0f), wallMat);

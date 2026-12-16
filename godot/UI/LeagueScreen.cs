@@ -1073,6 +1073,8 @@ public partial class LeagueScreen : Control
     internal bool PeriodCleanLayoutForCapture()=>_period?.CleanLayoutForCapture()==true;
     internal bool Period3DCameraForCapture(string? mode,double zoom)=>_period?.Camera3DForCapture(mode,zoom)==true;
     internal Rect2 Period3DRectForCapture()=>_period?.Rink3DRectForCapture()??new Rect2();
+    internal double[] PeriodIntroMomentsForCapture()=>_period?.IntroMomentsForCapture()??System.Array.Empty<double>();
+    internal bool PeriodIntroForCapture(double t)=>_period?.IntroForCapture(t)==true;
     internal bool BenchForCapture()=>_period?.BenchForCapture()==true;
     internal bool BenchLayoutForCapture()=>_period?.BenchLayoutForCapture()==true;
     internal bool TacticsForCapture(bool restore=false)=>_period?.TacticsForCapture(restore)==true;
