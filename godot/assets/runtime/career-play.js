@@ -14217,6 +14217,23 @@ var HockeyCareerPlay = (() => {
   function currentGoalReplay(rink, period) {
     return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
   }
+  function introRosterOf(players, lineups, captains) {
+    const out = [], seen = /* @__PURE__ */ new Set();
+    [0, 1].forEach((s) => {
+      const L2 = lineups[s];
+      const add = (id, goalie) => {
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null });
+        }
+      };
+      [...L2.F.flat(), ...L2.D.flat(), L2.u20F, L2.u20D, ...L2.pp1, ...L2.pp2, ...L2.pk1, ...L2.pk2].forEach((id) => add(id, false));
+      add(L2.starterG, true);
+      add(L2.backupG, true);
+    });
+    const cap = (id, s) => !id ? null : seen.has(id) ? id : seen.has(`${s}~${id}`) ? `${s}~${id}` : null;
+    return JSON.stringify({ roster: out, captains: [cap(captains[0], 0), cap(captains[1], 1)] });
+  }
   function playedCarryReport(box, sec) {
     return box.map((team) => team.map(([id, end, coin]) => ({ id, left: Math.max(0, end - sec), fullStrength: !!coin, ejected: end > EJECT_END / 10 })));
   }
@@ -14317,22 +14334,7 @@ var HockeyCareerPlay = (() => {
       });
     }
     start();
-    const introRoster = (() => {
-      const out = [], seen = /* @__PURE__ */ new Set();
-      [0, 1].forEach((s) => {
-        const L2 = lineups[s];
-        const add = (id, goalie) => {
-          if (id && !seen.has(id)) {
-            seen.add(id);
-            out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null });
-          }
-        };
-        [...L2.F.flat(), ...L2.D.flat(), L2.u20F, L2.u20D, ...L2.pp1, ...L2.pp2, ...L2.pk1, ...L2.pk2].forEach((id) => add(id, false));
-        add(L2.starterG, true);
-        add(L2.backupG, true);
-      });
-      return JSON.stringify({ roster: out, captains: [home.captainId ?? null, away.captainId ?? null] });
-    })();
+    const introRoster = introRosterOf(players, lineups, setup.captains ?? [home.captainId, away.captainId]);
     return {
       metadata: () => metadata,
       introRoster: () => introRoster,

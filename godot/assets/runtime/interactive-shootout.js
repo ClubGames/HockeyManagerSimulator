@@ -9099,6 +9099,26 @@ var HockeyInteractiveShootout = (() => {
   function currentGoalReplay(rink, period) {
     return rinkGoalReplay(rink, period, rink.goalsFor[rink.goalsFor.length - 1]);
   }
+  function captainsOf(roster, home, away) {
+    return [home, away].map((id) => roster.teams.find((t) => t.id === id)?.captainId ?? null);
+  }
+  function introRosterOf(players, lineups, captains) {
+    const out = [], seen = /* @__PURE__ */ new Set();
+    [0, 1].forEach((s) => {
+      const L2 = lineups[s];
+      const add = (id, goalie) => {
+        if (id && !seen.has(id)) {
+          seen.add(id);
+          out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null });
+        }
+      };
+      [...L2.F.flat(), ...L2.D.flat(), L2.u20F, L2.u20D, ...L2.pp1, ...L2.pp2, ...L2.pk1, ...L2.pk2].forEach((id) => add(id, false));
+      add(L2.starterG, true);
+      add(L2.backupG, true);
+    });
+    const cap = (id, s) => !id ? null : seen.has(id) ? id : seen.has(`${s}~${id}`) ? `${s}~${id}` : null;
+    return JSON.stringify({ roster: out, captains: [cap(captains[0], 0), cap(captains[1], 1)] });
+  }
   function createPeriod(rosterText, requestText, seed) {
     const roster = JSON.parse(rosterText), request = JSON.parse(requestText);
     if (!roster || !Array.isArray(roster.teams) || !roster.players || !request || typeof request.mine !== "string" || typeof request.theirs !== "string" || ![0, 1].includes(request.side) || !Number.isInteger(seed) || seed < 0 || seed > 4294967295 || !["rookie", "pro", "star"].includes(request.difficulty) || ![1, 3, 5, 8, 12, 20].includes(request.periodMinutes) || !["period", "real", 2, 4].includes(request.penaltyClock) || typeof request.autoSwitch !== "boolean")
@@ -9140,8 +9160,10 @@ var HockeyInteractiveShootout = (() => {
         events
       });
     }
+    const introRoster = introRosterOf(players, [h.lineup, a.lineup], captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine));
     return {
       metadata: () => metadata,
+      introRoster: () => introRoster,
       snapshot: () => state([]),
       // The standalone period keeps its rink after the horn, unlike a full match.
       lastGoalReplay: () => JSON.stringify({ goal: currentGoalReplay(rink, 1) }),
@@ -9203,6 +9225,7 @@ var HockeyInteractiveShootout = (() => {
       request,
       seed,
       spectator,
+      captains: captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine),
       metadata: { home: h.team, away: a.team, players, userSide: side, kits: kitsOf(h.team, a.team), ...spectator ? { spectator: true } : {} }
     });
   }
@@ -9300,22 +9323,7 @@ var HockeyInteractiveShootout = (() => {
       });
     }
     start();
-    const introRoster = (() => {
-      const out = [], seen = /* @__PURE__ */ new Set();
-      [0, 1].forEach((s) => {
-        const L2 = lineups[s];
-        const add = (id, goalie) => {
-          if (id && !seen.has(id)) {
-            seen.add(id);
-            out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null });
-          }
-        };
-        [...L2.F.flat(), ...L2.D.flat(), L2.u20F, L2.u20D, ...L2.pp1, ...L2.pp2, ...L2.pk1, ...L2.pk2].forEach((id) => add(id, false));
-        add(L2.starterG, true);
-        add(L2.backupG, true);
-      });
-      return JSON.stringify({ roster: out, captains: [home.captainId ?? null, away.captainId ?? null] });
-    })();
+    const introRoster = introRosterOf(players, lineups, setup.captains ?? [home.captainId, away.captainId]);
     return {
       metadata: () => metadata,
       introRoster: () => introRoster,

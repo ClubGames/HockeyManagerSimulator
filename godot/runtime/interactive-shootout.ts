@@ -125,6 +125,24 @@ function currentGoalReplay(rink: PlayRink, period: number) {
 }
 
 /** A single, unsaved regulation period. It is not a full match or a career result. */
+/** The clubs' captains in the roster (home, away). */
+function captainsOf(roster: NormalizedRoster, home: string, away: string) {
+  return [home, away].map(id => (roster.teams.find(t => t.id === id) as { captainId?: string | null } | undefined)?.captainId ?? null);
+}
+/** The 3D entrance (matchIntro.ts in LiveScene3D): everyone dressed, as PlayMatch's roster3d, and the captains. */
+function introRosterOf(players: Record<string, Player>, lineups: Lineup[], captains: (string | null | undefined)[]) {
+  const out: { id: string; side: 0 | 1; goalie: boolean; rating: number | null }[] = [], seen = new Set<string>();
+  ([0, 1] as const).forEach((s) => {
+    const L = lineups[s];
+    const add = (id: string | null | undefined, goalie: boolean) => { if (id && !seen.has(id)) { seen.add(id); out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null }); } };
+    [...L.F.flat(), ...L.D.flat(), L.u20F, L.u20D, ...L.pp1, ...L.pp2, ...L.pk1, ...L.pk2].forEach((id) => add(id, false));
+    add(L.starterG, true); add(L.backupG, true);
+  });
+  // (a club's people carry their side's prefix in a match between packs: matchTeam)
+  const cap = (id: string | null | undefined, s: 0 | 1) => !id ? null : seen.has(id) ? id : seen.has(`${s}~${id}`) ? `${s}~${id}` : null;
+  return JSON.stringify({ roster: out, captains: [cap(captains[0], 0), cap(captains[1], 1)] });
+}
+
 export function createPeriod(rosterText: string, requestText: string, seed: number) {
   const roster = JSON.parse(rosterText) as NormalizedRoster, request = JSON.parse(requestText);
   if (!roster || !Array.isArray(roster.teams) || !roster.players || !request ||
@@ -146,8 +164,10 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
       score: rink.score, shots: rink.shots, hits: rink.hits, faceoffWins: rink.faceoffWins,
       men: rink.men(), boxed: rink.boxed(), frame: rink.frameAt(rink.tau), hud: rink.hud(), aim: rink.aimMarker(), bench:benchState(rink, side), events });
   }
+  const introRoster = introRosterOf(players, [h.lineup, a.lineup], captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine));
   return {
     metadata: () => metadata,
+    introRoster: () => introRoster,
     snapshot: () => state([]),
     // The standalone period keeps its rink after the horn, unlike a full match.
     lastGoalReplay: () => JSON.stringify({ goal:currentGoalReplay(rink, 1) }),
@@ -189,6 +209,8 @@ export function validPlayRequest(request: any): boolean {
 }
 export type PlayedSetup = {
   sim: GameSim; home: Team; away: Team; players: Record<string, Player>; lineups: [Lineup, Lineup]; side: 0 | 1;
+  /** the captains' ids (home, away) when the teams do not carry them (a friendly between packs) */
+  captains?: (string | null | undefined)[];
   request: { difficulty: 'rookie' | 'pro' | 'star'; periodMinutes: number; penaltyClock: 'period' | 'real' | 2 | 4; autoSwitch: boolean };
   seed: number; metadata: Record<string, unknown>;
   /** QuickPlay «Боты против ботов»: both benches are the AI's (PlayMatch passes userSide null to PlayRink). */
@@ -207,6 +229,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
   const sim = new GameSim({ id:h.team.id, lineup:h.lineup, name:h.team.name }, { id:a.team.id, lineup:a.lineup, name:a.team.name }, players, false, null);
   return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed, spectator,
+    captains:captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine),
     metadata:{ home:h.team, away:a.team, players, userSide:side, kits:kitsOf(h.team as Team, a.team as Team), ...(spectator ? { spectator:true } : {}) } });
 }
 
@@ -276,17 +299,7 @@ export function playedMatchSession(setup: PlayedSetup) {
       shootout:rink.shootout, attempts:rink.soAttempts, events });
   }
   start();
-  // The 3D entrance (matchIntro.ts in LiveScene3D): everyone dressed, as PlayMatch's roster3d, and the captains.
-  const introRoster = (() => {
-    const out: { id: string; side: 0 | 1; goalie: boolean; rating: number | null }[] = [], seen = new Set<string>();
-    ([0, 1] as const).forEach((s) => {
-      const L = lineups[s];
-      const add = (id: string | null | undefined, goalie: boolean) => { if (id && !seen.has(id)) { seen.add(id); out.push({ id, side: s, goalie, rating: players[id]?.overall ?? null }); } };
-      [...L.F.flat(), ...L.D.flat(), L.u20F, L.u20D, ...L.pp1, ...L.pp2, ...L.pk1, ...L.pk2].forEach((id) => add(id, false));
-      add(L.starterG, true); add(L.backupG, true);
-    });
-    return JSON.stringify({ roster: out, captains: [home.captainId ?? null, away.captainId ?? null] });
-  })();
+  const introRoster = introRosterOf(players, lineups, setup.captains ?? [home.captainId, away.captainId]);
   return {
     metadata: () => metadata,
     introRoster: () => introRoster,
