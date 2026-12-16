@@ -23,7 +23,8 @@ var HockeyCareerKernel = (() => {
   // godot/runtime/career-kernel.ts
   var career_kernel_exports = {};
   __export(career_kernel_exports, {
-    apply: () => apply
+    apply: () => apply,
+    quotes: () => quotes
   });
 
   // src/game/ratings.ts
@@ -10688,6 +10689,17 @@ var HockeyCareerKernel = (() => {
       Math.random = random;
       Date.now = time;
     }
+  }
+  function quotes(input, rawIds) {
+    const state = JSON.parse(input), ids = JSON.parse(rawIds);
+    if (!state || typeof state !== "object" || !state.teams || !state.players || !Array.isArray(ids) || ids.length > 400) throw new Error("Invalid quotes request");
+    const team = state.userTeamId, out = {};
+    for (const id of ids) {
+      const p = typeof id === "string" ? state.players[id] : null;
+      if (!p) continue;
+      out[id] = { ask: askingSalary(state, p, 1, team), interest: playerInterest(state, p, team).score, left: talksLeft(state, p) };
+    }
+    return JSON.stringify(out);
   }
   return __toCommonJS(career_kernel_exports);
 })();
