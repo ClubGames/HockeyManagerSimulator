@@ -17,7 +17,13 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 internal partial class ShootoutTouch : Control
 {
-    internal const int Move = 0, Skill = 4, ButtonBase = 100, CallBase = 200;
+    internal const int Move = 0, Skill = 4, ButtonBase = 100, CallBase = 200, PauseRegion = 300;
+    private bool pauseShown;
+    /// <summary>The clean match screen on a phone: a pause button in the top right corner (the only control besides the pads).</summary>
+    internal void SetPauseShown(bool value){if(value==pauseShown)return;pauseShown=value;QueueRedraw();}
+    internal bool PauseShown=>pauseShown;
+    internal bool PauseClear()=>!pauseShown||CallRects().All(c=>!c.Box.Intersects(PauseRect.Grow(4)));
+    internal Rect2 PauseRect=>new(Size.X-8-40,6,40,40);
     internal static readonly string[] Calls = { "change", "pull", "timeout" };
     private Vector2 stick, skill, skillOrigin;
     private bool lefty, skillEnabled, passEnabled;
@@ -155,6 +161,7 @@ internal partial class ShootoutTouch : Control
     {
         var p=LocalPoint(global);
         if(p.X<0||p.Y<0||p.X>Size.X||p.Y>Size.Y)return -1;
+        if(pauseShown&&PauseRect.Grow(4).HasPoint(p))return PauseRegion;
         foreach(var c in CallRects())if(c.Box.HasPoint(p))return c.Enabled?c.Region:-1;
         float f=Fit;
         if(faceoff&&passEnabled&&FaceoffRect(f).HasPoint(p))return ButtonBase+InteractiveInput.Faceoff;
@@ -236,6 +243,11 @@ internal partial class ShootoutTouch : Control
     {
         var font=UiTheme.Semibold??ThemeDB.FallbackFont;
         float f=Fit,a=opacity;
+        if(pauseShown)
+        {
+            var pr=PauseRect;var c=pr.GetCenter();DrawCircle(c,pr.Size.X/2,new Color(.03f,.06f,.11f,.62f));DrawArc(c,pr.Size.X/2,0,Mathf.Tau,32,new Color(1,1,1,.28f),1.5f,true);
+            DrawRect(new Rect2(c+new Vector2(-7,-8),new Vector2(5,16)),Colors.White);DrawRect(new Rect2(c+new Vector2(2,-8),new Vector2(5,16)),Colors.White);
+        }
         var shadow=new Color(0,0,0,.55f);
         void Text(Vector2 center,string text,int size,Color color,float width)
         {

@@ -88,10 +88,7 @@ public partial class LeagueScreen : Control
             var (first, last) = _kind == ScreenKind.Shootout ? ("СЕРИЯ", "БУЛЛИТОВ") : ("ТОВАРИЩЕСКИЙ", "МАТЧ");
             foreach (var (word, tone) in new[] { (first, Text), (last, Accent) }) { var w = Label(word, 27, tone, true); w.AutowrapMode = TextServer.AutowrapMode.Off; w.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; title.AddChild(w); }
         }
-        var fullscreen = IconButton("cube", "Во весь экран", "Экран"); fullscreen.Icon = null; fullscreen.Visible = !OS.HasFeature("mobile"); fullscreen.SizeFlagsVertical = SizeFlags.ShrinkCenter; fullscreen.Pressed += () => {
-            var full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
-            DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-        }; header.AddChild(fullscreen);
+        var fullscreen = IconButton("cube", "Во весь экран", "Экран"); fullscreen.Icon = null; fullscreen.Visible = !OS.HasFeature("mobile"); fullscreen.SizeFlagsVertical = SizeFlags.ShrinkCenter; fullscreen.TooltipText = "F11"; fullscreen.Pressed += AppWindow.Toggle; header.AddChild(fullscreen);
         if (_kind == ScreenKind.Career) content.AddChild(CareerBanner());
         try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
         catch (Exception e) when (!LeagueCatalog.IsBuiltIn && ModError(e))
@@ -1069,6 +1066,8 @@ public partial class LeagueScreen : Control
         bool ok=await RunPeriod(true);_quickSmokeSeed=null;if(!ok||_period==null)return false;_period.PrepareForSmoke();return _period.LiveForCapture();
     }
     internal bool PeriodLayoutForCapture()=>_period?.LayoutForCapture()==true;
+    internal bool PeriodCleanForCapture(bool on)=>_period?.CleanForCapture(on)==true;
+    internal bool PeriodCleanLayoutForCapture()=>_period?.CleanLayoutForCapture()==true;
     internal bool Period3DCameraForCapture(string? mode,double zoom)=>_period?.Camera3DForCapture(mode,zoom)==true;
     internal Rect2 Period3DRectForCapture()=>_period?.Rink3DRectForCapture()??new Rect2();
     internal bool BenchForCapture()=>_period?.BenchForCapture()==true;

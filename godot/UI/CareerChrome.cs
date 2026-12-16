@@ -164,7 +164,7 @@ internal static class CareerChrome
         if (OS.HasFeature("pc"))
         {
             var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(40, 32); MakeGhost(full); tools.AddChild(full);
-            full.Pressed += () => DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+            full.TooltipText = "Во весь экран · F11"; full.Pressed += AppWindow.Toggle;
         }
         // SaveIndicator (Saves.tsx): «Сохранения» with the status dot — the career is saved after every action, so it is green
         if (saves != null)

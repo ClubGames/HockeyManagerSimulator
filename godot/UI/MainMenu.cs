@@ -38,6 +38,7 @@ public partial class MainMenu : Control
     public override void _Ready()
     {
         SessionTrail.Begin();
+        AppWindow.ApplyStart();
         GcMark("menu _Ready entered");
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
         _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
@@ -102,7 +103,7 @@ void fragment() {
         _fullscreen.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .55f), 99, 12, 4, new Color(1, 1, 1, .08f), 1));
         _fullscreen.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .9f), 99, 12, 4, new Color(Ice, .5f), 1));
         _fullscreen.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .25f), 99, 12, 4, Ice, 1));
-        _fullscreen.Pressed += ToggleFullscreen; AddChild(_fullscreen);
+        _fullscreen.Pressed += ToggleFullscreen; AddChild(_fullscreen); _fullscreen.Text = IsFullscreen ? "Обычный режим" : "Во весь экран"; _fullscreen.TooltipText = "F11"; AppWindow.Changed += FullscreenChanged;
         _unavailable = new AcceptDialog { Title = "Перенос интерфейса", DialogText = "Этот раздел ещё не перенесён в Godot. Исходная игра остаётся доступной." };
         AddChild(_unavailable);
         Resized += Layout;
@@ -556,11 +557,14 @@ void fragment() {
         if (_items.Count > 2) _items[2].GrabFocus();
     }
     private void ShowUnavailable() => _unavailable.PopupCentered();
-    private void ToggleFullscreen()
+    private static bool IsFullscreen => AppWindow.IsFullscreen;
+    private void ToggleFullscreen() => AppWindow.Toggle();
+    private void FullscreenChanged(bool on) { if (IsInstanceValid(_fullscreen)) _fullscreen.Text = on ? "Обычный режим" : "Во весь экран"; }
+    public override void _ExitTree() => AppWindow.Changed -= FullscreenChanged;
+    public override void _Input(InputEvent e)
     {
-        bool full = DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen;
-        DisplayServer.WindowSetMode(full ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-        _fullscreen.Text = full ? "Во весь экран" : "Обычный режим";
+        // F11 everywhere (menu, career, the match): full screen ⇄ window
+        if (AppWindow.Desktop && AppWindow.IsToggleKey(e)) { AppWindow.Toggle(); GetViewport().SetInputAsHandled(); }
     }
     public override void _UnhandledInput(InputEvent e)
     {
@@ -662,6 +666,10 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Friendly); await Capture("friendly_" + suffix);
                 if(_screen is not LeagueScreen friendly||!await friendly.PeriodForCapture())throw new Exception("Interactive period capture fixture missing");
                 await Wait();if(!friendly.PeriodLayoutForCapture())throw new Exception("Interactive period layout exceeds viewport");await Capture("interactive_period_"+suffix);
+                // the clean match screen: only the ice, the scorebug and (touch) the pads with the pause corner
+                if(!friendly.PeriodCleanForCapture(true))throw new Exception("Clean match screen did not start");
+                await Wait();await Wait();if(!friendly.PeriodCleanLayoutForCapture())throw new Exception("Clean match screen layout invalid");await Capture("interactive_clean_"+suffix);
+                if(!friendly.PeriodCleanForCapture(false))throw new Exception("Clean match screen did not return to the pause");
                 // review JPEGs of the 3D match (outside the counted PNG set): the whole screen and the play up close
                 string preview3d=OS.GetEnvironment("HMS_3D_PREVIEW");
                 if(preview3d.Length>0&&viewport.X==1366)

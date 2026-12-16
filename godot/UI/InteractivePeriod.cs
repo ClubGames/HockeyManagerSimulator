@@ -42,6 +42,31 @@ internal partial class InteractivePeriod : Control
     private Label title = null!;
     private Label score = null!, status = null!, detail = null!, totals = null!;
     private Label homeName = null!, awayName = null!, periodLabel = null!, clockLabel = null!;
+    private MarginContainer hudMargin = null!; private bool cleanOn, cleanHintShown;
+    /// <summary>Under the CI smokes the HUD stays as it was (they drive its buttons); a normal start plays on the clean screen.</summary>
+    internal static readonly bool CleanByDefault = OS.GetCmdlineUserArgs().Length == 0;
+    private bool cleanScreen = CleanByDefault;
+    /// <summary>
+    /// The clean match screen: while the play runs only the ice and the broadcast graphics (the scorebug, the player chip,
+    /// the minimap, the banners) — the bars with the menu, the buttons and the hints show on a pause (Esc, Start on the
+    /// pad, the corner button on a phone), in a break and after the final horn. On a phone the pads and the pause stay.
+    /// </summary>
+    internal bool CleanScreen { get => cleanScreen; set { cleanScreen = value; ApplyClean(); } }
+    internal bool CleanActive => cleanOn;
+    private void ApplyClean()
+    {
+        if (hudMargin == null || rink == null) return;
+        bool on = cleanScreen && !paused && !Break && !Ended && !failed && !simBusy && report == null && liveGoalReplay == null;
+        var sc = state["score"] as JsonArray;
+        rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text);
+        touch.SetPauseShown(on && touch.Visible);
+        if (on == cleanOn) return;
+        cleanOn = on;
+        if (on && !cleanHintShown && !touch.Visible) { cleanHintShown = true; rink.Toast("Esc / Start — пауза и меню", 2.6); }
+        topBar.Visible = !on; board.Visible = !on; actionBar.Visible = !on; status.Visible = !on; detail.Visible = !on;
+        foreach (string key in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) hudMargin.AddThemeConstantOverride(key, on ? 0 : 8);
+        hudBody.AddThemeConstantOverride("separation", on ? 0 : 6);
+    }
     private HBoxContainer topBar = null!, actionBar = null!; private VBoxContainer infoBox = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud;
     private AcceptDialog help = null!;
     private RichTextLabel helpText = null!;
@@ -84,7 +109,7 @@ internal partial class InteractivePeriod : Control
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var margin=new MarginContainer();AddChild(margin);hudMargin=margin;margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string key in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(key,8);
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);margin.AddChild(body);hudBody=body;
         // Top bar: exit · (title or, on wide screens, the scoreboard) · help · touch · pause, all icon buttons.
@@ -497,6 +522,7 @@ internal partial class InteractivePeriod : Control
             string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
             totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        ApplyClean();
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
             if(career&&!careerRequested){careerRequested=true;careerSaving=true;status.Text="Матч завершён · сохранение в карьеру…";CareerFinished?.Invoke();}
             if(match&&!resultOpened){resultOpened=true;OpenReport();}}
@@ -577,6 +603,7 @@ internal partial class InteractivePeriod : Control
     /// <summary>A bench call during play, without a pause (PlayMatch command): keys, pad buttons and the touch row.</summary>
     private void LiveCommand(string command)
     {
+        if(command=="pause"){TogglePause();return;}
         if(command=="replay"){OpenLiveGoalReplay();return;}
         if(!Live||state["bench"] is not JsonObject||(match&&Str(state["kind"])=="so"))return;
         try{var result=game.Command(command);state=game.Snapshot();rink.Toast(CommandToast(command,Str(result["result"])));UpdateState();}
@@ -598,6 +625,34 @@ internal partial class InteractivePeriod : Control
         return view3d&&rink3d.Visible;
     }
     internal Rect2 Rink3DRectForCapture()=>rink3d.GetGlobalRect();
+    /// <summary>Review capture of the clean match screen: on = back to play with the bars hidden; off = paused, bars back.</summary>
+    internal bool CleanForCapture(bool on)
+    {
+        if(on){CleanScreen=true;if(paused)TogglePause();return cleanOn&&!paused;}
+        if(!paused)TogglePause();CleanScreen=CleanByDefault;return paused&&!cleanOn&&topBar.Visible&&board.Visible&&actionBar.Visible;
+    }
+    internal bool CleanLayoutForCapture()
+    {
+        var viewport=GetViewport().GetVisibleRect().Size;var area=rinkArea.GetGlobalRect();
+        if(!cleanOn||topBar.IsVisibleInTree()||board.IsVisibleInTree()||actionBar.IsVisibleInTree()||status.IsVisibleInTree()||reportActions.IsVisibleInTree())
+            throw new Exception($"Clean screen still shows the HUD: clean={cleanOn}, top={topBar.IsVisibleInTree()}, board={board.IsVisibleInTree()}, actions={actionBar.IsVisibleInTree()}, report={reportActions.IsVisibleInTree()}");
+        if(area.Position.X>1||area.Position.Y>1||area.End.X<viewport.X-1||area.End.Y<viewport.Y-1)throw new Exception($"Clean screen ice {area} does not fill {viewport}");
+        if(!rink.ScorebugShown)throw new Exception("Clean screen scorebug missing");
+        var bug=rink.LastScorebug;
+        if(bug.Size.X<=0||bug.End.X>rink.Size.X-8)throw new Exception($"Scorebug {bug} outside the ice {rink.Size}");
+        if(rink.Overlay3D&&rink.MinimapRect.Intersects(bug))throw new Exception($"Scorebug {bug} covers the minimap {rink.MinimapRect}");
+        if(touch.Visible)
+        {
+            if(!touch.PauseShown)throw new Exception("Clean screen without the touch pause button");
+            var pr=touch.PauseRect;var global=touch.GetGlobalTransformWithCanvas()*pr.GetCenter();
+            if(touch.Region(global)!=ShootoutTouch.PauseRegion)throw new Exception($"Touch pause not reachable at {global}");
+            if(!touch.PauseClear())throw new Exception("Touch pause button overlaps the call row");
+            var bugGlobal=new Rect2(rink.GetGlobalTransformWithCanvas()*bug.Position,bug.Size);var pauseGlobal=new Rect2(touch.GetGlobalTransformWithCanvas()*pr.Position,pr.Size);
+            if(bugGlobal.Intersects(pauseGlobal))throw new Exception($"Scorebug {bugGlobal} under the pause button {pauseGlobal}");
+            touch.ValidateRegions();
+        }
+        return true;
+    }
     internal bool LiveForCapture()
     {
         for(int i=0;i<1800&&!failed&&!Ended&&Str(state["hud"]?["ctl"]).Length==0;i++)_Process(1.0/60+.00000001);

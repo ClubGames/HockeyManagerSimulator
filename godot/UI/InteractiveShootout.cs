@@ -21,6 +21,24 @@ internal partial class InteractiveShootout : Control
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
     private Label score = null!, status = null!, detail = null!;
+    private MarginContainer hudMargin = null!; private VBoxContainer hudBody = null!; private HBoxContainer hudRow = null!, hudIndicators = null!; private bool cleanOn;
+    private bool cleanScreen = InteractivePeriod.CleanByDefault;
+    /// <summary>The clean screen of the series (as in the match): while a shot runs only the ice, the scorebug and (touch) the pads with the pause corner.</summary>
+    internal bool CleanScreen { get => cleanScreen; set { cleanScreen = value; ApplyClean(); } }
+    private void ApplyClean()
+    {
+        if (hudMargin == null || rink == null || state == null) return;
+        bool on = cleanScreen && Live;
+        var tally = state["shootout"]?["so"] as JsonArray; var live = state["shootout"]?["live"];
+        string round = live?["round"] is JsonNode rn ? "РАУНД " + rn : "";
+        rink.SetScorebug(on ? Str(metadata["home"]?["short"], "ХОЗ") : null, Str(metadata["away"]?["short"], "ГОС"), tally?[0]?.GetValue<int>() ?? 0, tally?[1]?.GetValue<int>() ?? 0, "БУЛЛИТЫ", round);
+        touch.SetPauseShown(on && touch.Visible);
+        if (on == cleanOn) return;
+        cleanOn = on;
+        hudRow.Visible = !on; status.Visible = !on; detail.Visible = !on; hudIndicators.Visible = !on;
+        foreach (string key in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) hudMargin.AddThemeConstantOverride(key, on ? 0 : 8);
+        hudBody.AddThemeConstantOverride("separation", on ? 0 : 4);
+    }
     private Button pause = null!, touchToggle = null!, replayButton = null!;
     private HSlider replaySeek = null!;
     private HBoxContainer replayNav = null!;
@@ -50,7 +68,7 @@ internal partial class InteractiveShootout : Control
         var margin=new MarginContainer();AddChild(margin);margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string s in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(s,8);
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",4);margin.AddChild(body);
-        var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);body.AddChild(row);
+        var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);body.AddChild(row);hudMargin=margin;hudBody=body;hudRow=row;
         var back=IconButton("back","Выход");back.Name="InteractiveBack";back.FocusMode=FocusModeEnum.None;row.AddChild(back);back.Pressed+=RequestExit;
         score=Label("",16,Colors.White,true);score.Name="InteractiveScore";score.HorizontalAlignment=HorizontalAlignment.Center;score.VerticalAlignment=VerticalAlignment.Center;score.SizeFlagsHorizontal=SizeFlags.ExpandFill;score.ClipText=true;score.AutowrapMode=TextServer.AutowrapMode.Off;
         var scoreCard=new PanelContainer{Name="InteractiveScoreboard",SizeFlagsHorizontal=SizeFlags.ExpandFill};scoreCard.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(UiTheme.Surface,.94f),UiTheme.Radius,10,3,new Color(1,1,1,.06f),1));scoreCard.AddChild(score);row.AddChild(scoreCard);
@@ -58,7 +76,7 @@ internal partial class InteractiveShootout : Control
         touchToggle=IconButton("touch","Сенсор");touchToggle.Name="InteractiveTouchToggle";touchToggle.FocusMode=FocusModeEnum.None;row.AddChild(touchToggle);touchToggle.Pressed+=()=>SetTouchVisible(!touch.Visible);
         status=Label("",13,Text);status.Name="InteractiveStatus";if(UiTheme.Semibold!=null)status.AddThemeFontOverride("font",UiTheme.Semibold);status.AutowrapMode=TextServer.AutowrapMode.Off;status.ClipText=true;body.AddChild(status);
         detail=Label(ControlsHint,11,Muted);detail.AutowrapMode=TextServer.AutowrapMode.Off;detail.ClipText=true;body.AddChild(detail);
-        var indicators=new HBoxContainer();body.AddChild(indicators);
+        var indicators=new HBoxContainer();body.AddChild(indicators);hudIndicators=indicators;
         attemptsLabel=Label("",11,Muted);attemptsLabel.Name="InteractiveAttempts";attemptsLabel.ClipText=true;attemptsLabel.AutowrapMode=TextServer.AutowrapMode.Off;indicators.AddChild(attemptsLabel);
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
@@ -86,7 +104,7 @@ internal partial class InteractiveShootout : Control
         var settings=PreviewSettingsStore.Open();
         // transparent pads over the lower part of the ice
         touch=new ShootoutTouch{ Name="InteractiveTouch",MouseFilter=MouseFilterEnum.Ignore };rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);
-        controls=new PlayControls(input,touch){ShootoutOnly=true,Pick=PickRink,OverRink=screenAt=>rinkStack.GetGlobalRect().HasPoint(screenAt)};
+        controls=new PlayControls(input,touch){ShootoutOnly=true,Pick=PickRink,OverRink=screenAt=>rinkStack.GetGlobalRect().HasPoint(screenAt)};controls.Command+=c=>{if(c=="pause")PauseControl();};
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
         restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";MakePrimary(restart);restart.CustomMinimumSize=new Vector2(0,34);restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
@@ -166,7 +184,7 @@ internal partial class InteractiveShootout : Control
         if(replaying){EndReplay();return;}
         if(replay.Frames.Count<2)return;
         pausedBeforeReplay=paused;paused=true;replaying=true;replayPlaying=true;accumulator=0;ClearInput();pause.Disabled=false;pause.Text="Пауза повтора";replayButton.Text="Закрыть повтор";replayNav.Visible=true;if(Ended)restart.Disabled=true;
-        SelectReplay(replay.History.Count-1);
+        SelectReplay(replay.History.Count-1);ApplyClean();
     }
     private void EndReplay()
     {
@@ -238,6 +256,7 @@ internal partial class InteractiveShootout : Control
         if(attempts!=null)foreach(var attempt in attempts){if(attempt==null)continue;int side=attempt["side"]?.GetValue<int>()??0;bool goal=attempt["goal"]?.GetValue<bool>()==true;(side==0?mine:theirs).Add(goal?"●":"○");}
         attemptsLabel.Text=$"Х {home}: {string.Join(" ",mine)}     Г {away}: {string.Join(" ",theirs)}";
         double power=state["hud"]?["power"]?.GetValue<double>()??0;charge.Text=power>.01?$"Замах {Math.Round(power*100):0}%":"";
+        ApplyClean();
         if(Ended){pause.Disabled=true;detail.Text="R/↓ повтор · N/Y заново · Esc/B выход · ↑/↓, LB/RB список";ClearInput();
             if(!resultShown){
                 resultShown=true;touch.Visible=false;touchToggle.Disabled=true;resultScroll.Visible=true;restart.Visible=true;
@@ -669,12 +688,61 @@ internal partial class LiveShootoutRink : Control
         DrawString(font,box.Position+new Vector2(0,big+4),flash,HorizontalAlignment.Center,w,big,new Color(1,1,1,a));
         if(flashSub.Length>0)DrawString(font,box.Position+new Vector2(0,big+small+10),flashSub,HorizontalAlignment.Center,w,small,new Color(Color.FromHtml("#cfe6f5"),a));
     }
+    private (string Home,string Away,int HomeScore,int AwayScore,string Period,string Clock)? bug;
+    /// <summary>The clean match screen: a TV scorebug in the top left corner (clubs in their colours, the score, the period
+    /// and clock, the manpower when uneven) instead of the HUD bars; null hides it.</summary>
+    internal void SetScorebug(string? home,string? away,int homeScore,int awayScore,string period,string clock)
+    {
+        var next=home==null||away==null?((string,string,int,int,string,string)?)null:(home,away,homeScore,awayScore,period,clock);
+        if(next==bug)return;bug=next;QueueRedraw();
+    }
+    internal bool ScorebugShown=>bug!=null;
+    private float DrawScorebug(Font font)
+    {
+        if(bug is not { } b||Size.X<200)return 0;
+        // Inter (the app face): it has the digits and Cyrillic both, unlike the Oswald subsets
+        font=UiTheme.Semibold??font;var bold=UiTheme.Bold??font;
+        const float h=28,x0=8,y=8;
+        // room: up to the minimap at the top centre (a landscape phone) or short of the pause corner
+        float room=minimapTop&&Size.X>Size.Y*1.3f?MinimapRect.Position.X-x0-10:Size.X-x0-56;
+        bool uneven=hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0].Trim()!=m[1].Trim();
+        string Abbr(string name){var w=name.Split(' ',StringSplitOptions.RemoveEmptyEntries);var t=w.Length>0?w[^1]:name;return (t.Length<=4?t:t[..3]).ToUpperInvariant();}
+        (string Text,Font F,int Size,float Pad,int Kind)[] Parts(bool brief)=>new[]{
+            (brief?Abbr(b.Home):b.Home,bold,13,brief?7f:9f,0),(b.HomeScore.ToString(),bold,16,8f,2),(b.AwayScore.ToString(),bold,16,8f,2),(brief?Abbr(b.Away):b.Away,bold,13,brief?7f:9f,1),
+            (brief?b.Period.Replace(" ПЕРИОД","-й"):b.Period,font,11,brief?5f:8f,3),(b.Clock,bold,14,brief?6f:8f,4)}
+            .Concat(uneven?new[]{(hudMen,font,12,brief?6f:8f,5)}:Array.Empty<(string,Font,int,float,int)>()).ToArray();
+        float Width((string Text,Font F,int Size,float Pad,int Kind)[] ps)=>ps.Sum(p=>p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2);
+        var parts=Parts(false);if(Width(parts)>room)parts=Parts(true);
+        float total=Width(parts);
+        var back=new StyleBoxFlat{BgColor=new Color(.02f,.04f,.08f,.9f),ShadowColor=new Color(0,0,0,.35f),ShadowSize=6,AntiAliasing=true};back.SetCornerRadiusAll(5);
+        DrawStyleBox(back,new Rect2(x0,y,total,h));
+        Color Jersey(int side){var k=KitFor(side);return k.Jersey.Luminance>.85f?k.Trim:k.Jersey;}
+        Color Ink(Color c)=>c.Luminance>.6f?new Color(.05f,.07f,.1f):Colors.White;
+        float x=x0;int prev=-1;
+        foreach(var p in parts)
+        {
+            float w=p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2;
+            Color fill=p.Kind switch{0=>Jersey(0),1=>Jersey(1),2=>new Color(.07f,.1f,.16f),5=>new Color(UiTheme.Accent,.95f),_=>new Color(0,0,0,0)};
+            Color ink=p.Kind switch{0=>Ink(Jersey(0)),1=>Ink(Jersey(1)),3=>new Color(.72f,.82f,.9f),4=>Color.FromHtml("#8fd8f0"),_=>Colors.White};
+            var cell=new Rect2(x,y,w,h);
+            if(fill.A>0){var sb=new StyleBoxFlat{BgColor=fill,AntiAliasing=true};if(x==x0){sb.CornerRadiusTopLeft=5;sb.CornerRadiusBottomLeft=5;}if(p.Kind==5){sb.CornerRadiusTopRight=5;sb.CornerRadiusBottomRight=5;}DrawStyleBox(sb,cell);}
+            DrawString(p.F,new Vector2(x,y+h/2+p.Size*.36f),p.Text,HorizontalAlignment.Center,w,p.Size,ink);
+            if(p.Kind==2&&prev==2)DrawRect(new Rect2(x-.5f,y+7,1,h-14),new Color(1,1,1,.22f));
+            x+=w;prev=p.Kind;
+        }
+        LastScorebug=new Rect2(x0,y,total,h);
+        return y+h+6;
+    }
+    internal Rect2 LastScorebug{get;private set;}
     private void DrawHud()
     {
         var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
+        float top=Math.Max(6,DrawScorebug(font));
+        // a portrait phone: the call buttons of the pad run along y=50 on the right — the chip goes under them
+        if(bug!=null&&minimapTop&&Size.X<=Size.Y*1.3f)top=ShootoutTouch.CallsTop+34;
         if(hudName.Length>0&&Size.X>=220&&Size.Y>=90)
         {
-            float w=Math.Min(190,Size.X*.42f);var box=new Rect2(6,6,w,hudPower>.01?40:30);
+            float w=Math.Min(190,Size.X*.42f);var box=new Rect2(6,top,w,hudPower>.01?40:30);
             var card=new StyleBoxFlat{BgColor=new Color(.03f,.06f,.11f,.8f),AntiAliasing=true};card.SetCornerRadiusAll(8);DrawStyleBox(card,box);
             var stripe=new StyleBoxFlat{BgColor=KitFor(hudSide).Jersey,AntiAliasing=true};stripe.CornerRadiusTopLeft=stripe.CornerRadiusBottomLeft=8;DrawStyleBox(stripe,new Rect2(box.Position,new Vector2(4,box.Size.Y)));
             DrawString(font,box.Position+new Vector2(9,14),hudName,HorizontalAlignment.Left,w-14,12,Colors.White);
@@ -683,7 +751,7 @@ internal partial class LiveShootoutRink : Control
             if(hudPower>.01){var bar=new Rect2(box.Position+new Vector2(9,30),new Vector2(w-16,5));float pw=(float)Math.Clamp(hudPower,0,1);
                 DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*pw,bar.Size.Y)),pw>.6f?Color.FromHtml("#ff3b30"):Color.FromHtml("#ffd23f"));}
         }
-        if(hudMen.Length>0&&Size.X>=220){var size=font.GetStringSize(hudMen,HorizontalAlignment.Left,-1,13);var box=new Rect2(Size.X-size.X-20,6,size.X+14,22);
+        if(hudMen.Length>0&&Size.X>=220&&bug==null){var size=font.GetStringSize(hudMen,HorizontalAlignment.Left,-1,13);var box=new Rect2(Size.X-size.X-20,6,size.X+14,22);
             var menCard=new StyleBoxFlat{BgColor=hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1]?new Color(UiTheme.Accent,.9f):new Color(.03f,.06f,.11f,.8f),AntiAliasing=true};menCard.SetCornerRadiusAll(8);DrawStyleBox(menCard,box);
             DrawString(font,box.Position+new Vector2(7,16),hudMen,HorizontalAlignment.Left,-1,13,Colors.White);}
     }

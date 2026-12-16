@@ -114,6 +114,7 @@ internal sealed class PlayControls
         if (region < 0 || Fingers.ContainsKey(index)) return false;
         if ((region == ShootoutTouch.Move || region == ShootoutTouch.Skill) && Fingers.ContainsValue(region)) return false;
         GameAudio.Buzz();
+        if (region == ShootoutTouch.PauseRegion) { Command?.Invoke("pause"); return true; }
         if (region >= ShootoutTouch.CallBase)
         {
             touch.SetActive(region, true); callFlash[region] = now + CallFlashMs;
