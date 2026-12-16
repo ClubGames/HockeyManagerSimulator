@@ -87,7 +87,7 @@ jobs:
         if: matrix.platform == 'windows'
         run: |
           SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "sections=career_more_390x844,career_schedule_390x844,career_saves_390x844"
+            "sections=desk_390x844,desk_1366x768"
       - name: 3D rig review picture (temporary)
         if: matrix.platform == 'windows'
         run: |

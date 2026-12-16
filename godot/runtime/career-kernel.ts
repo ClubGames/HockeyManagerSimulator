@@ -12,6 +12,11 @@ import { getCapSummary } from '../../src/game/cap';
 import { nextUserGame } from '../../src/game/schedule';
 import { askingSalary, talksLeft } from '../../src/game/contracts';
 import { playerInterest } from '../../src/game/negotiation';
+import { opponentBrief, decisionReview } from '../../src/game/seasonAssistant';
+import { COACH_PLANS, trainingReadiness } from '../../src/game/hockeyIQ';
+import { TEAM_FOCUS } from '../../src/game/coaching';
+import { TRAINING_WEEKS } from '../../src/game/weeklyTraining';
+import { ATTACK_STYLE_INFO, FORECHECK_INFO, calcDefenseChemistry, calcForwardChemistry, getTeamTactics } from '../../src/game/chemistry';
 import type { Lineup } from '../../src/types';
 
 type Args = Record<string, any>;
@@ -197,4 +202,46 @@ export function quotes(input: string, rawIds: string): string {
     out[id] = { ask: askingSalary(state, p, 1, team), interest: playerInterest(state, p, team).score, left: talksLeft(state, p) };
   }
   return JSON.stringify(out);
+}
+
+/**
+ * SeasonDesk.tsx data, read-only: the opponent brief of the next game (seasonAssistant.ts), the coach plans, the training
+ * week (TEAM_FOCUS, TRAINING_WEEKS, trainingReadiness), the chemistry of the current units and the decision review at `index`.
+ */
+export function desk(input: string, rawArgs: string): string {
+  const state = JSON.parse(input), args = JSON.parse(rawArgs || '{}');
+  if (!state || typeof state !== 'object' || !state.teams || !state.players || !state.teams[state.userTeamId]) throw new Error('Invalid desk request');
+  const t = state.teams[state.userTeamId], P = state.players, name = (id: string | null) => (id && P[id]?.name) || id || '—';
+  const game = nextUserGame(state, t.id);
+  const opponentId = game ? (game.home === t.id ? game.away : game.home) : null;
+  const brief = opponentId ? opponentBrief(state, opponentId) : null;
+  const tactics = getTeamTactics(t);
+  const index = Number.isInteger(args.index) && args.index >= 0 && args.index < 12 ? args.index : 0;
+  const review = decisionReview(state, index);
+  const history = [...(t.decisionLog ?? [])].reverse().filter((d: { season: string }) => d.season === state.league.season).map((d: { day: number; label: string }) => ({ day: d.day, label: d.label }));
+  const units = [...(t.lineup?.F ?? []).map((ids: (string | null)[]) => ({ ids, kind: 'F' })), ...(t.lineup?.D ?? []).map((ids: (string | null)[]) => ({ ids, kind: 'D' }))].map(({ ids, kind }) => {
+    const c = kind === 'F' ? calcForwardChemistry(ids, P, t.chemGP, t.chemPractice) : calcDefenseChemistry(ids, P, t.chemGP, t.chemPractice);
+    return { kind, names: ids.map(name), roles: c.roles.map(r => r.label), score: c.score, games: c.gamesTogether, summary: c.summary };
+  });
+  return JSON.stringify({
+    phase: state.phase,
+    game: game ? { id: game.id, played: !!game.played, opponent: opponentId, short: state.teams[opponentId!]?.short ?? opponentId } : null,
+    brief: brief ? { ...brief, threats: brief.threats.map(([id, xg]) => ({ name: name(id), xg })) } : null,
+    plans: Object.entries(COACH_PLANS).map(([id, p]) => ({ id, label: p.label, benefit: p.benefit, risk: p.risk, selected: tactics.forecheck === p.forecheck && tactics.style === p.style })),
+    readiness: trainingReadiness(t.management?.load),
+    load: t.management?.load ?? 0,
+    focus: Object.entries(TEAM_FOCUS).map(([id, f]) => ({ id, label: f.label, description: f.description, recovery: f.recovery })),
+    weeks: TRAINING_WEEKS,
+    weekly: t.weeklyTraining ?? null,
+    report: t.trainingReport ?? null,
+    units,
+    history,
+    review: review ? {
+      label: review.decision.label, day: review.decision.day,
+      snapshot: `${FORECHECK_INFO[review.decision.tactics.forecheck]?.short ?? review.decision.tactics.forecheck} · ${ATTACK_STYLE_INFO[review.decision.tactics.style]?.short ?? review.decision.tactics.style} · подготовка «${TEAM_FOCUS[review.decision.focus as keyof typeof TEAM_FOCUS]?.label ?? review.decision.focus}»`,
+      week: review.decision.trainingWeek ? review.decision.trainingWeek.map((f: keyof typeof TEAM_FOCUS) => TEAM_FOCUS[f]?.label ?? f) : null,
+      before: review.before, after: review.after, ready: review.ready, delta: review.delta, caution: review.caution,
+      units: review.units.map(u => ({ names: u.ids.map(name), before: u.before, after: u.after })),
+    } : null,
+  });
 }

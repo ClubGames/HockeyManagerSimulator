@@ -22,6 +22,18 @@ internal static class CareerQuotes
     private static double Num(System.Text.Json.Nodes.JsonNode? n, double fallback) => n is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? d : fallback;
     internal static (string Text, Godot.Color Tone) Interest(int score) => score < RefuseBelow ? ("отказ", Godot.Color.FromHtml("#E5323E"))
         : score < 45 ? ("слабый", Godot.Color.FromHtml("#F2B544")) : score < 70 ? ("средний", Godot.Color.FromHtml("#8FD8F0")) : ("высокий", Godot.Color.FromHtml("#3FCF8E"));
+    /// <summary>SeasonDesk.tsx data for the decision review at <paramref name="index"/> (career-kernel.ts desk).</summary>
+    internal static Task<System.Text.Json.Nodes.JsonObject> Desk(JsonElement state, int index)
+    {
+        string json = state.GetRawText();
+        _source ??= Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
+        string source = _source;
+        return JsThread.Run(() =>
+        {
+            try { _kernel ??= new CareerSimulationKernel(source); return _kernel.Desk(json, index); }
+            catch { _kernel = null; throw; }
+        });
+    }
     /// <summary>Quotes of the free agents of this state (null until the kernel answers; the task completes on a worker thread).</summary>
     internal static Task<IReadOnlyDictionary<string, Quote>> For(JsonElement state, IEnumerable<string> ids)
     {

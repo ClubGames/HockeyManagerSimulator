@@ -24,6 +24,7 @@ var HockeyCareerKernel = (() => {
   var career_kernel_exports = {};
   __export(career_kernel_exports, {
     apply: () => apply,
+    desk: () => desk,
     quotes: () => quotes
   });
 
@@ -42,6 +43,10 @@ var HockeyCareerKernel = (() => {
     control: { label: "\u041A\u043E\u043D\u0442\u0440\u043E\u043B\u044C \u0448\u0430\u0439\u0431\u044B", benefit: "\u041F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430 \u043A\u043E\u0440\u043E\u0442\u043A\u043E\u0433\u043E \u043F\u0430\u0441\u0430 \u0438 \u043F\u043E\u0438\u0441\u043A \u043F\u043E\u0437\u0438\u0446\u0438\u0438 \u0432 \u0437\u043E\u043D\u0435.", risk: "\u041F\u0435\u0440\u0435\u0434\u0435\u0440\u0436\u043A\u0430 \u043F\u043E\u0437\u0432\u043E\u043B\u044F\u0435\u0442 \u043E\u0431\u043E\u0440\u043E\u043D\u0435 \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0431\u0440\u043E\u0441\u043E\u043A.", forecheck: "balanced", style: "cycle", breakout: 2 },
     safe: { label: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C \u0446\u0435\u043D\u0442\u0440", benefit: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u0430\u044F \u0441\u0440\u0435\u0434\u043D\u044F\u044F \u0437\u043E\u043D\u0430 \u0438 \u043D\u0430\u0434\u0451\u0436\u043D\u044B\u0439 \u0432\u044B\u0445\u043E\u0434.", risk: "\u041C\u0435\u043D\u044C\u0448\u0435 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0432 \u0433\u043B\u0443\u0431\u0438\u043D\u0435 \u0430\u0442\u0430\u043A\u0438.", forecheck: "trap", style: "balanced", breakout: 2 }
   };
+  function trainingReadiness(load = 0) {
+    const safe = Number.isFinite(load) ? load : 0;
+    return 1 - 0.12 * Math.max(0, Math.min(1, (safe - 50) / 50));
+  }
 
   // src/game/ratings.ts
   var clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -543,6 +548,32 @@ var HockeyCareerKernel = (() => {
   function recordedGames(s, team) {
     return s.schedule.flat().filter((g) => g.played && g.result && (g.home === team || g.away === team)).sort((a, b) => a.day - b.day || a.id - b.id);
   }
+  var attempts = (g) => (g.result?.events ?? []).filter((e) => ["shot", "goal", "miss"].includes(e.type) && e.strength !== "SO");
+  function opponentBrief(s, opponent) {
+    const games = recordedGames(s, opponent).slice(-8);
+    const shots = games.flatMap(attempts).filter((e) => e.team === opponent);
+    const located = shots.filter((e) => e.zone);
+    const slot = located.filter((e) => e.zone === "slot" || e.zone === "crease").length;
+    const missingXg = shots.filter((e) => !Number.isFinite(e.xg)).length;
+    const creators = /* @__PURE__ */ new Map();
+    for (const e of shots) if (e.player && Number.isFinite(e.xg)) creators.set(e.player, (creators.get(e.player) ?? 0) + e.xg);
+    const systems = games.flatMap((g) => attempts(g).filter((e) => e.team === opponent).map((e) => e.systems?.[g.home === opponent ? 0 : 1]).filter((t) => !!t));
+    const aggressive = systems.filter((t) => t.forecheck === "aggressive").length;
+    const plan = located.length >= 12 && slot / located.length >= 0.4 ? "safe" : systems.length >= 12 && aggressive / systems.length >= 0.5 ? "control" : "balance";
+    return {
+      games: games.length,
+      missingXg,
+      attempts: shots.length,
+      located: located.length,
+      slot,
+      systems: systems.length,
+      aggressive,
+      plan,
+      reason: plan === "safe" ? "\u0427\u0430\u0441\u0442\u043E \u0431\u0440\u043E\u0441\u0430\u044E\u0442 \u0438\u0437 \u0441\u043B\u043E\u0442\u0430 \u0438 \u0441 \u043F\u044F\u0442\u0430\u043A\u0430: \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0437\u0430\u043A\u0440\u044B\u0442\u044C \u0446\u0435\u043D\u0442\u0440." : plan === "control" ? "\u0412 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043D\u044B\u0445 \u0430\u0442\u0430\u043A\u0430\u0445 \u0447\u0430\u0441\u0442\u043E \u0432\u043A\u043B\u044E\u0447\u0430\u043B\u0438 \u0432\u044B\u0441\u043E\u043A\u0438\u0439 \u043F\u0440\u0435\u0441\u0441\u0438\u043D\u0433: \u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u043A\u043E\u0440\u043E\u0442\u043A\u0443\u044E \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0443 \u043F\u0430\u0441\u0430." : "\u0423\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044C\u043D\u043E\u0433\u043E \u0441\u0438\u0433\u043D\u0430\u043B\u0430 \u0434\u043B\u044F \u0441\u043F\u0435\u0446\u0438\u0430\u043B\u044C\u043D\u043E\u0433\u043E \u043F\u043B\u0430\u043D\u0430 \u043D\u0435\u0442. \u041D\u0430\u0447\u043D\u0438\u0442\u0435 \u0441 \u0431\u0430\u043B\u0430\u043D\u0441\u0430.",
+      threats: [...creators].sort((a, b) => b[1] - a[1]).slice(0, 3),
+      caveat: "\u0412\u044B\u0445\u043E\u0434\u044B \u0438\u0437 \u0437\u043E\u043D\u044B \u0438 \u043F\u043E\u0442\u0435\u0440\u0438 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u043D\u0435 \u0444\u0438\u043A\u0441\u0438\u0440\u0443\u0435\u0442: \u043F\u043E \u043D\u0438\u043C \u0441\u043E\u0432\u0435\u0442\u043E\u0432 \u043D\u0435\u0442. \u0423\u0441\u0442\u0430\u043D\u043E\u0432\u043A\u0438 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u043D\u0430 \u0431\u0440\u043E\u0441\u043A\u043E\u0432\u044B\u0445 \u0441\u043E\u0431\u044B\u0442\u0438\u044F\u0445, \u0430 \u043D\u0435 \u043F\u043E \u0432\u0440\u0435\u043C\u0435\u043D\u0438 \u0432\u043B\u0430\u0434\u0435\u043D\u0438\u044F."
+    };
+  }
   function checkpointDecision(s, label) {
     const t = s.teams[s.userTeamId];
     t.decisionLog = [...t.decisionLog ?? [], { season: s.league.season, day: s.day, label: label.slice(0, 150), playedIds: recordedGames(s, t.id).map((g) => g.id), tactics: { ...getTeamTactics(t) }, focus: t.management?.focus ?? "balanced", trainingWeek: t.weeklyTraining ? [...t.weeklyTraining.days] : void 0, units: [...t.lineup.F, ...t.lineup.D].map((ids) => ids.filter((id) => !!id).sort()) }].slice(-12);
@@ -558,6 +589,46 @@ var HockeyCareerKernel = (() => {
     if (t.management) t.management.lastAction = `\u041F\u043B\u0430\u043D \u043F\u0440\u043E\u0442\u0438\u0432 ${s.teams[g.home === t.id ? g.away : g.home].short}: ${p.label}. ${p.risk}`;
     checkpointDecision(s, `\u041F\u0440\u043E\u0442\u0438\u0432 ${s.teams[g.home === t.id ? g.away : g.home].short}: ${p.label}`);
     return null;
+  }
+  function metrics(games, team, unit) {
+    let xf = 0, xa = 0, samples = 0, missing = 0;
+    const covered = /* @__PURE__ */ new Set();
+    for (const g of games) for (const e of attempts(g)) {
+      if (e.strength !== "EV") continue;
+      if (unit) {
+        const ice = e.ice?.[g.home === team ? 0 : 1] ?? [];
+        if (!unit.every((id) => ice.includes(id))) continue;
+      }
+      if (!Number.isFinite(e.xg)) {
+        missing++;
+        continue;
+      }
+      if (e.team !== g.home && e.team !== g.away) continue;
+      if (e.team === team) xf += e.xg;
+      else xa += e.xg;
+      samples++;
+      covered.add(g.id);
+    }
+    return { xf, xa, samples, missing, games: games.length, coveredGames: covered.size };
+  }
+  function decisionReview(s, index = 0) {
+    const t = s.teams[s.userTeamId], decision = [...t.decisionLog ?? []].reverse().filter((d) => d.season === s.league.season)[index];
+    if (!decision) return null;
+    const games = recordedGames(s, t.id);
+    const before = games.filter((g) => decision.playedIds.includes(g.id)).slice(-5);
+    const after = games.filter((g) => !decision.playedIds.includes(g.id)).slice(0, 5);
+    const a = metrics(before, t.id), b = metrics(after, t.id);
+    const ready = a.coveredGames >= 3 && b.coveredGames >= 3 && a.coveredGames === a.games && b.coveredGames === b.games && a.missing === 0 && b.missing === 0 && a.samples >= 20 && b.samples >= 20;
+    const unitRows = decision.units.filter((u) => u.length === 2 || u.length === 3).map((ids) => ({ ids, before: metrics(before, t.id, ids), after: metrics(after, t.id, ids) }));
+    return {
+      decision,
+      before: a,
+      after: b,
+      ready,
+      units: unitRows,
+      delta: ready ? (b.xf - b.xa) / b.games - (a.xf - a.xa) / a.games : null,
+      caution: "\u041D\u0430\u0431\u043B\u044E\u0434\u0435\u043D\u0438\u0435, \u043D\u0435 \u043F\u0440\u0438\u0447\u0438\u043D\u043D\u044B\u0439 \u044D\u0444\u0444\u0435\u043A\u0442. \u0420\u0430\u0437\u043D\u044B\u0435 \u0441\u043E\u043F\u0435\u0440\u043D\u0438\u043A\u0438, \u0441\u043E\u0441\u0442\u0430\u0432\u044B \u0438 \u0434\u0440\u0443\u0433\u0438\u0435 \u0440\u0435\u0448\u0435\u043D\u0438\u044F \u0432\u043B\u0438\u044F\u044E\u0442 \u043D\u0430 \u0440\u0435\u0437\u0443\u043B\u044C\u0442\u0430\u0442. \u0422\u043E\u043B\u044C\u043A\u043E EV \u0438 \u0437\u0430\u043F\u0438\u0441\u0430\u043D\u043D\u044B\u0439 xG; \u043D\u0435 \u043D\u0430 60 \u043C\u0438\u043D\u0443\u0442. \u041F\u043E\u0442\u0435\u0440\u0438 \u043D\u0435 \u0441\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u044E\u0442\u0441\u044F: \u0438\u0445 \u043D\u0435\u0442 \u0432 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B\u0435."
+    };
   }
 
   // src/game/coachData.ts
@@ -2617,6 +2688,12 @@ var HockeyCareerKernel = (() => {
   }
 
   // src/game/weeklyTraining.ts
+  var TRAINING_WEEKS = [
+    { label: "\u0412\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u0438\u0442\u0435\u043B\u044C\u043D\u0430\u044F \u043D\u0435\u0434\u0435\u043B\u044F", days: ["recovery", "recovery", "recovery", "balanced", "balanced", "recovery", "recovery"] },
+    { label: "\u0421\u044B\u0433\u0440\u0430\u0442\u044C \u0441\u043E\u0447\u0435\u0442\u0430\u043D\u0438\u044F", days: ["chemistry", "chemistry", "chemistry", "recovery", "chemistry", "balanced", "recovery"] },
+    { label: "\u0411\u043E\u043B\u044C\u0448\u0438\u043D\u0441\u0442\u0432\u043E \u043A \u043C\u0430\u0442\u0447\u0443", days: ["special", "special", "special", "recovery", "balanced", "balanced", "recovery"] },
+    { label: "\u0420\u0430\u0437\u0432\u0438\u0442\u0438\u0435 \u043C\u043E\u043B\u043E\u0434\u0451\u0436\u0438", days: ["skills", "skills", "skills", "recovery", "skills", "balanced", "recovery"] }
+  ];
   function setTrainingWeek(s, days) {
     if (s.phase === "offseason") return "\u041D\u0435\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0446\u0438\u043A\u043B \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D \u0432 \u0441\u0435\u0437\u043E\u043D\u0435 \u0438 \u043F\u043B\u0435\u0439-\u043E\u0444\u0444.";
     const t = s.teams[s.userTeamId];
@@ -10608,6 +10685,48 @@ var HockeyCareerKernel = (() => {
       out[id] = { ask: askingSalary(state, p, 1, team), interest: playerInterest(state, p, team).score, left: talksLeft(state, p) };
     }
     return JSON.stringify(out);
+  }
+  function desk(input, rawArgs) {
+    const state = JSON.parse(input), args = JSON.parse(rawArgs || "{}");
+    if (!state || typeof state !== "object" || !state.teams || !state.players || !state.teams[state.userTeamId]) throw new Error("Invalid desk request");
+    const t = state.teams[state.userTeamId], P = state.players, name = (id) => id && P[id]?.name || id || "\u2014";
+    const game = nextUserGame(state, t.id);
+    const opponentId = game ? game.home === t.id ? game.away : game.home : null;
+    const brief = opponentId ? opponentBrief(state, opponentId) : null;
+    const tactics = getTeamTactics(t);
+    const index = Number.isInteger(args.index) && args.index >= 0 && args.index < 12 ? args.index : 0;
+    const review = decisionReview(state, index);
+    const history = [...t.decisionLog ?? []].reverse().filter((d) => d.season === state.league.season).map((d) => ({ day: d.day, label: d.label }));
+    const units = [...(t.lineup?.F ?? []).map((ids) => ({ ids, kind: "F" })), ...(t.lineup?.D ?? []).map((ids) => ({ ids, kind: "D" }))].map(({ ids, kind }) => {
+      const c = kind === "F" ? calcForwardChemistry(ids, P, t.chemGP, t.chemPractice) : calcDefenseChemistry(ids, P, t.chemGP, t.chemPractice);
+      return { kind, names: ids.map(name), roles: c.roles.map((r) => r.label), score: c.score, games: c.gamesTogether, summary: c.summary };
+    });
+    return JSON.stringify({
+      phase: state.phase,
+      game: game ? { id: game.id, played: !!game.played, opponent: opponentId, short: state.teams[opponentId]?.short ?? opponentId } : null,
+      brief: brief ? { ...brief, threats: brief.threats.map(([id, xg]) => ({ name: name(id), xg })) } : null,
+      plans: Object.entries(COACH_PLANS).map(([id, p]) => ({ id, label: p.label, benefit: p.benefit, risk: p.risk, selected: tactics.forecheck === p.forecheck && tactics.style === p.style })),
+      readiness: trainingReadiness(t.management?.load),
+      load: t.management?.load ?? 0,
+      focus: Object.entries(TEAM_FOCUS).map(([id, f]) => ({ id, label: f.label, description: f.description, recovery: f.recovery })),
+      weeks: TRAINING_WEEKS,
+      weekly: t.weeklyTraining ?? null,
+      report: t.trainingReport ?? null,
+      units,
+      history,
+      review: review ? {
+        label: review.decision.label,
+        day: review.decision.day,
+        snapshot: `${FORECHECK_INFO[review.decision.tactics.forecheck]?.short ?? review.decision.tactics.forecheck} \xB7 ${ATTACK_STYLE_INFO[review.decision.tactics.style]?.short ?? review.decision.tactics.style} \xB7 \u043F\u043E\u0434\u0433\u043E\u0442\u043E\u0432\u043A\u0430 \xAB${TEAM_FOCUS[review.decision.focus]?.label ?? review.decision.focus}\xBB`,
+        week: review.decision.trainingWeek ? review.decision.trainingWeek.map((f) => TEAM_FOCUS[f]?.label ?? f) : null,
+        before: review.before,
+        after: review.after,
+        ready: review.ready,
+        delta: review.delta,
+        caution: review.caution,
+        units: review.units.map((u) => ({ names: u.ids.map(name), before: u.before, after: u.after }))
+      } : null
+    });
   }
   return __toCommonJS(career_kernel_exports);
 })();

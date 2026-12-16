@@ -114,16 +114,6 @@ public partial class CareerManagementPanel : VBoxContainer
         AddAction(lineupActions,"Поменять вратарей",()=>Send("swapGoalies"));
         var focus=Picker(lines,"Командная подготовка"); foreach(var (name,id) in new[]{("Баланс","balanced"),("Атака","attack"),("Защита","defense"),("Спецбригады","special"),("Восстановление","recovery"),("Сыгранность","chemistry"),("Навыки","skills")})Add(focus,name,id);
         AddAction(lines,"Применить подготовку",()=>Send("focus",new JsonObject { ["focus"]=Selected(focus) }));
-        lines.AddChild(Label("Недельный повторяющийся цикл тренировок",12,Ice));
-        var weekPickers=new List<OptionButton>();var week=Get(Get(team,"weeklyTraining"),"days");
-        for(int day=0;day<7;day++) {var d=Picker(lines,$"День {day+1}");foreach(var (name,id) in new[]{("Баланс","balanced"),("Атака","attack"),("Защита","defense"),("Спецбригады","special"),("Восстановление","recovery"),("Сыгранность","chemistry"),("Навыки","skills")})Add(d,name,id);if(week.ValueKind==JsonValueKind.Array&&week.GetArrayLength()>day&&week[day].ValueKind==JsonValueKind.String)Restore(d,week[day].GetString()??"");weekPickers.Add(d);}
-        var weekButtons=new HFlowContainer();lines.AddChild(weekButtons);
-        AddAction(weekButtons,"Сохранить неделю",()=>{var days=new JsonArray();foreach(var d in weekPickers)days.Add(Selected(d));Send("week",new JsonObject{["days"]=days});});
-        AddAction(weekButtons,"Ручная подготовка",()=>Send("week",new JsonObject{["days"]=null}));
-        var schedule=Get(_state,"schedule");long currentDay=Get(_state,"day").ValueKind==JsonValueKind.Number?Get(_state,"day").GetInt64():0;JsonElement next=default;
-        if(schedule.ValueKind==JsonValueKind.Array)for(int i=(int)Math.Max(0,currentDay);i<schedule.GetArrayLength()&&next.ValueKind!=JsonValueKind.Object;i++){var games=schedule[i];if(games.ValueKind!=JsonValueKind.Array)continue;foreach(var g in games.EnumerateArray())if(Get(g,"played").ValueKind!=JsonValueKind.True&&(Str(g,"home")==user||Str(g,"away")==user)){next=g;break;}}
-        if(next.ValueKind==JsonValueKind.Object&&Get(next,"id").TryGetInt64(out long gameId)) {string opponent=Str(next,"home")==user?Str(next,"away"):Str(next,"home");var matchPlan=Picker(lines,"План на ближайший матч: "+Str(Get(teams,opponent),"name"));foreach(var (name,id) in new[]{("Баланс","balance"),("Высокий прессинг","pressure"),("Контроль шайбы","control"),("Закрыть центр","safe")})Add(matchPlan,name,id);AddAction(lines,"Подготовиться к сопернику",()=>Send("prepare",new JsonObject{["id"]=gameId,["plan"]=Selected(matchPlan)}));}
-        AddAction(lines,"Отметить решение по составу",()=>Send("checkpoint"));
         var plan=Picker(lines,"Развитие выбранного игрока до 23 лет"); foreach(var (name,id) in new[]{("Баланс","balanced"),("Снайпер","sniper"),("Плеймейкер","playmaker"),("Двусторонний","twoway"),("Интенсивный","intensive"),("Вратарь: реакция","goalie_reflex"),("Вратарь: позиция","goalie_pos")})Add(plan,name,id);
         AddAction(lines,"Применить план игрока",()=>Send("training",new JsonObject { ["id"]=Selected(_own), ["plan"]=Selected(plan) }));
         AddAction(lines,"Автопланы молодёжи",()=>Send("trainingAuto"));
@@ -132,6 +122,8 @@ public partial class CareerManagementPanel : VBoxContainer
         var pull=Picker(lines,"Снятие вратаря"); foreach(var (n,id) in new[]{("Обычно","normal"),("Рано","early"),("Никогда","never")})Add(pull,n,id);
         var tactics=Get(team,"tactics"); Restore(fore,Str(tactics,"forecheck")); Restore(style,Str(tactics,"style")); Restore(pull,Str(tactics,"pullGoalie"));
         AddAction(lines,"Применить тактику",()=>Send("tactics",new JsonObject { ["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull) }));
+        // SeasonDesk.tsx: opponent preparation, the training week, chemistry and the decision review
+        var desk=new CareerSeasonDesk(_state,(action,args)=>Send(action,args));lines.AddChild(desk);
         var contract=PanelBox(this,"Переговоры о контракте");contract.Name="ManageContracts";
         contract.AddChild(Label("Выберите своего игрока или свободного агента. Отказ может изменить интерес и число попыток; результат сохраняется.",12,Muted));
         var search=_contractSearch=new LineEdit{PlaceholderText="Поиск по имени игрока",ClearButtonEnabled=true,CustomMinimumSize=new Vector2(0,36),SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(search);

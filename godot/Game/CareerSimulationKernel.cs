@@ -51,5 +51,16 @@ public sealed class CareerSimulationKernel
             return JsonNode.Parse(text) as JsonObject??throw new FormatException("Invalid quotes result");
         }
     }
+    /// <summary>SeasonDesk.tsx data (career-kernel.ts desk): opponent brief, plans, training week, chemistry, decision review; read-only.</summary>
+    public JsonObject Desk(string stateJson,int index)
+    {
+        lock(gate)
+        {
+            if(invalid)throw new InvalidOperationException("Simulation engine must be recreated after an error.");
+            engine.SetValue("__hmsInput",stateJson);engine.SetValue("__hmsArgs",new JsonObject{["index"]=index}.ToJsonString());
+            string text=engine.Evaluate("HockeyCareerKernel.desk(__hmsInput, __hmsArgs)").AsString();
+            return JsonNode.Parse(text) as JsonObject??throw new FormatException("Invalid desk result");
+        }
+    }
     public static uint NewSeed()=>BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4),0);
 }
