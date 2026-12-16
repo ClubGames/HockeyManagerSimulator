@@ -23,6 +23,9 @@ internal sealed partial class PlayerCareerTable : VBoxContainer
     private VBoxContainer _host = null!;
     private readonly Dictionary<string, Button> _stages = new();
 
+    /// <summary>A club chip clicked (TeamInfo.tsx TeamLink): the team id.</summary>
+    internal event Action<string>? TeamRequested;
+
     internal PlayerCareerTable(JsonArray rows, bool goalie, JsonElement teams)
     {
         _rows = rows; _goalie = goalie; _teams = teams; Name = "PlayerHistory"; SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -70,9 +73,11 @@ internal sealed partial class PlayerCareerTable : VBoxContainer
         for (int i = 0; i < clubs.Count; i++)
         {
             var c = clubs[i]; if (i > 0) flow.AddChild(Small("→"));
-            var chip = new PanelContainer { TooltipText = $"{Short(c.Team)}: {c.Gp:0} матчей" }; chip.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, 4, 6, 2, Line, 1)); flow.AddChild(chip);
+            var chip = new PanelContainer { Name = "CareerClub_" + c.Team, TooltipText = $"{Short(c.Team)}: {c.Gp:0} матчей · о клубе", MouseDefaultCursorShape = CursorShape.PointingHand }; chip.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, 4, 6, 2, Line, 1)); flow.AddChild(chip);
+            string teamId = c.Team;
+            chip.GuiInput += e => { if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) TeamRequested?.Invoke(teamId); };
             var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 4); chip.AddChild(row);
-            var logo = CareerChrome.TeamLogo(Team(c.Team), 14); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(logo);
+            var logo = CareerChrome.TeamLogo(Team(c.Team), 14); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; logo.MouseFilter = MouseFilterEnum.Ignore; row.AddChild(logo);
             var name = Label(Short(c.Team), 11, PreviewUi.Text, true); name.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(name);
             var years = Label(c.From == c.To ? c.From : $"{c.From}–{c.To}", 11, Muted); years.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(years);
         }

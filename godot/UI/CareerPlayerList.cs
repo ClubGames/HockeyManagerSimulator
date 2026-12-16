@@ -186,16 +186,9 @@ internal static class CareerPlayerList
         stats.Add(("Истекают:", ending.ToString(), ending > 0 ? Gold : Text));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
         Stats(body, stats);
-        if (cap != null)
-        {
-            // the cap bar of «Обязательства по сезонам»: ice, gold past 90 %, red over the cap
-            double share = cap.Cap > 0 ? cap.TotalPayroll / cap.Cap : 0;
-            var bar = new ProgressBar { Name = "ContractsCapBar", MinValue = 0, MaxValue = 1, Value = Math.Min(1, share), ShowPercentage = false, CustomMinimumSize = new Vector2(0, 8), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-            bar.AddThemeStyleboxOverride("background", UiTheme.Flat(Line, 4, 0, 0));
-            bar.AddThemeStyleboxOverride("fill", UiTheme.Flat(share > 1 ? Accent : share > .9 ? Gold : Ice, 4, 0, 0));
-            body.AddChild(bar);
-        }
+        // the original's order: the sanctions banner, then «Обязательства по сезонам»
         if (cap != null && cap.Over) Sanctions(body, state, cap);
+        if (cap != null) Commitments(body, state, roster.Select(x => x.p), cap);
         var list = new VBoxContainer { Name = "ContractRows", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; list.AddThemeConstantOverride("separation", 6); body.AddChild(list);
         foreach (var (id, p) in roster.OrderBy(x => Get(Get(x.p, "contract"), "next").ValueKind == JsonValueKind.Object ? 9 : Num(Get(x.p, "contract"), "years")).ThenByDescending(x => Num(Get(x.p, "contract"), "salary")))
         {
@@ -211,10 +204,57 @@ internal static class CareerPlayerList
             meta.AddChild(Plain($"{(int)Num(p, "age")} л. · {CareerChrome.Money(Num(c, "salary"))}/г.", 11, Text));
             meta.AddChild(Chip(extended ? "продлён" : years <= 1 ? "последний год" : $"{years} г.", extended ? Good : years <= 1 ? Gold : Muted, 10));
             if (Get(c, "twoWay").ValueKind == JsonValueKind.True) meta.AddChild(Chip("2-ст.", Ice, 10));
-            if (Get(p, "inVhl").ValueKind == JsonValueKind.True) meta.AddChild(Chip("ВХЛ", Ice, 10));
+            if (Get(p, "inVhl").ValueKind == JsonValueKind.True) meta.AddChild(Chip(Str(Get(state, "league"), "farmName") is { Length: > 0 } fl ? fl : "ВХЛ", Ice, 10));
             string pid = id;
             line.AddChild(ActButton(years <= 1 && !extended ? "Продлить" : "Условия", years <= 1 && !extended, () => negotiate(pid), "ContractOpen_" + id));
         }
+    }
+
+    /// <summary>
+    /// Contracts.tsx «Обязательства по сезонам»: the payroll of this season and the next three (contracts in force plus
+    /// the extensions already signed), each with its bar against the cap — ice, gold past 90 %, red over the cap.
+    /// The first bar keeps the name ContractsCapBar (the smoke checks it).
+    /// </summary>
+    private static void Commitments(VBoxContainer body, JsonElement state, IEnumerable<JsonElement> roster, CapManagement.Summary cap)
+    {
+        var plan = new double[4];
+        foreach (var p in roster)
+        {
+            var c = Get(p, "contract"); if (c.ValueKind != JsonValueKind.Object) continue;
+            int years = (int)Num(c, "years"); var next = Get(c, "next");
+            for (int y = 0; y < plan.Length; y++)
+                if (y < years) plan[y] += Num(c, "salary");
+                else if (next.ValueKind == JsonValueKind.Object && y < years + (int)Num(next, "years")) plan[y] += Num(next, "salary");
+        }
+        plan[0] = cap.TotalPayroll;
+        string season = Str(Get(state, "league"), "season");
+        var box = new PanelContainer { Name = "ContractsCommitments", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        box.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Bg, .45f), UiTheme.RadiusSmall, 12, 10, new Color(Line, .7f), 1)); body.AddChild(box);
+        var v = new VBoxContainer(); v.AddThemeConstantOverride("separation", 8); box.AddChild(v);
+        v.AddChild(Plain("ОБЯЗАТЕЛЬСТВА ПО СЕЗОНАМ", 12, Muted, true));
+        var grid = new GridContainer { Columns = DisplayServer.WindowGetSize().X >= 900 ? 4 : 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 14); grid.AddThemeConstantOverride("v_separation", 8); v.AddChild(grid);
+        for (int i = 0; i < plan.Length; i++)
+        {
+            double val = plan[i], share = cap.Cap > 0 ? val / cap.Cap : 0;
+            var cell = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; cell.AddThemeConstantOverride("separation", 3); grid.AddChild(cell);
+            var head = new HBoxContainer(); cell.AddChild(head);
+            head.AddChild(One(SeasonLabel(season, i), 11, Muted)); head.AddChild(Plain(CareerChrome.Money(val), 11, Text));
+            var bar = new ProgressBar { Name = i == 0 ? "ContractsCapBar" : "ContractsPlan_" + i, MinValue = 0, MaxValue = 1, Value = Math.Min(1, share), ShowPercentage = false, CustomMinimumSize = new Vector2(0, 8), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            bar.AddThemeStyleboxOverride("background", UiTheme.Flat(Line, 4, 0, 0));
+            bar.AddThemeStyleboxOverride("fill", UiTheme.Flat(share > 1 ? Accent : share > .9 ? Gold : Ice, 4, 0, 0));
+            cell.AddChild(bar);
+        }
+        v.AddChild(Label("Учтены действующие контракты и уже подписанные продления. Свободное место в будущих сезонах — это деньги на новых игроков.", 11, Muted));
+    }
+
+    /// <summary>«2025/26» + n seasons → «2027/28»; anything else — the season as it is, then «+n».</summary>
+    private static string SeasonLabel(string season, int plus)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(season ?? "", @"^(\d{4})/(\d{2})$");
+        if (!m.Success) return plus == 0 ? season ?? "" : $"+{plus}";
+        int y = int.Parse(m.Groups[1].Value) + plus;
+        return $"{y}/{(y + 1) % 100:00}";
     }
 
     /// <summary>

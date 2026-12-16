@@ -27,6 +27,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private readonly bool _careerSlot;
     private readonly JsonElement _state;
     internal event Action<string, JsonObject>? ActionRequested;
+    /// <summary>A club chip of the player's career table clicked: the team id (the standings view opens its card).</summary>
+    internal event Action<string>? TeamRequested;
     private bool _hofLeague;
     internal LegacyRosterPanel(JsonElement state, bool careerSlot = false)
     {
@@ -281,7 +283,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
                 var minimalState = new JsonObject { ["league"] = new JsonObject { ["season"] = _season } };
                 var playerNode = JsonNode.Parse(p.GetRawText())!.AsObject();
                 var rows = CareerStatistics.CareerRows(minimalState, playerNode);
-                var table = new PlayerCareerTable(rows, player.Position == "G", Member(_state, "teams")); body.AddChild(table);
+                var table = new PlayerCareerTable(rows, player.Position == "G", Member(_state, "teams")); table.TeamRequested += id => TeamRequested?.Invoke(id); body.AddChild(table);
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or OverflowException)
             { body.AddChild(Label("История карьеры недоступна: неполные данные игрока.", 12, Muted)); }

@@ -63,8 +63,8 @@ jobs:
             echo "::error title=Layout capture failed::scaled $(grep -m 1 'Layout capture failed' "$RUNNER_TEMP/layout.log" || tail -1 "$RUNNER_TEMP/layout.log")"; cat "$RUNNER_TEMP/layout.log"; exit 1
           fi
           count=$(find "$RUNNER_TEMP/layout-captures" -name '*.png' | wc -l)
-          if [ "$count" -ne 272 ]; then
-            echo "::error title=Layout capture count mismatch::Expected 272 screenshots, found $count"
+          if [ "$count" -ne 280 ]; then
+            echo "::error title=Layout capture count mismatch::Expected 280 screenshots, found $count"
             exit 1
           fi
       - name: UI review sheets (phone, temporary)

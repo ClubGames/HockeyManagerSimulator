@@ -25,6 +25,8 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private string? ShirtNumber(string id) => _players.ValueKind == JsonValueKind.Object && _players.TryGetProperty(id, out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetRawText() : null;
     private readonly List<DateTime> _months = new();
     private readonly string _userId, _league;
+    /// <summary>TeamInfo.tsx TeamLink: a club name in the game box asks for the club card.</summary>
+    internal event Action<string>? TeamRequested;
     private readonly bool _generated;
     private readonly int _today, _regular, _year, _firstMatch;
     private readonly string _phase;
@@ -273,7 +275,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     {
         var shown = _dates.Events?.Where(e => e.From < _regular).ToList();
         if (shown == null || shown.Count == 0) return;
-        var box = PanelBox(_body, "Календарь КХЛ: даты сезона"); if (box.GetParent() is Control card) card.Name = "CalendarSeasonEvents";
+        var box = PanelBox(_body, $"Календарь {_league}: даты сезона"); if (box.GetParent() is Control card) card.Name = "CalendarSeasonEvents";
         // one row that scrolls sideways on a phone (overflow-x-auto), as the windows strip
         var strip = new ScrollContainer { Name = "CalendarEventsStrip", HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill }; box.AddChild(strip);
         var flow = new HBoxContainer(); flow.AddThemeConstantOverride("separation", 6); strip.AddChild(flow);
@@ -357,6 +359,11 @@ internal partial class LegacySchedulePanel : VBoxContainer
             var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",3);
             var logo=CareerChrome.TeamLogo(Member(_teams,id),38);logo.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;col.AddChild(logo);
             var name=Label(NameOf(id).ToUpperInvariant(),13,id==_userId?Ice:Text,true);name.Name=home?"GameBoxHome":"GameBoxAway";name.HorizontalAlignment=HorizontalAlignment.Center;col.AddChild(name);
+            if(TeamRequested!=null)
+            {
+                // the emblem and the name open the club card
+                foreach(var c in new Control[]{logo,name}){c.MouseFilter=MouseFilterEnum.Stop;c.MouseDefaultCursorShape=CursorShape.PointingHand;c.TooltipText=$"О клубе «{NameOf(id)}»";string club=id;c.GuiInput+=e=>{if(e is InputEventMouseButton{Pressed:true,ButtonIndex:MouseButton.Left})TeamRequested?.Invoke(club);};}
+            }
             var role=Cell(home?"хозяева":"гости",11,Muted,HorizontalAlignment.Center);col.AddChild(role);return col;
         }
         head.AddChild(Side(g.Away,false));
