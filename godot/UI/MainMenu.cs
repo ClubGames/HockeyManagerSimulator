@@ -698,7 +698,7 @@ void fragment() {
                         introSheet.BlitRect(shot,new Rect2I(Vector2I.Zero,shot.GetSize()),new Vector2I(m%2*400,m/2*225));
                     }
                     friendly.PeriodIntroForCapture(-1);await Wait();
-                    if(introSheet==null||introSheet.SaveJpg(preview3d+"-intro.jpg",.45f)!=Error.Ok)throw new Exception("3D intro picture failed");
+                    if(introSheet==null||introSheet.SaveJpg(preview3d+"-intro.jpg",.85f)!=Error.Ok)throw new Exception("3D intro picture failed");
                     // the rig itself in fixed poses on Godot's renderer: front three-quarter, then side
                     var studio=new RigStudio();AddChild(studio);await Wait();await Wait();
                     var front=studio.Snapshot();studio.View(true);await Wait();await Wait();var sideView=studio.Snapshot();

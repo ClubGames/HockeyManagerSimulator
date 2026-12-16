@@ -70,46 +70,33 @@ jobs:
             echo "::error title=Layout capture count mismatch::Expected 280 screenshots, found $count"
             exit 1
           fi
-      - name: UI review sheets (phone, temporary)
-        if: matrix.platform == 'windows'
-        run: |
-          mkdir -p /tmp/sharp && (cd /tmp/sharp && npm init -y >/dev/null && npm i --no-audit --no-fund sharp >/dev/null 2>&1)
-          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "transfers=career_schedulegrid_390x844,career_market_390x844,career_contracts_390x844"
       - name: UI review sheets (match, temporary)
         if: matrix.platform == 'windows'
         run: |
+          mkdir -p /tmp/sharp && (cd /tmp/sharp && npm init -y >/dev/null && npm i --no-audit --no-fund sharp >/dev/null 2>&1)
           SHARP_DIR=/tmp/sharp SHEET_H=400 node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
             "match=teamcard_1366x768"
-      - name: UI review sheets (career, temporary)
-        if: matrix.platform == 'windows'
-        run: |
-          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "career=report_390x844,teamcard_390x844"
-      - name: UI review sheets (career sections, temporary)
-        if: matrix.platform == 'windows'
-        run: |
-          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "sections=desk_390x844,desk_1366x768"
-      - name: 3D rig review picture (temporary)
-        if: matrix.platform == 'windows'
-        run: |
-          p="$RUNNER_TEMP/preview3d-rig.jpg"
-          if [ ! -f "$p" ]; then echo "::warning title=3d-rig::no picture"; exit 0; fi
-          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
-          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-rig $((i+1))/$n::${b:$((i*4000)):4000}"; done
       - uses: actions/upload-artifact@v4
         if: matrix.platform == 'windows'
         with:
           name: godot-layout-captures
           path: ${{ runner.temp }}/layout-captures/*.png
-      - name: 3D intro review picture (temporary)
+      - name: 3D intro review picture a (temporary)
         if: matrix.platform == 'windows'
         run: |
-          p="$RUNNER_TEMP/preview3d-intro.jpg"
-          if [ ! -f "$p" ]; then echo "::warning title=3d-intro::no picture"; exit 0; fi
+          src="$RUNNER_TEMP/preview3d-intro.jpg"; p="$RUNNER_TEMP/intro-a.jpg"
+          if [ ! -f "$src" ]; then echo "::warning title=3d-intro-a::no picture"; exit 0; fi
+          for q in 70 60 50 40 32 25 18; do convert "$src" -crop 800x225+0+0 +repage -quality $q "$p"; [ $(stat -c%s "$p") -le 29000 ] && break; done
           b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
-          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-intro $((i+1))/$n::${b:$((i*4000)):4000}"; done
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-intro-a $((i+1))/$n::${b:$((i*4000)):4000}"; done
+      - name: 3D intro review picture b (temporary)
+        if: matrix.platform == 'windows'
+        run: |
+          src="$RUNNER_TEMP/preview3d-intro.jpg"; p="$RUNNER_TEMP/intro-b.jpg"
+          if [ ! -f "$src" ]; then echo "::warning title=3d-intro-b::no picture"; exit 0; fi
+          for q in 70 60 50 40 32 25 18; do convert "$src" -crop 800x225+0+225 +repage -quality $q "$p"; [ $(stat -c%s "$p") -le 29000 ] && break; done
+          b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
+          for i in $(seq 0 $((n-1))); do echo "::notice title=3d-intro-b $((i+1))/$n::${b:$((i*4000)):4000}"; done
       - name: Export Windows preview
         if: matrix.platform == 'windows'
         run: |
