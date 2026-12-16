@@ -29,7 +29,7 @@ try {
     const places = [0, 1, 2, 3].map(i => ({ x: (rnd() - .5) * 20, z: (rnd() - .5) * 20 }));
     const times = [];
     for (let t = -.5; t <= T.length + 1; t += .37) times.push(t);
-    for (const k of Object.keys(T)) for (const d of [-.01, 0, .01, .6]) times.push(T[k] + d);
+    for (const k of Object.keys(T)) for (const d of [-.01, .01, .6]) times.push(T[k] + d); // (not on a boundary itself: the last bit of a sum may differ)
     for (const s of plan.shots) times.push(s.t0 + .05, s.t1 - .05);
     const samples = times.map(t => {
       const poses = M.introPoses(plan, t);
