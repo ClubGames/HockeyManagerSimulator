@@ -88,26 +88,28 @@ internal static class CareerPlayerList
         stats.Add(("Легионеры:", limit is int l ? $"{legs} / {l}" : $"{legs} (без лим.)", limit is int l2 && legs >= l2 ? Gold : Ice));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
         // khlRules activeKhlCount / vhlCount: the league roster is 30 at most
-        int top = Ids(Get(team, "players")).Count(id => { var p = Get(players, id); return p.ValueKind == JsonValueKind.Object && Get(p, "inVhl").ValueKind != JsonValueKind.True; });
+        int top = Ids(Get(team, "players")).Count(id => { var p = Get(players, id); return p.ValueKind == JsonValueKind.Object && Get(p, "inVhl").ValueKind != JsonValueKind.True && Get(p, "inLtir").ValueKind != JsonValueKind.True; });
         int farm = Ids(Get(team, "players")).Count(id => Get(Get(players, id), "inVhl").ValueKind == JsonValueKind.True);
         stats.Add(("Заявка:", $"{top} / 30" + (farm > 0 ? $" (+{farm} в фарме)" : ""), top >= 30 ? Accent : Text));
         Stats(body, stats);
         var quotes = new Dictionary<string, CareerQuotes.Quote>(); bool quotesFailed = false;
 
-        string pos = "ALL", rights = "ALL";
+        string pos = "ALL", rights = "ALL", nat = "ALL";
         var filters = new HFlowContainer(); filters.AddThemeConstantOverride("h_separation", 6); filters.AddThemeConstantOverride("v_separation", 6); body.AddChild(filters);
         var list = new VBoxContainer { Name = "MarketRows", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; list.AddThemeConstantOverride("separation", 6); body.AddChild(list);
-        var posButtons = new Dictionary<string, Button>(); var rightButtons = new Dictionary<string, Button>();
+        var posButtons = new Dictionary<string, Button>(); var rightButtons = new Dictionary<string, Button>(); var natButtons = new Dictionary<string, Button>();
         void Paint()
         {
             foreach (var (k, b) in posButtons) Tab(b, k == pos, Accent);
             foreach (var (k, b) in rightButtons) Tab(b, k == rights, Gold);
+            foreach (var (k, b) in natButtons) Tab(b, k == nat, Ice);
         }
         void Fill()
         {
             foreach (Node c in list.GetChildren()) { list.RemoveChild(c); c.QueueFree(); }
             var rows = free.Where(x => pos == "ALL" || PosGroup(Str(x.p, "position")) == pos)
                 .Where(x => { bool rfa = Str(x.p, "rightsTeamId").Length > 0 && Num(x.p, "age") < 28; return rights == "ALL" || (rights == "RFA") == rfa; })
+                .Where(x => nat == "ALL" || (nat == "LEG") == NationalityRules.IsLegionnaire(Str(x.p, "country")))
                 .OrderByDescending(x => Num(x.p, "overall")).Take(40).ToList();
             if (rows.Count == 0) { var none = Label("Свободных агентов по этому фильтру нет", 13, Muted); none.HorizontalAlignment = HorizontalAlignment.Center; list.AddChild(none); }
             foreach (var (id, p) in rows)
@@ -150,6 +152,8 @@ internal static class CareerPlayerList
         { var b = Button(label); b.Name = "MarketPos_" + k; string key = k; b.Pressed += () => { pos = key; Paint(); Fill(); }; filters.AddChild(b); posButtons[k] = b; }
         foreach (var (k, label) in new[] { ("ALL", "НСА + ОСА"), ("UFA", "НСА"), ("RFA", "ОСА") })
         { var b = Button(label); b.Name = "MarketRights_" + k; string key = k; b.Pressed += () => { rights = key; Paint(); Fill(); }; filters.AddChild(b); rightButtons[k] = b; }
+        foreach (var (k, label) in new[] { ("ALL", "Все паспорта"), ("EAEU", "ЕАЭС"), ("LEG", "Легионеры") })
+        { var b = Button(label); b.Name = "MarketNat_" + k; string key = k; b.Pressed += () => { nat = key; Paint(); Fill(); }; filters.AddChild(b); natButtons[k] = b; }
         Paint(); Fill();
         if (free.Count > 0)
             CareerQuotes.For(state, free.Select(x => x.id)).ContinueWith(t =>

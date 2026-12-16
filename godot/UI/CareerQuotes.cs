@@ -19,6 +19,7 @@ internal static class CareerQuotes
     private static string? _key;
     private static Task<IReadOnlyDictionary<string, Quote>>? _pending;
     internal const int RefuseBelow = 25;
+    private static double Num(System.Text.Json.Nodes.JsonNode? n, double fallback) => n is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<double>(out var d) && double.IsFinite(d) ? d : fallback;
     internal static (string Text, Godot.Color Tone) Interest(int score) => score < RefuseBelow ? ("отказ", Godot.Color.FromHtml("#E5323E"))
         : score < 45 ? ("слабый", Godot.Color.FromHtml("#F2B544")) : score < 70 ? ("средний", Godot.Color.FromHtml("#8FD8F0")) : ("высокий", Godot.Color.FromHtml("#3FCF8E"));
     /// <summary>Quotes of the free agents of this state (null until the kernel answers; the task completes on a worker thread).</summary>
@@ -37,7 +38,7 @@ internal static class CareerQuotes
                 _kernel ??= new CareerSimulationKernel(source);
                 var result = _kernel.Quotes(json, list); var map = new Dictionary<string, Quote>();
                 foreach (var (id, node) in result)
-                    if (node != null) map[id] = new Quote(node["ask"]?.GetValue<double>() ?? 0, node["interest"]?.GetValue<int>() ?? 50, node["left"]?.GetValue<int>() ?? 3);
+                    if (node != null) map[id] = new Quote(Num(node["ask"], 0), (int)Math.Round(Num(node["interest"], 50)), (int)Math.Round(Num(node["left"], 3)));
                 return map;
             }
             catch { _kernel = null; throw; }

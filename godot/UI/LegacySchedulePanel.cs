@@ -387,7 +387,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 if(periods.ValueKind==JsonValueKind.Array)foreach(var p in periods.EnumerateArray())grid.AddChild(Cell(p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2?p[side].ToString():"—",13,Text));
                 if(!stats)continue;
                 string V(string k)=>Val(Int(st,k));
-                var shots=Cell(V("shots"),13,Text);shots.Name=side==1?"GameBoxShotsAway":"GameBoxShotsHome";grid.AddChild(shots);
+                var shotCell=Cell(V("shots"),13,Text);shotCell.Name=side==1?"GameBoxShotsAway":"GameBoxShotsHome";grid.AddChild(shotCell);
                 double xg=st.TryGetProperty("xg",out var x)&&x.ValueKind==JsonValueKind.Number?x.GetDouble():0;
                 grid.AddChild(Cell(xg.ToString("0.00",CultureInfo.InvariantCulture),13,Accent));
                 grid.AddChild(Cell(Val(Int(st,"dangerShots")??0),13,Gold));
