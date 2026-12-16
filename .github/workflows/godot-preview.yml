@@ -77,12 +77,12 @@ jobs:
         if: matrix.platform == 'windows'
         run: |
           SHARP_DIR=/tmp/sharp SHEET_H=400 node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "match=interactive_clean_844x390,interactive_clean_390x844,interactive_period_844x390"
+            "match=interactive_clean_844x390,interactive_clean_390x844"
       - name: UI review sheets (career, temporary)
         if: matrix.platform == 'windows'
         run: |
-          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "career=career_390x844,management_390x844,coach_match_390x844"
+          SHARP_DIR=/tmp/sharp SHEET_H=400 node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
+            "career=interactive_clean_1366x768"
       - name: UI review sheets (career sections, temporary)
         if: matrix.platform == 'windows'
         run: |
