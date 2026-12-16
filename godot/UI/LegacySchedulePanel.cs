@@ -72,7 +72,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         if (_days.Count > 0) { var d = Date(_selected); _month = Math.Max(0, _months.FindIndex(m => m.Year == d.Year && m.Month == d.Month)); }
     }
     private DateTime Date(int day) => SeasonDate(day, _regular, _year);
-    private static DateTime SeasonDate(int day, int regular, int year)
+    internal static DateTime SeasonDate(int day, int regular, int year)
     {
         // schedule.ts seasonDateObj: playoffs advance every two days.
         int count = Math.Max(1, regular), safe = Math.Max(0, day);

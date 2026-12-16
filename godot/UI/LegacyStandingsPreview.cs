@@ -418,7 +418,12 @@ public partial class LegacyStandingsPreview : Control
         for (int i = 0; i < rows.Count; i++)
         {
             var t = byId[rows[i].Id]; var color = t.Id == _userId ? Ice : Text;
-            Cell((i + 1).ToString(), Muted); Cell(t.Name + (t.Id == _userId ? " · вы" : ""), color, true);
+            Cell((i + 1).ToString(), Muted);
+            // TeamInfo.tsx TeamLink: the club name opens the club card
+            var link = new Godot.Button { Name = "StandingsTeam_" + t.Id, Text = t.Name + (t.Id == _userId ? " · вы" : ""), Flat = true, Alignment = HorizontalAlignment.Left, ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.All, TooltipText = $"О клубе «{t.Name}»", MouseDefaultCursorShape = CursorShape.PointingHand };
+            link.AddThemeFontSizeOverride("font_size", 12); link.AddThemeColorOverride("font_color", color); link.AddThemeColorOverride("font_hover_color", Ice); link.AddThemeColorOverride("font_focus_color", Ice);
+            foreach (string sb in new[] { "normal", "hover", "pressed", "focus" }) link.AddThemeStyleboxOverride(sb, sb == "focus" ? UiTheme.Flat(new Color(0, 0, 0, 0), 4, 0, 0, Ice, 1) : new StyleBoxEmpty());
+            string teamId = t.Id; link.Pressed += () => OpenTeam(teamId); grid.AddChild(link);
             Cell(t.Games.ToString(), color); Cell((_full ? t.W : t.W + t.Otw + t.Sow).ToString(), color);
             if (_full) { Cell(t.Otw.ToString(), Muted); Cell(t.Sow.ToString(), Muted); Cell(t.Otl.ToString(), Muted); Cell(t.Sol.ToString(), Muted); }
             Cell((_full ? t.L : t.L + t.Otl + t.Sol).ToString(), color);
@@ -497,6 +502,13 @@ public partial class LegacyStandingsPreview : Control
             if (!Ranked(conference).Select(t => t.Id).SequenceEqual(order)) throw new Exception("Standings UI ranking differs from original: " + key);
         }
     }
+    /// <summary>TeamInfo.tsx TeamModal over the standings.</summary>
+    internal CareerTeamCard OpenTeam(string id)
+    {
+        foreach (var old in GetChildren().OfType<CareerTeamCard>()) old.QueueFree();
+        var card = new CareerTeamCard(_state, id, _careerSlot ? page => { if (_pages.ContainsKey(page) || page == "standings") SetPage(page); } : null);
+        AddChild(card); return card;
+    }
     internal void Smoke()
     {
         if (FindChild("Standings_all", true, false) is not Button button) throw new Exception("Standings controls missing");
@@ -505,6 +517,10 @@ public partial class LegacyStandingsPreview : Control
         if (!Ranked(null).Select(t => t.Id).SequenceEqual(new[] { "b", "a" }) || !Ranked("Запад").Select(t => t.Id).SequenceEqual(new[] { "a" })) throw new Exception("Standings ranking failed");
         _columns.EmitSignal(Godot.Button.SignalName.Pressed);
         if (!_full || _columns.Text != "Компактно") throw new Exception("Standings columns toggle failed");
+        if (FindChild("StandingsTeam_" + _userId, true, false) is not Godot.Button teamLink) throw new Exception("Standings team link missing");
+        teamLink.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (GetChildren().OfType<CareerTeamCard>().FirstOrDefault() is not CareerTeamCard card) throw new Exception("Team card did not open");
+        card.Smoke(); RemoveChild(card); card.Free();
         _pages["roster"].EmitSignal(Godot.Button.SignalName.Pressed); _roster.Smoke();
         if (_page != "roster" || !_roster.Visible || _standings.Visible) throw new Exception("Roster navigation failed");
         _pages["schedule"].EmitSignal(Godot.Button.SignalName.Pressed); _calendar.Smoke();

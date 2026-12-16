@@ -753,6 +753,7 @@ void fragment() {
                 if (!career.ShowCareerFixtureForSmoke()) throw new Exception("Career fixture missing");
                 foreach (string page in new[] { "standings", "roster", "schedule", "club", "lineup", "leaders" }) { career.SetSavePageForSmoke(page); await Capture(page + "_" + suffix); }
                 career.ShowReportForSmoke(); await Wait(); career.ScrollReportForSmoke(); await Capture("report_" + suffix);
+                if(!career.OpenTeamCardForSmoke())throw new Exception("Team card did not open");await Wait();await Capture("teamcard_" + suffix);career.CloseTeamCardForSmoke();
                 CloseScreen();
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if(_screen is not LeagueScreen map || !map.ShowShotMapFixtureForSmoke())throw new Exception("Shot map fixture missing");

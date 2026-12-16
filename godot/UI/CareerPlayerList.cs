@@ -23,13 +23,13 @@ internal static class CareerPlayerList
     private static Color PosTone(string pos) => pos == "G" ? Gold : pos == "D" ? Ice : Good;
     private static string PosGroup(string pos) => pos == "G" ? "G" : pos == "D" ? "D" : "F";
 
-    private static Label PosBadge(string pos)
+    internal static Label PosBadge(string pos)
     {
         var l = Chip(pos.Length == 0 ? "—" : pos, PosTone(pos), 10); l.CustomMinimumSize = new Vector2(30, 0);
         l.HorizontalAlignment = HorizontalAlignment.Center; l.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; return l;
     }
 
-    private static string Rating(JsonElement state, string id, JsonElement p, bool own)
+    internal static string Rating(JsonElement state, string id, JsonElement p, bool own)
     {
         if (Get(p, "overall").ValueKind != JsonValueKind.Number) return "—";
         int ov = (int)Num(p, "overall");
@@ -243,12 +243,12 @@ internal static class CareerPlayerList
         else v.AddChild(Label($"Разгрузите платёжную ведомость через обмен (клубу с превышением разрешены сделки со сбросом зарплаты от 5 млн ₽) или расторжение контракта. Иначе через {cap.GraceDaysLeft} дн. лига отстранит самых высокооплачиваемых игроков, введёт штраф {CareerChrome.Money(SalaryCap.DailyFine(cap.Excess))}/день и начнёт снимать очки!", 12, new Color(Text, .88f)));
     }
 
-    private static void Tab(Button b, bool on, Color tone)
+    internal static void Tab(Button b, bool on, Color tone)
     {
         b.CustomMinimumSize = new Vector2(0, 30);
         b.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? tone : new Color(Bg, .6f), UiTheme.RadiusSmall, 10, 4, on ? tone : Line, 1));
         b.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? tone.Lightened(.1f) : UiTheme.Raised, UiTheme.RadiusSmall, 10, 4, tone, 1));
-        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) b.AddThemeColorOverride(k, on ? (tone == Gold ? Bg : Colors.White) : Muted);
+        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) b.AddThemeColorOverride(k, on ? (tone == Gold || tone == Ice ? Bg : Colors.White) : Muted);
         b.AddThemeFontSizeOverride("font_size", 12);
     }
 }

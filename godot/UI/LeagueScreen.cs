@@ -234,6 +234,9 @@ public partial class LeagueScreen : Control
         if(!InspectText(fixture.ToJsonString())||_saveView==null)return false;_saveView.OpenShotMapForSmoke();return true;
     }
     internal void ScrollShotMapForSmoke()=>_saveView?.ScrollShotMapForSmoke();
+    /// <summary>Layout capture: the club card of another club over the standings (or of the user's club when alone).</summary>
+    internal bool OpenTeamCardForSmoke(){if(_saveView==null)return false;_saveView.SetPage("standings");var link=_saveView.FindChildren("StandingsTeam_*","Button",true,false).LastOrDefault();if(link==null)return false;link.EmitSignal(Godot.Button.SignalName.Pressed);return _saveView.FindChild("TeamCard",true,false)!=null;}
+    internal void CloseTeamCardForSmoke(){if(_saveView?.FindChild("TeamCard",true,false) is CareerTeamCard card){card.GetParent().RemoveChild(card);card.Free();}}
     internal void ShowHeatForSmoke()=>_saveView?.ShowHeatForSmoke();
     internal bool ShowDecisionFixtureForSmoke()
     {

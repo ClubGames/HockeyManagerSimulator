@@ -14,9 +14,10 @@ internal static class LegacyCapData
     {
         var v=Member(o,key);return v.ValueKind==JsonValueKind.Number&&v.TryGetDouble(out var n)&&double.IsFinite(n)&&Math.Abs(n)<=1e15?n:null;
     }
-    internal static CapManagement.Summary? Read(JsonElement state)
+    internal static CapManagement.Summary? Read(JsonElement state,string? teamId=null)
     {
-        var team=Member(Member(state,"teams"),GetText(state,"userTeamId",""));var players=Member(state,"players");var league=Member(state,"league");var ids=Member(team,"players");
+        teamId??=GetText(state,"userTeamId","");
+        var team=Member(Member(state,"teams"),teamId);var players=Member(state,"players");var league=Member(state,"league");var ids=Member(team,"players");
         double? cap=Number(league,"salaryCap");int? day=Int(state,"day");string phase=GetText(state,"phase","");
         if(cap==null||day==null||phase is not ("season" or "playoffs" or "offseason")||team.ValueKind!=JsonValueKind.Object||players.ValueKind!=JsonValueKind.Object||ids.ValueKind!=JsonValueKind.Array||ids.GetArrayLength()>2000)return null;
         var members=new List<string>();var pp=new Dictionary<string,CapManagement.Player>();
@@ -31,7 +32,7 @@ internal static class LegacyCapData
             var contract=new ContractRules.Player(age.Value,overall.Value,salary.Value,years.Value,twoWay,Bool(p,"inVhl"),Bool(p,"inLtir"));
             pp[id]=new CapManagement.Player(GetText(p,"id",id),position.GetString()??"",overall.Value,contract,injury.ValueKind==JsonValueKind.Object,days,Bool(p,"playingThroughInjury"));
         }
-        var record=Member(team,"record");var info=new CapManagement.Team(GetText(team,"id",GetText(state,"userTeamId","")),GetText(team,"city",""),GetText(team,"name",""),members,
+        var record=Member(team,"record");var info=new CapManagement.Team(GetText(team,"id",teamId),GetText(team,"city",""),GetText(team,"name",""),members,
             Number(team,"deadCap")??0,Int(team,"capViolationDays")??0,Int(team,"capViolationGames")??0,Number(record,"capPenaltyPoints")??0,Number(team,"capFinesTotal")??0);
         return CapManagement.GetSummary(info,pp,phase,day.Value,cap.Value);
     }
