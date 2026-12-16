@@ -333,7 +333,7 @@ internal sealed partial class CareerTeamCard : Control
         if (FindChild("TeamCardStrength", true, false) == null || FindChild("TeamCardStars", true, false) == null) throw new Exception("Team card overview missing");
         if (FindChild("TeamCardTab_roster", true, false) is not Button roster) throw new Exception("Team card roster tab missing");
         roster.EmitSignal(BaseButton.SignalName.Pressed);
-        int players = FindChildren("TeamCardPlayer*", "HBoxContainer", true, false).Count;
+        int players = FindChildren("*TeamCardPlayer*", "HBoxContainer", true, false).Count;
         if (players != Roster(_team).Count(x => IsForward(x.P) || IsDefense(x.P) || IsGoalie(x.P))) throw new Exception($"Team card roster shows {players} players");
         if (FindChild("TeamCardTab_overview", true, false) is Button back) back.EmitSignal(BaseButton.SignalName.Pressed);
     }

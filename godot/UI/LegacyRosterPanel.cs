@@ -281,17 +281,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
                 var minimalState = new JsonObject { ["league"] = new JsonObject { ["season"] = _season } };
                 var playerNode = JsonNode.Parse(p.GetRawText())!.AsObject();
                 var rows = CareerStatistics.CareerRows(minimalState, playerNode);
-                var history = new VBoxContainer { Name = "PlayerHistory" }; body.AddChild(history);
-                history.AddChild(Label("КАРЬЕРА · СЕЗОНЫ И КЛУБЫ", 14, Text, true));
-                if (rows.Count == 0) history.AddChild(Label("Нет данных о сезонах", 12, Muted));
-                foreach (var node in rows)
-                {
-                    var row = node!.AsObject(); string id = row["teamId"]?.GetValue<string>() ?? "";
-                    string club = _teamNames.TryGetValue(id, out var teamName) ? teamName : id.Length == 0 ? "—" : id;
-                    string stage = row["kind"]?.GetValue<string>() == "playoff" ? "ПО" : "РЧ";
-                    string current = row["current"]?.GetValue<bool>() == true ? " · текущий" : "";
-                    history.AddChild(Label($"{row["season"]?.GetValue<string>() ?? "—"} · {club} · {stage}{current} | И {row["gp"]} · Г {row["goals"]} · П {row["assists"]} · В {row["wins"]} · СМ {row["shutouts"]}", 12, Muted));
-                }
+                var table = new PlayerCareerTable(rows, player.Position == "G", Member(_state, "teams")); body.AddChild(table);
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or OverflowException)
             { body.AddChild(Label("История карьеры недоступна: неполные данные игрока.", 12, Muted)); }
@@ -323,6 +313,6 @@ internal partial class LegacyRosterPanel : VBoxContainer
         search.Text = "";
         if (_players.Count > 0) { ShowPlayer(_players[0]); if (_detail.GetChildCount() == 0) throw new Exception("Player details failed");
             if ((Int(Member(_players[0].Raw,"injury"),"days") is >= 1 and <= 5000 || Bool(_players[0].Raw,"inLtir")) && _detail.FindChild("PlayerInjury", true, false)==null) throw new Exception("Player injury details missing");
-            if (Member(_players[0].Raw, "history").ValueKind == JsonValueKind.Array && _detail.FindChild("PlayerHistory", true, false) == null) throw new Exception("Player career history missing"); ClearDetail(); }
+            if (Member(_players[0].Raw, "history").ValueKind == JsonValueKind.Array && _detail.FindChild("PlayerHistory", true, false) == null) throw new Exception("Player career history missing"); if (_detail.FindChild("PlayerHistory", true, false) is PlayerCareerTable careerTable) careerTable.Smoke(); ClearDetail(); }
     }
 }
