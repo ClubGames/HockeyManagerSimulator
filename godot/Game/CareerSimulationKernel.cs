@@ -40,5 +40,16 @@ public sealed class CareerSimulationKernel
             catch { invalid=true; throw; }
         }
     }
+    /// <summary>Market.tsx quotes (career-kernel.ts quotes): asking salary, interest and talks left for the manager's club; read-only.</summary>
+    public JsonObject Quotes(string stateJson,string[] ids)
+    {
+        lock(gate)
+        {
+            if(invalid)throw new InvalidOperationException("Simulation engine must be recreated after an error.");
+            engine.SetValue("__hmsInput",stateJson);engine.SetValue("__hmsArgs",System.Text.Json.JsonSerializer.Serialize(ids));
+            string text=engine.Evaluate("HockeyCareerKernel.quotes(__hmsInput, __hmsArgs)").AsString();
+            return JsonNode.Parse(text) as JsonObject??throw new FormatException("Invalid quotes result");
+        }
+    }
     public static uint NewSeed()=>BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4),0);
 }

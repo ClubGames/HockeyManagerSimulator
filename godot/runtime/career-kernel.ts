@@ -10,6 +10,8 @@ import { currentDraftTeamId, isU20ForwardLimiter, isU20DefenseLimiter } from '..
 import { isUnavailable } from '../../src/game/medical';
 import { getCapSummary } from '../../src/game/cap';
 import { nextUserGame } from '../../src/game/schedule';
+import { askingSalary, talksLeft } from '../../src/game/contracts';
+import { playerInterest } from '../../src/game/negotiation';
 import type { Lineup } from '../../src/types';
 
 type Args = Record<string, any>;
@@ -179,4 +181,20 @@ export function apply(input: string, action: string, seed: number, now: number, 
     const result = store.get();
     return JSON.stringify({ state: result, randomState: rng, userPlayed, ...(message === undefined ? {} : { message }), ...(match === undefined ? {} : { match }) });
   } finally { store.set(null); clearTradeCache(); Math.random = random; Date.now = time; }
+}
+
+/**
+ * Market.tsx / Contracts.tsx read-only quotes for the manager's club: the one-season asking salary (askingSalary),
+ * the interest score (playerInterest) and the talks left (talksLeft) of the given players. The state is not changed.
+ */
+export function quotes(input: string, rawIds: string): string {
+  const state = JSON.parse(input), ids = JSON.parse(rawIds);
+  if (!state || typeof state !== 'object' || !state.teams || !state.players || !Array.isArray(ids) || ids.length > 400) throw new Error('Invalid quotes request');
+  const team = state.userTeamId, out: Record<string, { ask: number; interest: number; left: number }> = {};
+  for (const id of ids) {
+    const p = typeof id === 'string' ? state.players[id] : null;
+    if (!p) continue;
+    out[id] = { ask: askingSalary(state, p, 1, team), interest: playerInterest(state, p, team).score, left: talksLeft(state, p) };
+  }
+  return JSON.stringify(out);
 }

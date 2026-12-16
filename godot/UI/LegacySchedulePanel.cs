@@ -24,7 +24,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     }
     private string? ShirtNumber(string id) => _players.ValueKind == JsonValueKind.Object && _players.TryGetProperty(id, out var p) && p.ValueKind == JsonValueKind.Object && p.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number ? n.GetRawText() : null;
     private readonly List<DateTime> _months = new();
-    private readonly string _userId;
+    private readonly string _userId, _league;
     private readonly bool _generated;
     private readonly int _today, _regular, _year, _firstMatch;
     private readonly string _phase;
@@ -35,7 +35,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     internal LegacySchedulePanel(JsonElement state, bool generated = false)
     {
         _generated = generated; _players=Member(state,"players"); _teams = Member(state, "teams");
-        _userId = GetText(state, "userTeamId", ""); _today = Math.Max(0, Int(state, "day") ?? 0);
+        _userId = GetText(state, "userTeamId", ""); _league = GetText(Member(state, "league"), "name", "ХЛ"); _today = Math.Max(0, Int(state, "day") ?? 0);
         string season = GetText(Member(state, "league"), "season", "2025/26");
         _year = season.Length >= 4 && int.TryParse(season[..4], out int year) && year >= 1 && year <= 9900 ? year : 2025;
         var teams = Member(state, "teams");
@@ -322,34 +322,116 @@ internal partial class LegacySchedulePanel : VBoxContainer
             open.Pressed+=()=>{if(report.Visible){report.Visible=false;return;}foreach(Node child in report.GetChildren()){report.RemoveChild(child);child.QueueFree();}DrawReport(report,g);report.Visible=true;};
         }
     }
+    // derbies.ts: the line under the title in the game box
+    private string DerbySubtitle(string title) => title switch
+    {
+        "Зелёное дерби" => "Казань против Уфы — главное противостояние Востока",
+        "Армейское дерби" => "Битва двух армейских столиц " + _league,
+        "Сибирское дерби" => "Новосибирск против Омска — битва за Сибирь",
+        "Уральское дерби" => "Южноуральская классика Магнитогорска и Челябинска",
+        "Дальневосточное дерби" => "Хабаровск против Владивостока — битва за Тихий океан",
+        "Столичное дерби" => "Принципиальная битва московских клубов",
+        "Большое уральское дерби" => "Соперничество лидеров Урала",
+        "Татарстанское дерби" => "Республиканское противостояние Казани и Нижнекамска",
+        "Дерби двух столиц" => "Санкт-Петербург против Москвы",
+        "Волжское дерби" => "Противостояние клубов Поволжья",
+        _ => "",
+    };
+    private static Label Cell(string text,int size,Color color,HorizontalAlignment align=HorizontalAlignment.Right,bool heading=false)
+    {
+        var l=Label(text,size,color,heading);l.AutowrapMode=TextServer.AutowrapMode.Off;l.HorizontalAlignment=align;l.SizeFlagsHorizontal=SizeFlags.Fill;l.VerticalAlignment=VerticalAlignment.Center;return l;
+    }
+    /// <summary>
+    /// Schedule.tsx GameBox: the clubs with their emblems and the big score, the date and the stage, the derby banner,
+    /// the period table with shots, xG, danger, power play, penalty minutes and hits, the goals, the goalies and three stars.
+    /// </summary>
     private void DrawReport(Control parent,Game g)
     {
-        var box=PanelBox(parent,"Протокол · гости — хозяева");box.AddChild(Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}",14,Ice,true));
-        var periods=Member(g.Result,"periodScores");if(periods.ValueKind==JsonValueKind.Array&&periods.GetArrayLength()>0)
+        var card=new PanelContainer{Name="GameBox",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        card.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(UiTheme.Bg,.6f),UiTheme.Radius,12,12,new Color(Ice,.22f),1));parent.AddChild(card);
+        var box=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddThemeConstantOverride("separation",10);card.AddChild(box);
+        // the clubs and the score: guests left, hosts right (as the original)
+        var head=new HBoxContainer{Name="GameBoxHead"};head.AddThemeConstantOverride("separation",6);box.AddChild(head);
+        Control Side(string id,bool home)
         {
-            var scores=new List<string>();foreach(var p in periods.EnumerateArray())if(p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2)scores.Add($"{p[1]}:{p[0]}");
-            if(scores.Count>0)box.AddChild(Label("По периодам: "+string.Join(" · ",scores),12,Muted));
+            var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",3);
+            var logo=CareerChrome.TeamLogo(Member(_teams,id),38);logo.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;col.AddChild(logo);
+            var name=Label(NameOf(id).ToUpperInvariant(),13,id==_userId?Ice:Text,true);name.Name=home?"GameBoxHome":"GameBoxAway";name.HorizontalAlignment=HorizontalAlignment.Center;col.AddChild(name);
+            var role=Cell(home?"хозяева":"гости",11,Muted,HorizontalAlignment.Center);col.AddChild(role);return col;
         }
-        var away=Member(g.Result,"awayStats");var home=Member(g.Result,"homeStats");
-        if(away.ValueKind==JsonValueKind.Object&&home.ValueKind==JsonValueKind.Object)
+        head.AddChild(Side(g.Away,false));
+        var mid=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ShrinkCenter,SizeFlagsVertical=SizeFlags.ShrinkCenter};mid.AddThemeConstantOverride("separation",2);head.AddChild(mid);
+        var score=Cell(g.HomeScore.HasValue&&g.AwayScore.HasValue?$"{g.AwayScore}:{g.HomeScore}":"VS",34,Text,HorizontalAlignment.Center,true);score.Name="GameBoxScore";mid.AddChild(score);
+        mid.AddChild(Cell(g.HomeScore.HasValue?(g.So?"буллиты":g.Ot?"овертайм":"осн. время"):"предстоящий",11,Muted,HorizontalAlignment.Center));
+        head.AddChild(Side(g.Home,true));
+        var when=Label($"{DateText(g.Day)} · {(g.Kind=="playoff"?"Плей-офф":"Регулярный чемпионат")}",11,Muted);when.HorizontalAlignment=HorizontalAlignment.Center;box.AddChild(when);
+        if(LegacySeasonDates.Derby(Member(_teams,g.Home),Member(_teams,g.Away)) is string derby)
         {
-            string V(JsonElement o,string k)=>Val(Int(o,k));
-            box.AddChild(Label($"Броски {V(away,"shots")}:{V(home,"shots")} · большинство {V(away,"ppGoals")}/{V(away,"ppChances")} : {V(home,"ppGoals")}/{V(home,"ppChances")}",12));
-            box.AddChild(Label($"Штраф {V(away,"pim")}:{V(home,"pim")} мин · силовые {V(away,"hits")}:{V(home,"hits")}",12,Muted));
+            var banner=new PanelContainer{Name="GameBoxDerby"};banner.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(Gold,.1f),UiTheme.RadiusSmall,12,6,new Color(Gold,.5f),1));box.AddChild(banner);
+            string sub=DerbySubtitle(derby);var text=Label("🔥 "+derby+(sub.Length>0?" — "+sub:""),12,Gold);text.HorizontalAlignment=HorizontalAlignment.Center;banner.AddChild(text);
+        }
+        // the period table (periodScores are [home, away]); wider than a phone, so it scrolls sideways
+        var periods=Member(g.Result,"periodScores");int np=periods.ValueKind==JsonValueKind.Array?periods.GetArrayLength():0;
+        var away=Member(g.Result,"awayStats");var home=Member(g.Result,"homeStats");bool stats=away.ValueKind==JsonValueKind.Object&&home.ValueKind==JsonValueKind.Object;
+        if(np>0||stats)
+        {
+            var scroll=new ScrollContainer{Name="GameBoxTableScroll",SizeFlagsHorizontal=SizeFlags.ExpandFill,VerticalScrollMode=ScrollContainer.ScrollMode.Disabled};box.AddChild(scroll);
+            var grid=new GridContainer{Name="GameBoxTable",Columns=1+np+(stats?6:0),SizeFlagsHorizontal=SizeFlags.ExpandFill};grid.AddThemeConstantOverride("h_separation",14);grid.AddThemeConstantOverride("v_separation",6);scroll.AddChild(grid);
+            grid.AddChild(Cell("ПЕРИОДЫ",10,Muted,HorizontalAlignment.Left));
+            for(int i=0;i<np;i++)grid.AddChild(Cell(i<3?$"{i+1}":g.So&&i==np-1?"Б":"ОТ",10,Muted));
+            if(stats)foreach(string h in new[]{"БРОСКИ","XG","ОПАСН.","БОЛЬШИНСТВО","ШТРАФ","СИЛОВЫЕ"})grid.AddChild(Cell(h,10,Muted));
+            foreach(var (id,side,st) in new[]{(g.Away,1,away),(g.Home,0,home)})
+            {
+                var team=new HBoxContainer();team.AddThemeConstantOverride("separation",6);
+                var logo=CareerChrome.TeamLogo(Member(_teams,id),18);logo.SizeFlagsVertical=SizeFlags.ShrinkCenter;team.AddChild(logo);team.AddChild(Cell(ShortOf(id),12,Text,HorizontalAlignment.Left));grid.AddChild(team);
+                if(periods.ValueKind==JsonValueKind.Array)foreach(var p in periods.EnumerateArray())grid.AddChild(Cell(p.ValueKind==JsonValueKind.Array&&p.GetArrayLength()==2?p[side].ToString():"—",13,Text));
+                if(!stats)continue;
+                string V(string k)=>Val(Int(st,k));
+                var shots=Cell(V("shots"),13,Text);shots.Name=side==1?"GameBoxShotsAway":"GameBoxShotsHome";grid.AddChild(shots);
+                double xg=st.TryGetProperty("xg",out var x)&&x.ValueKind==JsonValueKind.Number?x.GetDouble():0;
+                grid.AddChild(Cell(xg.ToString("0.00",CultureInfo.InvariantCulture),13,Accent));
+                grid.AddChild(Cell(Val(Int(st,"dangerShots")??0),13,Gold));
+                grid.AddChild(Cell($"{V("ppGoals")}/{V("ppChances")}",13,Text));
+                grid.AddChild(Cell(V("pim"),13,Text));grid.AddChild(Cell(V("hits"),13,Text));
+            }
         }
         else box.AddChild(Label("Командная статистика в этом сохранении отсутствует.",12,Muted));
         string Player(string id)=>GetText(Member(_players,id),"name",id.Length>0?id:"—");
-        box.AddChild(Label($"Вратари: {Player(GetText(g.Result,"awayGoalie",""))} — {Player(GetText(g.Result,"homeGoalie",""))}",12,Muted));
-        var scorers=Member(g.Result,"scorers");if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0)
+        Label Caption(string text){var l=Cell(text.ToUpperInvariant(),11,Muted,HorizontalAlignment.Left);return l;}
+        // the goals
+        box.AddChild(Caption("Заброшенные шайбы"));
+        var scorers=Member(g.Result,"scorers");
+        if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0)
         {
-            box.AddChild(Label("Голы",13,Ice,true));foreach(var sc in scorers.EnumerateArray())
+            var list=new VBoxContainer{Name="GameBoxGoals"};list.AddThemeConstantOverride("separation",4);box.AddChild(list);
+            foreach(var sc in scorers.EnumerateArray())
             {
-                var assists=Member(sc,"assists");string names=assists.ValueKind==JsonValueKind.Array?string.Join(", ",assists.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))):"";
-                box.AddChild(Label($"{Val(Int(sc,"period"))} · {GetText(sc,"time","")} · {ShortOf(GetText(sc,"team",""))} · {Player(GetText(sc,"scorer",""))}"+(names.Length>0?$" ({names})":"")+$" · {GetText(sc,"strength","")}",12));
+                var row=new HBoxContainer{Name="GameBoxGoal"};row.AddThemeConstantOverride("separation",8);list.AddChild(row);
+                int period=Int(sc,"period")??0;
+                var time=Cell($"{(period>0&&period<=3?period.ToString():"ОТ")} · {GetText(sc,"time","")}",12,Muted,HorizontalAlignment.Left);time.CustomMinimumSize=new Vector2(64,0);row.AddChild(time);
+                string team=GetText(sc,"team","");row.AddChild(Cell(ShortOf(team),12,team==g.Home?Ice:Color.FromHtml("#f5b547"),HorizontalAlignment.Left,true));
+                var assists=Member(sc,"assists");string names=assists.ValueKind==JsonValueKind.Array?string.Join(", ",assists.EnumerateArray().Where(v=>v.ValueKind==JsonValueKind.String).Select(v=>Player(v.GetString()??""))):"";
+                string strength=GetText(sc,"strength","") switch{"PP"=>" · Бол","SH"=>" · Мен","EN"=>" · ПВ",_=>""};
+                var who=Label(Player(GetText(sc,"scorer",""))+(names.Length>0?$" ({names})":"")+strength,12,Text);who.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(who);
             }
         }
-        else box.AddChild(Label("Информация об авторах голов недоступна или голов в основное время не было.",12,Muted));
-        var stars=Member(g.Result,"stars");if(stars.ValueKind==JsonValueKind.Array&&stars.GetArrayLength()>0)box.AddChild(Label("Звёзды: "+string.Join(", ",stars.EnumerateArray().Where(x=>x.ValueKind==JsonValueKind.String).Select(x=>Player(x.GetString()??""))),12,Muted));
+        else box.AddChild(Label(g.Played?"Шайб не было (или авторы голов не сохранены).":"Матч ещё не сыгран.",12,Muted));
+        // goalies (saves / shots against from the player lines) and three stars
+        box.AddChild(Caption("Вратари и звёзды"));
+        var goalies=new VBoxContainer{Name="GameBoxGoalies"};goalies.AddThemeConstantOverride("separation",3);box.AddChild(goalies);
+        var lines=Member(g.Result,"lines");
+        foreach(string key in new[]{"awayGoalie","homeGoalie"})
+        {
+            string gid=GetText(g.Result,key,"");var line=gid.Length>0?Member(lines,gid):default;
+            var row=new HBoxContainer();row.AddThemeConstantOverride("separation",8);goalies.AddChild(row);
+            var n=Label(gid.Length>0?Player(gid):"—",12,Text);n.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(n);
+            if(line.ValueKind==JsonValueKind.Object)row.AddChild(Cell($"{Val(Int(line,"saves"))}/{Val(Int(line,"shotsAgainst"))} сейвов",12,Muted));
+        }
+        var stars=Member(g.Result,"stars");
+        var flow=new HFlowContainer{Name="GameBoxStars"};flow.AddThemeConstantOverride("h_separation",6);flow.AddThemeConstantOverride("v_separation",6);box.AddChild(flow);
+        int rank=0;
+        if(stars.ValueKind==JsonValueKind.Array)foreach(var st in stars.EnumerateArray().Where(v=>v.ValueKind==JsonValueKind.String))flow.AddChild(Chip($"★ {++rank}. {Player(st.GetString()??"")}",Gold,12));
+        if(rank==0)flow.AddChild(Label("—",12,Muted));
         if(g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)
         {
             var archive=PanelBox(box,g.RinkRecorded?"Записи голов с площадки":"Сохранённые повторы голов");archive.AddChild(Label(g.RinkRecorded?"Реальные кадры PlayRink матча, сыгранного вами на льду (прорежены для сохранения, между кадрами интерполяция). Хранятся для четырёх последних таких матчей.":"Схематическая реконструкция, сохранённая при подтверждении тренерского матча. Старые и быстро симулированные матчи могут не содержать повторы.",11,Muted));
@@ -393,11 +475,12 @@ internal partial class LegacySchedulePanel : VBoxContainer
         if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)throw new Exception("Report button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
         if(FindChild("CalendarReportDetail",true,false) is not Control report||!report.Visible)throw new Exception("Report did not open");
         var texts=report.FindChildren("*","Label",true,false).OfType<Label>().Select(x=>x.Text).ToArray();
-        if(!texts.Any(x=>x.Contains(Score(game))&&x.Contains(NameOf(game.Home))&&x.Contains(NameOf(game.Away))))throw new Exception("Report score or teams differ");
+        string Txt(string name)=>report.FindChild(name,true,false) is Label l?l.Text:"";
+        if(Txt("GameBoxScore")!=$"{game.AwayScore}:{game.HomeScore}"||Txt("GameBoxHome")!=NameOf(game.Home).ToUpperInvariant()||Txt("GameBoxAway")!=NameOf(game.Away).ToUpperInvariant())throw new Exception("Report score or teams differ");
         var home=Member(game.Result,"homeStats");var away=Member(game.Result,"awayStats");
-        if(home.ValueKind==JsonValueKind.Object&&away.ValueKind==JsonValueKind.Object&&!texts.Any(x=>x.Contains($"Броски {Val(Int(away,"shots"))}:{Val(Int(home,"shots"))}")))throw new Exception("Report shots differ");
+        if(home.ValueKind==JsonValueKind.Object&&away.ValueKind==JsonValueKind.Object&&(Txt("GameBoxShotsAway")!=Val(Int(away,"shots"))||Txt("GameBoxShotsHome")!=Val(Int(home,"shots"))))throw new Exception("Report shots differ");
         var scorers=Member(game.Result,"scorers");
-        if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!texts.Any(x=>x.Contains(name)&&x.Contains(GetText(scorer,"time",""))))throw new Exception("Report scoring play differs");}
+        if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!report.FindChildren("*GameBoxGoal*","HBoxContainer",true,false).Any(row=>{var t=string.Join(" ",row.FindChildren("*","Label",true,false).OfType<Label>().Select(x=>x.Text));return t.Contains(name)&&t.Contains(GetText(scorer,"time",""));}))throw new Exception("Report scoring play differs");}
     }
     // Every played game of the shown day has its own detail box (Godot renames same-named siblings), so they are kept by game id.
     private readonly Dictionary<long,Control> _reports=new();

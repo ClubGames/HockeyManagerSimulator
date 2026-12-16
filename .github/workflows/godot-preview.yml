@@ -81,8 +81,8 @@ jobs:
       - name: UI review sheets (career, temporary)
         if: matrix.platform == 'windows'
         run: |
-          SHARP_DIR=/tmp/sharp SHEET_H=400 node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
-            "career=interactive_clean_1366x768"
+          SHARP_DIR=/tmp/sharp node godot/tools/ui-review-sheet.mjs "$RUNNER_TEMP/layout-captures" \
+            "career=report_390x844,report_844x390"
       - name: UI review sheets (career sections, temporary)
         if: matrix.platform == 'windows'
         run: |

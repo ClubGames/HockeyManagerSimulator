@@ -87,7 +87,12 @@ internal static class CareerPlayerList
         if (cap != null) { stats.Add(("ФОТ:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Text)); stats.Add(("Свободно:", CareerChrome.Money(Math.Max(0, cap.Space)), Good)); }
         stats.Add(("Легионеры:", limit is int l ? $"{legs} / {l}" : $"{legs} (без лим.)", limit is int l2 && legs >= l2 ? Gold : Ice));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
+        // khlRules activeKhlCount / vhlCount: the league roster is 30 at most
+        int top = Ids(Get(team, "players")).Count(id => { var p = Get(players, id); return p.ValueKind == JsonValueKind.Object && Get(p, "inVhl").ValueKind != JsonValueKind.True; });
+        int farm = Ids(Get(team, "players")).Count(id => Get(Get(players, id), "inVhl").ValueKind == JsonValueKind.True);
+        stats.Add(("Заявка:", $"{top} / 30" + (farm > 0 ? $" (+{farm} в фарме)" : ""), top >= 30 ? Accent : Text));
         Stats(body, stats);
+        var quotes = new Dictionary<string, CareerQuotes.Quote>(); bool quotesFailed = false;
 
         string pos = "ALL", rights = "ALL";
         var filters = new HFlowContainer(); filters.AddThemeConstantOverride("h_separation", 6); filters.AddThemeConstantOverride("v_separation", 6); body.AddChild(filters);
@@ -117,13 +122,28 @@ internal static class CareerPlayerList
                 var meta = new HFlowContainer(); meta.AddThemeConstantOverride("h_separation", 5); meta.AddThemeConstantOverride("v_separation", 3); info.AddChild(meta);
                 meta.AddChild(Plain($"{(int)Num(p, "age")} л. · {Str(p, "country").ToUpperInvariant()}", 11, Muted));
                 string rightsTeam = Str(p, "rightsTeamId");
-                string holder = rightsTeam.Length > 0 ? Str(Get(teams, rightsTeam), "short") : ""; if (holder.Length == 0) holder = "КХЛ";
+                string holder = rightsTeam.Length > 0 ? Str(Get(teams, rightsTeam), "short") : ""; if (holder.Length == 0) holder = Str(Get(state, "league"), "name") is { Length: > 0 } lg ? lg : "ХЛ";
                 if (rightsTeam.Length > 0 && Num(p, "age") < 28) meta.AddChild(Chip("ОСА (" + holder + ")", rightsTeam == user ? Good : Accent, 10));
                 else meta.AddChild(Chip("НСА", Muted, 10));
                 if (NationalityRules.IsLegionnaire(Str(p, "country"))) meta.AddChild(Chip("ЛЕГ", limit is int lim && legs >= lim ? Accent : Gold, 10));
-                var talks = Get(p, "talks"); bool refused = Get(talks, "left").ValueKind == JsonValueKind.Number && Num(talks, "left") <= 0;
+                // the one-season ask (muted when it does not fit under the cap) and the interest badge of the original
+                bool refused;
+                if (quotes.TryGetValue(id, out var q))
+                {
+                    bool noRoom = cap != null && cap.TotalPayroll + q.Ask * 0.87 > cap.Cap;
+                    var ask = Plain($"{CareerChrome.Money(q.Ask)}/г.", 11, noRoom ? Muted : Text, true); ask.Name = "MarketAsk_" + id; ask.TooltipText = noRoom ? "Не помещается под потолок зарплат" : "Запрос за сезон"; ask.MouseFilter = Control.MouseFilterEnum.Pass; meta.AddChild(ask);
+                    var (text, tone) = CareerQuotes.Interest(q.Interest); var chip = Chip(text, tone, 10); chip.Name = "MarketInterest_" + id; chip.TooltipText = $"Интерес к вашему клубу: {q.Interest} / 100"; chip.MouseFilter = Control.MouseFilterEnum.Pass; meta.AddChild(chip);
+                    refused = q.Left <= 0;
+                }
+                else
+                {
+                    meta.AddChild(Plain(quotesFailed ? "запрос недоступен" : "запрос…", 11, Muted));
+                    var talks = Get(p, "talks"); refused = Get(talks, "left").ValueKind == JsonValueKind.Number && Num(talks, "left") <= 0;
+                }
                 string pid = id;
-                var go = ActButton(refused ? "Отказ" : "Переговоры", !refused, () => negotiate(pid), "MarketNegotiate_" + id); go.Disabled = refused; line.AddChild(go);
+                var go = ActButton(refused ? "Отказ" : "Переговоры", !refused, () => negotiate(pid), "MarketNegotiate_" + id); go.Disabled = refused || top >= 30;
+                if (top >= 30) go.TooltipText = "В основе 30/30 игроков — отправьте игрока в фарм-клуб или освободите место";
+                line.AddChild(go);
             }
         }
         foreach (var (k, label) in new[] { ("ALL", "Все"), ("F", "Нападающие"), ("D", "Защитники"), ("G", "Вратари") })
@@ -131,7 +151,19 @@ internal static class CareerPlayerList
         foreach (var (k, label) in new[] { ("ALL", "НСА + ОСА"), ("UFA", "НСА"), ("RFA", "ОСА") })
         { var b = Button(label); b.Name = "MarketRights_" + k; string key = k; b.Pressed += () => { rights = key; Paint(); Fill(); }; filters.AddChild(b); rightButtons[k] = b; }
         Paint(); Fill();
+        if (free.Count > 0)
+            CareerQuotes.For(state, free.Select(x => x.id)).ContinueWith(t =>
+            {
+                Callable.From(() =>
+                {
+                    if (!GodotObject.IsInstanceValid(list) || !list.IsInsideTree()) return;
+                    if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) foreach (var (k, v) in t.Result) quotes[k] = v; else quotesFailed = true;
+                    Fill();
+                }).CallDeferred();
+            });
     }
+    /// <summary>For the smokes: the quotes have arrived and are shown on the rows.</summary>
+    internal static bool MarketQuotesShown(Control root) => root.FindChildren("MarketInterest_*", "Label", true, false).Count > 0;
 
     /// <summary>Contracts.tsx: the cap strip and the club's contracts, the ones ending this season first.</summary>
     internal static void BuildContracts(VBoxContainer body, JsonElement state, Action<string> negotiate)
@@ -159,6 +191,7 @@ internal static class CareerPlayerList
             bar.AddThemeStyleboxOverride("fill", UiTheme.Flat(share > 1 ? Accent : share > .9 ? Gold : Ice, 4, 0, 0));
             body.AddChild(bar);
         }
+        if (cap != null && cap.Over) Sanctions(body, state, cap);
         var list = new VBoxContainer { Name = "ContractRows", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; list.AddThemeConstantOverride("separation", 6); body.AddChild(list);
         foreach (var (id, p) in roster.OrderBy(x => Get(Get(x.p, "contract"), "next").ValueKind == JsonValueKind.Object ? 9 : Num(Get(x.p, "contract"), "years")).ThenByDescending(x => Num(Get(x.p, "contract"), "salary")))
         {
@@ -178,6 +211,32 @@ internal static class CareerPlayerList
             string pid = id;
             line.AddChild(ActButton(years <= 1 && !extended ? "Продлить" : "Условия", years <= 1 && !extended, () => negotiate(pid), "ContractOpen_" + id));
         }
+    }
+
+    /// <summary>
+    /// Contracts.tsx data-cap-sanctions: over the cap — a gold warning with the grace days left and the fine to come, or,
+    /// once the grace is over, the red banner with the suspended players, the daily fine, the fines paid and the games played under sanctions.
+    /// </summary>
+    private static void Sanctions(VBoxContainer body, JsonElement state, CapManagement.Summary cap)
+    {
+        string league = Str(Get(state, "league"), "name"); if (league.Length == 0) league = "ХЛ";
+        bool hard = cap.SanctionsActive; var tone = hard ? Accent : Gold;
+        var panel = new PanelContainer { Name = "ContractsSanctions", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        panel.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(tone, .11f), UiTheme.RadiusSmall, 12, 10, new Color(tone, hard ? .9f : .6f), 1)); body.AddChild(panel);
+        var v = new VBoxContainer(); v.AddThemeConstantOverride("separation", 5); panel.AddChild(v);
+        var head = new HFlowContainer(); head.AddThemeConstantOverride("h_separation", 8); head.AddThemeConstantOverride("v_separation", 4); v.AddChild(head);
+        var title = Label(hard ? $"⛔ Жёсткие санкции {league} за превышение потолка зарплат активны!" : $"⚠ Превышение потолка зарплат на {CareerChrome.Money(cap.Excess)} — льготный срок: ещё {cap.GraceDaysLeft} дн.", 13, tone, true);
+        title.Name = "ContractsSanctionsTitle"; head.AddChild(title);
+        if (cap.PointsDeducted > 0) head.AddChild(Chip($"Снято очков: −{cap.PointsDeducted:0.#}", Accent, 11));
+        if (hard)
+        {
+            var players = Get(state, "players");
+            string names = string.Join(", ", cap.SuspendedIds.Select(id => Str(Get(players, id), "name")).Where(n => n.Length > 0)); if (names.Length == 0) names = "—";
+            v.AddChild(Label("• Заблокированы контракты и отстранены от матчей: " + names, 12, Text));
+            v.AddChild(Label($"• Ежедневный штраф лиги (300%): {CareerChrome.Money(cap.DailyFine)} / день · выплачено штрафов: {CareerChrome.Money(cap.FinesTotal)}", 12, Text));
+            v.AddChild(Label($"• Турнирные санкции: сыграно {cap.ViolationGames} штрафных матчей (−2 очка за каждые 5 игр) · регистрация новичков закрыта.", 12, Text));
+        }
+        else v.AddChild(Label($"Разгрузите платёжную ведомость через обмен (клубу с превышением разрешены сделки со сбросом зарплаты от 5 млн ₽) или расторжение контракта. Иначе через {cap.GraceDaysLeft} дн. лига отстранит самых высокооплачиваемых игроков, введёт штраф {CareerChrome.Money(SalaryCap.DailyFine(cap.Excess))}/день и начнёт снимать очки!", 12, new Color(Text, .88f)));
     }
 
     private static void Tab(Button b, bool on, Color tone)
