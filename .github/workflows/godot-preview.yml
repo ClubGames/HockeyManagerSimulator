@@ -86,7 +86,7 @@ jobs:
         run: |
           src="$RUNNER_TEMP/preview3d-intro.jpg"; p="$RUNNER_TEMP/intro-a.jpg"
           if [ ! -f "$src" ]; then echo "::warning title=3d-intro-a::no picture"; exit 0; fi
-          for q in 70 60 50 40 32 25 18; do convert "$src" -crop 800x225+0+0 +repage -quality $q "$p"; [ $(stat -c%s "$p") -le 29000 ] && break; done
+          node -e 'const sharp=require("/tmp/sharp/node_modules/sharp");(async()=>{for(const q of [70,60,50,40,32,25,18]){const b=await sharp(process.argv[1]).extract({left:0,top:0,width:800,height:225}).jpeg({quality:q}).toBuffer();require("fs").writeFileSync(process.argv[2],b);if(b.length<=29000)break;}})()' "$src" "$p"
           b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
           for i in $(seq 0 $((n-1))); do echo "::notice title=3d-intro-a $((i+1))/$n::${b:$((i*4000)):4000}"; done
       - name: 3D intro review picture b (temporary)
@@ -94,7 +94,7 @@ jobs:
         run: |
           src="$RUNNER_TEMP/preview3d-intro.jpg"; p="$RUNNER_TEMP/intro-b.jpg"
           if [ ! -f "$src" ]; then echo "::warning title=3d-intro-b::no picture"; exit 0; fi
-          for q in 70 60 50 40 32 25 18; do convert "$src" -crop 800x225+0+225 +repage -quality $q "$p"; [ $(stat -c%s "$p") -le 29000 ] && break; done
+          node -e 'const sharp=require("/tmp/sharp/node_modules/sharp");(async()=>{for(const q of [70,60,50,40,32,25,18]){const b=await sharp(process.argv[1]).extract({left:0,top:225,width:800,height:225}).jpeg({quality:q}).toBuffer();require("fs").writeFileSync(process.argv[2],b);if(b.length<=29000)break;}})()' "$src" "$p"
           b=$(base64 -w0 "$p"); n=$(( (${#b} + 3999) / 4000 ))
           for i in $(seq 0 $((n-1))); do echo "::notice title=3d-intro-b $((i+1))/$n::${b:$((i*4000)):4000}"; done
       - name: Export Windows preview
