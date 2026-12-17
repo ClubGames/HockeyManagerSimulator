@@ -63,6 +63,9 @@ jobs:
       - run: node godot/runtime/build-quick-simulation.mjs
       - run: node godot/runtime/build-interactive-shootout.mjs
       - run: node godot/runtime/build-career-play.mjs
+      - run: node godot/runtime/build-online-match.mjs
+      - run: bash godot/tests/annotate.sh node godot/tests/online-match/smoke.mjs
+      - run: bash godot/tests/annotate.sh dotnet run --project godot/tests/online-lan/OnlineLan.csproj
       - run: node godot/tests/interactive-shootout/bench-stress.mjs
       - run: node godot/tests/interactive-shootout/spectator-stress.mjs
       - run: node godot/tests/interactive-shootout/extended-controls.mjs

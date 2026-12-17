@@ -527,7 +527,7 @@ void fragment() {
     {
         if (_screen != null || _settings != null) return;
         SessionTrail.Mark("экран сети");
-        var screen = new OnlinePreview { Name = "OnlineScreen" };
+        var screen = new OnlineScreen { Name = "OnlineScreen" };
         _screen = screen; foreach (var item in _items) item.FocusMode = FocusModeEnum.None;
         _fullscreen.FocusMode = FocusModeEnum.None; _fullscreen.Hide(); _nav.Hide(); AddChild(screen); screen.Closed += CloseScreen;
     }
@@ -902,7 +902,7 @@ void fragment() {
             }
             SetLevel(false);
             _items[1].EmitSignal(Button.SignalName.Pressed);
-            if (_screen is not OnlinePreview) throw new Exception("Online screen did not open"); CloseScreen();
+            if (_screen is not OnlineScreen online || !online.SmokeMenu()) throw new Exception("Online screen did not open"); CloseScreen(); await OnlineScreen.PairSmoke(this);
             if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
             _items[2].EmitSignal(Button.SignalName.Pressed);
             if (_settings == null) throw new Exception("Settings did not open");

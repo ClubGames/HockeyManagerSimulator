@@ -31,6 +31,7 @@ internal partial class InteractivePeriod
     }
     private void MaybeStartIntro()
     {
+        if (Online && !onlineReadyForIntro) return; // (online: once the first picture is there, OnlineProcess)
         if (!CleanByDefault || !IntroWanted()) return;
         StartIntro();
     }

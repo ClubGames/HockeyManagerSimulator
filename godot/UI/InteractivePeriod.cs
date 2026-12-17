@@ -205,6 +205,7 @@ internal partial class InteractivePeriod : Control
         // quiet toolbar buttons: fewer boxes around the ice
         foreach(var ghost in new Button[]{back,helpButton,touchToggle,pause,replayButton,simRestButton,viewButton,benchButton})MakeGhost(ghost);
         Resized+=ApplyHudLayout;ApplyHudLayout();
+        if(Online){BuildOnline();exit.Title="Выйти из сетевого матча?";exit.DialogText=$"Матч закончится для обоих: {PeerName} увидит, что вы вышли. Выйти?";}
         Callable.From(MaybeStartIntro).CallDeferred();
     }
     /// <summary>
@@ -254,7 +255,7 @@ internal partial class InteractivePeriod : Control
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}
     private void Disconnect()=>controls.Disconnect();
-    private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
+    private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();if(Online)try{game.Pause(paused);}catch(Exception){}RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
     private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
     private void HandleHelpGamepad(InputEvent e)
     {
@@ -282,6 +283,7 @@ internal partial class InteractivePeriod : Control
     public override void _Process(double delta)
     {
         controls.Tick(delta);
+        if(Online){OnlineProcess(delta);return;}
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         OutroProcess(); // (the scene after the final siren: the report waits for it)
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
@@ -440,7 +442,7 @@ internal partial class InteractivePeriod : Control
         try {
             var result=game.Command(command);state=game.Snapshot();
             string r=Str(result["result"]);
-            benchMessage.Text=command is "forecheck" or "breakout"?$"{(command=="forecheck"?"Форчекинг":"Выход из зоны")}: {r}":command=="pull"?(r=="pull"?"Снятие вратаря запрошено.":"Возврат вратаря запрошен."):command!="timeout"?"Смена запрошена: при возможности.":r=="now"?"Тайм-аут назначен.":r=="next"?"Тайм-аут назначен: при свистке.":r=="skip"?"Тайм-аут завершится после паузы.":"Тайм-аут недоступен или назначен.";
+            if(Online)benchMessage.Text=OnlineCommandText(command);else benchMessage.Text=command is "forecheck" or "breakout"?$"{(command=="forecheck"?"Форчекинг":"Выход из зоны")}: {r}":command=="pull"?(r=="pull"?"Снятие вратаря запрошено.":"Возврат вратаря запрошен."):command!="timeout"?"Смена запрошена: при возможности.":r=="now"?"Тайм-аут назначен.":r=="next"?"Тайм-аут назначен: при свистке.":r=="skip"?"Тайм-аут завершится после паузы.":"Тайм-аут недоступен или назначен.";
             UpdateBench();UpdateState();
         } catch(Exception e) { benchMessage.Text="Команда не выполнена: "+e.Message; }
     }
@@ -527,6 +529,7 @@ internal partial class InteractivePeriod : Control
             string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
             totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
+        OnlineDecorate();
         ApplyClean();
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
             bool outroOn=match&&!resultOpened&&MaybeStartOutro(); // (the scene after the siren first: its spec read before the career save)
@@ -613,7 +616,7 @@ internal partial class InteractivePeriod : Control
         if(command=="pause"){TogglePause();return;}
         if(command=="replay"){OpenLiveGoalReplay();return;}
         if(!Live||state["bench"] is not JsonObject||(match&&Str(state["kind"])=="so"))return;
-        try{var result=game.Command(command);state=game.Snapshot();rink.Toast(CommandToast(command,Str(result["result"])));UpdateState();}
+        try{var result=game.Command(command);state=game.Snapshot();rink.Toast(Online?OnlineCommandText(command):CommandToast(command,Str(result["result"])));UpdateState();}
         catch(Exception e){rink.Toast("Команда не выполнена: "+e.Message);}
     }
     private string CommandToast(string command,string r)=>command switch

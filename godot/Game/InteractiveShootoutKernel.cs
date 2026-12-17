@@ -56,6 +56,40 @@ public sealed class InteractiveShootoutKernel
         }
         catch { js.Dispose(); throw; }
     }
+    /// <summary>
+    /// The online match on this device (online-match.js: the web's HostMatch / GuestMatch behind the same session API).
+    /// packs: [the host's club, the guest's club]; role: "host" or "guest". The wire goes through <see cref="Pump"/>.
+    /// </summary>
+    public static InteractiveShootoutKernel Online(string source, string packs, string settings, string role)
+    {
+        if (string.IsNullOrWhiteSpace(source)) throw new ArgumentException("Нет сетевого движка.");
+        var js = new JsThread.Worker("Jint online rink");
+        try
+        {
+            var engine = js.Invoke(() =>
+            {
+                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                V8Math.Install(engine);
+                engine.Execute(source);
+                engine.SetValue("__packs", packs); engine.SetValue("__settings", settings); engine.SetValue("__role", role);
+                engine.Execute("var __rinkSession = HockeyOnlineMatch.createOnline(__packs, __settings, __role); __packs = null;");
+                return engine;
+            });
+            return new InteractiveShootoutKernel(engine, js) { IsOnline = true };
+        }
+        catch { js.Dispose(); throw; }
+    }
+    /// <summary>An online match (the wire through <see cref="Pump"/>; pause and hold go to the other device).</summary>
+    public bool IsOnline { get; private init; }
+    /// <summary>Online: the peer's lines in ('\n'-separated, may be empty), this side's lines out (empty: none).</summary>
+    public string Pump(string incoming)
+    {
+        lock (_gate) return _js.Invoke(() => { _engine.SetValue("__netIn", incoming); return _engine.Evaluate("if (__netIn) __rinkSession.receive(__netIn); __netIn = null; __rinkSession.outbox()").AsString(); });
+    }
+    /// <summary>Online: this player in his menu (the match goes on, the AI skates his team meanwhile).</summary>
+    public void Pause(bool on) { lock (_gate) _js.Invoke(() => { _engine.SetValue("__netOn", on); _engine.Evaluate("__rinkSession.pause(__netOn)"); return 0; }); }
+    /// <summary>Online: this screen holds the play (the entrance): the host waits for both screens.</summary>
+    public void Hold(bool on) { lock (_gate) _js.Invoke(() => { _engine.SetValue("__netOn", on); _engine.Evaluate("__rinkSession.hold(__netOn)"); return 0; }); }
     /// <summary>Career only: {state, randomState, gameId, clips} after the final siren; at most once.</summary>
     public JsonObject Commit(uint randomState, long now)
     {
