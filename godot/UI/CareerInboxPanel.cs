@@ -99,7 +99,7 @@ internal partial class CareerInboxPanel : VBoxContainer
             {
                 if(error!=null||tasks==null){status.Text="Не удалось загрузить задачи: "+error;_tasksReady.TrySetResult(false);return;}
                 bool matchActive=Get(_state,"godotMatch").ValueKind==JsonValueKind.Object;
-                status.Text=(tasks.Count==0?"Задач нет.":$"Задач: {tasks.Count}. Скрытая задача вернётся, если изменится её идентификатор.")+(matchActive?" Скрытие доступно после завершения или отмены матча.":"");
+                status.Text=(tasks.Count==0?"Задач нет.":$"Задач: {tasks.Count}.")+(matchActive?" Скрытие доступно после завершения или отмены матча.":"");
                 foreach(var node in tasks)
                 {
                     if(node is not JsonObject task)continue;

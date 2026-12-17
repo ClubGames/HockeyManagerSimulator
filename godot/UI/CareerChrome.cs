@@ -129,7 +129,7 @@ internal static class CareerChrome
         var date = Label(SeasonDateText(state).ToUpperInvariant(), 13, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true;
         date.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; date.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; date.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(date);
         string phase = GetText(state, "phase", "");
-        var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Регулярный чемпионат · день " + ((Int(state, "day") ?? 0) + 1), 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; phaseLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; tools.AddChild(phaseLabel);
+        var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Чемпионат · день " + ((Int(state, "day") ?? 0) + 1), 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; phaseLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; phaseLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; phaseLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; tools.AddChild(phaseLabel);
         if (NextGame(state, user) is { } next)
         {
             int today = Int(state, "day") ?? 0; bool isToday = next.Day == today;

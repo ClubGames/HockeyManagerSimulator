@@ -140,10 +140,9 @@ public partial class LegacyStandingsPreview : Control
                     else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
                 }
                 BindAdvance(_stepButton,"day");
-                // One row: the main step (wide) and the two faster jumps; they wrap under it on a phone.
-                var fast = new HFlowContainer { Name = "CareerAdvanceRow" }; fast.AddThemeConstantOverride("h_separation", 8); fast.AddThemeConstantOverride("v_separation", 8); sim.AddChild(fast);
-                sim.RemoveChild(_stepButton); fast.AddChild(_stepButton); _stepButton.SizeFlagsHorizontal = SizeFlags.ExpandFill; _stepButton.CustomMinimumSize = new Vector2(240, 46);
-                foreach (var (title, action) in new[] { ("До матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); b.CustomMinimumSize = new Vector2(110, 46); b.TooltipText = action == "toGame" ? "Симулировать до следующего матча" : "Симулировать 5 дней"; fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
+                // The main step full width, the two faster jumps as an even pair under it.
+                var fast = new HBoxContainer { Name = "CareerAdvanceRow" }; fast.AddThemeConstantOverride("separation", 8); sim.AddChild(fast);
+                foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); b.CustomMinimumSize = new Vector2(0, 42); b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.ClipText = true; b.TooltipText = action == "toGame" ? "Симулировать до следующего матча" : "Симулировать 5 дней"; fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
                 sim.AddChild(Label("Симуляция остановится, если появится важная задача.", 11, Muted));
             }
             if (_matchInProgress) foreach(var advance in _advanceButtons) advance.Disabled=true;

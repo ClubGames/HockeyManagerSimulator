@@ -119,6 +119,8 @@ public partial class LeagueScreen : Control
         if (_settingsButton != null) SetIconText(_settingsButton, "settings", "Настройки", !narrow);
         if (_fullscreenButton != null) _fullscreenButton.Visible = !OS.HasFeature("mobile") && !narrow;
         foreach (var w in _titleWords) w.AddThemeFontSizeOverride("font_size", narrow ? 23 : 27);
+        // A landscape phone: the decorative game banner would take a third of the screen.
+        if (FindChild("CareerBanner", true, false) is Control banner) banner.Visible = Size.Y >= 520;
         if (_grid != null) { int columns = width >= 850 ? 3 : width >= 480 || _kind != ScreenKind.Career ? 2 : 1; if (_grid.Columns != columns) { _grid.Columns = columns; if (_kind == ScreenKind.Career && _grid.GetChildCount() > 0) Callable.From(RefreshGrid).CallDeferred(); } }
         float bar = 0;
         if (_startBar != null)

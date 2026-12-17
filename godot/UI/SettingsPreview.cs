@@ -78,7 +78,7 @@ public partial class SettingsPreview : Control
         _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
         content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _rows.AddThemeConstantOverride("separation", 8); _scroll.AddChild(_rows);
         var close = StyledButton("Готово", true); close.Name = "Close"; close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; close.CustomMinimumSize = new Vector2(120, 40); close.Pressed += RequestClose; content.AddChild(close);
-        Refresh(false);
+        Refresh(false); LayoutPanel();
         closeX.GrabFocus();
         _panel.Modulate = new Color(1, 1, 1, 0); _backdrop.Modulate = new Color(1, 1, 1, 0);
         _animation = CreateTween().SetParallel();
@@ -92,6 +92,8 @@ public partial class SettingsPreview : Control
         var w = Math.Max(220, Math.Min(800, Size.X - edge));
         var h = Math.Max(200, Math.Min(Size.Y - edge, Size.Y * (edge < 32 ? .97f : .92f)));
         _panel.Position = new Vector2((Size.X - w) / 2, (Size.Y - h) / 2); _panel.Size = new Vector2(w, h);
+        // Short (landscape phone): tighter spacing so the list keeps most of the height.
+        if (_panel.GetChildCount() > 0 && _panel.GetChild(0) is VBoxContainer content) content.AddThemeConstantOverride("separation", Size.Y < 480 ? 6 : 12);
     }
     private void RequestClose()
     {
