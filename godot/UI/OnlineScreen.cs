@@ -557,7 +557,7 @@ public partial class OnlineScreen : Control
             if (a._page != Page.Hosting || a._net is not { HostPort: > 0 } hostNet) throw new Exception("Online smoke: the game did not open: " + a._message);
             b.Join("127.0.0.1", hostNet.HostPort, "smoke");
             await Until(() => a._session?.Now == OnlineSession.Stage.Lobby && b._session?.Now == OnlineSession.Stage.Lobby, "the lobby");
-            if (a._session!.Peer?.Platform != Platform() || a.FindChild("OnlineReady", true, false) is not Button) throw new Exception("Online smoke: the lobby screen");
+            if (a._session!.Peer?.Platform != Platform() || a.FindChild("OnlineReady", true, false) is not Godot.Button) throw new Exception("Online smoke: the lobby screen");
             await Until(() => a._clubs.Count > 1 && b._clubs.Count > 1 && !a._packing && !b._packing, "the club lists");
             a.PickClub(a._clubLeague, a._clubs[0].Id); b.PickClub(b._clubLeague, b._clubs[1].Id);
             await Until(() => a._session?.PeerPack != null && b._session?.PeerPack != null, "the clubs crossed");
@@ -585,5 +585,5 @@ public partial class OnlineScreen : Control
         }
     }
     /// <summary>The main menu's smoke: the screen opens with its menu, its name field and the search list.</summary>
-    internal bool SmokeMenu() => _page == Page.Menu && FindChild("OnlineCreate", true, false) is Button && FindChild("OnlineRooms", true, false) is VBoxContainer && FindChild("OnlineAddress", true, false) is LineEdit;
+    internal bool SmokeMenu() => _page == Page.Menu && FindChild("OnlineCreate", true, false) is Godot.Button && FindChild("OnlineRooms", true, false) is VBoxContainer && FindChild("OnlineAddress", true, false) is LineEdit;
 }
