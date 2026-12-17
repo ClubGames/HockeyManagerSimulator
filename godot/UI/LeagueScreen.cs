@@ -71,14 +71,14 @@ public partial class LeagueScreen : Control
         _scroll = new ScrollContainer { Name = "PageScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var content = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; content.AddThemeConstantOverride("separation", 12); _scroll.AddChild(content);
         var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); content.AddChild(header);
-        var back = IconButton("back", "Меню"); SetIconText(back, "back", "Меню", true); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
+        var back = IconButton("back", "Меню"); SetIconText(back, "back", "Меню", true); back.Name = "Back"; _backButton = back; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         if (_kind == ScreenKind.Career)
         {
             head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
             // Startup.tsx: «Настройки» in the top right corner, opposite «← Меню»
             var settings = IconButton("settings", "Настройки"); SetIconText(settings, "settings", "Настройки", true); settings.Name = "StartupSettings"; settings.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-            settings.Pressed += () => CareerChrome.OpenSettings(settings); header.AddChild(settings);
+            settings.Pressed += () => CareerChrome.OpenSettings(settings); header.AddChild(settings); _settingsButton = settings;
         }
         else
         {
@@ -86,9 +86,9 @@ public partial class LeagueScreen : Control
             head.AddChild(Label("ВНЕ КАРЬЕРЫ · БЕЗ СОХРАНЕНИЯ", 11, Ice, true));
             var title = new HFlowContainer { Name = "ScreenTitle" }; title.AddThemeConstantOverride("h_separation", 8); head.AddChild(title);
             var (first, last) = _kind == ScreenKind.Shootout ? ("СЕРИЯ", "БУЛЛИТОВ") : ("ТОВАРИЩЕСКИЙ", "МАТЧ");
-            foreach (var (word, tone) in new[] { (first, Text), (last, Accent) }) { var w = Label(word, 27, tone, true); w.AutowrapMode = TextServer.AutowrapMode.Off; w.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; title.AddChild(w); }
+            foreach (var (word, tone) in new[] { (first, Text), (last, Accent) }) { var w = Label(word, 27, tone, true); w.AutowrapMode = TextServer.AutowrapMode.Off; w.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; title.AddChild(w); _titleWords.Add(w); }
         }
-        var fullscreen = IconButton("cube", "Во весь экран", "Экран"); fullscreen.Icon = null; fullscreen.Visible = !OS.HasFeature("mobile"); fullscreen.SizeFlagsVertical = SizeFlags.ShrinkCenter; fullscreen.TooltipText = "F11"; fullscreen.Pressed += AppWindow.Toggle; header.AddChild(fullscreen);
+        var fullscreen = IconButton("cube", "Во весь экран", "Экран"); fullscreen.Icon = null; fullscreen.Visible = !OS.HasFeature("mobile"); fullscreen.SizeFlagsVertical = SizeFlags.ShrinkCenter; fullscreen.TooltipText = "F11"; fullscreen.Pressed += AppWindow.Toggle; header.AddChild(fullscreen); _fullscreenButton = fullscreen;
         if (_kind == ScreenKind.Career) content.AddChild(CareerBanner());
         try { _teams = LeagueCatalog.Load(); _uniforms = LeagueCatalog.LoadUniforms(); }
         catch (Exception e) when (!LeagueCatalog.IsBuiltIn && ModError(e))
@@ -105,12 +105,20 @@ public partial class LeagueScreen : Control
         Modulate = new Color(1, 1, 1, 0);
         CreateTween().TweenProperty(this, "modulate:a", 1.0, .25).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
     }
+    private Godot.Button? _backButton, _settingsButton, _fullscreenButton;
+    private readonly List<Label> _titleWords = new();
     private void LayoutPage()
     {
         if (_scroll == null) return;
-        float margin = Size.X >= 640 ? 16 : 12;
+        float margin = Size.X >= 900 ? 28 : Size.X >= 640 ? 20 : 14;
         float width = Math.Max(1, Math.Min(1024, Size.X - margin * 2));
         _scroll.Position = new Vector2((Size.X - width) / 2, 16); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - 32));
+        // Narrow screens: icon-only header buttons, a smaller title, no window toggle (it would squeeze the title).
+        bool narrow = width < 560;
+        if (_backButton != null) SetIconText(_backButton, "back", "Меню", !narrow);
+        if (_settingsButton != null) SetIconText(_settingsButton, "settings", "Настройки", !narrow);
+        if (_fullscreenButton != null) _fullscreenButton.Visible = !OS.HasFeature("mobile") && !narrow;
+        foreach (var w in _titleWords) w.AddThemeFontSizeOverride("font_size", narrow ? 23 : 27);
         if (_grid != null) { int columns = width >= 850 ? 3 : width >= 480 || _kind != ScreenKind.Career ? 2 : 1; if (_grid.Columns != columns) { _grid.Columns = columns; if (_kind == ScreenKind.Career && _grid.GetChildCount() > 0) Callable.From(RefreshGrid).CallDeferred(); } }
         float bar = 0;
         if (_startBar != null)
@@ -168,18 +176,18 @@ public partial class LeagueScreen : Control
         var slots = PanelBox(content, "Продолжить карьеру");
         _careers = new CareerSaveRepository(ProjectSettings.GlobalizePath("user://careers"));
         _careerSlots = new VBoxContainer { Name = "CareerSlots", SizeFlagsHorizontal = SizeFlags.ExpandFill }; slots.AddChild(_careerSlots);
-        _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Слот Godot и его резервная копия будут удалены. Сохранения оригинальной игры не изменятся." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
+        _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Карьера и её резервная копия будут удалены. Сохранения оригинальной игры не изменятся." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
         _restoreCareerConfirm = new ConfirmationDialog { Title = "Восстановить резервную копию?", DialogText = "Будет восстановлена предыдущая версия слота. Изменения после неё могут быть потеряны." }; AddChild(_restoreCareerConfirm); _restoreCareerConfirm.Confirmed += RestoreCareer;
-        _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Будет создан отдельный слот Godot. Доступны симуляция и часть управленческих действий; перенос ещё не завершён." }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
+        _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Начать новую карьеру за выбранный клуб?" }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
         RefreshCareers();
-        var saves = PanelBox(content, "Файл сохранения оригинальной игры");
-        saves.AddChild(Label("Карьеры оригинала пока нельзя продолжить в Godot. Экспортированный JSON можно просмотреть или скопировать отдельно; оригинал не изменяется.", 13, Muted));
+        var saves = PanelBox(content, "Сохранение веб-версии");
+        saves.AddChild(Label("Сохранение из веб-версии игры можно открыть для просмотра; сам файл не меняется.", 13, Muted));
         _inspectSave = Button("Просмотреть карьеру из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
-        _saveStatus = Label("Выберите сохранение, экспортированное из оригинальной игры.", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
+        _saveStatus = Label("", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
         _saveDialog = new FileDialog { Title = "Экспортированная карьера · только просмотр", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem };
         _saveDialog.AddFilter("*.json", "JSON"); AddChild(_saveDialog);
         _inspectSave.Pressed += () => { _copyImport = false; _saveDialog.PopupCenteredRatio(.85f); };
-        var copyButton = Button("Добавить копию JSON в Godot…"); copyButton.Name = "CopyImport"; saves.AddChild(copyButton);
+        var copyButton = Button("Сохранить копию в игре…"); copyButton.Name = "CopyImport"; saves.AddChild(copyButton);
         copyButton.Pressed += () => { _copyImport = true; _saveDialog.PopupCenteredRatio(.85f); };
         _saveDialog.FileSelected += path => { if (_copyImport) CopyFile(path); else InspectFile(path); };
         _copies = new PreviewCopyRepository(ProjectSettings.GlobalizePath("user://career-preview-copies"));
@@ -217,6 +225,8 @@ public partial class LeagueScreen : Control
         _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
         var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
         _details = PanelBox(content, "Клуб");
+        // The web-version save viewer is a side tool: after the club list, not between «continue» and «new career».
+        if (saves.GetParent() is Control savesPanel) content.MoveChild(savesPanel, content.GetChildCount() - 1);
         RefreshGrid(); RefreshSelection();
     }
     private const string SmokeSave = """
@@ -363,18 +373,20 @@ public partial class LeagueScreen : Control
         foreach (Node child in _careerSlots.GetChildren()) { _careerSlots.RemoveChild(child); child.QueueFree(); }
         try
         {
-            var entries = _careers.List(); _careerSlots.AddChild(Label($"СЛОТЫ GODOT · {entries.Count}/64", 12, Ice, true));
-            if (entries.Count == 0) _careerSlots.AddChild(Label("Слотов пока нет", 12, Muted));
+            var entries = _careers.List();
+            if (entries.Count == 0) _careerSlots.AddChild(Label("Сохранённых карьер пока нет — выберите клуб ниже и начните новую.", 13, Muted));
             foreach (var entry in entries)
             {
-                var row = new HFlowContainer(); _careerSlots.AddChild(row);
-                var open = Button(entry.Name); open.Name = "CareerOpen_" + entry.Id; open.ClipText = true; open.CustomMinimumSize = new Vector2(120, 32); open.Disabled = entry.Damaged; row.AddChild(open); open.Pressed += () => OpenCareer(entry.Id);
+                // A saved career: a wide «open» button (the main action) and a quiet delete on the right.
+                var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); _careerSlots.AddChild(row);
+                var open = Button(entry.Name); open.Name = "CareerOpen_" + entry.Id; open.ClipText = true; open.CustomMinimumSize = new Vector2(120, 44); open.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                open.Alignment = HorizontalAlignment.Left; open.Disabled = entry.Damaged; if (!entry.Damaged) MakePrimary(open); row.AddChild(open); open.Pressed += () => OpenCareer(entry.Id);
                 if (entry.Damaged && entry.HasBackup)
                 {
                     var restore = Button("Восстановить"); restore.Name = "CareerRestore_" + entry.Id; row.AddChild(restore);
                     restore.Pressed += () => { _selectedCareer = entry; _restoreCareerConfirm.PopupCentered(); };
                 }
-                var delete = Button("Удалить"); delete.Name = "CareerDelete_" + entry.Id; row.AddChild(delete);
+                var delete = Button("Удалить"); delete.Name = "CareerDelete_" + entry.Id; delete.CustomMinimumSize = new Vector2(0, 44); MakeGhost(delete); row.AddChild(delete);
                 delete.Pressed += () => { _selectedCareer = entry; _deleteCareerConfirm.PopupCentered(); };
             }
         }
@@ -388,13 +400,13 @@ public partial class LeagueScreen : Control
             var roster = LeagueCatalog.NormalizedRoster();
             var resources = new CoachingManagement.Resources(JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json"))!.AsObject());
             var state = CareerCreation.Create(roster, _mine.Id, Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Random.Shared.NextDouble, resources);
-            var slot = _careers.Create(state); RefreshCareers(); _hint.Text = "Карьера создана в отдельном слоте Godot."; OpenCareer(slot.Id);
+            var slot = _careers.Create(state); RefreshCareers(); _hint.Text = "Карьера создана."; OpenCareer(slot.Id);
         }
         catch (Exception e) when (CopyError(e)) { _hint.Text = "Не удалось создать карьеру: " + e.Message; }
     }
     private void OpenCareer(string id)
     {
-        try { var slot = _careers.Load(id); if (InspectText(slot.State.ToJsonString(), slot)) _saveStatus.Text = "Открыт отдельный слот Godot."; }
+        try { var slot = _careers.Load(id); if (InspectText(slot.State.ToJsonString(), slot)) _saveStatus.Text = ""; }
         catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось открыть слот: " + e.Message; RefreshCareers(); }
     }
     private void RunCareerStep(CareerSaveRepository.Loaded slot, LegacyStandingsPreview view, string action, JsonObject args)
@@ -565,8 +577,7 @@ public partial class LeagueScreen : Control
         try
         {
             var entries = _copies.List();
-            _copyList.AddChild(Label($"КОПИИ ДЛЯ ПРОСМОТРА · {entries.Count}/64", 12, Ice, true));
-            if (entries.Count == 0) _copyList.AddChild(Label("Копий пока нет", 12, Muted));
+            if (entries.Count > 0) _copyList.AddChild(Label($"СОХРАНЁННЫЕ КОПИИ · {entries.Count}", 12, Ice, true));
             foreach (var entry in entries)
             {
                 var row = new HFlowContainer(); _copyList.AddChild(row);
@@ -703,8 +714,8 @@ public partial class LeagueScreen : Control
     private void BuildQuick(VBoxContainer content)
     {
         content.AddChild(Label(_kind == ScreenKind.Shootout
-            ? "Серия буллитов вне карьеры: экспериментальное управление на 2D-льду или автоматический расчёт и схематический просмотр."
-            : "Вне карьеры: экспериментальная игра на 2D-льду или автоматический расчёт. Это разные режимы.", 13, Muted));
+            ? "Выберите два клуба и бейте сами — или доверьте серию компьютеру."
+            : "Выберите два клуба: выйдите на лёд сами или посмотрите матч со стороны.", 13, Muted));
         Action applyWho = () => { };
         if (_kind == ScreenKind.Friendly)
         {
@@ -734,11 +745,11 @@ public partial class LeagueScreen : Control
         _kits = new VBoxContainer { Name = "UniformPicker" }; content.AddChild(_kits);
         _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
-        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов · 2D" : "Играть один период · 2D"); start.Name = "StartMatch"; MakePrimary(start); start.CustomMinimumSize = new Vector2(0, 46); start.Disabled = true; content.AddChild(start);
+        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов" : "Играть один период"); start.Name = "StartMatch"; MakePrimary(start); start.CustomMinimumSize = new Vector2(0, 46); start.Disabled = true; content.AddChild(start);
         _interactiveStart=start;
         start.Pressed+=()=>{if(!_quickBusy)_quickTask=_kind==ScreenKind.Shootout?RunInteractive():RunPeriod(_periodFixture);};
-        if(_kind==ScreenKind.Friendly){_matchStart=Button("Играть матч · 2D (эксперимент)");_matchStart.Name="StartPlayedMatch";MakePrimary(_matchStart,Accent);_matchStart.CustomMinimumSize=new Vector2(0,46);_matchStart.Disabled=true;content.AddChild(_matchStart);_matchStart.Pressed+=()=>{if(!_quickBusy)_quickTask=RunPeriod(_periodFixture,true);};}
-        content.AddChild(Label(_kind==ScreenKind.Shootout?"Эксперимент: физика оригинала, вид сверху, серия не сохраняется. Форма на рисунок и расчёт не влияет.":"Один период или экспериментальный матч с физикой оригинала. Длина, сложность, часы удалений и автосмена — из настроек. Результат не сохраняется и не влияет на карьеру.", 12, Ice));
+        if(_kind==ScreenKind.Friendly){_matchStart=Button("Играть матч");_matchStart.Name="StartPlayedMatch";MakePrimary(_matchStart,Accent);_matchStart.CustomMinimumSize=new Vector2(0,46);_matchStart.Disabled=true;content.AddChild(_matchStart);_matchStart.Pressed+=()=>{if(!_quickBusy)_quickTask=RunPeriod(_periodFixture,true);};}
+        content.AddChild(Label(_kind==ScreenKind.Shootout?"Серия не сохраняется и не влияет на карьеру.":"Длина периода, сложность и автосмена — в настройках. Результат не сохраняется.", 12, Muted));
         _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
         _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
         applyWho = () =>
@@ -753,11 +764,11 @@ public partial class LeagueScreen : Control
             if (content.FindChild("QuickSpectatorNote", true, false) is Control note) note.Visible = _spectator;
             home.Text = _spectator ? "Команда 1 дома" : "Вы дома"; away.Text = _spectator ? "Команда 1 в гостях" : "Вы в гостях";
             start.Visible = !_spectator; // a single period stays the player's
-            if (_matchStart != null) _matchStart.Text = _spectator ? "Смотреть матч · 2D (боты против ботов)" : "Играть матч · 2D (эксперимент)";
+            if (_matchStart != null) _matchStart.Text = _spectator ? "Смотреть матч (боты против ботов)" : "Играть матч";
             RefreshSelection();
         };
         _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
-        content.AddChild(Label("Отдельная симуляция без управления и сохранения; форма на расчёт не влияет.",11,Muted));
+        content.AddChild(Label("Без управления: компьютер сыграет матч за обе команды.",11,Muted));
         RefreshGrid(); RefreshSelection();
     }
     /* ---- leagues: the built-in one and the user's mods (user://mods) ---- */
@@ -796,18 +807,18 @@ public partial class LeagueScreen : Control
         if (_leagueBox == null) return;
         foreach (Node child in _leagueBox.GetChildren()) { _leagueBox.RemoveChild(child); child.QueueFree(); }
         var choices = LeagueCatalog.Choices(); string current = LeagueCatalog.CurrentId;
-        var row = new HFlowContainer(); _leagueBox.AddChild(row);
+        var row = new HFlowContainer(); row.AddThemeConstantOverride("h_separation", 8); row.AddThemeConstantOverride("v_separation", 8); _leagueBox.AddChild(row);
         var option = new OptionButton { Name = "LeagueChoice", SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(220, 32), FitToLongestItem = false, ClipText = true };
         for (int i = 0; i < choices.Count; i++) { option.AddItem(choices[i].BuiltIn ? choices[i].Name + " · встроенная" : choices[i].Name); if (choices[i].Id == current) option.Select(i); }
         option.ItemSelected += i => { if (i < 0 || i >= choices.Count || choices[(int)i].Id == LeagueCatalog.CurrentId) return; LeagueCatalog.Select(choices[(int)i].Id); _leagueMessage = ""; ReloadLeague(); };
         row.AddChild(option);
-        var install = Button("Установить мод (.zip)…"); install.Name = "InstallMod"; row.AddChild(install); install.Pressed += () => _modDialog?.PopupCenteredRatio(.85f);
-        var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => _removeModConfirm?.PopupCentered();
+        var install = Button("Установить мод…"); install.Name = "InstallMod"; row.AddChild(install); install.Pressed += () => _modDialog?.PopupCenteredRatio(.85f);
+        var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; remove.Visible = !LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => _removeModConfirm?.PopupCentered();
         var choice = choices.FirstOrDefault(c => c.Id == current);
         if (choice != null)
         {
             var meta = string.Join(" · ", new[] { choice.Name, choice.Author, choice.Version }.Where(x => !string.IsNullOrEmpty(x)));
-            var title = Label(meta, 14); title.Name = "LeagueTitle"; _leagueBox.AddChild(title);
+            var title = Label(meta, 13, Muted); title.Name = "LeagueTitle"; title.Visible = !choice.BuiltIn; _leagueBox.AddChild(title);
             if (!string.IsNullOrEmpty(choice.Description)) _leagueBox.AddChild(Label(choice.Description!, 12, Muted));
         }
         try
@@ -816,7 +827,7 @@ public partial class LeagueScreen : Control
             if (warnings.Count > 0) { var w = Label($"Предупреждения импорта ({warnings.Count}): " + string.Join("; ", warnings.Take(3)) + (warnings.Count > 3 ? "…" : ""), 11, Accent); w.Name = "LeagueWarnings"; _leagueBox.AddChild(w); }
         }
         catch (Exception e) when (ModError(e)) { _leagueMessage = "Мод не загружен: " + e.Message; }
-        _leagueBox.AddChild(Label("Мод — папка с roster.json (и, по желанию, mod.json, uniforms.json, schedule.json, logos/) в архиве .zip. Моды хранятся в памяти приложения; формат тот же, что у оригинала.", 11, Muted));
+        install.TooltipText = "Мод — архив .zip с roster.json (и, по желанию, mod.json, uniforms.json, schedule.json, logos/) — тот же формат, что у оригинала.";
         _leagueStatus = Label(_leagueMessage, 12, Ice); _leagueStatus.Name = "LeagueStatus"; _leagueStatus.Visible = _leagueMessage.Length > 0; _leagueBox.AddChild(_leagueStatus);
     }
     /// <summary>Re-reads the selected league; a mod that fails to import falls back to the built-in one with the reason shown.</summary>

@@ -369,14 +369,14 @@ void fragment() {
             var slash = new Panel { Position = new Vector2(94, 7), Size = new Vector2(6, 16), MouseFilter = MouseFilterEnum.Ignore }; slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 1, 0, 0)); _nav.AddChild(slash);
             var title = Label("ИГРАТЬ", Text, 18, _cyrillicMedium); title.Position = new Vector2(106, 0); title.Size = new Vector2(width - 106, 30); title.VerticalAlignment = VerticalAlignment.Center; _nav.AddChild(title);
             y = 35;
-            Tile("career", "КАРЬЕРА", "Возьмите клуб: звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
-            Tile("shootout", "БУЛЛИТЫ", "Серия буллитов: вы бьёте, вратарь соперника — компьютер", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
+            Tile("career", "КАРЬЕРА", "Звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
+            Tile("shootout", "БУЛЛИТЫ", "Вы бьёте, вратарь — компьютер", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
             Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Friendly));
         }
         else
         {
             Tile("play", "ИГРАТЬ", "Карьера, буллиты, товарищеский матч", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
-            Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi — телефон или компьютер", "online", Ice, y, width, height, OpenOnline); y += height + gap;
+            Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi", "online", Ice, y, width, height, OpenOnline); y += height + gap;
             Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
         }
         for (int i = 0; i < _items.Count; i++)
@@ -414,7 +414,7 @@ void fragment() {
         void MoveTile()
         {
             motion?.Kill(); motion = button.CreateTween();
-            motion.TweenProperty(button, "position:x", hovered || focused ? 4.0 : 0.0, .15).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            motion.TweenProperty(button, "position:x", hovered || focused && !GamepadUiBridge.PointerMode ? 4.0 : 0.0, .15).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
         }
         button.MouseEntered += () => { hovered = true; MoveTile(); };
         button.MouseExited += () => { hovered = false; MoveTile(); };

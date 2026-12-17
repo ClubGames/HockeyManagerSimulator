@@ -7,7 +7,7 @@ internal static class PreviewUi
     // The palette of UiTheme under the names every screen already uses.
     internal static readonly Color Bg = UiTheme.Bg, Panel = UiTheme.Surface, Panel2 = UiTheme.Surface2,
         Line = UiTheme.Line, Text = UiTheme.Text, Muted = UiTheme.Muted,
-        Ice = Color.FromHtml("#86cdea"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good;
+        Ice = Color.FromHtml("#86cdea"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good, Soft = Color.FromHtml("#a9bdd3");
     /// <summary>Minimum height of a tappable control (logical px; the content scale makes it ~44 dp on a phone).</summary>
     internal const int TouchHeight = 38;
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
@@ -29,6 +29,9 @@ internal static class PreviewUi
     internal static Label Label(string text, int size = 14, Color? color = null, bool heading = false)
     {
         var label = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        // Long small paragraphs in the accent ice blue (notes, explanations) shout louder than the content they explain:
+        // they get a soft grey-blue instead. Short ice labels (values, links, eyebrows) keep the accent.
+        if (!heading && color is Color c && c == Ice && size <= 13 && text.Length > 60) color = Soft;
         label.AddThemeFontSizeOverride("font_size", size); label.AddThemeColorOverride("font_color", color ?? Text);
         if (heading) { if (HeadingFont != null) label.AddThemeFontOverride("font", HeadingFont); }
         else if (size <= 12 && UiTheme.Regular != null) label.AddThemeFontOverride("font", UiTheme.Regular);
@@ -134,23 +137,47 @@ internal static class PreviewUi
     /// <summary>A card: rounded surface with a soft shadow, no border.</summary>
     internal static StyleBoxFlat Card(Color? fill = null, int pad = 14)
     {
-        var style = UiTheme.Flat(fill ?? Panel, UiTheme.Radius + 2, pad, pad);
-        style.BorderColor = new Color(1, 1, 1, .045f); style.SetBorderWidthAll(1);
-        style.ShadowColor = new Color(0, 0, 0, .32f); style.ShadowSize = 10; style.ShadowOffset = new Vector2(0, 3);
+        var style = UiTheme.Flat(fill ?? Panel, UiTheme.Radius + 2, pad + 2, pad);
+        style.BorderColor = new Color(1, 1, 1, .055f); style.SetBorderWidthAll(1);
+        style.ShadowColor = new Color(0, 0, 0, .22f); style.ShadowSize = 8; style.ShadowOffset = new Vector2(0, 2);
         return style;
+    }
+    private const string CardMeta = "hms_card";
+    /// <summary>A card inside another card: a flat tinted block (no shadow, no second frame), so lists of tasks or
+    /// sub-sections read as rows of one card instead of boxes in boxes.</summary>
+    internal static StyleBoxFlat InnerCard(int pad = 12)
+    {
+        var style = UiTheme.Flat(new Color(1, 1, 1, .035f), UiTheme.Radius - 2, pad, pad - 2);
+        style.BorderColor = new Color(1, 1, 1, .04f); style.SetBorderWidthAll(1);
+        return style;
+    }
+    private static bool InsideCard(Node node)
+    {
+        for (Node? n = node.GetParent(); n != null; n = n.GetParent()) if (n.HasMeta(CardMeta)) return true;
+        return false;
     }
     internal static VBoxContainer PanelBox(Control parent, string title)
     {
-        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", Card()); parent.AddChild(panel);
+        var panel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; panel.AddThemeStyleboxOverride("panel", Card()); panel.SetMeta(CardMeta, true); parent.AddChild(panel);
         var body = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; body.AddThemeConstantOverride("separation", 10); panel.AddChild(body);
+        Panel? pill = null; Label? heading = null;
         if (title.Length > 0)
         {
             // Title with a rounded red accent pill.
             var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 10); body.AddChild(head);
-            var pill = new Panel { CustomMinimumSize = new Vector2(4, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
+            pill = new Panel { CustomMinimumSize = new Vector2(4, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
             pill.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 2, 0, 0)); head.AddChild(pill);
-            head.AddChild(Label(title.ToUpperInvariant(), 17, Text, true));
+            heading = Label(title.ToUpperInvariant(), 17, Text, true); head.AddChild(heading);
         }
+        // Nested (a task inside «Задачи карьеры», a block inside a sheet): the quieter inner look, a smaller title.
+        void Nest()
+        {
+            if (!InsideCard(panel)) return;
+            panel.AddThemeStyleboxOverride("panel", InnerCard()); body.AddThemeConstantOverride("separation", 8);
+            if (pill != null) pill.CustomMinimumSize = new Vector2(3, 14);
+            heading?.AddThemeFontSizeOverride("font_size", 15);
+        }
+        panel.TreeEntered += Nest; if (panel.IsInsideTree()) Nest();
         return body;
     }
     internal static TextureRect Logo(LeagueCatalog.Team team, int size)

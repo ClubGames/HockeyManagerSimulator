@@ -22,13 +22,63 @@ internal partial class GamepadUiBridge : Node
 
     internal static void MarkExplicit(Window window) => window.SetMeta(ExplicitMeta, true);
 
+    /// <summary>
+    /// True while the user points (mouse, touch); false after a key or gamepad press. Screens grab focus for the
+    /// gamepad on open, and a ring around a button nobody navigated to looks like a stray highlight: while pointing,
+    /// the focused control's focus box is replaced with an empty one (restored on the first key or pad press).
+    /// </summary>
+    internal static bool PointerMode { get; private set; } = true;
+    internal static event System.Action? PointerModeChanged;
+    private static readonly StyleBoxEmpty NoFocus = new();
+    private Control? _ringless; private StyleBox? _savedFocus; private bool _hadFocusOverride;
+
+    private void FocusChanged(Control control)
+    {
+        RestoreRing();
+        if (PointerMode) HideRing(control);
+    }
+    private void HideRing(Control control)
+    {
+        if (!IsInstanceValid(control)) return;
+        _ringless = control; _hadFocusOverride = control.HasThemeStyleboxOverride("focus");
+        _savedFocus = _hadFocusOverride ? control.GetThemeStylebox("focus") : null;
+        control.AddThemeStyleboxOverride("focus", NoFocus);
+    }
+    private void RestoreRing()
+    {
+        if (_ringless != null && IsInstanceValid(_ringless))
+        {
+            if (_hadFocusOverride && _savedFocus != null) _ringless.AddThemeStyleboxOverride("focus", _savedFocus);
+            else _ringless.RemoveThemeStyleboxOverride("focus");
+        }
+        _ringless = null; _savedFocus = null;
+    }
+    private void TrackPointer(InputEvent e, Viewport viewport)
+    {
+        bool? pointer = e switch
+        {
+            InputEventMouseButton { Pressed: true } or InputEventScreenTouch { Pressed: true } => true,
+            InputEventKey { Pressed: true, Echo: false } k when k.Keycode is not (Key.Shift or Key.Ctrl or Key.Alt or Key.Meta or Key.F11) => false,
+            InputEventJoypadButton { Pressed: true } => false,
+            InputEventJoypadMotion m when Mathf.Abs(m.AxisValue) > .6f => false,
+            _ => null,
+        };
+        if (pointer is not bool p || p == PointerMode) return;
+        PointerMode = p;
+        RestoreRing();
+        if (p && viewport.GuiGetFocusOwner() is Control owner) HideRing(owner);
+        PointerModeChanged?.Invoke();
+    }
+    public override void _Input(InputEvent e) => TrackPointer(e, GetViewport());
+
     public override void _EnterTree()
     {
+        GetTree().Root.GuiFocusChanged += FocusChanged;
         GetTree().NodeAdded += Hook;
         foreach (Node node in GetTree().Root.FindChildren("*", nameof(Window), true, false)) Hook(node);
     }
 
-    public override void _ExitTree() => GetTree().NodeAdded -= Hook;
+    public override void _ExitTree() { GetTree().NodeAdded -= Hook; GetTree().Root.GuiFocusChanged -= FocusChanged; RestoreRing(); }
 
     // Embedded dialogs and popups receive input before the root viewport, which then marks
     // it handled, so they need their own hook instead of the root _UnhandledInput.
@@ -36,7 +86,8 @@ internal partial class GamepadUiBridge : Node
     {
         if (node is not Window window || window == GetTree().Root || window.HasMeta(HookedMeta)) return;
         window.SetMeta(HookedMeta, true);
-        window.WindowInput += e => { if (window.Visible && !window.HasMeta(ExplicitMeta)) Translate(e); };
+        window.WindowInput += e => { TrackPointer(e, window); if (window.Visible && !window.HasMeta(ExplicitMeta)) Translate(e); };
+        window.GuiFocusChanged += FocusChanged;
     }
 
     public override void _UnhandledInput(InputEvent e)

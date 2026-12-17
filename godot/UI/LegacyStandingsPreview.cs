@@ -102,7 +102,7 @@ public partial class LegacyStandingsPreview : Control
         var header = new HBoxContainer(); page.AddChild(header);
         header.AddThemeConstantOverride("separation", 10); var back = IconButton("back", "Назад"); back.SizeFlagsVertical = SizeFlags.ShrinkCenter; _backButton = back; back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
-        head.AddChild(Label(_careerSlot ? "КАРЬЕРА GODOT · РАННИЙ ПРОТОТИП" : "СОХРАНЕНИЕ · ТОЛЬКО ПРОСМОТР", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
+        head.AddChild(Label(_careerSlot ? "КАРЬЕРА" : "СОХРАНЕНИЕ ВЕБ-ВЕРСИИ", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
         if (_careerSlot)
         {
             header.Visible = false; head.RemoveChild(_title); page.AddChild(_title); _title.AddThemeFontSizeOverride("font_size", 20);
@@ -140,9 +140,11 @@ public partial class LegacyStandingsPreview : Control
                     else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
                 }
                 BindAdvance(_stepButton,"day");
-                var fast = new HFlowContainer(); sim.AddChild(fast);
-                foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
-                sim.AddChild(Label("Быстрая симуляция остановится при новой важной задаче; уже ожидающие решения проверьте во входящих заранее.", 11, Muted));
+                // One row: the main step (wide) and the two faster jumps; they wrap under it on a phone.
+                var fast = new HFlowContainer { Name = "CareerAdvanceRow" }; fast.AddThemeConstantOverride("h_separation", 8); fast.AddThemeConstantOverride("v_separation", 8); sim.AddChild(fast);
+                sim.RemoveChild(_stepButton); fast.AddChild(_stepButton); _stepButton.SizeFlagsHorizontal = SizeFlags.ExpandFill; _stepButton.CustomMinimumSize = new Vector2(240, 46);
+                foreach (var (title, action) in new[] { ("До матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); b.CustomMinimumSize = new Vector2(110, 46); b.TooltipText = action == "toGame" ? "Симулировать до следующего матча" : "Симулировать 5 дней"; fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
+                sim.AddChild(Label("Симуляция остановится, если появится важная задача.", 11, Muted));
             }
             if (_matchInProgress) foreach(var advance in _advanceButtons) advance.Disabled=true;
             var matchPanel = new CareerMatchPanel(_state); if (_matchInProgress) page.AddChild(matchPanel); else sim.AddChild(matchPanel); matchPanel.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
@@ -155,7 +157,7 @@ public partial class LegacyStandingsPreview : Control
                 if (latest.Length > 0) { var box = PanelBox(sim, "Последние новости"); foreach (string text in latest) box.AddChild(Label(text, 12, Muted)); }
             }
         }
-        else page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name}. Файл не изменён. Это не загрузка или продолжение карьеры.", 12, Ice));
+        else page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · только просмотр", 12, Muted));
         if (_careerSlot) BuildCareerNav();
         else
         {

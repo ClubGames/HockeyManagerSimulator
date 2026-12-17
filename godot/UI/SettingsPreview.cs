@@ -60,12 +60,11 @@ public partial class SettingsPreview : Control
         _backdrop.GuiInput += e => { if (e is InputEventMouseButton m && m.Pressed && m.ButtonIndex == MouseButton.Left) RequestClose(); };
         _panel = new PanelContainer(); _panel.AddThemeStyleboxOverride("panel", Box(Panel, Line, 14)); AddChild(_panel);
         Resized += LayoutPanel; LayoutPanel();
-        var content = new VBoxContainer(); content.AddThemeConstantOverride("separation", 8); _panel.AddChild(content);
+        var content = new VBoxContainer(); content.AddThemeConstantOverride("separation", 12); _panel.AddChild(content);
         var header = new HBoxContainer(); content.AddChild(header);
         var heading = TextLabel("НАСТРОЙКИ", 22, Text); if (PreviewUi.HeadingFont != null) heading.AddThemeFontOverride("font", PreviewUi.HeadingFont); heading.VerticalAlignment = VerticalAlignment.Center; header.AddChild(heading);
         var closeX = StyledButton(""); closeX.Icon = PreviewUi.Icon("close"); closeX.AddThemeConstantOverride("icon_max_width", 18); closeX.IconAlignment = HorizontalAlignment.Center; closeX.CustomMinimumSize = new Vector2(38, 38); closeX.TooltipText = "Закрыть"; closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
-        var warning = PreviewUi.Notice("Прототип: подключены скорости просмотра, сложность и включение/сторона сенсорных зон буллитов; остальные настройки пока не влияют на игру.", 11); content.AddChild(warning);
-        _search = new LineEdit { PlaceholderText = "Поиск настройки: звук, камера, повтор…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
+        _search = new LineEdit { PlaceholderText = "Найти настройку…", ClearButtonEnabled = true, Name = "Search" }; content.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
         // One row of pill tabs; on a phone it scrolls sideways under the finger instead of wrapping into rows.
         var tabStrip = new ScrollContainer { Name = "TabStrip", SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
@@ -77,7 +76,7 @@ public partial class SettingsPreview : Control
             button.Pressed += () => { _tab = Ids[index]; _query = ""; _search.Text = ""; _confirmReset = false; Refresh(false); }; _tabs.AddChild(button);
         }
         _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
-        content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _scroll.AddChild(_rows);
+        content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _rows.AddThemeConstantOverride("separation", 8); _scroll.AddChild(_rows);
         var close = StyledButton("Готово", true); close.Name = "Close"; close.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; close.CustomMinimumSize = new Vector2(120, 40); close.Pressed += RequestClose; content.AddChild(close);
         Refresh(false);
         closeX.GrabFocus();
@@ -117,13 +116,15 @@ public partial class SettingsPreview : Control
             if (_query.Length == 0 ? row.Tab != _tab : !$"{row.Label} {row.Hint}".Contains(_query, StringComparison.OrdinalIgnoreCase)) continue;
             if (section != row.Section)
             {
-                section = row.Section; var panel = new PanelContainer(); panel.AddThemeStyleboxOverride("panel", Box(new Color(Panel2.R, Panel2.G, Panel2.B, .4f), Line, 10)); _rows.AddChild(panel);
-                group = new VBoxContainer(); panel.AddChild(group); var heading = TextLabel(section.ToUpperInvariant(), 16, Text);
-                var font = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2"); if (font != null) heading.AddThemeFontOverride("font", font);
-                group.AddChild(heading); group.AddChild(new HSeparator());
+                section = row.Section; TrimSeparator(group);
+                var heading = TextLabel(section.ToUpperInvariant(), 13, Ice); if (PreviewUi.HeadingFont != null) heading.AddThemeFontOverride("font", PreviewUi.HeadingFont);
+                var headingBox = new MarginContainer(); headingBox.AddThemeConstantOverride("margin_left", 4); headingBox.AddThemeConstantOverride("margin_top", 6); headingBox.AddChild(heading); _rows.AddChild(headingBox);
+                var panel = new PanelContainer(); panel.AddThemeStyleboxOverride("panel", Section()); _rows.AddChild(panel);
+                group = new VBoxContainer(); group.AddThemeConstantOverride("separation", 0); panel.AddChild(group);
             }
             AddRow(group!, row.Key, row.Label, row.Hint); count++;
         }
+        TrimSeparator(group);
         if (_tab == "controls" && _query.Length == 0 && _device != "touch")
         { if (_device is "keyboard" or "gamepad") { var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(Panel2, Line, 10)); _rows.AddChild(box); box.AddChild(_device == "keyboard" ? new KeyBindingPanel() : new PadBindingPanel()); } ControlReference.Add(_rows, _device == "gamepad"); count++; }
         if (_tab == "controls" && _query.Length == 0 && _device == "touch")
@@ -143,9 +144,18 @@ public partial class SettingsPreview : Control
             var reset = StyledButton("Сбросить настройки"); _resetButton = reset; reset.Disabled = !changedAny;
             reset.Pressed += () => { _confirmReset = true; Refresh(); }; bottom.AddChild(reset);
         }
-        _rows.AddChild(TextLabel("Настройки хранятся отдельно в прототипе Godot и не изменяют данные оригинала.", 11, Muted));
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
         _animateKey = "";
+    }
+    /// <summary>A settings section: one quiet card (rows inside are split by hairlines).</summary>
+    private static StyleBoxFlat Section()
+    {
+        var box = UiTheme.Flat(new Color(Panel2, .55f), UiTheme.Radius, 16, 4, new Color(1, 1, 1, .05f), 1);
+        return box;
+    }
+    private static void TrimSeparator(VBoxContainer? group)
+    {
+        if (group != null && group.GetChildCount() > 0 && group.GetChild(group.GetChildCount() - 1) is HSeparator last) { group.RemoveChild(last); last.QueueFree(); }
     }
     private void AddDeviceTabs()
     {
@@ -184,11 +194,24 @@ public partial class SettingsPreview : Control
     }
     private void AddRow(VBoxContainer group, string key, string label, string hint)
     {
-        var row = new VBoxContainer { Name = "Row_" + key, SizeFlagsHorizontal = SizeFlags.ExpandFill }; group.AddChild(row);
-        var heading = new HBoxContainer(); row.AddChild(heading); heading.AddChild(TextLabel(label, 14, Text));
-        var reset = StyledButton("↺"); reset.Visible = _settings.Changed(key); reset.TooltipText = "Вернуть как было по умолчанию"; reset.Pressed += () => { _settings.Set(key, _settings.Default(key)); Refresh(); }; heading.AddChild(reset);
-        if (hint.Length > 0) row.AddChild(TextLabel(hint, 11, Muted));
-        if (SettingsGodot.Notes.TryGetValue(key, out var godot)) { var note = TextLabel(godot.Note, 11, godot.Applies ? Ice : Color.FromHtml("#f0b45a")); note.Name = (godot.Applies ? "Applies_" : "NotApplicable_") + key; row.AddChild(note); }
+        // A row: the title and a short hint on the left; a switch sits on the right of the title, other controls
+        // (choices, sliders) under the text. Settings this build does not use carry a quiet chip (details in its tooltip).
+        var outer = new MarginContainer { Name = "Row_" + key, SizeFlagsHorizontal = SizeFlags.ExpandFill }; group.AddChild(outer);
+        outer.AddThemeConstantOverride("margin_top", 10); outer.AddThemeConstantOverride("margin_bottom", 10);
+        var row = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; row.AddThemeConstantOverride("separation", 6); outer.AddChild(row);
+        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; top.AddThemeConstantOverride("separation", 12); row.AddChild(top);
+        var text = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; text.AddThemeConstantOverride("separation", 3); top.AddChild(text);
+        var heading = new HBoxContainer(); heading.AddThemeConstantOverride("separation", 8); text.AddChild(heading);
+        var title = TextLabel(label, 15, Text); if (UiTheme.Semibold != null) title.AddThemeFontOverride("font", UiTheme.Semibold); heading.AddChild(title);
+        if (SettingsGodot.Notes.TryGetValue(key, out var godot) && !godot.Applies)
+        {
+            var chip = PreviewUi.Chip("пока не действует", Color.FromHtml("#f0b45a"), 10); chip.Name = "NotApplicable_" + key; chip.TooltipText = godot.Note;
+            chip.MouseFilter = MouseFilterEnum.Pass; chip.SizeFlagsVertical = SizeFlags.ShrinkCenter; heading.AddChild(chip);
+            title.AddThemeColorOverride("font_color", new Color(Text, .7f));
+        }
+        var reset = StyledButton("↺"); reset.Visible = _settings.Changed(key); reset.TooltipText = "Вернуть как было по умолчанию"; reset.CustomMinimumSize = new Vector2(32, 28);
+        reset.SizeFlagsVertical = SizeFlags.ShrinkCenter; reset.Pressed += () => { _settings.Set(key, _settings.Default(key)); Refresh(); }; heading.AddChild(reset);
+        if (hint.Length > 0) text.AddChild(TextLabel(hint, 12, Muted));
         var spec = PreviewSettingsStore.Specs[key];
         bool disabled = (key is "replayQuality" or "replayCamera" or "replayPrewarm") && _settings.Get("replay3d") == "false" || (key is "soundVolume" or "soundCrowd" or "musicVolume" or "uiSounds" or "soundOrgan") && _settings.Get("sound") == "false";
         if (spec.Slider)
@@ -203,8 +226,8 @@ public partial class SettingsPreview : Control
         {
             bool current = _settings.Get(key) == "true";
             bool previous = _animateKey == key ? _previousValue == "true" : current;
-            var toggle = new SettingsSwitch(current, previous) { Name = "Control_" + key, Disabled = disabled };
-            row.AddChild(toggle);
+            var toggle = new SettingsSwitch(current, previous) { Name = "Control_" + key, Disabled = disabled, SizeFlagsVertical = SizeFlags.ShrinkBegin };
+            top.AddChild(toggle);
             toggle.Pressed += () => { _previousValue = _settings.Get(key); _animateKey = key; _settings.Set(key, current ? "false" : "true"); Refresh(); };
             if (_animateKey == key && !disabled) toggle.CallDeferred(Control.MethodName.GrabFocus);
         }
@@ -223,14 +246,16 @@ public partial class SettingsPreview : Control
                 button.Pressed += () => { _settings.Set(key, option.Value); Refresh(); }; choices.AddChild(button);
             }
         }
+        if (disabled) outer.Modulate = new Color(1, 1, 1, .55f);
         group.AddChild(new HSeparator());
     }
     private void AddProfiles()
     {
-        var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", Box(new Color(Panel2.R, Panel2.G, Panel2.B, .4f), Line, 10)); _rows.AddChild(box);
-        var body = new VBoxContainer(); box.AddChild(body); body.AddChild(TextLabel("БЫСТРАЯ НАСТРОЙКА ГРАФИКИ", 15, Text));
-        body.AddChild(TextLabel("Профили меняют и 3D-настройки оригинала; в Godot-версии из них действует только то, что относится к 2D. Строки, которые сейчас ни на что не влияют, отмечены оранжевым.", 11, Muted));
-        var buttons = new HFlowContainer(); body.AddChild(buttons);
+        var box = new PanelContainer(); box.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Ice, .08f), UiTheme.Radius, 16, 14, new Color(Ice, .25f), 1)); _rows.AddChild(box);
+        var body = new VBoxContainer(); body.AddThemeConstantOverride("separation", 6); box.AddChild(body);
+        var title = TextLabel("Быстрая настройка графики", 15, Text); if (UiTheme.Semibold != null) title.AddThemeFontOverride("font", UiTheme.Semibold); body.AddChild(title);
+        body.AddChild(TextLabel("Одним нажатием выставляет 3D, шоу и повторы под ваше устройство.", 12, Muted));
+        var buttons = new HFlowContainer(); buttons.AddThemeConstantOverride("h_separation", 8); buttons.AddThemeConstantOverride("v_separation", 8); body.AddChild(buttons);
         foreach (var profile in new[] { ("Максимум", "high", true), ("Баланс", "auto", true), ("Экономия", "standard", false) })
         {
             var b = StyledButton(profile.Item1); buttons.AddChild(b);
