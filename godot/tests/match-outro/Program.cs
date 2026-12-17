@@ -4,9 +4,9 @@ using HockeyManagerSimulator.UI;
 using var doc = JsonDocument.Parse(File.ReadAllText(args[0]));
 int checks = 0;
 void Same(double a, double b, string what) { if (!(Math.Abs(a - b) <= 1e-7 * Math.Max(1, Math.Abs(b)))) throw new Exception($"{what}: {a} != {b}"); checks++; }
-// NaN (a phase the scene does not have) comes as null
+// NaN (a phase the scene does not have) and Infinity (the last Cup holder's end) come as null
 double Num(JsonElement e) => e.ValueKind == JsonValueKind.Null ? double.NaN : e.GetDouble();
-void SameN(double a, JsonElement b, string what) { if (b.ValueKind == JsonValueKind.Null) { if (!double.IsNaN(a)) throw new Exception($"{what}: {a} != NaN"); checks++; } else Same(a, b.GetDouble(), what); }
+void SameN(double a, JsonElement b, string what) { if (b.ValueKind == JsonValueKind.Null) { if (double.IsFinite(a)) throw new Exception($"{what}: {a} != NaN"); checks++; } else Same(a, b.GetDouble(), what); }
 string? Str(JsonElement e) => e.ValueKind == JsonValueKind.Null ? null : e.GetString();
 void SameS(string? a, JsonElement b, string what) { if (a != Str(b)) throw new Exception($"{what}: «{a}» != «{Str(b)}»"); checks++; }
 double[] Arr(JsonElement e) => e.EnumerateArray().Select(Num).ToArray();
@@ -51,7 +51,7 @@ foreach (var c in doc.RootElement.GetProperty("cases").EnumerateArray())
     }
     var holders = c.GetProperty("holders").EnumerateArray().ToList();
     if (holders.Count != plan.Holders.Count) throw new Exception($"{sc}: {plan.Holders.Count} Cup holders, expected {holders.Count}");
-    for (int i = 0; i < holders.Count; i++) { SameS(plan.Holders[i].Id, holders[i][0], $"{sc} holder {i}"); Same(plan.Holders[i].T0, holders[i][1].GetDouble(), $"{sc} holder {i} t0"); Same(plan.Holders[i].T1, holders[i][2].GetDouble(), $"{sc} holder {i} t1"); }
+    for (int i = 0; i < holders.Count; i++) { SameS(plan.Holders[i].Id, holders[i][0], $"{sc} holder {i}"); Same(plan.Holders[i].T0, holders[i][1].GetDouble(), $"{sc} holder {i} t0"); SameN(plan.Holders[i].T1, holders[i][2], $"{sc} holder {i} t1"); }
     var throws = c.GetProperty("throws").EnumerateArray().ToList();
     if (throws.Count != plan.Throws.Count) throw new Exception($"{sc}: {plan.Throws.Count} throws, expected {throws.Count}");
     for (int i = 0; i < throws.Count; i++) { SameS(plan.Throws[i].Id, throws[i][0], $"{sc} throw {i}"); Same(plan.Throws[i].T, throws[i][1].GetDouble(), $"{sc} throw {i} t"); Same(plan.Throws[i].Seed, throws[i][2].GetDouble(), $"{sc} throw {i} seed"); }
