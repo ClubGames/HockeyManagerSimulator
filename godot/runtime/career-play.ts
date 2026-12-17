@@ -10,6 +10,7 @@ import { dressedTeam } from '../../src/game/uniforms';
 import type { Game, GameState, Player } from '../../src/types';
 import type { Key, ReplayClip } from '../../src/game/rinkPlayback';
 import { kitsOf, playedMatchSession, validPlayRequest, type PlayedSetup } from './interactive-shootout';
+import { careerOutroInfo } from './outro-spec';
 
 function todaysGame(state: GameState, gameId: unknown): Game {
   if (!state || typeof state !== 'object' || !state.teams || !state.players || !Array.isArray(state.schedule)) throw new Error('Недопустимое состояние карьеры');
@@ -61,7 +62,7 @@ function careerSession(state: GameState, stateText: string, request: PlayedSetup
   const L = [sim.team(0).lineup, sim.team(1).lineup] as const;
   for (const lineup of L) for (const id of [...lineup.F.flat(), ...lineup.D.flat(), ...lineup.pp1, ...lineup.pp2, ...lineup.pk1, ...lineup.pk2, lineup.starterG, lineup.backupG, lineup.u20F, lineup.u20D])
     if (id && state.players[id]) players[id] = state.players[id];
-  const session = playedMatchSession({ sim, home, away, players: state.players, lineups: [L[0], L[1]], side, request, seed,
+  const session = playedMatchSession({ sim, home, away, players: state.players, lineups: [L[0], L[1]], side, request, seed, outro: careerOutroInfo(state, game),
     metadata: { home, away, players, userSide: side, kits: kitsOf(home, away), career: { gameId: game.id, playoff: sim.playoff, kind: game.kind ?? 'regular' } } });
   let committed = false;
   const calls: Record<string, unknown> = {};

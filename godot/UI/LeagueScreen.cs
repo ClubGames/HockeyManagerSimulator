@@ -1075,6 +1075,8 @@ public partial class LeagueScreen : Control
     internal Rect2 Period3DRectForCapture()=>_period?.Rink3DRectForCapture()??new Rect2();
     internal double[] PeriodIntroMomentsForCapture()=>_period?.IntroMomentsForCapture()??System.Array.Empty<double>();
     internal bool PeriodIntroForCapture(double t)=>_period?.IntroForCapture(t)==true;
+    internal double[] PeriodOutroMomentsForCapture()=>_period?.OutroMomentsForCapture()??System.Array.Empty<double>();
+    internal bool PeriodOutroForCapture(double t)=>_period?.OutroForCapture(t)==true;
     internal bool BenchForCapture()=>_period?.BenchForCapture()==true;
     internal bool BenchLayoutForCapture()=>_period?.BenchLayoutForCapture()==true;
     internal bool TacticsForCapture(bool restore=false)=>_period?.TacticsForCapture(restore)==true;

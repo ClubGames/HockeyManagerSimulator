@@ -283,6 +283,7 @@ internal partial class InteractivePeriod : Control
     {
         controls.Tick(delta);
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
+        OutroProcess(); // (the scene after the final siren: the report waits for it)
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
@@ -462,6 +463,7 @@ internal partial class InteractivePeriod : Control
     private void SetView3D(bool on)
     {
         if(!on&&rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
+        if(!on&&rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
         view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
         if(on&&state!=null)PushFrame3D();
         if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
@@ -527,12 +529,13 @@ internal partial class InteractivePeriod : Control
         } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         ApplyClean();
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
+            bool outroOn=match&&!resultOpened&&MaybeStartOutro(); // (the scene after the siren first: its spec read before the career save)
             if(career&&!careerRequested){careerRequested=true;careerSaving=true;status.Text="Матч завершён · сохранение в карьеру…";CareerFinished?.Invoke();}
-            if(match&&!resultOpened){resultOpened=true;OpenReport();}}
+            if(match&&!resultOpened&&!outroOn){resultOpened=true;OpenReport();}}
     }
     public override void _Input(InputEvent e)
     {
-        if(IntroInput(e))return;
+        if(IntroInput(e)||OutroInput(e))return;
         if(report!=null){
             if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){if(!report.CloseReplay())CloseReport();GetViewport().SetInputAsHandled();}
             else if(e is InputEventKey reportKey&&!reportKey.Echo&&reportKey.Pressed){Key reportK=reportKey.PhysicalKeycode!=Key.None?reportKey.PhysicalKeycode:reportKey.Keycode;if(report.PlaybackKey(reportK))GetViewport().SetInputAsHandled();}
@@ -782,7 +785,8 @@ internal partial class InteractivePeriod : Control
         var tally=state["score"] as JsonArray;
         if(!failed&&Ended){if(report==null||report.FindChild("PlayedReportGoals",true,false)==null||report.FindChild("PlayedReportPeriods",true,false)==null)return false;
             var before=game.Snapshot().ToJsonString();report.MapSmoke();if(game.Snapshot().ToJsonString()!=before)return false;
-            if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;}
+            if(report.FindChild("PlayedReportBack",true,false) is not Button reportBack)return false;reportBack.EmitSignal(Godot.Button.SignalName.Pressed);if(report!=null)return false;
+            OutroSmoke();}
         return !failed&&Ended&&breaks>=2&&pause.Disabled&&!touch.Visible&&status.Text.Contains("Матч завершён")&&
             tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }
@@ -791,6 +795,7 @@ internal partial class InteractivePeriod : Control
     {
         if(!career)return false;IntroSmoke();if(paused&&!Ended&&!Break)TogglePause();
         for(int i=0;i<200000&&!Ended&&!failed;i++){if(Break)NextBlock();else _Process(1.0/60+.00000001);}
+        if(Ended&&!failed)OutroSmoke();
         var tally=state["score"] as JsonArray;
         return !failed&&Ended&&careerRequested&&tally!=null&&tally[0]!.GetValue<int>()!=tally[1]!.GetValue<int>();
     }

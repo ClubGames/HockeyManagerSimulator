@@ -72,6 +72,8 @@ public sealed class InteractiveShootoutKernel
     public JsonObject Metadata() => Read("__rinkSession.metadata()");
     /// <summary>The dressed players of both teams for the 3D entrance (PlayMatch roster3d) and the captains' ids.</summary>
     public JsonObject IntroRoster() => Read("__rinkSession.introRoster()");
+    /// <summary>The scene after the final siren (matchOutro outroSpecOf): {spec} (null before the end or without one).</summary>
+    public JsonObject? OutroSpec() => Read("typeof __rinkSession.outroSpec === 'function' ? __rinkSession.outroSpec() : '{}'")["spec"] as JsonObject;
     public JsonObject Snapshot() => Read("__rinkSession.snapshot()");
     public JsonObject Next() => Read("__rinkSession.next()");
     /// <summary>«Досимулировать»: the rest of the period by the rink AI, the rest of the match by the engine.</summary>

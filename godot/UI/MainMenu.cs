@@ -699,6 +699,19 @@ void fragment() {
                     }
                     friendly.PeriodIntroForCapture(-1);await Wait();
                     if(introSheet==null||introSheet.SaveJpg(preview3d+"-intro.jpg",.85f)!=Error.Ok)throw new Exception("3D intro picture failed");
+                    // after the final siren (matchOutro, a Cup final over the opening faceoff's frame): four moments on one sheet
+                    var outroMoments=friendly.PeriodOutroMomentsForCapture();if(outroMoments.Length!=4)throw new Exception("3D outro did not start for the review picture");
+                    Image? outroSheet=null;
+                    for(int m=0;m<outroMoments.Length;m++)
+                    {
+                        if(!friendly.PeriodOutroForCapture(outroMoments[m]))throw new Exception("3D outro capture failed at "+outroMoments[m]);
+                        await Wait();await Wait();
+                        var shot=GetViewport().GetTexture().GetImage();shot.Resize(400,225,Image.Interpolation.Bilinear);
+                        outroSheet??=Image.CreateEmpty(800,450,false,shot.GetFormat());
+                        outroSheet.BlitRect(shot,new Rect2I(Vector2I.Zero,shot.GetSize()),new Vector2I(m%2*400,m/2*225));
+                    }
+                    friendly.PeriodOutroForCapture(-1);await Wait();
+                    if(outroSheet==null||outroSheet.SaveJpg(preview3d+"-outro.jpg",.85f)!=Error.Ok)throw new Exception("3D outro picture failed");
                     // the rig itself in fixed poses on Godot's renderer: front three-quarter, then side
                     var studio=new RigStudio();AddChild(studio);await Wait();await Wait();
                     var front=studio.Snapshot();studio.View(true);await Wait();await Wait();var sideView=studio.Snapshot();

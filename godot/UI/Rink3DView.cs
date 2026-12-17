@@ -126,12 +126,13 @@ internal partial class Rink3DView : SubViewportContainer
         ClearFigures();
     }
     private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); _tracks?.Clear(); }
-    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null && _intro == null) Sync(); }
+    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null && _intro == null && _outro == null) Sync(); }
 
     public override void _Process(double delta)
     {
         if (_viewport == null || !IsVisibleInTree()) return;
         if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
+        if (_outro != null && OutroProcess(Math.Clamp(delta, 0, .1))) return;
         ApplyCamera(Math.Clamp(delta, 0, .1), false);
         if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
         Animate(Math.Clamp(delta, 0, .1));

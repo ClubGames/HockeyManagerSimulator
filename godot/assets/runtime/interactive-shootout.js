@@ -8948,6 +8948,23 @@ var HockeyInteractiveShootout = (() => {
     }
   }
 
+  // godot/runtime/outro-spec.ts
+  function outroSpecOf(res, ctx) {
+    const winner = res.homeScore >= res.awayScore ? 0 : 1;
+    const wId = winner ? ctx.away : ctx.home;
+    let kind = "win", series;
+    const s = ctx.series;
+    if (s) {
+      const wins = [s.wins[0], s.wins[1]];
+      wins[wId === s.high ? 0 : 1]++;
+      const homeHigh = ctx.home === s.high;
+      series = homeHigh ? wins : [wins[1], wins[0]];
+      if (Math.max(...wins) >= 4) kind = s.final ? "cup" : "series";
+    }
+    const star = res.stars?.find((id) => ctx.teamOf(id) === wId) ?? null;
+    return { winner, kind, score: [res.homeScore, res.awayScore], end: res.so ? "so" : res.ot ? "ot" : void 0, star, series, cup: ctx.cup, season: ctx.season };
+  }
+
   // godot/runtime/interactive-shootout.ts
   function pack(roster, id) {
     const t = roster.teams.find((x) => x.id === id);
@@ -9225,6 +9242,7 @@ var HockeyInteractiveShootout = (() => {
       request,
       seed,
       spectator,
+      outro: {},
       captains: captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine),
       metadata: { home: h.team, away: a.team, players, userSide: side, kits: kitsOf(h.team, a.team), ...spectator ? { spectator: true } : {} }
     });
@@ -9327,6 +9345,9 @@ var HockeyInteractiveShootout = (() => {
     return {
       metadata: () => metadata,
       introRoster: () => introRoster,
+      // The scene after the final siren (PlayMatch: outroSpecOf the result with the series as it stood before the game).
+      // (none for a shootout-only session or before the end)
+      outroSpec: () => JSON.stringify({ spec: phase !== "done" || !setup.outro ? null : outroSpecOf(sim.result(), { ...setup.outro, home: home.id, away: away.id, teamOf: (id) => players[id]?.teamId }) }),
       snapshot: () => state([]),
       // Career commit needs the books and the actual goal clips (in goal-event order).
       finished: () => {

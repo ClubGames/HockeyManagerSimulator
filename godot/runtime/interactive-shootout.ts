@@ -12,6 +12,7 @@ import type { Lineup, Player, Team } from '../../src/types';
 import { resolveUniform } from '../../src/game/uniforms';
 import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayList, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
+import { outroSpecOf, type OutroInfo } from './outro-spec';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
 // network-only hash. matchTeam namespaces all ids, including when a club plays itself.
@@ -215,6 +216,8 @@ export type PlayedSetup = {
   seed: number; metadata: Record<string, unknown>;
   /** QuickPlay «Боты против ботов»: both benches are the AI's (PlayMatch passes userSide null to PlayRink). */
   spectator?: boolean;
+  /** the scene after the final siren (a career game: its playoff series and the trophy; a friendly: {}) */
+  outro?: OutroInfo | null;
 };
 
 /** Unsaved friendly match. PlayRink controls the ice; GameSim keeps the original books. */
@@ -228,7 +231,7 @@ export function createMatch(rosterText: string, requestText: string, seed: numbe
   const side = request.side as 0 | 1, mine = pack(roster, request.mine), theirs = pack(roster, request.theirs), spectator = request.spectator === true;
   const h = matchTeam(side === 0 ? mine : theirs, 0), a = matchTeam(side === 0 ? theirs : mine, 1), players = { ...h.players, ...a.players };
   const sim = new GameSim({ id:h.team.id, lineup:h.lineup, name:h.team.name }, { id:a.team.id, lineup:a.lineup, name:a.team.name }, players, false, null);
-  return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed, spectator,
+  return playedMatchSession({ sim, home:h.team as Team, away:a.team as Team, players, lineups:[h.lineup, a.lineup], side, request, seed, spectator, outro:{},
     captains:captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine),
     metadata:{ home:h.team, away:a.team, players, userSide:side, kits:kitsOf(h.team as Team, a.team as Team), ...(spectator ? { spectator:true } : {}) } });
 }
@@ -303,6 +306,10 @@ export function playedMatchSession(setup: PlayedSetup) {
   return {
     metadata: () => metadata,
     introRoster: () => introRoster,
+    // The scene after the final siren (PlayMatch: outroSpecOf the result with the series as it stood before the game).
+    // (none for a shootout-only session or before the end)
+    outroSpec: () => JSON.stringify({ spec: phase !== 'done' || !setup.outro ? null
+      : outroSpecOf(sim.result(), { ...setup.outro, home:home.id, away:away.id, teamOf:(id) => players[id]?.teamId }) }),
     snapshot: () => state([]),
     // Career commit needs the books and the actual goal clips (in goal-event order).
     finished: () => { if (phase !== 'done') throw new Error('Матч ещё не завершён'); return { result:sim.result(), clips:replays.map(r => r.clip) }; },

@@ -14151,6 +14151,27 @@ var HockeyCareerPlay = (() => {
     }
   }
 
+  // godot/runtime/outro-spec.ts
+  function outroSpecOf(res, ctx) {
+    const winner = res.homeScore >= res.awayScore ? 0 : 1;
+    const wId = winner ? ctx.away : ctx.home;
+    let kind = "win", series;
+    const s = ctx.series;
+    if (s) {
+      const wins = [s.wins[0], s.wins[1]];
+      wins[wId === s.high ? 0 : 1]++;
+      const homeHigh = ctx.home === s.high;
+      series = homeHigh ? wins : [wins[1], wins[0]];
+      if (Math.max(...wins) >= 4) kind = s.final ? "cup" : "series";
+    }
+    const star = res.stars?.find((id) => ctx.teamOf(id) === wId) ?? null;
+    return { winner, kind, score: [res.homeScore, res.awayScore], end: res.so ? "so" : res.ot ? "ot" : void 0, star, series, cup: ctx.cup, season: ctx.season };
+  }
+  function careerOutroInfo(s, game) {
+    const sr = game.kind === "playoff" && game.seriesId != null ? s.playoffs?.series.find((x) => x.id === game.seriesId) : void 0;
+    return { series: sr ? { high: sr.high, low: sr.low, wins: [sr.wins[0], sr.wins[1]], final: sr.round === 3 } : null, cup: "\u041A\u0443\u0431\u043E\u043A \u0413\u0430\u0433\u0430\u0440\u0438\u043D\u0430", season: s.league.season };
+  }
+
   // godot/runtime/interactive-shootout.ts
   var EXTRA_BUTTONS = ["nhl", "poke", "lift", "pin", "lb", "vision", "hustle", "push", "r3", "fight", "o", "sq"];
   var DEKE_KINDS = ["side", "toe", "between", "spin", "fake"];
@@ -14338,6 +14359,9 @@ var HockeyCareerPlay = (() => {
     return {
       metadata: () => metadata,
       introRoster: () => introRoster,
+      // The scene after the final siren (PlayMatch: outroSpecOf the result with the series as it stood before the game).
+      // (none for a shootout-only session or before the end)
+      outroSpec: () => JSON.stringify({ spec: phase !== "done" || !setup.outro ? null : outroSpecOf(sim.result(), { ...setup.outro, home: home.id, away: away.id, teamOf: (id) => players[id]?.teamId }) }),
       snapshot: () => state([]),
       // Career commit needs the books and the actual goal clips (in goal-event order).
       finished: () => {
@@ -14579,6 +14603,7 @@ var HockeyCareerPlay = (() => {
       side,
       request,
       seed,
+      outro: careerOutroInfo(state, game),
       metadata: { home, away, players, userSide: side, kits: kitsOf(home, away), career: { gameId: game.id, playoff: sim.playoff, kind: game.kind ?? "regular" } }
     });
     let committed = false;
