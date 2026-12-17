@@ -248,53 +248,6 @@ jobs:
             }
           }
 
-  review-captures:
-    # Review only: the layout captures as JPEG git blobs (no ref points at them; the artifact downloads and the job
-    # logs are not reachable from the review sandbox, the API is). One notice gives the index blob's sha.
-    name: Layout captures for review
-    needs: [export]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: godot-layout-captures
-          path: captures
-      - name: Upload JPEG blobs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          mkdir -p /tmp/sharp && (cd /tmp/sharp && npm init -y >/dev/null && npm i --no-audit --no-fund sharp >/dev/null 2>&1)
-          cat > /tmp/up.mjs <<'JS'
-          import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module';
-          const sharp = createRequire('/tmp/sharp/x.js')('sharp');
-          const dir = process.argv[2], repo = process.env.REPO, token = process.env.GH_TOKEN;
-          const files = fs.readdirSync(dir).filter(f => f.endsWith('.png')).sort();
-          const index = {};
-          async function blob(content) {
-            for (let a = 0; a < 4; a++) {
-              const r = await fetch(`https://api.github.com/repos/${repo}/git/blobs`, { method: 'POST', headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json' }, body: JSON.stringify({ content, encoding: 'base64' }) });
-              if (r.ok) return (await r.json()).sha;
-              await new Promise(res => setTimeout(res, 1500 * (a + 1)));
-            }
-            throw new Error('blob upload failed');
-          }
-          const queue = [...files];
-          await Promise.all(Array.from({ length: 6 }, async () => {
-            for (let f; (f = queue.shift());) {
-              const m = await sharp(path.join(dir, f)).metadata();
-              const w = Math.min(m.width, 1100);
-              const jpg = await sharp(path.join(dir, f)).resize({ width: w }).jpeg({ quality: 72 }).toBuffer();
-              index[f.replace(/\.png$/, '')] = await blob(jpg.toString('base64'));
-            }
-          }));
-          const sha = await blob(Buffer.from(JSON.stringify(index)).toString('base64'));
-          console.log(`::notice title=captures-index::${sha} ${Object.keys(index).length}`);
-          JS
-          node /tmp/up.mjs captures
-
   publish-preview:
     name: Publish isolated prerelease
     needs: [export, windows-smoke]
