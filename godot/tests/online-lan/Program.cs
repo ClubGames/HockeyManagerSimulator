@@ -15,6 +15,8 @@ using HockeyManagerSimulator.Game;
 using HockeyManagerSimulator.Net;
 
 static void Check(bool ok, string what) { if (!ok) throw new Exception(what); }
+// a result line, also as a notice on the CI run (its log is not always downloadable)
+static void Note(string s) { Console.WriteLine(s); Console.WriteLine("::notice title=online-lan::" + s.Replace("%", "%25").Replace("\n", "%0A")); }
 var clock = Stopwatch.StartNew();
 double Now() => clock.Elapsed.TotalMilliseconds;
 
@@ -117,7 +119,7 @@ List<OnlineSession.ModInfo> Mods(string v) => new() { new("HL_2627", "ХЛ", v) 
     guest.Leave("тест");
     Until(() => host.Now == OnlineSession.Stage.Closed, "the host saw the guest leave", pump: PumpAll);
     Check(host.ClosedReason!.Contains("тест"), "the leave reason: " + host.ClosedReason);
-    Console.WriteLine($"Godot ↔ Godot over TCP: lobby, busy, settings, ready, start, early match message, rtt {host.Rtt} ms, rematch, leave.");
+    Note($"Godot ↔ Godot over TCP: lobby, busy, settings, ready, start, early match message, rtt {host.Rtt} ms, rematch, leave.");
 
     // an older build: refused with who has to update
     Until(() => !hostNet.Connected, "the host's socket freed", pump: PumpAll);
@@ -135,7 +137,7 @@ List<OnlineSession.ModInfo> Mods(string v) => new() { new("HL_2627", "ХЛ", v) 
     var parts = heard[0].Split(' ', 2);
     Check(scanNet.Heard(parts[0], parts[1], Now()) && scanNet.Rooms(Now()).Any(r => r.Name == "Хозяин" && r.Port == 47830 && r.V == 4), "the beacon's room");
     Check(scanNet.Rooms(Now() + 5000).Count == 0, "a silent room did not expire");
-    Console.WriteLine($"beacon heard from {parts[0]}; an older build refused.");
+    Note($"beacon heard from {parts[0]}; an older build refused.");
 }
 
 // 3. a match over the sockets: both devices' kernels (online-match.js in Jint) through LanNet + OnlineSession
@@ -175,7 +177,7 @@ List<OnlineSession.ModInfo> Mods(string v) => new() { new("HL_2627", "ХЛ", v) 
     var H = InteractiveShootoutKernel.Online(source, Packs(hs), hs.Match.ToJson().ToJsonString(), "host");
     var G = InteractiveShootoutKernel.Online(source, Packs(gs), gs.Match.ToJson().ToJsonString(), "guest");
     Check(H.IsOnline && G.IsOnline, "online kernels");
-    Console.WriteLine($"  two online kernels in {sw.ElapsedMilliseconds} ms");
+    Note($"  two online kernels in {sw.ElapsedMilliseconds} ms");
     var meta = G.Metadata();
     Check(meta["userSide"]!.GetValue<int>() == 0 && meta["home"]!["short"]!.GetValue<string>() == packG["team"]!["short"]!.GetValue<string>(), "hostSide 1: the guest's club is at home");
     Check(H.Metadata()["userSide"]!.GetValue<int>() == 1, "hostSide 1: the host plays away");
@@ -216,7 +218,7 @@ List<OnlineSession.ModInfo> Mods(string v) => new() { new("HL_2627", "ХЛ", v) 
             var hr = H.Report(); var gr = G.Report();
             Check(hr["score"]!.ToJsonString() == gr["score"]!.ToJsonString(), "the intermission reports differ");
             H.Next();
-            Console.WriteLine($"  first intermission after {steps} steps ({sw.ElapsedMilliseconds} ms): {h["score"]!.ToJsonString()}, guest steered {guestCtl} steps");
+            Note($"  first intermission after {steps} steps ({sw.ElapsedMilliseconds} ms): {h["score"]!.ToJsonString()}, guest steered {guestCtl} steps");
         }
         if (broke && !waitChecked && S(h["phase"]) == "break" && steps % 30 == 0)
         {
@@ -236,7 +238,7 @@ List<OnlineSession.ModInfo> Mods(string v) => new() { new("HL_2627", "ХЛ", v) 
     Check(guestCtl > 300, "the guest never had his skater: " + guestCtl);
     gs.Leave("конец теста");
     Until(() => hs.Now == OnlineSession.Stage.Closed, "the host saw the guest leave the match", pump: P);
-    Console.WriteLine($"Godot ↔ Godot match over TCP: {steps} steps in {sw.ElapsedMilliseconds} ms, {sent} lines sent, the second period began on both, guest steered {guestCtl} steps.");
+    Note($"Godot ↔ Godot match over TCP: {steps} steps in {sw.ElapsedMilliseconds} ms, {sent} lines sent, the second period began on both, guest steered {guestCtl} steps.");
 }
 
 // 2. against the web app's lobby on desktop/lan.cjs
@@ -284,7 +286,7 @@ bool Has(List<string> lines, string prefix) { lock (lines) return lines.Any(l =>
     Check(proc.ExitCode == 0, "the web host failed");
     Check(started && Has(lines, "MATCH WEB GOD") && Has(lines, "GOT {\"t\":\"next\"}") && Has(lines, "LOBBY peer=Godot-гость platform=linux"), "web host ↔ Godot guest did not reach the match");
     Check(s.Packs!.Value.Host["team"]!["short"]!.GetValue<string>() == "WEB" && s.Match.PeriodMinutes == 3, "the Godot guest's match");
-    Console.WriteLine("web host (desktop/lan.cjs + session.ts) ↔ Godot guest: beacon, lobby, settings, ready, match.");
+    Note("web host (desktop/lan.cjs + session.ts) ↔ Godot guest: beacon, lobby, settings, ready, match.");
 }
 
 // 2b. Godot hosts, the web finds it and joins
@@ -307,6 +309,6 @@ bool Has(List<string> lines, string prefix) { lock (lines) return lines.Any(l =>
     Check(proc.ExitCode == 0, "the web guest failed");
     Check(Has(lines, "FOUND"), "the web guest did not hear the Godot host's beacon");
     Check(started && Has(lines, "MATCH GOD WEB settings={\"periodMinutes\":8,\"penaltyClock\":\"real\",\"hostSide\":1}") && Has(lines, "GOT {\"t\":\"block\""), "Godot host ↔ web guest did not reach the match");
-    Console.WriteLine("Godot host ↔ web guest (desktop/lan.cjs + session.ts): beacon, lobby, settings, ready, match.");
+    Note("Godot host ↔ web guest (desktop/lan.cjs + session.ts): beacon, lobby, settings, ready, match.");
 }
 Console.WriteLine("online-lan: all checks passed.");

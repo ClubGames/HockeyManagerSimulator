@@ -111,6 +111,27 @@ public partial class OnlineScreen : Control
     private static string PlatformName(string p) => p switch { "windows" => "Windows", "android" => "Android", "linux" => "Linux", "mac" => "macOS", "ios" => "iOS", "web" => "браузер", _ => p };
 
     /* ---------------- the network ---------------- */
+    private static GodotObject? _multicast;
+    /// <summary>
+    /// Android: phones drop the Wi-Fi's broadcasts unless an app holds a multicast lock (LanNetPlugin.java scan) — taken
+    /// through Godot's AndroidRuntime while the screen lists games, let go when it closes.
+    /// </summary>
+    private static void MulticastLock(bool on)
+    {
+        if (OS.GetName() != "Android") return;
+        try
+        {
+            if (!on) { _multicast?.Call("release"); _multicast = null; return; }
+            if (_multicast != null || !Engine.HasSingleton("AndroidRuntime")) return;
+            var context = Engine.GetSingleton("AndroidRuntime").Call("getApplicationContext").AsGodotObject();
+            var wifi = context?.Call("getSystemService", "wifi").AsGodotObject();
+            var lockObject = wifi?.Call("createMulticastLock", "khl-lan").AsGodotObject();
+            if (lockObject == null) return;
+            lockObject.Call("setReferenceCounted", false); lockObject.Call("acquire");
+            _multicast = lockObject;
+        }
+        catch (Exception e) { GD.PushWarning("Multicast lock: " + e.Message); }
+    }
     private LanNet Net() => _net ??= new LanNet();
     private void Shutdown()
     {
@@ -120,6 +141,7 @@ public partial class OnlineScreen : Control
         _session = null;
         try { _net?.Dispose(); } catch (Exception) { }
         _net = null;
+        MulticastLock(false);
     }
     private string BeaconText()
     {
@@ -233,6 +255,7 @@ public partial class OnlineScreen : Control
         tips.AddChild(Label("Обе копии игры должны быть одной версии сетевого протокола (сейчас — " + OnlineSession.Proto + ").", 12, Muted));
         // listen for the games around
         _scanError = "";
+        MulticastLock(true);
         try { Net().Scan(); } catch (Exception e) { _scanError = "Поиск недоступен (" + e.Message + ") — введите адрес вручную."; }
         RefreshRooms();
     }
