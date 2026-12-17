@@ -39,7 +39,9 @@ internal static class MatchOutro
         /// <summary>no stick in his hands (thrown away / the Cup in them)</summary>
         internal bool NoStick;
     }
+#pragma warning disable CS0649 // (Shake: in the original's type, set by nobody — the handshake hands come from Poses)
     internal sealed class Mods { internal double? Cheer, Pump, Shake, Kneel, Slump, Trophy; internal bool? NoStick, Sit; }
+#pragma warning restore CS0649
     internal sealed class PathL { internal P2[] Pts = Array.Empty<P2>(); internal double[] Cum = Array.Empty<double>(); internal double Len; }
     internal sealed class Seg
     {
