@@ -142,7 +142,7 @@ public partial class LegacyStandingsPreview : Control
                 BindAdvance(_stepButton,"day");
                 // The main step full width, the two faster jumps as an even pair under it.
                 var fast = new HBoxContainer { Name = "CareerAdvanceRow" }; fast.AddThemeConstantOverride("separation", 8); sim.AddChild(fast);
-                foreach (var (title, action) in new[] { ("До следующего матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); b.CustomMinimumSize = new Vector2(0, 42); b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.ClipText = true; b.TooltipText = action == "toGame" ? "Симулировать до следующего матча" : "Симулировать 5 дней"; fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
+                foreach (var (title, action) in new[] { ("До матча", "toGame"), ("5 дней", "days") }) { string cmd=action; var b=Button(title); b.CustomMinimumSize = new Vector2(0, 42); b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.ClipText = true; b.TooltipText = action == "toGame" ? "Симулировать до следующего матча" : "Симулировать 5 дней"; fast.AddChild(b); _advanceButtons.Add(b); BindAdvance(b,cmd); }
                 sim.AddChild(Label("Симуляция остановится, если появится важная задача.", 11, Muted));
             }
             if (_matchInProgress) foreach(var advance in _advanceButtons) advance.Disabled=true;

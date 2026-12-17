@@ -248,28 +248,6 @@ jobs:
             }
           }
 
-  review-captures:
-    # Review only: the layout captures as a few JSON-packed JPEG git blobs (godot/tools/upload-captures.mjs).
-    name: Layout captures for review
-    needs: [export]
-    if: always() && needs.export.result != 'cancelled'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: godot-layout-captures
-          path: captures
-      - name: Upload
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-        run: |
-          mkdir -p /tmp/sharp && (cd /tmp/sharp && npm init -y >/dev/null && npm i --no-audit --no-fund sharp >/dev/null 2>&1)
-          SHARP_DIR=/tmp/sharp node godot/tools/upload-captures.mjs captures
-
   publish-preview:
     name: Publish isolated prerelease
     needs: [export, windows-smoke]

@@ -375,7 +375,7 @@ void fragment() {
         }
         else
         {
-            Tile("play", "ИГРАТЬ", "Карьера, буллиты, товарищеский матч", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
+            Tile("play", "ИГРАТЬ", "Карьера, буллиты и матчи", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
             Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi", "online", Ice, y, width, height, OpenOnline); y += height + gap;
             Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
         }

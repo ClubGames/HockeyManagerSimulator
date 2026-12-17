@@ -71,7 +71,11 @@ internal static class CareerPlayerList
 
     private static Button ActButton(string text, bool primary, System.Action pressed, string name)
     {
+        // Compact: the row's player name must not lose space to its action.
         var b = Button(text, primary); b.Name = name; b.CustomMinimumSize = new Vector2(0, 34); b.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        b.AddThemeFontSizeOverride("font_size", 13);
+        foreach (string k in new[] { "normal", "hover", "pressed", "hover_pressed", "disabled", "focus" })
+            if (b.HasThemeStyleboxOverride(k) && b.GetThemeStylebox(k) is StyleBoxFlat box) { var copy = (StyleBoxFlat)box.Duplicate(); copy.ContentMarginLeft = copy.ContentMarginRight = 9; b.AddThemeStyleboxOverride(k, copy); }
         b.Pressed += pressed; return b;
     }
 
