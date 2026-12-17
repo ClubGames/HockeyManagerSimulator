@@ -48,7 +48,7 @@ class Wire { constructor(lag) { this.lag = lag; this.q = []; } push(text, now) {
   assert.equal(meta.home.short, t1.short, 'hostSide 1: the guest\'s club is at home');
   const toG = new Wire(3), toH = new Wire(2);
   let h = JSON.parse(H.snapshot()), g = JSON.parse(G.snapshot()), breaks = 0, guestCtl = 0, lagSum = 0, lagN = 0, waitChecked = false, gEvents = 0, hEvents = 0, steps = 0;
-  for (let i = 0; i < 40000 && !(h.ended && g.ended); i++, steps++) {
+  for (let i = 0; i < 80000 && !(h.ended && g.ended); i++, steps++) {
     const hp = player(h, 1, i), gp = player(g, 0, i);
     h = JSON.parse(H.tick(JSON.stringify(hp)));
     g = JSON.parse(G.tick(JSON.stringify(gp)));
@@ -119,17 +119,20 @@ for (const godotRole of ['guest', 'host']) {
   const W = webSide(godotRole === 'guest' ? 'host' : 'guest', settings), D = device().createOnline(packs, JSON.stringify(settings), godotRole);
   if (W.side instanceof web.HostMatch) W.side.begin();
   let d = JSON.parse(D.snapshot()), loadedSent = false, steps = 0, ctl = 0;
-  for (let i = 0; i < 9000; i++, steps++) {
-    const pad = { ...idle, mx: Math.sin(i / 50), my: Math.cos(i / 80), sprint: i % 120 < 30 };
+  // (each player shoots now and then while he has the puck: a penalty shot stops the clock until its shooter shoots)
+  for (let i = 0; i < 20000; i++, steps++) {
+    const shoot = i % 90 < 8, wCarry = W.side.rink?.hud?.(0)?.context === 'carry';
+    const pad = { ...idle, mx: Math.sin(i / 50), my: Math.cos(i / 80), sprint: i % 120 < 30, shoot: shoot && d.hud?.context === 'carry' };
     d = JSON.parse(D.tick(JSON.stringify(pad)));
-    if (W.side instanceof web.HostMatch) { if (W.side.view.phase === 'loading' && !loadedSent) { W.side.loaded(); loadedSent = true; } W.side.advance(1 / 60, web.NO_PAD); }
-    else { if (W.side.view.phase === 'loading') W.side.loaded(); if (W.side.rink) W.side.pad({ ...web.NO_PAD, mx: 1, my: 0 }, i * 16.7); }
+    if (W.side instanceof web.HostMatch) { if (W.side.view.phase === 'loading' && !loadedSent) { W.side.loaded(); loadedSent = true; } W.side.advance(1 / 60, { ...web.NO_PAD, shoot: shoot && wCarry }); }
+    else { if (W.side.view.phase === 'loading') W.side.loaded(); if (W.side.rink) W.side.pad({ ...web.NO_PAD, mx: 1, my: 0, shoot: shoot && wCarry }, i * 16.7); }
     const a = W.take(), b = D.outbox();
     if (a) D.receive(a);
     for (const line of b.split('\n')) if (line) W.side.onMessage(JSON.parse(line));
     if (d.phase === 'playing' && !d.online.waiting && d.hud?.ctl) { assert(d.hud.ctl.startsWith('0~') === (godotRole === 'host'), `the Godot ${godotRole} steers ${d.hud.ctl}`); ctl++; }
     if (W.side.view.phase === 'break' && d.phase === 'break') break;
   }
+  if (W.side.view.phase !== 'break') console.log(steps, d.phase, d.kind, d.clock, JSON.stringify(d.online), JSON.stringify(d.hud), W.side.rink?.ps ? 'penalty shot live' : '');
   assert.equal(W.side.view.phase, 'break', `web ${godotRole === 'guest' ? 'host' : 'guest'}: the first period did not end (${W.side.view.phase})`);
   assert.equal(d.phase, 'break', `Godot ${godotRole}: the first period did not end`);
   assert.deepEqual(d.score, W.side.view.score, 'the score differs between the web and Godot');
