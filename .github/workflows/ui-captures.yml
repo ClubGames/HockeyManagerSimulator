@@ -19,7 +19,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -o pipefail
-          run=$(tr -dc 0-9 < godot/tools/captures-run.txt)
+          run=$(head -1 godot/tools/captures-run.txt | cut -d" " -f1)
           if ! gh run download "$run" -R "$REPO" -n godot-layout-captures -D captures 2> err.txt; then
             echo "::error title=download::$(head -c 600 err.txt | tr '\n' ' ')"; exit 1
           fi

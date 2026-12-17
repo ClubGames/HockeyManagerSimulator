@@ -3,7 +3,7 @@ name: Godot experimental preview exports
 on:
   push:
     branches: [arena/83bd66e9-hockeymanagersimulator]
-    paths: ['godot/**', '.github/workflows/godot-preview.yml']
+    paths: ['godot/**', '.github/workflows/godot-preview.yml', '!godot/tools/captures-run.txt']
   workflow_dispatch:
 
 permissions:
