@@ -85,7 +85,7 @@ internal partial class LiveGoalReplay : Control
             string warning=shortStart&&shortEnd?"Начало и конец записи сокращены.":shortStart?"Начало записи сокращено.":shortEnd?"Конец записи сокращён; будущие кадры не показываются.":"";
             if(warning.Length>0){var label=Label(warning,12,Ice);label.Name="LiveGoalReplayWarning";content.AddChild(label);}
             using var doc=JsonDocument.Parse(clip.ToJsonString());
-            playback=new CareerGoalReplay(doc.RootElement.Clone(),describe(goal),recorded:true,kits:Metadata!=null?RinkPainter.KitsFrom(Metadata):null,number:Metadata==null?null:new Func<string,string?>(id=>Metadata["players"]?[id]?["number"] is JsonValue n?n.ToJsonString().Trim('"'):null));content.AddChild(playback);
+            playback=new CareerGoalReplay(doc.RootElement.Clone(),describe(goal),recorded:true,kits:Metadata!=null?RinkPainter.KitsFrom(Metadata):null,number:Metadata==null?null:new Func<string,string?>(id=>Metadata["players"]?[id]?["number"] is JsonValue n?n.ToJsonString().Trim('"'):null)){Metadata=Metadata,Broadcast=ReplayBroadcast.FromRecorded(Metadata,goal)};content.AddChild(playback);
         } catch(Exception ex) {
             var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="LiveGoalReplayUnavailable";content.AddChild(error);
         }

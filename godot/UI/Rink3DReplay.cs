@@ -64,22 +64,19 @@ internal partial class Rink3DView
 
     /// <summary>After a goal: the camera in front of the scorer at head height (ReplayCameras «celebrate»), eased.</summary>
     internal bool CelebrateCamera { get; set; }
-    private bool _celebHas; private Vector3 _celebPos, _celebLook;
+    private bool _celebHas; private Vector3 _celebPos; private double _celebT;
     /// <summary>The scorer of the last goal (the last man of that team on the puck), if he is on the ice.</summary>
     internal string? Scorer => _goalSide >= 0 ? _scorer : null;
+    /// <summary>The scorer as the play-by-play names him (the shot's shooter), when he is on the ice.</summary>
+    internal void SetScorer(string? id) { if (id != null && _figures.ContainsKey(id)) _scorer = id; }
+    /// <summary>liveShow celebrateCamera: in front of the scorer on the side of centre ice, slowly circling him,
+    /// following him smoothly.</summary>
     private LiveCameras.Pose? CelebrationPose(double dt, bool snap)
     {
-        if (!CelebrateCamera || _scorer == null || !_figures.TryGetValue(_scorer, out var fig) || !fig.Node.Visible || fig.Seated) { _celebHas = false; return null; }
-        var p = fig.World; var v = fig.Rig?.Velocity ?? Vector2.Zero;
-        float fx = v.X, fz = v.Y, fl = Mathf.Sqrt(fx * fx + fz * fz);
-        if (fl < .4f) { fx = Mathf.Cos(fig.Heading); fz = -Mathf.Sin(fig.Heading); fl = 1; }
-        fx /= fl; fz /= fl;
-        float d = 4.2f * (float)Math.Clamp(Zoom, LiveCameras.ZoomMin, LiveCameras.ZoomMax);
-        var pos = new Vector3(p.X + fx * d - fz * 1.2f, 1.8f, p.Z + fz * d + fx * 1.2f);
-        pos = new Vector3(Math.Clamp(pos.X, -29, 29), pos.Y, Math.Clamp(pos.Z, -14, 14));
-        var look = new Vector3(p.X, 1.25f, p.Z);
-        if (!_celebHas || snap) { _celebPos = pos; _celebLook = look; _celebHas = true; }
-        else { float k = (float)Math.Min(1, dt * 2.2); _celebPos = _celebPos.Lerp(pos, k); _celebLook = _celebLook.Lerp(look, Math.Min(1, k * 1.8f)); }
-        return new LiveCameras.Pose(new(_celebPos.X, _celebPos.Y, _celebPos.Z), new(_celebLook.X, _celebLook.Y, _celebLook.Z), 44);
+        if (!CelebrateCamera || _scorer == null || !_figures.TryGetValue(_scorer, out var fig) || !fig.Node.Visible || fig.Seated) { _celebHas = false; _celebT = 0; return null; }
+        var p = fig.World;
+        if (!_celebHas) { _celebPos = p; _celebHas = true; _celebT = 0; }
+        else { float k = 1 - Mathf.Exp(-(float)dt * 5); _celebPos = _celebPos.Lerp(p, k); _celebT += dt; }
+        return LiveShow.Celebrate(_celebT, _celebPos.X, _celebPos.Z);
     }
 }

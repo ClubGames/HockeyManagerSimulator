@@ -22,6 +22,8 @@ jobs:
       - run: node godot/tests/contracts/parity.mjs
       - run: node godot/tests/skating/parity.mjs
       - run: node godot/tests/live-camera/parity.mjs
+      - run: bash godot/tests/annotate.sh node godot/tests/live-show/parity.mjs
+      - run: bash godot/tests/annotate.sh node godot/tests/replay-camera/parity.mjs
       - run: bash godot/tests/annotate.sh node godot/tests/match-intro/parity.mjs
       - run: bash godot/tests/annotate.sh node godot/tests/match-outro/parity.mjs
       - run: node godot/tests/player-model/check.mjs

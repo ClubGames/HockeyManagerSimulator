@@ -287,9 +287,10 @@ internal partial class InteractivePeriod : Control
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         OutroProcess(); // (the scene after the final siren: the report waits for it)
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
+        if(ShowProcess(delta))return; // (a broadcast replay holds the match)
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
-        try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);}if(count>0||Ended)UpdateState();}
+        try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);ShowRecord();}if(count>0||Ended)UpdateState();}
         catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     }
     private static string GoalClock(JsonNode? node)
@@ -460,11 +461,13 @@ internal partial class InteractivePeriod : Control
         rink3d.CameraMode=settings.Get("matchCamera");
         rink3d.Zoom=double.TryParse(settings.Get("matchZoom"),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out double zoom)?zoom:1;
         rink.Minimap=settings.Get("matchMinimap")=="true";SetView3D(settings.Get("matchView")=="3d");
+        showEnabled=settings.Get("matchReplays")=="true";if(!showEnabled)EndShow();
     }
     internal bool View3D=>view3d;
     private void SetView3D(bool on)
     {
         if(!on&&rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
+        if(!on)EndShow(); // (and so are the broadcast's replays)
         if(!on&&rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
         view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
         if(on&&state!=null)PushFrame3D();
@@ -497,9 +500,9 @@ internal partial class InteractivePeriod : Control
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
         {int side=home>shownScore.Value.H?0:1;string team=Str(metadata[side==0?"home":"away"]?["name"],side==0?"Хозяева":"Гости");
-         rink.Flash("ГОЛ!",$"{team} · {home}:{away}",rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey);rink3d.Goal(side);}
+         rink.Flash("ГОЛ!",$"{team} · {home}:{away}",rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey);rink3d.Goal(side);ShowGoal(side);}
         else if(Break&&!wasBreak)rink.Flash(kind=="ot3"||kind=="ot5"?"КОНЕЦ ОВЕРТАЙМА":$"КОНЕЦ {period} ПЕРИОДА",$"{home}:{away}",Ice,1.8);
-        shownScore=(home,away);wasBreak=Break;
+        shownScore=(home,away);wasBreak=Break;if((Break||Ended||failed)&&tv!=null)EndShow();
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
@@ -538,7 +541,7 @@ internal partial class InteractivePeriod : Control
     }
     public override void _Input(InputEvent e)
     {
-        if(IntroInput(e)||OutroInput(e))return;
+        if(IntroInput(e)||OutroInput(e)||ShowInput(e))return;
         if(report!=null){
             if((e is InputEventKey close&&!close.Echo&&close.Pressed&&(close.Keycode==Key.Escape||close.PhysicalKeycode==Key.Escape))||(e is InputEventJoypadButton joy&&joy.Pressed&&joy.ButtonIndex==JoyButton.B)){if(!report.CloseReplay())CloseReport();GetViewport().SetInputAsHandled();}
             else if(e is InputEventKey reportKey&&!reportKey.Echo&&reportKey.Pressed){Key reportK=reportKey.PhysicalKeycode!=Key.None?reportKey.PhysicalKeycode:reportKey.Keycode;if(report.PlaybackKey(reportK))GetViewport().SetInputAsHandled();}
@@ -739,7 +742,7 @@ internal partial class InteractivePeriod : Control
     }
     internal bool MatchForSmoke()
     {
-        if(!match)return false;IntroSmoke();int breaks=0,steps=0;
+        if(!match)return false;IntroSmoke();GD.Print("3D show: ",ShowSmokeRun());int breaks=0,steps=0;
         // A timeout can start synchronously at a faceoff; its event must survive snapshots and a skip.
         for(int i=0;i<1000&&!failed&&!Ended&&state["hud"]?["faceoff"]?.GetValue<bool>()!=true;i++)_Process(1.0/60+.00000001);
         if(failed||Ended||state["hud"]?["faceoff"]?.GetValue<bool>()!=true||reportActions.Visible)return false;

@@ -449,7 +449,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Гол")}");button.Name="ArchivedReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
                 button.Pressed+=()=>{
                     foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
-                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Гол")}",true,recorded:g.RinkRecorded,kits:Kits(g),number:ShirtNumber);host.AddChild(replay);var close=Button("Закрыть повтор");host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
+                    try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Гол")}",true,recorded:g.RinkRecorded,kits:Kits(g),number:ShirtNumber){Broadcast=ReplayBroadcast.FromEvent(ev,g.Home,ShortOf(g.Home),ShortOf(g.Away),Kits(g)[0].Jersey,Kits(g)[1].Jersey,id=>GetText(Member(_players,id),"name","") is {Length:>0} n?n:null,ShirtNumber)};host.AddChild(replay);var close=Button("Закрыть повтор");host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
                     catch(Exception){host.AddChild(Label("Данные повтора повреждены или недоступны.",12,Accent));}
                 };
             }

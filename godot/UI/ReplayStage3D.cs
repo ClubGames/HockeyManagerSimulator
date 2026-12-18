@@ -69,6 +69,28 @@ internal sealed record ReplayBroadcast(string Home, string Away, Color HomeColor
             Scorer = scorer, Number = player == null ? null : number?.Invoke(player), Assists = assists, ScoringSide = S("team") == null ? null : side,
         };
     }
+    /// <summary>A goal of the play-by-play with the save's (or quick match's) teams and players: short names, kits, the
+    /// scorer's name and number, the assistants.</summary>
+    internal static ReplayBroadcast? ForGoal(JsonElement ev, string homeId, JsonElement home, JsonElement away, JsonElement players, RinkPainter.Kit[] kits)
+    {
+        if (ev.ValueKind != JsonValueKind.Object || kits.Length != 2) return null;
+        static string? Str(JsonElement o, string k) => o.ValueKind == JsonValueKind.Object && o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s ? s : null;
+        static string Short(JsonElement t, string fallback) => Str(t, "short") ?? (Str(t, "name") is string n ? n[..Math.Min(3, n.Length)].ToUpperInvariant() : fallback);
+        JsonElement P(string id) => players.ValueKind == JsonValueKind.Object && players.TryGetProperty(id, out var p) ? p : default;
+        string? Number(string id) => P(id) is { ValueKind: JsonValueKind.Object } p && p.TryGetProperty("number", out var n) ? n.ValueKind == JsonValueKind.Number ? n.GetRawText() : n.ValueKind == JsonValueKind.String ? n.GetString() : null : null;
+        return FromEvent(ev, homeId, Short(home, "ХОЗ"), Short(away, "ГОС"), kits[0].Jersey, kits[1].Jersey, id => Str(P(id), "name"), Number);
+    }
+    /// <summary>A recorded goal of a match played on the ice (goal-replay-archive: period, side, clockRemaining, scorer)
+    /// with the match's metadata.</summary>
+    internal static ReplayBroadcast? FromRecorded(JsonObject? metadata, JsonNode? goal)
+    {
+        if (metadata == null || goal is not JsonObject g) return null;
+        static double? Num(JsonNode? n) => n is JsonValue v && double.TryParse(v.ToJsonString().Trim('"'), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d) ? d : null;
+        static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) && s.Length > 0 ? s : null;
+        string? id = Str(g["scorer"]); var player = id == null ? null : metadata["players"]?[id];
+        string? number = player?["number"] is JsonValue nv ? nv.ToJsonString().Trim('"') : null;
+        return FromMetadata(metadata, Num(g["period"]) is double p ? (int)p : null, Num(g["side"]) is double s ? (int)s : null, Num(g["clockRemaining"]), Str(player?["name"]), number);
+    }
     /// <summary>From the played match's metadata (home/away short names, kits) and a recorded goal (period, side, clock).</summary>
     internal static ReplayBroadcast? FromMetadata(JsonObject? metadata, int? period, int? side, double? clockRemaining, string? scorer, string? number)
     {

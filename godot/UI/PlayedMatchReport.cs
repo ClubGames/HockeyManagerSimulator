@@ -97,7 +97,7 @@ internal partial class PlayedMatchReport : Control
                             using var doc=JsonDocument.Parse(clip.ToJsonString());
                             if(note.Length>0)host.AddChild(Label(note,12,Ice));
                             var hint=Label("Когда выбрана кнопка воспроизведения: пробел/A — пауза, стрелки влево/вправо или LB/RB — перемотка на 2 секунды. Крестовина перемещает фокус между кнопками.",12,Muted);hint.Name="PlayedGoalReplayHint";host.AddChild(hint);
-                            var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true,kits:RinkPainter.KitsFrom(metadata),number:ShirtNumber);host.AddChild(playback);activeReplay=playback;
+                            var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true,kits:RinkPainter.KitsFrom(metadata),number:ShirtNumber){Metadata=metadata,Broadcast=ReplayBroadcast.FromRecorded(metadata,entry)};host.AddChild(playback);activeReplay=playback;
                             if(playback.FindChild("ReplayPlay",true,false) is Button play)play.GrabFocus();
                         } catch(Exception ex) {var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="PlayedGoalReplayError";host.AddChild(error);}
                         var close=Button("Закрыть запись");close.Name="PlayedGoalReplayClose";host.AddChild(close);

@@ -326,7 +326,8 @@ public partial class CareerMatchPanel : VBoxContainer
             {
                 foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
                 if(error!=null||result==null){replayStatus.Text=error!=null?"Не удалось построить повтор: "+error:"Недостаточно данных для повтора этого события.";completion.TrySetResult(false);return;}
-                using var parsed=JsonDocument.Parse(result.ToJsonString());var replay=new CareerGoalReplay(parsed.RootElement.Clone(),$"{S(goal,"time")} · {S(goal,"text")}",shootout:shootout,kits:TeamKits(homeId,awayId),number:ShirtNumber);replayHost.AddChild(replay);replayStatus.Text="";
+                using var parsed=JsonDocument.Parse(result.ToJsonString());var kits=TeamKits(homeId,awayId);var teamsAll=state.TryGetProperty("teams",out var ta)?ta:default;JsonElement Team(string id)=>teamsAll.ValueKind==JsonValueKind.Object&&teamsAll.TryGetProperty(id,out var t)?t:default;
+                var replay=new CareerGoalReplay(parsed.RootElement.Clone(),$"{S(goal,"time")} · {S(goal,"text")}",shootout:shootout,kits:kits,number:ShirtNumber){Broadcast=shootout?null:ReplayBroadcast.ForGoal(goal,homeId,Team(homeId),Team(awayId),state.TryGetProperty("players",out var pl)?pl:default,kits)};replayHost.AddChild(replay);replayStatus.Text="";
                 var close=Button("Закрыть повтор");close.Name="ReplayClose";replayHost.AddChild(close);close.Pressed+=()=>{replayRequest++;foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}};
                 completion.TrySetResult(true);
             }

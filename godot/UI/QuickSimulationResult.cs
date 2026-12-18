@@ -77,7 +77,7 @@ internal partial class QuickSimulationResult : Control
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=replayRequest){done.TrySetResult(false);return;}
             try{foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
                 if(clip==null){replayStatus.Text=error==null?"Недостаточно данных для повтора.":"Не удалось построить повтор: "+error;done.TrySetResult(false);return;}
-                using var doc=JsonDocument.Parse(clip.ToJsonString());replayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),TextOf(goal,"time")+" · "+TextOf(goal,"text"),shootout:shootout,kits:ClubKits(),number:ShirtNumber));replayStatus.Text="";
+                using var doc=JsonDocument.Parse(clip.ToJsonString());replayHost.AddChild(new CareerGoalReplay(doc.RootElement.Clone(),TextOf(goal,"time")+" · "+TextOf(goal,"text"),shootout:shootout,kits:ClubKits(),number:ShirtNumber){Broadcast=shootout?null:ReplayBroadcast.ForGoal(goal,homeId,data.GetProperty("home"),data.GetProperty("away"),data.TryGetProperty("players",out var pl)?pl:default,ClubKits())});replayStatus.Text="";
                 var close=Button("Закрыть повтор");close.Name="QuickReplayClose";replayHost.AddChild(close);close.Pressed+=()=>{replayRequest++;foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}};done.TrySetResult(true);
             }catch(Exception e){replayStatus.Text="Не удалось показать повтор: "+e.Message;done.TrySetResult(false);}
         }).CallDeferred();return await done.Task;
