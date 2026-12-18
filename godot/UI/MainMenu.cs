@@ -288,7 +288,7 @@ void fragment() {
                     for (int i = 1; i <= 240; i++)
                     {
                         string where = league.DevicePlay(60);
-                        await ToSignal(GetTree().ProcessFrame);
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                         if (i % 30 == 0) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
                         if (i % 10 == 0 || where.Contains("break") || where.Contains("FAILED")) GD.Print($"Device smoke: fast play {i} s: {where}, {OS.GetStaticMemoryUsage() / 1048576} MB + .NET {GC.GetTotalMemory(false) / 1048576} MB");
                         if (where.Contains("FAILED")) throw new Exception("fast play: " + where);
