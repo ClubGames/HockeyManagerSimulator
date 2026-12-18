@@ -1091,6 +1091,7 @@ public partial class LeagueScreen : Control
     internal double[] PeriodOutroMomentsForCapture()=>_period?.OutroMomentsForCapture()??System.Array.Empty<double>();
     internal bool PeriodOutroForCapture(double t)=>_period?.OutroForCapture(t)==true;
     internal bool PeriodShowForCapture(int step)=>_period?.ShowForCapture(step)==true;
+    internal bool DeviceSkipIntro()=>_period?.SkipIntroForDevice()==true;
     internal bool BenchForCapture()=>_period?.BenchForCapture()==true;
     internal bool BenchLayoutForCapture()=>_period?.BenchLayoutForCapture()==true;
     internal bool TacticsForCapture(bool restore=false)=>_period?.TacticsForCapture(restore)==true;

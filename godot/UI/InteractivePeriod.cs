@@ -44,7 +44,7 @@ internal partial class InteractivePeriod : Control
     private Label homeName = null!, awayName = null!, periodLabel = null!, clockLabel = null!;
     private MarginContainer hudMargin = null!; private bool cleanOn, cleanHintShown;
     /// <summary>Under the CI smokes the HUD stays as it was (they drive its buttons); a normal start plays on the clean screen.</summary>
-    internal static readonly bool CleanByDefault = OS.GetCmdlineUserArgs().Length == 0;
+    internal static readonly bool CleanByDefault = OS.GetCmdlineUserArgs().Length == 0 || Array.Exists(OS.GetCmdlineUserArgs(), a => a == "--device-match-smoke"); // (the emulator run plays as a phone does)
     private bool cleanScreen = CleanByDefault;
     /// <summary>
     /// The clean match screen: while the play runs only the ice and the broadcast graphics (the scorebug, the player chip,
@@ -287,6 +287,7 @@ internal partial class InteractivePeriod : Control
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         OutroProcess(); // (the scene after the final siren: the report waits for it)
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
+        TrailTick(delta);
         if(ShowProcess(delta))return; // (a broadcast replay holds the match)
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;

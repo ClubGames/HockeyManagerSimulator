@@ -48,10 +48,13 @@ internal partial class InteractivePeriod
     }
     private void IntroFinished()
     {
+        if (introWaiting) SessionTrail.Mark("матч: выход команд закончился");
         introWaiting = false; if (introOverlay != null) introOverlay.Visible = false;
         accumulator = 0; ClearInput();
     }
     private void SkipIntro() { if (rink3d.IntroActive) rink3d.EndIntro(); }
+    /// <summary>The emulator run: past the entrance to the play itself (true when an entrance was running).</summary>
+    internal bool SkipIntroForDevice() { if (!rink3d.IntroActive) return false; SkipIntro(); return true; }
     /// <summary>Space, Enter or the pad's A skips the entrance (Esc still pauses it).</summary>
     private bool IntroInput(InputEvent e)
     {

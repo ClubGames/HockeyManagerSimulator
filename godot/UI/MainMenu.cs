@@ -273,6 +273,24 @@ void fragment() {
                     await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
                     GD.Print($"Device smoke: {what} on the ice {i} s, {Godot.Engine.GetFramesPerSecond():0} fps");
                 }
+                if (what == "match")
+                {
+                    // past the teams' entrance (the 8 s above are inside it): the play itself in 3D, then the broadcast's
+                    // replays (a goal's celebration, its replay twice, a save's replay) drawn on the device's renderer
+                    GD.Print($"Device smoke: intro skipped {league.DeviceSkipIntro()}");
+                    for (int i = 1; i <= 15; i++)
+                    {
+                        await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
+                        GD.Print($"Device smoke: match play {i} s, {Godot.Engine.GetFramesPerSecond():0} fps, {OS.GetStaticMemoryUsage() / 1048576} MB + .NET {GC.GetTotalMemory(false) / 1048576} MB");
+                    }
+                    for (int step = 0; step < 4; step++)
+                    {
+                        if (!league.PeriodShowForCapture(step)) throw new Exception("live replay step " + step + " did not start");
+                        for (int i = 1; i <= 3; i++) { await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout); GD.Print($"Device smoke: replay step {step}, {i} s, {Godot.Engine.GetFramesPerSecond():0} fps"); }
+                    }
+                    league.PeriodShowForCapture(-1);
+                    for (int i = 1; i <= 5; i++) { await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout); GD.Print($"Device smoke: match after replays {i} s"); }
+                }
                 CloseScreen();
                 await ToSignal(GetTree().CreateTimer(.5), SceneTreeTimer.SignalName.Timeout);
             }

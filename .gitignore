@@ -10,3 +10,4 @@ godot/.godot/
 godot/**/bin/
 godot/**/obj/
 godot/build-stamp.json
+.arena/

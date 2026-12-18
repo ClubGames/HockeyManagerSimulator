@@ -44,10 +44,32 @@ internal partial class InteractivePeriod
     private double LiveTau => state["tau"]?.GetValue<double>() ?? 0;
 
     /// <summary>Wanted: the setting on, the 3D picture, the play itself (not the shootout, not an online match).</summary>
-    private bool ShowWanted() => showEnabled && view3d && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
+    private double trailClock = -1;
+    /// <summary>The session trail (a native crash cannot be caught: the next start shows these lines): the match on the
+    /// ice every 10 s with the frame rate and the memory, so a phone that closes the game says when and how full.</summary>
+    private void TrailTick(double delta)
+    {
+        if (trailClock < 0) { trailClock = 0; SessionTrail.Mark($"матч: игра пошла ({(view3d ? "3D" : "2D")}{(showEnabled && view3d ? ", повторы вкл." : "")})"); }
+        trailClock += Math.Max(0, delta);
+        if (trailClock < 10) return;
+        trailClock -= 10;
+        double mb(double b) => b / 1048576.0;
+        SessionTrail.Mark(FormattableString.Invariant($"матч: {LiveTau:0} с льда, {Godot.Engine.GetFramesPerSecond():0} к/с, память {mb(OS.GetStaticMemoryUsage()):0} МБ + .NET {mb(GC.GetTotalMemory(false)):0} МБ, видео {mb(Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed)):0} МБ"));
+    }
+    private bool ShowWanted() => !showBroken && showEnabled && view3d && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
 
     /// <summary>After each tick: the frame (every 1/30 s of rink time, for the last 15 s) and the plays worth a replay.</summary>
-    private void ShowRecord()
+    /// <summary>A failure of the broadcast never stops the match: the replays switch off for the rest of it.</summary>
+    private bool showBroken;
+    private void ShowFailed(Exception e)
+    {
+        showBroken = true; GD.PushError("Live replays off: " + e); SessionTrail.Mark("повторы выключены из-за ошибки: " + e.Message);
+        try { EndShow(); } catch (Exception again) { GD.PushError("Live replays: " + again.Message); tv = null; }
+    }
+    private void ShowRecord() { if (showBroken) return; try { ShowRecordCore(); } catch (Exception e) { ShowFailed(e); } }
+    private void ShowGoal(int side) { if (showBroken) return; try { ShowGoalCore(side); } catch (Exception e) { ShowFailed(e); } }
+    private bool ShowProcess(double delta) { if (showBroken) return false; try { return ShowProcessCore(delta); } catch (Exception e) { ShowFailed(e); return false; } }
+    private void ShowRecordCore()
     {
         if (!showEnabled || !view3d || Online) { if (showFrames.Count > 0) { showFrames.Clear(); showPlays.Clear(); } return; }
         double tau = LiveTau;
@@ -100,7 +122,7 @@ internal partial class InteractivePeriod
         p is JsonObject o && o["x"] is JsonValue x && o["y"] is JsonValue y ? ((x.GetValue<double>() - 50) * .6, (y.GetValue<double>() - 50) * .3) : (0, 0);
 
     /// <summary>A goal on the scoreboard: the scorer in close-up (the match plays on), then its replay.</summary>
-    private void ShowGoal(int side)
+    private void ShowGoalCore(int side)
     {
         if (!ShowWanted() || !CleanByDefaultOrSmoke || tv != null && tv.Phase == "replay") return;
         double tau = LiveTau;
@@ -111,7 +133,7 @@ internal partial class InteractivePeriod
         double netX = (at.X >= 0 ? 1 : -1) * LiveShow.NetX;
         if (tv != null) EndShow();
         tv = new Tv { Kind = "goal", Phase = "celebrate", GoalTau = goalTau, Side = side, Scorer = play?.Player, Spec = LiveShow.GoalReplay(goalTau, netX, play?.Text ?? "ГОЛ!", play?.Player) };
-        rink3d.SetScorer(play?.Player); rink3d.CelebrateCamera = true;
+        rink3d.SetScorer(play?.Player); rink3d.CelebrateCamera = true; SessionTrail.Mark("повтор: празднование гола");
         BuildShowOverlay(); UpdateShowOverlay();
     }
     private bool CleanByDefaultOrSmoke => CleanByDefault || showSmoke;
@@ -120,6 +142,7 @@ internal partial class InteractivePeriod
     private void StartReplay()
     {
         if (tv == null) return;
+        SessionTrail.Mark(tv.Kind == "goal" ? "повтор: повтор гола" : "повтор: момент " + tv.Spec.Kind);
         tv.Phase = "replay"; tv.Real = 0; tv.PrevTau = double.NaN; tv.FocusInit = false;
         rink3d.CelebrateCamera = false; rink3d.Driven = true; rink3d.ResetMotion();
         var show = tv; rink3d.PoseOverride = _ => show.Pose;
@@ -128,7 +151,7 @@ internal partial class InteractivePeriod
     private void EndShow()
     {
         if (tv == null) return;
-        tv = null;
+        tv = null; SessionTrail.Mark("повтор: конец");
         rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null);
         if (showOverlay != null) showOverlay.Visible = false;
         accumulator = 0; ClearInput();
@@ -148,7 +171,7 @@ internal partial class InteractivePeriod
 
     /// <summary>Each frame (not paused): the celebration's end, a stoppage's moment, the replay's clock. True while a
     /// replay holds the match.</summary>
-    private bool ShowProcess(double delta)
+    private bool ShowProcessCore(double delta)
     {
         if (tv != null && !ShowWanted()) EndShow();
         double dt = Math.Clamp(delta, 0, .1), liveTau = LiveTau;
