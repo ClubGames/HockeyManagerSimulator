@@ -467,7 +467,7 @@ public partial class LegacyStandingsPreview : Control
     internal void ScrollControlForSmoke(string name){if(FindChild(name,true,false) is not Control target)throw new Exception("Capture target missing: "+name);_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodControlsForSmoke(){if(FindChild("PeriodCoachSwap",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodForSmoke(){if(FindChild("PeriodRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
-    internal void ScrollReplayForSmoke(){if(FindChild("ReplayRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
+    internal void ScrollReplayForSmoke(){if(FindChild("ReplayPicture",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollMatchForSmoke()
     {
         if(FindChild("CareerMatchAdvance",true,false) is Control target)_scroll.EnsureControlVisible(target);

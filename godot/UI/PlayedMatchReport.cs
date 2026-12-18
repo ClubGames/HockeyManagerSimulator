@@ -285,7 +285,7 @@ internal partial class PlayedMatchReport : Control
     }
     internal bool ScrollReplayForCapture()
     {
-        if(FindChild("ReplayRink",true,false) is not Control rink)return false;
+        if(FindChild("ReplayPicture",true,false) is not Control rink)return false;
         scroll.EnsureControlVisible(rink);return rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
     }
     internal bool LayoutForCapture()

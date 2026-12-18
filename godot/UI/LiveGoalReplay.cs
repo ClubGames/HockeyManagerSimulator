@@ -274,7 +274,7 @@ internal partial class LiveGoalReplay : Control
     {
         var bounds=GetViewport().GetVisibleRect();
         foreach(Control c in new Control[]{scroll,back,previous,next,listToggle}){if(!c.IsVisibleInTree())continue;var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Live goal replay control {c.Name} exceeds viewport");}
-        if(FindChild("ReplayRink",true,false) is not Control rink)return false;
+        if(FindChild("ReplayPicture",true,false) is not Control rink)return false;
         scroll.EnsureControlVisible(rink);return rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
     }
 }

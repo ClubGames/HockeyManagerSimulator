@@ -21,6 +21,11 @@ jobs:
         run: dotnet build godot/HockeyManagerSimulator.csproj
       - name: Synthesized sound
         run: bash godot/tests/annotate.sh dotnet run --project godot/tests/sound/Sound.csproj
+      - name: Replay video encoder (H.264/MP4, bit-exact against FFmpeg)
+        run: |
+          dotnet run --project godot/tests/h264/H264.csproj -- "$RUNNER_TEMP/h264"
+          python3 -m pip install --quiet --user --break-system-packages imageio-ffmpeg
+          python3 godot/tests/h264/check.py "$RUNNER_TEMP/h264"
       - run: npm ci --no-audit --no-fund
       - name: Mod loader (original loadMod in Node against Jint and ModLibrary)
         run: bash godot/tests/annotate.sh node godot/tests/mods/parity.mjs

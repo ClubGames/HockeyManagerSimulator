@@ -84,7 +84,7 @@ internal partial class QuickSimulationResult : Control
     }
     internal bool ScrollReplayForCapture()
     {
-        if(FindChild("QuickResultScroll",true,false) is not ScrollContainer scroll||FindChild("ReplayRink",true,false) is not Control rink)return false;
+        if(FindChild("QuickResultScroll",true,false) is not ScrollContainer scroll||FindChild("ReplayPicture",true,false) is not Control rink)return false;
         scroll.EnsureControlVisible(rink);return scroll.Size.X>0&&rink.Size.X>0&&rink.Size.X<=scroll.Size.X+1;
     }
     internal async Task ReplaySmoke(bool shootout=false,bool leaveOpen=false)

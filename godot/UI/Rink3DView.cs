@@ -133,6 +133,8 @@ internal partial class Rink3DView : SubViewportContainer
         if (_viewport == null || !IsVisibleInTree()) return;
         if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
         if (_outro != null && OutroProcess(Math.Clamp(delta, 0, .1))) return;
+        // a replay drives the picture itself (Drive): only the building lives on its own clock
+        if (Driven) { if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); } return; }
         ApplyCamera(Math.Clamp(delta, 0, .1), false);
         if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
         Animate(Math.Clamp(delta, 0, .1));
@@ -147,7 +149,14 @@ internal partial class Rink3DView : SubViewportContainer
         {
             if (!fig.Node.Visible) continue;
             bool carrier = _carrier == id;
-            (fig.Act.Cheer, fig.Act.Pump) = Celebration(_goalT, _goalSide >= 0 && fig.Side == _goalSide, _scorer == id);
+            if (CelebrationOf is { } celebrate)
+            {
+                // a replay: the stateless pose of its clock (replayCelebration.ts), recorded gestures first
+                var c = celebrate(id, fig.Side);
+                fig.Act.Cheer = c.Cheer; fig.Act.Pump = c.Pump; fig.Act.Kneel = c.Kneel;
+                if (c.Move != null) { fig.Act.Move = c.Move; fig.Act.MoveT = c.MoveT; }
+            }
+            else (fig.Act.Cheer, fig.Act.Pump) = Celebration(_goalT, _goalSide >= 0 && fig.Side == _goalSide, _scorer == id);
             if (fig.Seated)
             {
                 // heads and shoulders follow the play; the bench stands up when the team scores
@@ -247,7 +256,7 @@ internal partial class Rink3DView : SubViewportContainer
                 int side = o["side"]?.GetValue<int>() ?? 0; bool goalie = o["goalie"]?.GetValue<bool>() == true;
                 if (!_figures.TryGetValue(id, out var fig))
                 {
-                    fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, _numbers.GetValueOrDefault(id, ""), _hands.GetValueOrDefault(id, 'L')); fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
+                    fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, NumberOf(id), _hands.GetValueOrDefault(id, 'L')); fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
                     _world.AddChild(fig.Node); _figures[id] = fig;
                 }
                 seen.Add(id); fig.Side = side;
@@ -295,7 +304,7 @@ internal partial class Rink3DView : SubViewportContainer
             var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));
             _puck.Visible = true; _puck.Position = new Vector3((float)pw.X, (float)pw.Y, (float)pw.Z);
             // the puck's speed over the last frames: a carrier losing it fast has shot (hard) or passed
-            ulong now = Time.GetTicksUsec(); double gap = _puckAt == 0 ? 0 : (now - _puckAt) / 1e6;
+            ulong now = Now(); double gap = _puckAt == 0 ? 0 : (now - _puckAt) / 1e6;
             _puckPrev = _puckWorld; _puckWorld = _puck.Position;
             if (gap > 1e-4 && gap < .5)
             {
@@ -345,7 +354,7 @@ internal partial class Rink3DView : SubViewportContainer
             _focus += (target - _focus) * (float)Math.Min(1, dt * 3.5);
         }
         var size = _viewport.Size; double aspect = size.Y > 0 ? (double)size.X / size.Y : 16.0 / 9;
-        var pose = LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed); LastPose = pose;
+        var pose = PoseOverride?.Invoke(aspect) ?? CelebrationPose(dt, snap) ?? LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed); LastPose = pose;
         _camera.Fov = (float)pose.Fov;
         var pos = new Vector3((float)pose.Pos.X, (float)pose.Pos.Y, (float)pose.Pos.Z); var look = new Vector3((float)pose.Look.X, (float)pose.Look.Y, (float)pose.Look.Z);
         // Straight down (overhead) would make «up» undefined: the original tilts it a touch; keep +x as a fallback up.
@@ -707,7 +716,7 @@ internal partial class Rink3DView : SubViewportContainer
         string? caption = _frame["caption"] is JsonValue cv && cv.TryGetValue<string>(out var ct) ? ct : null;
         if (caption != null && caption != _lastCaption && OfficialCrew.CallOf(caption) is string kind) _calls.Add(new OfficialCrew.Call(kind, caption, _puckWorld.X, _puckWorld.Z));
         _lastCaption = caption;
-        _crew.Update(f, _calls, (float)((Time.GetTicksUsec() - _crewT0) / 1e6)); _calls.Clear();
+        _crew.Update(f, _calls, (float)(ClockUsec is ulong rc ? rc / 1e6 : (Time.GetTicksUsec() - _crewT0) / 1e6)); _calls.Clear();
         for (int i = 0; i < 4; i++)
         {
             var o = _crew.Crew[i];
