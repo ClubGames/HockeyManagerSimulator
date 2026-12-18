@@ -713,6 +713,18 @@ void fragment() {
                     }
                     friendly.PeriodOutroForCapture(-1);await Wait();
                     if(outroSheet==null||outroSheet.SaveJpg(preview3d+"-outro.jpg",.85f)!=Error.Ok)throw new Exception("3D outro picture failed");
+                    // the broadcast between the plays (matchReplays): the celebration, the goal's replay twice, a save's replay
+                    Image? showSheet=null;
+                    for(int m=0;m<4;m++)
+                    {
+                        if(!friendly.PeriodShowForCapture(m))throw new Exception("3D show capture failed at "+m);
+                        await Wait();await Wait();await Wait();
+                        var shot=GetViewport().GetTexture().GetImage();shot.Resize(400,225,Image.Interpolation.Bilinear);
+                        showSheet??=Image.CreateEmpty(800,450,false,shot.GetFormat());
+                        showSheet.BlitRect(shot,new Rect2I(Vector2I.Zero,shot.GetSize()),new Vector2I(m%2*400,m/2*225));
+                    }
+                    friendly.PeriodShowForCapture(-1);await Wait();
+                    if(showSheet==null||showSheet.SaveJpg(preview3d+"-show.jpg",.85f)!=Error.Ok)throw new Exception("3D show picture failed");
                     // the rig itself in fixed poses on Godot's renderer: front three-quarter, then side
                     var studio=new RigStudio();AddChild(studio);await Wait();await Wait();
                     var front=studio.Snapshot();studio.View(true);await Wait();await Wait();var sideView=studio.Snapshot();

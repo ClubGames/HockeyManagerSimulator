@@ -42,8 +42,8 @@ internal partial class InteractivePeriod
     internal string? ShowPhase => tv?.Phase;
     private double LiveTau => state["tau"]?.GetValue<double>() ?? 0;
 
-    /// <summary>Wanted: the setting on, the 3D picture, a real match (not the shootout, not online, not under a smoke run).</summary>
-    private bool ShowWanted() => showEnabled && view3d && match && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
+    /// <summary>Wanted: the setting on, the 3D picture, the play itself (not the shootout, not an online match).</summary>
+    private bool ShowWanted() => showEnabled && view3d && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
 
     /// <summary>After each tick: the frame (every 1/30 s of rink time, for the last 15 s) and the plays worth a replay.</summary>
     private void ShowRecord()
@@ -251,6 +251,42 @@ internal partial class InteractivePeriod
             showName!.Text = line ?? ""; showSub!.Text = tv.Kind == "goal" ? Str(team?["name"], "") : "";
             showCardStyle!.BorderColor = tv.Kind == "goal" ? RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey : new Color(.72f, .11f, .11f);
         }
+    }
+
+    /// <summary>Review picture (CI): 0 the scorer's celebration, 1 the goal's replay along the build-up, 2 its slow
+    /// close-up at the net, 3 a save's replay at a stoppage; −1 back to the match as it was.</summary>
+    internal bool ShowForCapture(int step)
+    {
+        if (step < 0) { EndShow(); showSmoke = false; ApplyViewSettings(PreviewSettingsStore.Open()); return true; }
+        showSmoke = true; showEnabled = true; SetView3D(true);
+        if (step == 0)
+        {
+            EndShow(); showFrames.Clear(); showPlays.Clear(); showGoalsSeen.Clear();
+            for (int i = 0; i < 9 * 60 && !Ended && !failed && !Break; i++) { state = game.Tick(input.NextPad()); ShowRecord(); }
+            UpdateState(); if (showFrames.Count < 100) return false;
+            string? scorer = (state["frame"]?["skaters"] as JsonArray)?.OfType<JsonObject>()
+                .Where(o => o["side"]?.GetValue<int>() == 0 && o["goalie"]?.GetValue<bool>() != true && o["box"]?.GetValue<bool>() != true)
+                .Select(o => Str(o["id"])).FirstOrDefault(id => id.Length > 0);
+            showPlays.Add(new LiveShow.Play(LiveTau - .1, "goal", "ГОЛ!", scorer));
+            ShowGoal(0); if (tv?.Phase != "celebrate") return false;
+            rink3d.SetScorer(scorer); PushFrame3D(); return true;
+        }
+        if (step is 1 or 2)
+        {
+            if (tv == null) return false;
+            if (tv.Phase != "replay") StartReplay();
+            double real = step == 1 ? 1.2 : (tv.Spec.Key - 1 - tv.Spec.From) + .35;
+            tv.Real = real - 1 / 60.0; tv.FocusInit = false; return ShowProcess(1 / 60.0);
+        }
+        EndShow();
+        showPlays.Add(new LiveShow.Play(LiveTau - 1.4, "save", "Сейв! Вратарь выручает", null));
+        stopSeen = LiveTau - 1.5; stopChecked = false; lastMomentClock = double.NegativeInfinity;
+        var frame = state["frame"] as JsonObject; bool was = frame?["stopped"]?.GetValue<bool>() == true;
+        if (frame != null) frame["stopped"] = true;
+        MaybeMoment(LiveTau);
+        if (frame != null && !was) frame.Remove("stopped");
+        if (tv?.Kind != "moment") return false;
+        tv.Real = (tv.Spec.Key - 1 - tv.Spec.From) + .3; tv.FocusInit = false; return ShowProcess(1 / 60.0);
     }
 
     /// <summary>Smoke: frames recorded, a goal's celebration then its replay (the match held, the camera the TV one, the
