@@ -237,7 +237,8 @@ internal partial class LiveGoalReplay : Control
     internal bool ControlModeForCapture()
     {
         if(playback==null||controlMode)return false;PlaybackButton(JoyButton.X);
-        for(int i=0;i<12;i++)PlaybackButton(JoyButton.DpadDown);
+        // (down the row to the last speed; the 3D controls — camera, close-ups, MP4 — follow it)
+        for(int i=0;i<24&&!(GetViewport().GuiGetFocusOwner() is Button at&&at.Name=="ReplaySpeed_2");i++)PlaybackButton(JoyButton.DpadDown);
         return controlMode&&GetViewport().GuiGetFocusOwner() is Button selected&&selected.Name=="ReplaySpeed_2";
     }
     internal bool ControlModeLayoutForCapture()
