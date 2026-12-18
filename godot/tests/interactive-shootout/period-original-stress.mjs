@@ -8,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import vm from 'node:vm';
+const playsOf=r=>r.plays.slice(-6).map(p=>({tau:p.tau,kind:p.kind,side:p.side,player:p.player??null,text:p.text}));
 
 const args=process.argv.slice(2),long=args.includes('--long'),numbers=args.filter(arg=>arg!=='--long');
 if(numbers.length>1)throw new Error('Use: period-original-stress.mjs [case-count] [--long]');
@@ -32,7 +33,7 @@ try{
   const rink=new PlayRink({home:h.team,away:a.team,players,lineups:[h.lineup,a.lineup],userSide:side,kind:'reg',period:1,periodMinutes:minutes,penaltyClock:request.penaltyClock,autoSwitch:request.autoSwitch,difficulty:request.difficulty,seed});
   const session=context.HockeyInteractiveShootout.createPeriod(text,JSON.stringify(request),seed);
   const get=(events=[])=>JSON.stringify({tau:rink.tau,clock:rink.clock,length:rink.len,ended:rink.ended,score:rink.score,shots:rink.shots,hits:rink.hits,faceoffWins:rink.faceoffWins,
-   men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),pulled:rink.pulled[side],forecheck:rink.forecheck[side],breakout:rink.breakout[side],timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},events});
+   men:rink.men(),boxed:rink.boxed(),frame:rink.frameAt(rink.tau),hud:rink.hud(),aim:rink.aimMarker(),bench:{line:rink.lineOn(side),energy:rink.shiftEnergy(side),pulled:rink.pulled[side],forecheck:rink.forecheck[side],breakout:rink.breakout[side],timeout:rink.timeoutNow(),timeouts:rink.timeoutLeft},plays:playsOf(rink),events});
   assert.equal(session.snapshot(),get(),'initial state differs');
   let goalStep=-1;
   for(let i=0;i<300000&&!rink.ended;i++){

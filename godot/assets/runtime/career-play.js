@@ -14219,6 +14219,9 @@ var HockeyCareerPlay = (() => {
     rink.requestChange(side, name === "changeF" ? "F" : name === "changeD" ? "D" : "all");
     return JSON.stringify({ result: "queued" });
   }
+  function recentPlays(rink) {
+    return rink.plays.slice(-6).map((p) => ({ tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text }));
+  }
   function benchState(rink, side) {
     return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], forecheck: rink.forecheck[side], breakout: rink.breakout[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
   }
@@ -14351,6 +14354,7 @@ var HockeyCareerPlay = (() => {
         bench: kind === "so" ? null : benchState(rink, side),
         shootout: rink.shootout,
         attempts: rink.soAttempts,
+        plays: recentPlays(rink),
         events
       });
     }

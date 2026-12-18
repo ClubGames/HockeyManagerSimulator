@@ -271,7 +271,10 @@ internal partial class CareerGoalReplay : VBoxContainer
             var p=ReplayCameras.Pose(model,t,ReplayCameras.ViewFor(id,model,t),1,16/9.0);
             if(!double.IsFinite(p.Pos.X+p.Pos.Y+p.Pos.Z+p.Look.X+p.Look.Y+p.Look.Z+p.Fov)||p.Pos.Y<=0||p.Fov<10||p.Fov>90||Math.Abs(p.Pos.X)>40||Math.Abs(p.Pos.Z)>30)throw new Exception($"3D replay camera {id} at {t:0.00} out of the arena");
         }
-        if(ReplayCameras.AutoCamera(model,1)!="celebrate"||ReplayCameras.AutoCamera(model,Math.Min(1,model.Goal+.01))!="finish")throw new Exception("3D replay director cuts");
+        {   // (a live match's clip can end right after the goal: look inside the finish shot, not past the clip's end)
+            double finishEnd=Math.Min(1,model.Goal+1.4/Math.Max(.5,model.Duration)),inFinish=Math.Min(model.Goal+.01,(model.Goal+finishEnd)/2);
+            if(ReplayCameras.AutoCamera(model,1)!="celebrate"||model.Goal<finishEnd&&ReplayCameras.AutoCamera(model,inFinish)!="finish")throw new Exception($"3D replay director cuts (goal {model.Goal:0.000}, duration {model.Duration:0.00})");
+        }
         {
             double a=Math.Clamp(model.Release,0,1),slow=ReplayCameras.Advance(model,a,.1,1,"auto")-a,plain=ReplayCameras.Advance(model,a,.1,1,"broadcast")-a;
             if(model.Goal>model.Release+.02&&Math.Abs(slow-plain*.45)>plain*.02+1e-9)throw new Exception($"3D replay slow motion ({slow} vs {plain})");
