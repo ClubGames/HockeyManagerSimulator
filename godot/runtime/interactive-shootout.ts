@@ -109,6 +109,11 @@ function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
   rink.requestChange(side, name === 'changeF' ? 'F' : name === 'changeD' ? 'D' : 'all');
   return JSON.stringify({ result:'queued' });
 }
+/** The last few play-by-play entries (liveShow's material: what happened before a stoppage, the goal's scorer). The
+ * host keeps its own window and drops repeats; six covers any burst of one tick. */
+function recentPlays(rink: PlayRink) {
+  return rink.plays.slice(-6).map(p => ({ tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text }));
+}
 function benchState(rink: PlayRink, side: 0 | 1) {
   return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), pulled:rink.pulled[side], forecheck:rink.forecheck[side], breakout:rink.breakout[side], timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
 }
@@ -163,7 +168,7 @@ export function createPeriod(rosterText: string, requestText: string, seed: numb
   function state(events: unknown[]) {
     return JSON.stringify({ tau: rink.tau, clock: rink.clock, length: rink.len, ended: rink.ended,
       score: rink.score, shots: rink.shots, hits: rink.hits, faceoffWins: rink.faceoffWins,
-      men: rink.men(), boxed: rink.boxed(), frame: rink.frameAt(rink.tau), hud: rink.hud(), aim: rink.aimMarker(), bench:benchState(rink, side), events });
+      men: rink.men(), boxed: rink.boxed(), frame: rink.frameAt(rink.tau), hud: rink.hud(), aim: rink.aimMarker(), bench:benchState(rink, side), plays: recentPlays(rink), events });
   }
   const introRoster = introRosterOf(players, [h.lineup, a.lineup], captainsOf(roster, side === 0 ? request.mine : request.theirs, side === 0 ? request.theirs : request.mine));
   return {
@@ -299,7 +304,7 @@ export function playedMatchSession(setup: PlayedSetup) {
       shots:sim.shots, hits:[sim.stats[0].hits, sim.stats[1].hits], periodScores:sim.periodScores,
       men:rink.men(), boxed:rink.boxed(), frame:rink.frameAt(rink.tau), hud:rink.hud(), aim:rink.aimMarker(),
       bench:kind === 'so' ? null : benchState(rink, side),
-      shootout:rink.shootout, attempts:rink.soAttempts, events });
+      shootout:rink.shootout, attempts:rink.soAttempts, plays: recentPlays(rink), events });
   }
   start();
   const introRoster = introRosterOf(players, lineups, setup.captains ?? [home.captainId, away.captainId]);

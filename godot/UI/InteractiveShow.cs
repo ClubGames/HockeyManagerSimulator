@@ -57,19 +57,14 @@ internal partial class InteractivePeriod
             int drop = 0; while (drop < showFrames.Count - 2 && tau - showFrames[drop].Tau > ShowKeep) drop++;
             if (drop > 0) showFrames.RemoveRange(0, drop);
         }
-        if (state["events"] is JsonArray events)
-            foreach (var e in events)
+        if (state["plays"] is JsonArray plays)
+            foreach (var q in plays)
             {
-                string type = Str(e?["type"]), caption = Str(state["frame"]?["caption"]);
-                if (type == "shot")
-                {
-                    string outcome = Str(e?["outcome"]); bool post = e?["post"]?.GetValue<bool>() == true;
-                    string kind = outcome == "goal" ? "goal" : outcome == "save" ? "save" : outcome == "block" ? "block" : "wide";
-                    string text = post && !caption.ToLowerInvariant().Contains("штанга") ? "Штанга! " + caption : caption.Length > 0 ? caption : kind;
-                    showPlays.Add(new LiveShow.Play(tau, kind, text, Str(e?["shooter"]) is { Length: > 0 } s ? s : null));
-                }
-                else if (type == "hit") showPlays.Add(new LiveShow.Play(tau, "hit", caption.Length > 0 ? caption : "Силовой приём", Str(e?["player"]) is { Length: > 0 } p ? p : null));
-                else if (type == "end") showPlays.Add(new LiveShow.Play(tau, "freeze", "Сирена", null));
+                if (q?["tau"] is not JsonValue tv || !tv.TryGetValue<double>(out double pt)) continue;
+                string kind = Str(q["kind"]), text = Str(q["text"]); string? player = Str(q["player"]) is { Length: > 0 } s ? s : null;
+                if (showPlays.Count > 0 && pt < showPlays[^1].Tau - 1e-9) continue;
+                if (showPlays.Any(o => Math.Abs(o.Tau - pt) < 1e-9 && o.Kind == kind && o.Text == text)) continue;
+                showPlays.Add(new LiveShow.Play(pt, kind, text, player));
             }
         while (showPlays.Count > 0 && tau - showPlays[0].Tau > ShowKeep + 10) showPlays.RemoveAt(0);
     }
@@ -245,7 +240,7 @@ internal partial class InteractivePeriod
             showChip.Text = "ГОЛ!";
             showName!.Text = named ?? System.Text.RegularExpressions.Regex.Replace(tv.Spec.Text, @"^ГОЛ!\s*", "");
             showSub!.Text = Str(team?["name"], tv.Side == 1 ? "Гости" : "Хозяева");
-            showCardStyle!.BorderColor = rink.KitFor(tv.Side).Jersey; showCard.Visible = true;
+            showCardStyle!.BorderColor = RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey; showCard.Visible = true;
         }
         else
         {
@@ -254,7 +249,7 @@ internal partial class InteractivePeriod
             string? line = tv.Kind == "goal" ? named : tv.Spec.Text;
             showCard.Visible = !string.IsNullOrEmpty(line);
             showName!.Text = line ?? ""; showSub!.Text = tv.Kind == "goal" ? Str(team?["name"], "") : "";
-            showCardStyle!.BorderColor = tv.Kind == "goal" ? rink.KitFor(tv.Side).Jersey : new Color(.72f, .11f, .11f);
+            showCardStyle!.BorderColor = tv.Kind == "goal" ? RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey : new Color(.72f, .11f, .11f);
         }
     }
 
