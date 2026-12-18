@@ -302,7 +302,7 @@ internal partial class InteractivePeriod
             double real = step == 1 ? 1.2 : (tv.Spec.Key - 1 - tv.Spec.From) + .35;
             tv.Real = real - 1 / 60.0; tv.FocusInit = false; return ShowProcess(1 / 60.0);
         }
-        EndShow();
+        EndShow(); showPlays.RemoveAll(p => p.Kind == "goal"); // (the celebration's goal may still be in the window)
         showPlays.Add(new LiveShow.Play(LiveTau - 1.4, "save", "Сейв! Вратарь выручает", null));
         stopSeen = LiveTau - 1.5; stopChecked = false; lastMomentClock = double.NegativeInfinity;
         var frame = state["frame"] as JsonObject; bool was = frame?["stopped"]?.GetValue<bool>() == true;
@@ -311,6 +311,19 @@ internal partial class InteractivePeriod
         if (frame != null && !was) frame.Remove("stopped");
         if (tv?.Kind != "moment") return false;
         tv.Real = (tv.Spec.Key - 1 - tv.Spec.From) + .3; tv.FocusInit = false; return ShowProcess(1 / 60.0);
+    }
+
+    /// <summary>The emulator run: `frames` engine frames of the match as a phone runs them (the broadcast's own replays
+    /// included, as on a phone), drawn as one; a line of where it is.</summary>
+    internal string DevicePlayForSmoke(int frames)
+    {
+        for (int i = 0; i < frames && !Ended && !failed; i++)
+        {
+            if (Break || paused) break;
+            _Process(1 / 60.0 + 1e-9);
+        }
+        var sc = state["score"] as JsonArray;
+        return FormattableString.Invariant($"tau {LiveTau:0.0}, clock {state["clock"]?.GetValue<double>() ?? 0:0}, score {sc?[0]}:{sc?[1]}, {(tv == null ? "live" : tv.Kind + " " + tv.Phase)}, frames kept {showFrames.Count}, plays {showPlays.Count}{(Break ? ", break" : "")}{(paused ? ", paused" : "")}{(failed ? ", FAILED " + status.Text : "")}{(showBroken ? ", replays broken" : "")}");
     }
 
     /// <summary>Smoke: frames recorded, a goal's celebration then its replay (the match held, the camera the TV one, the

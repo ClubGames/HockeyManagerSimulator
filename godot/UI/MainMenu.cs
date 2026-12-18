@@ -283,6 +283,17 @@ void fragment() {
                         await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout);
                         GD.Print($"Device smoke: match play {i} s, {Godot.Engine.GetFramesPerSecond():0} fps, {OS.GetStaticMemoryUsage() / 1048576} MB + .NET {GC.GetTotalMemory(false) / 1048576} MB");
                     }
+                    // then the match as a phone plays it — 60 engine frames per drawn one, the broadcast's own replays at its
+                    // goals and stoppages — with a full collection every 30 s of play (a broken Mono heap fails there)
+                    for (int i = 1; i <= 240; i++)
+                    {
+                        string where = league.DevicePlay(60);
+                        await ToSignal(GetTree().ProcessFrame);
+                        if (i % 30 == 0) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+                        if (i % 10 == 0 || where.Contains("break") || where.Contains("FAILED")) GD.Print($"Device smoke: fast play {i} s: {where}, {OS.GetStaticMemoryUsage() / 1048576} MB + .NET {GC.GetTotalMemory(false) / 1048576} MB");
+                        if (where.Contains("FAILED")) throw new Exception("fast play: " + where);
+                        if (where.Contains("break") || where.Contains("paused")) break;
+                    }
                     for (int step = 0; step < 4; step++)
                     {
                         if (!league.PeriodShowForCapture(step)) throw new Exception("live replay step " + step + " did not start");
