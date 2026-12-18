@@ -259,6 +259,9 @@ jobs:
             Write-Output "$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr"
             if ($p.ExitCode -ne 0 -or !$stdout.Contains($expected)) {
               $detail = ("$mode exit=$($p.ExitCode) stdout=$stdout stderr=$stderr" -replace "`r", '' -replace "`n", '%0A')
+              # the end first: a long smoke log is cut in the annotation, and the failure is at its end
+              $tail = ((("$stdout`n$stderr") -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 30) -join '%0A') -replace "`r", ''
+              Write-Output "::error title=$mode log end::$tail"
               Write-Output "::error::$detail"
               throw "$mode failed"
             }
