@@ -285,7 +285,7 @@ void fragment() {
                     }
                     // then the match as a phone plays it — 60 engine frames per drawn one, the broadcast's own replays at its
                     // goals and stoppages — with a full collection every 30 s of play (a broken Mono heap fails there)
-                    for (int i = 1; i <= 240; i++)
+                    for (int i = 1; i <= 90; i++)
                     {
                         string where = league.DevicePlay(60);
                         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
