@@ -20,6 +20,7 @@ internal partial class InteractivePeriod
     private static readonly Dictionary<string, string> ReplayTitle = new()
     {
         ["goal"] = "Повтор гола", ["save"] = "Опасный момент", ["post"] = "Штанга!", ["hit"] = "Силовой приём", ["miss"] = "Опасный момент",
+        ["penalty"] = "Нарушение", ["shootout"] = "Повтор буллита", ["pshot"] = "Штрафной бросок", // (RE_LABEL in full)
     };
     private const double ShowKeep = 15, ShowStep = 1 / 30.0;
     private readonly List<(double Tau, JsonObject Frame)> showFrames = new();
