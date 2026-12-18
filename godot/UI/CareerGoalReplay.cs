@@ -132,6 +132,9 @@ internal partial class CareerGoalReplay : VBoxContainer
         if(on==use3d||Exporting)return;use3d=on;store.Set("replay3d",on?"true":"false");BuildPicture();UpdateFrame();
         (on?mode2d:mode3d).GrabFocus();
     }
+    internal bool Use3D=>use3d;
+    /// <summary>Smoke: the 2D or 3D picture without touching the saved choice.</summary>
+    internal void ModeForSmoke(bool on){string kept=store.Get("replay3d");SetMode(on);store.Set("replay3d",kept);}
     internal void CycleCamera(int step)
     {
         if(!use3d)return;int i=Array.FindIndex(ReplayCameras.Cameras,c=>c.Id==camera);camera=ReplayCameras.Cameras[(i+step+ReplayCameras.Cameras.Length)%ReplayCameras.Cameras.Length].Id;

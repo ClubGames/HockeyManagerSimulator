@@ -244,12 +244,15 @@ internal partial class PlayedMatchReport : Control
             if(playback.FindChild("ReplayRestart",true,false) is not Button restart)throw new Exception("Replay restart missing");restart.GrabFocus();
             if(mock.PlaybackKey(Key.Space)||mock.PlaybackButton(JoyButton.DpadLeft)||mock.PlaybackButton(JoyButton.LeftShoulder))throw new Exception("Replay shortcuts captured another focused control");
             if(!mock.PlaybackButton(JoyButton.A)||!playback.Playing)throw new Exception("Gamepad A did not activate focused replay restart");
+            playback.ModeForSmoke(false); // (the 2D picture names the scorer's halo and the possession rings)
             if(playback.FindChild("ReplayLegend",true,false) is not Label legend||!legend.Text.Contains("автор гола")||!legend.Text.Contains("записанное владение")||playback.FindChild("ReplayAnnotation",true,false) is not Label annotation||!annotation.Text.Contains("Атака ←")||annotation.Text.Contains("празднование"))throw new Exception("Recorded replay annotations missing or premature");
             if(playback.FindChild("ReplaySeek",true,false) is not HSlider seek)throw new Exception("Replay seek missing");seek.Value=.5;
             if(!annotation.Text.Contains("на одном колене")||!annotation.Text.Contains("без анимации"))throw new Exception("Recorded celebration missing on seek");
             seek.Value=.65;if(annotation.Text.Contains("празднование"))throw new Exception("Unknown celebration incorrectly showed an earlier gesture");
             seek.Value=.71;if(!annotation.Text.Contains("на одном колене"))throw new Exception("Known celebration did not resume after unknown gesture");
             seek.Value=.75;if(annotation.Text.Contains("празднование"))throw new Exception("Recorded celebration outlived its interval");
+            playback.ModeForSmoke(true);seek.Value=.71;
+            if(!playback.Use3D||!legend.Text.Contains("камера «Авто»")||!annotation.Text.Contains("Празднование: ")||!annotation.Text.Contains("на одном колене")||annotation.Text.Contains("анимация — в 3D"))throw new Exception("3D replay annotations: "+legend.Text+" | "+annotation.Text);
             if(!mock.CloseReplay()||!open.HasFocus()||mock.PlaybackKey(Key.Space))throw new Exception("Short replay did not close or restore focus");
             if(mock.FindChild("PlayedGoalReplay_3",true,false) is not Button broken)throw new Exception("Broken replay fixture missing");broken.EmitSignal(Godot.Button.SignalName.Pressed);
             if(loads!=2||mock.FindChild("PlayedGoalReplayError",true,false) is not Godot.Label||mock.FindChild("PlayedGoalReplayClose",true,false) is not Button close||!close.HasFocus()||!mock.CloseReplay()||!broken.HasFocus())throw new Exception("Unavailable replay error could not close or restore focus");
