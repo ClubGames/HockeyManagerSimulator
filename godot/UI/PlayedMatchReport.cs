@@ -247,7 +247,7 @@ internal partial class PlayedMatchReport : Control
             playback.ModeForSmoke(false); // (the 2D picture names the scorer's halo and the possession rings)
             if(playback.FindChild("ReplayLegend",true,false) is not Label legend||!legend.Text.Contains("автор гола")||!legend.Text.Contains("записанное владение")||playback.FindChild("ReplayAnnotation",true,false) is not Label annotation||!annotation.Text.Contains("Атака ←")||annotation.Text.Contains("празднование"))throw new Exception("Recorded replay annotations missing or premature");
             if(playback.FindChild("ReplaySeek",true,false) is not HSlider seek)throw new Exception("Replay seek missing");seek.Value=.5;
-            if(!annotation.Text.Contains("на одном колене")||!annotation.Text.Contains("без анимации"))throw new Exception("Recorded celebration missing on seek");
+            if(!annotation.Text.Contains("на одном колене")||!annotation.Text.Contains("анимация — в 3D"))throw new Exception("Recorded celebration missing on seek");
             seek.Value=.65;if(annotation.Text.Contains("празднование"))throw new Exception("Unknown celebration incorrectly showed an earlier gesture");
             seek.Value=.71;if(!annotation.Text.Contains("на одном колене"))throw new Exception("Known celebration did not resume after unknown gesture");
             seek.Value=.75;if(annotation.Text.Contains("празднование"))throw new Exception("Recorded celebration outlived its interval");
