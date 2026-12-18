@@ -174,6 +174,8 @@ jobs:
           "$BT/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging.txt" 2>&1 || echo "::warning title=aapt badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
           "$BT/aapt2" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging2.txt" 2>&1 || echo "::warning title=aapt2 badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging2.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
           grep -q "package: name='com.clubgames.hockeymanager.godotpreview'" "$RUNNER_TEMP/apk-badging.txt"
+          # the touch controls vibrate (Input.VibrateHandheld): without the permission Android kills the app at the first touch
+          grep -q "uses-permission: name='android.permission.VIBRATE'" "$RUNNER_TEMP/apk-badging.txt" || { echo "::error title=APK lacks VIBRATE::$(grep uses-permission "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-600)"; exit 1; }
           "$BT/aapt" dump xmltree HockeyManagerGodotPreview-Android-arm64.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest.txt" || true
           align=ok; "$BT/zipalign" -c -p 4 HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1 || align="$(grep -c 'BAD' "$RUNNER_TEMP/apk-align.txt" || true) bad entries"
           stored=$(unzip -v HockeyManagerGodotPreview-Android-arm64.apk | awk '/\.so$/ && $2=="Stored"' | wc -l)

@@ -300,6 +300,8 @@ void fragment() {
                         for (int i = 1; i <= 3; i++) { await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout); GD.Print($"Device smoke: replay step {step}, {i} s, {Godot.Engine.GetFramesPerSecond():0} fps"); }
                     }
                     league.PeriodShowForCapture(-1);
+                    // the touch controls' buzz (touchHaptics, on by default): without VIBRATE in the manifest Android kills the app
+                    Input.VibrateHandheld(12); GD.Print("Device smoke: haptics ok");
                     for (int i = 1; i <= 5; i++) { await ToSignal(GetTree().CreateTimer(1), SceneTreeTimer.SignalName.Timeout); GD.Print($"Device smoke: match after replays {i} s"); }
                 }
                 CloseScreen();
@@ -485,7 +487,8 @@ void fragment() {
     {
         if (what == NotificationApplicationPaused) SessionTrail.ToBackground();
         else if (what == NotificationApplicationResumed) SessionTrail.Resumed();
-        else if (what == NotificationWMCloseRequest || what == NotificationExitTree) SessionTrail.Closed();
+        // (not on leaving the tree: an app torn down by a crash leaves it too, and the next start would not say so)
+        else if (what == NotificationWMCloseRequest) SessionTrail.Closed();
         else if (what == NotificationWMGoBackRequest) BackRequested();
     }
 
