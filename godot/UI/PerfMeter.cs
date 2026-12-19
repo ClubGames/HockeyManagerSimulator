@@ -12,7 +12,7 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 internal static class PerfMeter
 {
-    private static ulong _t0, _last; private static ulong _frames0;
+    private static ulong _t0, _last; private static long _frames0;
     /// <summary>The last second's line (empty before the first).</summary>
     internal static string Line { get; private set; } = "";
     /// <summary>Time.GetTicksMsec of the last line.</summary>
@@ -26,7 +26,7 @@ internal static class PerfMeter
         if (_t0 == 0 || now - _last > 2000) { Start(screen, now); return; }
         _last = now;
         double secs = (now - _t0) / 1000.0; if (secs < 1) return;
-        ulong frames = Engine.GetFramesDrawn(); double drawn = Math.Max(1, frames - _frames0);
+        long frames = Engine.GetFramesDrawn(); double drawn = Math.Max(1, frames - _frames0);
         var (ticks, js, parse, wait) = InteractiveShootoutKernel.Stats.Take();
         var root = screen.GetViewport().GetViewportRid();
         double gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(root), cpu = RenderingServer.ViewportGetMeasuredRenderTimeCpu(root);
