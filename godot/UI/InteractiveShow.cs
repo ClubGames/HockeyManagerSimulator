@@ -54,7 +54,7 @@ internal partial class InteractivePeriod
         if (trailClock < 10) return;
         trailClock -= 10;
         double mb(double b) => b / 1048576.0;
-        SessionTrail.Mark(FormattableString.Invariant($"матч: {LiveTau:0} с льда, {Godot.Engine.GetFramesPerSecond():0} к/с, память {mb(OS.GetStaticMemoryUsage()):0} МБ + .NET {mb(GC.GetTotalMemory(false)):0} МБ, видео {mb(Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed)):0} МБ"));
+        SessionTrail.Mark(FormattableString.Invariant($"матч: {LiveTau:0} с льда, {Godot.Engine.GetFramesPerSecond():0} к/с, память {mb(OS.GetStaticMemoryUsage()):0} МБ + .NET {mb(GC.GetTotalMemory(false)):0} МБ, видео {mb(Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed)):0} МБ; {PerfMeter.Line}"));
     }
     private bool ShowWanted() => !showBroken && showEnabled && view3d && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
 

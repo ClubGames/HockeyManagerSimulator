@@ -46,6 +46,9 @@ internal partial class InteractivePeriod : Control
     /// <summary>Under the CI smokes the HUD stays as it was (they drive its buttons); a normal start plays on the clean screen.</summary>
     internal static readonly bool CleanByDefault = OS.GetCmdlineUserArgs().Length == 0 || Array.Exists(OS.GetCmdlineUserArgs(), a => a == "--device-match-smoke"); // (the emulator run plays as a phone does)
     private bool cleanScreen = CleanByDefault;
+    /// <summary>The rink's steps run on the session's thread while this screen draws (see InteractiveShootoutKernel.BeginTicks):
+    /// a played match as the player runs it and the emulator's; the CI smokes keep stepping in step (they read the state at once).</summary>
+    internal static bool TicksInBackground = CleanByDefault;
     /// <summary>
     /// The clean match screen: while the play runs only the ice and the broadcast graphics (the scorebug, the player chip,
     /// the minimap, the banners) — the bars with the menu, the buttons and the hints show on a pause (Esc, Start on the
@@ -80,7 +83,7 @@ internal partial class InteractivePeriod : Control
     private const string Hint = "WASD · Shift рывок · пробел/ЛКМ бросок · K/ПКМ пас · L финт · F вбрасывание · V смена · F1 справка";
     internal event Action? Closed;
     internal InteractivePeriod(InteractiveShootoutKernel game, JsonObject metadata, JsonObject state, bool match = false, bool career = false)
-    { this.game=game;this.metadata=metadata;this.state=state;this.match=match||career;this.career=career;Name=career?"CareerPlayedMatch":"InteractivePeriod"; }
+    { this.game=game;this.metadata=metadata;this.state=state;this.match=match||career;this.career=career;Name=career?"CareerPlayedMatch":"InteractivePeriod";game.Flushing=ApplyTicks; }
     internal bool CareerSaving => careerSaving;
     internal void SetCareerSaved(bool ok,string message)
     {
@@ -250,7 +253,7 @@ internal partial class InteractivePeriod : Control
         touchToggle.AddThemeColorOverride("icon_normal_color",touch.Visible?Ice:Text);
         pause.AddThemeColorOverride("icon_normal_color",paused?Ice:Text);
     }
-    public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;}
+    public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;game.Flushing=null;try{game.Collect();}catch(Exception){}}
     private void ClearInput()=>controls.Clear();
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}
@@ -284,6 +287,8 @@ internal partial class InteractivePeriod : Control
     {
         controls.Tick(delta);
         if(Online){OnlineProcess(delta);return;}
+        PerfMeter.Frame(this);
+        if(game.Pending){JsonObject[] got;Exception? error=null;try{got=game.Collect();}catch(Exception e){got=Array.Empty<JsonObject>();error=e;}ApplyTicks(got,error);}
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         OutroProcess(); // (the scene after the final siren: the report waits for it)
         if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
@@ -291,8 +296,29 @@ internal partial class InteractivePeriod : Control
         if(ShowProcess(delta))return; // (a broadcast replay holds the match)
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
+        if(TicksInBackground)
+        {
+            // this frame's steps go to the session's thread; their states arrive at the next frame (above)
+            while(accumulator>=1.0/60&&count<4){accumulator-=1.0/60;count++;}
+            if(count==0)return;
+            var pads=new string[count];for(int i=0;i<count;i++)pads[i]=input.NextPad();
+            try{game.BeginTicks(pads);}catch(Exception e){TickFailed(e);}
+            return;
+        }
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);ShowRecord();}if(count>0||Ended)UpdateState();}
-        catch(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+        catch(Exception e){TickFailed(e);}
+    }
+    private void TickFailed(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
+    /// <summary>The states of a batch of background steps, in order (each as a step used to be taken), then the screen once.</summary>
+    private void ApplyTicks(JsonObject[] states,Exception? error)
+    {
+        try
+        {
+            foreach(var s in states){state=s;GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);ShowRecord();}
+            if(states.Length>0||error!=null)UpdateState();
+        }
+        catch(Exception e){error??=e;}
+        if(error!=null&&!failed)TickFailed(error);
     }
     private static string GoalClock(JsonNode? node)
     {
@@ -345,6 +371,8 @@ internal partial class InteractivePeriod : Control
     private async Task<bool> SimRest()
     {
         if(!match||Ended||failed||simBusy||report!=null)return false;
+        game.Snapshot(); // (hands any background steps to the screen first: the rest is simulated from the latest state)
+        if(Ended||failed)return false;
         simBusy=true;ClearInput();accumulator=0;simRestButton.Disabled=true;next.Disabled=true;status.Text="Симуляция остатка матча…";
         JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>game.SimRest());}catch(Exception e){error=e.Message;}

@@ -65,6 +65,8 @@ public static class JsThread
             return result;
         }
         public void Invoke(Action work) => Invoke<object?>(() => { work(); return null; });
+        /// <summary>Queues `work` on the thread and returns at once (it reports its own outcome).</summary>
+        public void Post(Action work) => _queue.Add(work);
         public void Dispose() { try { _queue.CompleteAdding(); } catch (ObjectDisposedException) { } }
     }
 }

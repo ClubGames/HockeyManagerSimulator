@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Text.Json.Nodes;
+using System.Threading;
 using Jint;
 
 namespace HockeyManagerSimulator.Game;
@@ -98,8 +100,11 @@ public sealed class InteractiveShootoutKernel
     // Jint is single-threaded: the career save runs Commit off the main thread while the
     // screen may still read the finished session (report, recordings).
     private readonly object _gate = new();
+    /// <summary>The thread that starts batches (the screen's): only its calls hand a pending batch over.</summary>
+    private int _owner = -1;
     private JsonObject Read(string expression, Action<Engine>? setup = null)
     {
+        if (Thread.CurrentThread.ManagedThreadId == _owner) Flush();
         string json; lock (_gate) json = _js.Invoke(() => { setup?.Invoke(_engine); return _engine.Evaluate(expression).AsString(); });
         return JsonNode.Parse(json) as JsonObject ?? throw new FormatException("Некорректное состояние серии.");
     }
@@ -144,6 +149,87 @@ public sealed class InteractiveShootoutKernel
     /// <summary>Advance exactly one 1/60-second step. Input contains held button states.</summary>
     public JsonObject Tick(string padJson)
     {
-        return Read("__rinkSession.tick(__pad)", e => { e.SetValue("__pad", padJson); });
+        Flush();
+        lock (_gate) return _js.Invoke(() => TickOnWorker(padJson));
+    }
+
+    /* ---- ticks in the background (the played match on a phone) ----
+       Jint is an interpreter: a step of the rink costs milliseconds (far more on a phone's Mono), and the main thread
+       used to wait for every one of them before it could draw. BeginTicks hands this frame's steps to the session's
+       own thread and returns at once; the screen draws meanwhile and takes the states at its next frame (Collect).
+       Any other call into the session first hands the pending states to the screen (Flushing), so nothing it reads
+       or commands can be overtaken by an older state. */
+    private sealed class Batch
+    {
+        internal readonly JsonObject[] States; internal int Done; internal Exception? Error;
+        internal readonly ManualResetEventSlim Finished = new(false);
+        internal Batch(int n) { States = new JsonObject[n]; }
+    }
+    private Batch? _batch;
+    /// <summary>Called on the screen's thread with a finished batch's states before any other call reads the session.</summary>
+    public Action<JsonObject[], Exception?>? Flushing;
+    /// <summary>A batch of steps is under way (its states not yet taken).</summary>
+    public bool Pending => _batch != null;
+    /// <summary>Starts `pads.Length` steps on the session's thread (one state per step, in order); returns at once.</summary>
+    public void BeginTicks(string[] pads)
+    {
+        Flush();
+        if (pads.Length == 0) return;
+        var batch = new Batch(pads.Length); _batch = batch; _owner = Thread.CurrentThread.ManagedThreadId;
+        _js.Post(() =>
+        {
+            // (no _gate here: the session's thread runs one queued call at a time, and a caller holding _gate waits for this one)
+            try { for (int i = 0; i < pads.Length; i++) { batch.States[i] = TickOnWorker(pads[i]); batch.Done = i + 1; } }
+            catch (Exception e) { batch.Error = e; }
+            finally { batch.Finished.Set(); }
+        });
+    }
+    /// <summary>The pending batch's states (waits for the rest of it); empty when none. A failed step rethrows.</summary>
+    public JsonObject[] Collect()
+    {
+        var batch = _batch; if (batch == null) return Array.Empty<JsonObject>();
+        _batch = null;
+        var sw = Stopwatch.StartNew(); batch.Finished.Wait(); Stats.AddWait(sw.Elapsed.TotalMilliseconds);
+        batch.Finished.Dispose();
+        var done = batch.Done == batch.States.Length ? batch.States : batch.States[..batch.Done];
+        if (batch.Error != null) { if (done.Length > 0) Flushing?.Invoke(done, null); throw new InvalidOperationException(batch.Error.Message, batch.Error); }
+        return done;
+    }
+    /// <summary>Hands a pending batch to the screen before another call (see Flushing).</summary>
+    private void Flush()
+    {
+        if (_batch == null) return;
+        JsonObject[] states; Exception? error = null;
+        try { states = Collect(); } catch (Exception e) { states = Array.Empty<JsonObject>(); error = e; }
+        Flushing?.Invoke(states, error);
+    }
+    private JsonObject TickOnWorker(string padJson)
+    {
+        long t0 = Stopwatch.GetTimestamp();
+        _engine.SetValue("__pad", padJson);
+        string json = _engine.Evaluate(TickScript).AsString();
+        long t1 = Stopwatch.GetTimestamp();
+        var state = JsonNode.Parse(json) as JsonObject ?? throw new FormatException("Некорректное состояние серии.");
+        Stats.AddTick(Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1).TotalMilliseconds);
+        return state;
+    }
+    private static readonly Jint.Prepared<Acornima.Ast.Script> TickScript = Engine.PrepareScript("__rinkSession.tick(__pad)");
+
+    /// <summary>Where a played match's time goes (the FPS overlay, the session trail, the device smoke).</summary>
+    public static class Stats
+    {
+        private static readonly object Gate = new();
+        private static long _ticks; private static double _js, _parse, _wait;
+        internal static void AddTick(double js, double parse) { lock (Gate) { _ticks++; _js += js; _parse += parse; } }
+        internal static void AddWait(double ms) { lock (Gate) _wait += ms; }
+        /// <summary>Since the last call: steps, ms of the rink per step, ms of reading its state per step, ms the screen waited.</summary>
+        public static (long Ticks, double JsMs, double ParseMs, double WaitMs) Take()
+        {
+            lock (Gate)
+            {
+                var r = (_ticks, _ticks > 0 ? _js / _ticks : 0, _ticks > 0 ? _parse / _ticks : 0, _wait);
+                _ticks = 0; _js = _parse = _wait = 0; return r;
+            }
+        }
     }
 }

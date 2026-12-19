@@ -41,7 +41,10 @@ internal partial class FpsOverlay : CanvasLayer
         _elapsed += delta; if (_elapsed < .5) return;
         long frames = Engine.GetFramesDrawn();
         bool match = GetTree().Root.FindChild("PeriodRink", true, false) != null || GetTree().Root.FindChild("InteractiveRink", true, false) != null;
-        _label.Text = $"{Math.Round((frames - _frames0) / _elapsed)} FPS · {(match ? "2D" : "интерфейс")}";
+        bool view3d = GetTree().Root.FindChild("Rink3DViewport", true, false) is Node v && v.GetParent() is CanvasItem c && c.IsVisibleInTree();
+        _label.Text = $"{Math.Round((frames - _frames0) / _elapsed)} FPS · {(match ? (view3d ? "3D" : "2D") : "интерфейс")}";
+        // in a played match: where the frame goes (PerfMeter), one item per line
+        if (match && PerfMeter.Fresh) _label.Text += "\n" + PerfMeter.Line.Replace(" · ", "\n");
         _elapsed = 0; _frames0 = frames;
     }
 
