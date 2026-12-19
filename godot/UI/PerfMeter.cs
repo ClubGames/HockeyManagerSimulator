@@ -23,7 +23,7 @@ internal static class PerfMeter
     internal static void Frame(Node screen)
     {
         ulong now = Time.GetTicksMsec();
-        if (_t0 == 0 || now - _last > 2000) { Start(screen, now); return; }
+        if (_t0 == 0 || now - _last > 5000) { Start(screen, now); return; }
         _last = now;
         double secs = (now - _t0) / 1000.0; if (secs < 1) return;
         long frames = Engine.GetFramesDrawn(); double drawn = Math.Max(1, frames - _frames0);

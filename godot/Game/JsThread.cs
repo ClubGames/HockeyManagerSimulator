@@ -41,7 +41,8 @@ public static class JsThread
         private readonly Thread _thread;
         public Worker(string name)
         {
-            _thread = new Thread(Loop, StackBytes) { IsBackground = true, Name = name };
+            // above normal: on a phone the scheduler then keeps the 60 Hz rink on a fast core next to the render thread
+            _thread = new Thread(Loop, StackBytes) { IsBackground = true, Name = name, Priority = ThreadPriority.AboveNormal };
             _thread.Start();
         }
         private void Loop()

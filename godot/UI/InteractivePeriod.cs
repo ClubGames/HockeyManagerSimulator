@@ -298,8 +298,11 @@ internal partial class InteractivePeriod : Control
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
         if(TicksInBackground)
         {
-            // this frame's steps go to the session's thread; their states arrive at the next frame (above)
-            while(accumulator>=1.0/60&&count<4){accumulator-=1.0/60;count++;}
+            // this frame's steps go to the session's thread; their states arrive at the next frame (above). At most two a
+            // frame (real time down to 30 fps): when the phone cannot step the rink 60 times a second, the match slows a
+            // little instead of the frame rate collapsing (four steps a frame waited for would make 12 fps out of 25)
+            while(accumulator>=1.0/60&&count<2){accumulator-=1.0/60;count++;}
+            if(accumulator>=1.0/60)accumulator=1.0/60*.999;
             if(count==0)return;
             var pads=new string[count];for(int i=0;i<count;i++)pads[i]=input.NextPad();
             try{game.BeginTicks(pads);}catch(Exception e){TickFailed(e);}
