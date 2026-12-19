@@ -151,11 +151,15 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/preview.keystore" >> "$GITHUB_ENV"
           echo 'GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey' >> "$GITHUB_ENV"
           echo 'GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android' >> "$GITHUB_ENV"
+          # the release export (optimized C#, Godot's release template) signs with the same preview key
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/preview.keystore" >> "$GITHUB_ENV"
+          echo 'GODOT_ANDROID_KEYSTORE_RELEASE_USER=androiddebugkey' >> "$GITHUB_ENV"
+          echo 'GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android' >> "$GITHUB_ENV"
       - name: Export and inspect Android preview
         if: matrix.platform == 'android'
         run: |
           trap 'echo "::error title=Android export step failed::line $LINENO: $BASH_COMMAND"' ERR
-          if ! "$GODOT" --headless --path godot --export-debug 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk" > "$RUNNER_TEMP/android-export.log" 2>&1; then
+          if ! "$GODOT" --headless --path godot --export-release 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk" > "$RUNNER_TEMP/android-export.log" 2>&1; then
             cat "$RUNNER_TEMP/android-export.log"
             echo "::error title=Android export failed::$(grep -iE 'error|fail|sign|keystore' "$RUNNER_TEMP/android-export.log" | tail -15 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
@@ -184,7 +188,7 @@ jobs:
         if: matrix.platform == 'android'
         run: |
           mkdir -p "$RUNNER_TEMP/emulator"
-          "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
+          "$GODOT" --headless --path godot --export-release 'Android Emulator Test' "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
           test -s "$RUNNER_TEMP/emulator/HockeyManagerGodotEmulator-x86_64.apk"
       # Control for the Mono heap check: the same APK with Jint's net8.0 build, which corrupts the heap
       # (expected to fail its heap probes, while the shipped netstandard2.1 build passes them).

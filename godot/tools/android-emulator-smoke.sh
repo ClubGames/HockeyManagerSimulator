@@ -55,6 +55,8 @@ run() {
     failed=1
     echo "::error title=Android $LABEL $name: $status after ${t}s::$detail"
   else
+    # where a played match's frame goes (PerfMeter, once a second): a few samples of the play and of the fast play
+    grep -q "к/с" "$log.app" && echo "::notice title=Android $LABEL $name frame::$(grep -E "match play (3|8|15) s|fast play (10|40|90) s" "$log.app" | sed -E 's/^[A-Z]\/[^:]*: //' | cut -c1-600 | tr '\n' '|' | cut -c1-3900)"
     echo "::notice title=Android $LABEL $name passed after ${t}s::$(grep -E "Device smoke|Match start|Shootout start|probe" "$log.app" | tail -n 30 | cut -c1-200 | tr '\n' '|' | cut -c1-3900)"
   fi
 }
