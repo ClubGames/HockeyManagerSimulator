@@ -679,7 +679,7 @@ internal partial class LiveShootoutRink : Control
     {
         DrawToast();
         if(flashLeft<=0||flash.Length==0||Size.X<160||Size.Y<70)return;
-        var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2")??ThemeDB.FallbackFont;
+        var font=flashFont??=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2")??ThemeDB.FallbackFont;
         float a=(float)Math.Clamp(Math.Min(flashLeft/.35,1),0,1),grow=(float)Math.Clamp((2.2-flashLeft)/.18,0,1);
         int big=(int)Math.Clamp(Size.Y*.16f,18,44),small=Math.Max(11,big/3);float h=big+small+18,w=Math.Min(Size.X-24,Math.Max(260,big*7))*(.6f+.4f*grow);
         var box=new Rect2((Size.X-w)/2,(Size.Y-h)/2,w,h);
@@ -734,9 +734,11 @@ internal partial class LiveShootoutRink : Control
         return y+h+6;
     }
     internal Rect2 LastScorebug{get;private set;}
+    private static Font? hudFont,flashFont;
     private void DrawHud()
     {
-        var font=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
+        using var _prof = PerfMeter.Scope("схема-HUD");
+        var font=hudFont??=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
         float top=Math.Max(6,DrawScorebug(font));
         // a portrait phone: the call buttons of the pad run along y=50 on the right — the chip goes under them
         if(bug!=null&&minimapTop&&Size.X<=Size.Y*1.3f)top=ShootoutTouch.CallsTop+34;
@@ -770,12 +772,13 @@ internal partial class LiveShootoutRink : Control
         Rect2 r;
         if(overlay3D)
         {
-            if(!minimap||Size.X<260||Size.Y<150){DrawHud();DrawFlash();return;}
-            r=MinimapRect;DrawRect(r.Grow(3),new Color(.04f,.08f,.13f,.72f));
+            if(!minimap||Size.X<260||Size.Y<150){Marks(null);DrawHud();DrawFlash();return;}
+            r=MinimapRect;
         }
-        else{DrawRect(new Rect2(Vector2.Zero,Size),Color.FromHtml("#0a1828"));r=RinkPainter.Fit(Size,4);}
+        else r=RinkPainter.Fit(Size,4);
+        Marks(r);
         if(r.Size.X<8)return;
-        RinkPainter.Markings(this,r);
+        using var _p2 = PerfMeter.Scope("схема-игроки");
         string? carrier=frame?["carrier"]?.GetValue<string>();
         if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters)
         {
@@ -794,5 +797,33 @@ internal partial class LiveShootoutRink : Control
         if(PositionForAim(aim) is Vector2 target)RinkPainter.Aim(this,r,target,aim?["charge"]?.GetValue<double>()??0);
         if(frame?["puck"] is JsonObject puck)RinkPainter.Puck(this,r,puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50,puck["h"] is JsonValue hv&&hv.TryGetValue<double>(out double ph)?ph:0);
         DrawHud();DrawFlash();
+    }
+    private RinkMarkingsLayer? marks;
+    public override void _Ready()
+    {
+        marks=new RinkMarkingsLayer{Name="RinkMarkings",ShowBehindParent=true,MouseFilter=MouseFilterEnum.Ignore};
+        AddChild(marks);marks.SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+    private void Marks(Rect2? r)
+    {
+        if(marks==null){if(r is Rect2 own)RinkMarkingsLayer.Paint(this,own,overlay3D,Size);return;} // (not in the tree yet: drawn with the rest)
+        if(marks.Rink==r&&marks.Overlay==overlay3D)return;
+        marks.Rink=r;marks.Overlay=overlay3D;marks.QueueRedraw();
+    }
+}
+
+/// <summary>
+/// The ice and its markings do not change from frame to frame: they are drawn once into a layer behind the rink
+/// (ShowBehindParent) and only again when the rink's place or the view changes, not with every frame of the play.
+/// </summary>
+internal sealed partial class RinkMarkingsLayer : Control
+{
+    internal Rect2? Rink; internal bool Overlay;
+    public override void _Draw(){if(Rink is Rect2 r)Paint(this,r,Overlay,Size);}
+    internal static void Paint(CanvasItem c,Rect2 r,bool overlay,Vector2 size)
+    {
+        if(overlay)c.DrawRect(r.Grow(3),new Color(.04f,.08f,.13f,.72f));
+        else c.DrawRect(new Rect2(Vector2.Zero,size),Color.FromHtml("#0a1828"));
+        if(r.Size.X>=8)RinkPainter.Markings(c,r);
     }
 }
