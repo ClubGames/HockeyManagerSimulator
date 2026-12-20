@@ -335,13 +335,13 @@ internal static class CareerChrome
         var fg = on ? Ice : gold ? Gold : Muted;
         foreach (string k in new[] { "font_color", "font_focus_color", "icon_normal_color", "icon_focus_color" }) b.AddThemeColorOverride(k, fg);
         foreach (string k in new[] { "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color" }) b.AddThemeColorOverride(k, on ? Ice : Text);
-        StyleBoxFlat Tab(Color fill, Color line, int width = 2)
+        StyleBoxFlat Tab(Color fill, Color border)
         {
-            var s = new StyleBoxFlat { BgColor = fill, BorderColor = line, BorderWidthTop = width, ContentMarginTop = 6, ContentMarginBottom = 5, ContentMarginLeft = 2, ContentMarginRight = 2 };
+            var s = UiTheme.Flat(fill, 12, 4, 5, border, border.A > 0 ? 1 : 0);
             return s;
         }
-        b.AddThemeStyleboxOverride("normal", Tab(on ? new Color(Ice, .05f) : new Color(0, 0, 0, 0), on ? Ice : new Color(0, 0, 0, 0)));
-        b.AddThemeStyleboxOverride("hover", Tab(new Color(1, 1, 1, .04f), on ? Ice : new Color(0, 0, 0, 0)));
+        b.AddThemeStyleboxOverride("normal", Tab(on ? new Color(Ice, .16f) : new Color(0, 0, 0, 0), on ? new Color(Ice, .45f) : new Color(0, 0, 0, 0)));
+        b.AddThemeStyleboxOverride("hover", Tab(on ? new Color(Ice, .22f) : new Color(1, 1, 1, .06f), on ? new Color(Ice, .55f) : new Color(0, 0, 0, 0)));
         b.AddThemeStyleboxOverride("pressed", Tab(new Color(Ice, .1f), Ice));
         b.AddThemeStyleboxOverride("hover_pressed", Tab(new Color(Ice, .1f), Ice));
         var focus = Tab(new Color(0, 0, 0, 0), Ice, 0); focus.SetBorderWidthAll(2); focus.SetCornerRadiusAll(6); b.AddThemeStyleboxOverride("focus", focus);

@@ -420,29 +420,29 @@ void fragment() {
     }
     private void Tile(string id, string title, string subtitle, string icon, Color tone, float y, float width, float height, Action action)
     {
-        // Elevated dark glass card with crisp tone rim, accent pill bar, circular tinted icon badge and sleek chevron.
+        // Hero card (primary red CTA) vs sleek matte frosted glass cards
+        bool isHero = tone == Accent;
         var button = new Button { Name = id, Position = new Vector2(0, y), Size = new Vector2(width, height), FocusMode = FocusModeEnum.All, ClipContents = true };
-        Color edge = tone == Accent ? new Color(Accent, .50f) : tone == Ice ? new Color(Ice, .42f) : new Color(1, 1, 1, .10f);
-        Color edgeHover = tone == Accent ? Accent : tone == Ice ? new Color(Ice, .90f) : new Color(Text, .45f);
-        StyleBoxFlat Card(Color c, Color border, Color shadow)
+        Color baseFill = isHero ? Color.FromHtml("#260d15") : new Color(Panel, .90f);
+        Color hoverFill = isHero ? Color.FromHtml("#34111c") : new Color(Panel2, .96f);
+        Color edge = isHero ? new Color(Accent, .68f) : tone == Ice ? new Color(Ice, .40f) : new Color(1, 1, 1, .10f);
+        Color edgeHover = isHero ? Accent.Lightened(.15f) : tone == Ice ? Ice : new Color(1, 1, 1, .32f);
+        StyleBoxFlat Card(Color c, Color border, Color shadow, int sSize)
         {
-            var box = UiTheme.Flat(c, 14, 0, 0, border, 1);
-            box.ShadowColor = shadow; box.ShadowSize = 14; box.ShadowOffset = new Vector2(0, 4);
+            var box = UiTheme.Flat(c, 16, 0, 0, border, 1);
+            box.ShadowColor = shadow; box.ShadowSize = sSize; box.ShadowOffset = new Vector2(0, 5);
             return box;
         }
-        button.AddThemeStyleboxOverride("normal", Card(new Color(Panel, .86f), edge, new Color(0, 0, 0, .34f)));
-        button.AddThemeStyleboxOverride("hover", Card(new Color(Panel2, .94f), edgeHover, new Color(tone == Line ? Ice : tone, .22f)));
-        button.AddThemeStyleboxOverride("pressed", Card(new Color(UiTheme.Raised, .96f), edgeHover, new Color(0, 0, 0, .2f)));
-        button.AddThemeStyleboxOverride("hover_pressed", Card(new Color(UiTheme.Raised, .96f), edgeHover, new Color(0, 0, 0, .2f)));
-        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 16, 0, 0, new Color(Ice, .8f), 2); focus.SetExpandMarginAll(2);
+        button.AddThemeStyleboxOverride("normal", Card(baseFill, edge, isHero ? new Color(Accent, .22f) : new Color(0, 0, 0, .38f), isHero ? 20 : 14));
+        button.AddThemeStyleboxOverride("hover", Card(hoverFill, edgeHover, new Color(isHero ? Accent : tone == Line ? Ice : tone, .30f), 22));
+        button.AddThemeStyleboxOverride("pressed", Card(isHero ? Color.FromHtml("#1c0910") : new Color(UiTheme.Raised, .98f), edgeHover, new Color(0, 0, 0, .25f), 8));
+        button.AddThemeStyleboxOverride("hover_pressed", Card(isHero ? Color.FromHtml("#1c0910") : new Color(UiTheme.Raised, .98f), edgeHover, new Color(0, 0, 0, .25f), 8));
+        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 18, 0, 0, new Color(Ice, .85f), 2); focus.SetExpandMarginAll(2);
         button.AddThemeStyleboxOverride("focus", focus);
-        // Rounded vertical accent pill inset from the card edge
-        float barH = Math.Max(22, height - 22);
-        var bar = new Panel { Position = new Vector2(0, (height - barH) / 2), Size = new Vector2(4, barH), MouseFilter = MouseFilterEnum.Ignore };
-        var barStyle = UiTheme.Flat(tone, 0, 0, 0); barStyle.CornerRadiusTopRight = 4; barStyle.CornerRadiusBottomRight = 4;
-        bar.AddThemeStyleboxOverride("panel", barStyle); button.AddChild(bar);
+        // subtle top sheen line
+        var sheen = new Panel { Position = new Vector2(18, 1), Size = new Vector2(Math.Max(0, width - 36), 1), MouseFilter = MouseFilterEnum.Ignore };
+        sheen.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, isHero ? .18f : .09f), 0, 0, 0)); button.AddChild(sheen);
         button.Pressed += () => action(); _nav.AddChild(button); _items.Add(button);
-        // Hover/focus: the card slides 5 px (150 ms) with smooth quad easing.
         Tween? motion = null; bool hovered = false, focused = false;
         void MoveTile()
         {
@@ -453,25 +453,27 @@ void fragment() {
         button.MouseExited += () => { hovered = false; MoveTile(); };
         button.FocusEntered += () => { focused = true; MoveTile(); };
         button.FocusExited += () => { focused = false; MoveTile(); };
-        float iconBox = 44, pad = 16;
-        var iconColor = tone == Line ? new Color(Text, .9f) : tone;
+        float iconBox = _compact ? 42 : 48, pad = 16;
+        var iconColor = isHero ? Colors.White : tone == Line ? new Color(Text, .92f) : tone;
         var square = new Panel { Position = new Vector2(pad, (height - iconBox) / 2), Size = new Vector2(iconBox, iconBox), MouseFilter = MouseFilterEnum.Ignore };
-        square.AddThemeStyleboxOverride("panel", UiTheme.Flat(tone == Line ? new Color(1, 1, 1, .06f) : new Color(tone, .16f), 14, 0, 0, new Color(tone == Line ? Colors.White : tone, .28f), 1));
+        square.AddThemeStyleboxOverride("panel", isHero
+            ? UiTheme.Flat(Accent, 14, 0, 0, new Color(1, 1, 1, .28f), 1)
+            : UiTheme.Flat(tone == Line ? new Color(1, 1, 1, .07f) : new Color(tone, .16f), 14, 0, 0, new Color(tone == Line ? Colors.White : tone, .25f), 1));
         button.AddChild(square);
         if (icon is "play" or "settings" or "trophy" or "online")
         {
-            float g = iconBox * .46f;
+            float g = iconBox * .44f;
             var image = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 Texture = GD.Load<Texture2D>($"res://assets/ui/{icon}.svg"), Modulate = iconColor, MouseFilter = MouseFilterEnum.Ignore };
             square.AddChild(image); image.Position = new Vector2((iconBox - g) / 2, (iconBox - g) / 2); image.Size = new Vector2(g, g);
         }
         else { var symbol = Label(icon, iconColor, 20, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.VerticalAlignment = VerticalAlignment.Center; symbol.Position = Vector2.Zero; symbol.Size = new Vector2(iconBox, iconBox); square.AddChild(symbol); }
-        float textX = pad + iconBox + 15, textW = width - textX - 42;
-        var header = Label(title, Text, _compact ? 19 : 21, _cyrillicMedium); header.Position = new Vector2(textX, height / 2 - (_compact ? 23 : 26)); header.Size = new Vector2(textW, 28); header.ClipText = true; button.AddChild(header);
-        var sub = Label(subtitle, Muted, 12, UiTheme.Regular); sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; sub.Position = new Vector2(textX, height / 2 + 3); sub.Size = new Vector2(textW, 18); sub.ClipText = true; button.AddChild(sub);
-        var chevron = new Panel { Position = new Vector2(width - 36, (height - 26) / 2), Size = new Vector2(26, 26), MouseFilter = MouseFilterEnum.Ignore };
-        chevron.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .05f), 13, 0, 0)); button.AddChild(chevron);
-        var arrow = Label("›", tone == Line ? Muted : tone, 18); arrow.HorizontalAlignment = HorizontalAlignment.Center; arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Position = new Vector2(1, -2); arrow.Size = new Vector2(24, 26); chevron.AddChild(arrow);
+        float textX = pad + iconBox + 15, textW = width - textX - 48;
+        var header = Label(title, Colors.White, _compact ? 20 : 22, _cyrillicBold ?? _cyrillicMedium); header.Position = new Vector2(textX, height / 2 - (_compact ? 23 : 26)); header.Size = new Vector2(textW, 28); header.ClipText = true; button.AddChild(header);
+        var sub = Label(subtitle, isHero ? new Color(1, 1, 1, .76f) : Muted, 12, UiTheme.Regular); sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; sub.Position = new Vector2(textX, height / 2 + 4); sub.Size = new Vector2(textW, 18); sub.ClipText = true; button.AddChild(sub);
+        var chevron = new Panel { Position = new Vector2(width - 40, (height - 28) / 2), Size = new Vector2(28, 28), MouseFilter = MouseFilterEnum.Ignore };
+        chevron.AddThemeStyleboxOverride("panel", isHero ? UiTheme.Flat(new Color(Accent, .38f), 14, 0, 0, new Color(Accent, .6f), 1) : UiTheme.Flat(new Color(1, 1, 1, .06f), 14, 0, 0)); button.AddChild(chevron);
+        var arrow = Label("›", isHero ? Colors.White : tone == Line ? Muted : tone, 18); arrow.HorizontalAlignment = HorizontalAlignment.Center; arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Position = new Vector2(1, -2); arrow.Size = new Vector2(26, 28); chevron.AddChild(arrow);
     }
     private void SetLevel(bool play)
     {

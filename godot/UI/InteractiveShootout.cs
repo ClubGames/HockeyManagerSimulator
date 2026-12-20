@@ -716,27 +716,44 @@ internal partial class LiveShootoutRink : Control
         float Width((string Text,Font F,int Size,float Pad,int Kind)[] ps)=>ps.Sum(p=>p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2);
         var parts=Parts(false);if(Width(parts)>room)parts=Parts(true);
         float total=Width(parts);
-        if(_bugBack==null){_bugBack=UiTheme.Flat(new Color(.02f,.045f,.09f,.93f),8,0,0,new Color(1,1,1,.14f),1);_bugBack.ShadowColor=new Color(0,0,0,.42f);_bugBack.ShadowSize=10;_bugBack.ShadowOffset=new Vector2(0,3);}
+        if(_bugBack==null){_bugBack=UiTheme.Flat(new Color(.02f,.04f,.085f,.94f),10,0,0,new Color(1,1,1,.15f),1);_bugBack.ShadowColor=new Color(0,0,0,.48f);_bugBack.ShadowSize=12;_bugBack.ShadowOffset=new Vector2(0,4);}
         DrawStyleBox(_bugBack,new Rect2(x0,y,total,h));
+        // subtle broadcast top highlight sheen
+        DrawRect(new Rect2(x0+8,y+1,Math.Max(0,total-16),1),new Color(1,1,1,.12f));
         Color Jersey(int side){var k=KitFor(side);return k.Jersey.Luminance>.85f?k.Trim:k.Jersey;}
-        Color Ink(Color c)=>c.Luminance>.6f?new Color(.05f,.07f,.1f):Colors.White;
         float x=x0;int prev=-1;
         foreach(var p in parts)
         {
             float w=p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2;
-            Color fill=p.Kind switch{0=>Jersey(0),1=>Jersey(1),2=>new Color(.07f,.11f,.19f),5=>new Color(UiTheme.Accent,.95f),_=>new Color(0,0,0,0)};
-            Color ink=p.Kind switch{0=>Ink(Jersey(0)),1=>Ink(Jersey(1)),3=>new Color(.76f,.84f,.92f),4=>Color.FromHtml("#7ce0ff"),_=>Colors.White};
             var cell=new Rect2(x,y,w,h);
-            if(fill.A>0)
+            if(p.Kind==2)
             {
-                var sb=_cellBoxes[p.Kind]??=new StyleBoxFlat{AntiAliasing=true};
-                sb.BgColor=fill;sb.CornerRadiusTopLeft=x==x0?8:0;sb.CornerRadiusBottomLeft=x==x0?8:0;
-                sb.CornerRadiusTopRight=p.Kind==5?8:0;sb.CornerRadiusBottomRight=p.Kind==5?8:0;
+                var sb=_cellBoxes[2]??=new StyleBoxFlat{BgColor=new Color(.09f,.14f,.24f),AntiAliasing=true};
+                DrawStyleBox(sb,new Rect2(x,y+2,w,h-4));
+            }
+            else if(p.Kind==5)
+            {
+                var sb=_cellBoxes[5]??=new StyleBoxFlat{BgColor=new Color(UiTheme.Accent,.95f),AntiAliasing=true};
+                sb.CornerRadiusTopRight=10;sb.CornerRadiusBottomRight=10;
                 DrawStyleBox(sb,cell);
             }
+            // sleek flanking club-colour accent bars instead of garish solid blocks
+            if(p.Kind==0)
+            {
+                var strip=_cellBoxes[0]??=new StyleBoxFlat{AntiAliasing=true};
+                strip.BgColor=Jersey(0);strip.CornerRadiusTopLeft=10;strip.CornerRadiusBottomLeft=10;
+                DrawStyleBox(strip,new Rect2(x,y,5,h));
+            }
+            else if(p.Kind==1)
+            {
+                var strip=_cellBoxes[1]??=new StyleBoxFlat{AntiAliasing=true};
+                strip.BgColor=Jersey(1);strip.CornerRadiusTopLeft=0;strip.CornerRadiusBottomLeft=0;
+                DrawStyleBox(strip,new Rect2(x+w-4,y+4,4,h-8));
+            }
+            Color ink=p.Kind switch{3=>new Color(.70f,.80f,.90f),4=>Color.FromHtml("#6ee7ff"),_=>Colors.White};
             DrawString(p.F,new Vector2(x,y+h/2+p.Size*.36f),p.Text,HorizontalAlignment.Center,w,p.Size,ink);
-            if(p.Kind==2&&prev==2)DrawRect(new Rect2(x-.5f,y+7,1,h-14),new Color(1,1,1,.20f));
-            if(p.Kind==3)DrawRect(new Rect2(x-.5f,y+8,1,h-16),new Color(1,1,1,.14f));
+            if(p.Kind==2&&prev==2)DrawRect(new Rect2(x-.5f,y+7,1,h-14),new Color(1,1,1,.22f));
+            if(p.Kind==3)DrawRect(new Rect2(x-.5f,y+7,1,h-14),new Color(1,1,1,.14f));
             x+=w;prev=p.Kind;
         }
         LastScorebug=new Rect2(x0,y,total,h);
@@ -850,11 +867,15 @@ internal sealed partial class RinkMarkingsLayer : Control
     {
         if(overlay)
         {
-            var bezel=UiTheme.Flat(new Color(.02f,.045f,.09f,.86f),14,0,0,new Color(1,1,1,.18f),1);
-            bezel.ShadowColor=new Color(0,0,0,.45f);bezel.ShadowSize=10;bezel.ShadowOffset=new Vector2(0,3);
+            var bezel=UiTheme.Flat(new Color(.02f,.04f,.085f,.90f),14,0,0,new Color(.52f,.76f,.98f,.24f),1);
+            bezel.ShadowColor=new Color(0,0,0,.52f);bezel.ShadowSize=12;bezel.ShadowOffset=new Vector2(0,4);
             c.DrawStyleBox(bezel,r.Grow(4));
+            if(r.Size.X>=8)RinkPainter.MarkingsDark(c,r);
         }
-        else c.DrawRect(new Rect2(Vector2.Zero,size),Color.FromHtml("#07111e"));
-        if(r.Size.X>=8)RinkPainter.Markings(c,r);
+        else
+        {
+            c.DrawRect(new Rect2(Vector2.Zero,size),Color.FromHtml("#07111e"));
+            if(r.Size.X>=8)RinkPainter.Markings(c,r);
+        }
     }
 }

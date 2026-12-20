@@ -31,7 +31,7 @@ public partial class SettingsPreview : Control
         // small margins = a pill (tabs, choices), larger = a rounded card
         box.SetBorderWidthAll(1); box.SetCornerRadiusAll(margin <= 5 ? 99 : margin >= 14 ? 18 : 12); box.AntiAliasing = true;
         if (margin <= 5) { box.ContentMarginLeft = box.ContentMarginRight = 12; }
-        if (margin >= 14) { box.ShadowColor = new Color(0, 0, 0, .5f); box.ShadowSize = 24; box.BorderColor = new Color(1, 1, 1, .07f); }
+        if (margin >= 14) { box.ShadowColor = new Color(0, 0, 0, .58f); box.ShadowSize = 28; box.BorderColor = new Color(1, 1, 1, .11f); box.SetCornerRadiusAll(20); }
         return box;
     }
     private static Label TextLabel(string text, int size, Color color)
@@ -186,10 +186,10 @@ public partial class SettingsPreview : Control
         for (int i = 0; i < _tabs.GetChildCount(); i++)
         {
             var button = (Button)_tabs.GetChild(i); bool selected = _query.Length == 0 && Ids[i] == _tab;
-            button.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Panel2, selected ? Ice : new Color(1, 1, 1, .06f), 5));
-            button.AddThemeColorOverride("font_color", selected ? UiTheme.OnPrimary : Muted);
-            button.AddThemeColorOverride("font_hover_color", selected ? UiTheme.OnPrimary : Colors.White); button.AddThemeColorOverride("font_focus_color", selected ? UiTheme.OnPrimary : Muted);
-            button.AddThemeStyleboxOverride("hover", Box(selected ? Ice.Lightened(.1f) : PreviewUi.Panel2.Lightened(.06f), Ice, 5));
+            button.AddThemeStyleboxOverride("normal", Box(selected ? new Color(Ice, .20f) : new Color(Panel2, .72f), selected ? new Color(Ice, .75f) : new Color(1, 1, 1, .07f), 5));
+            button.AddThemeColorOverride("font_color", selected ? Ice : Muted);
+            button.AddThemeColorOverride("font_hover_color", selected ? Colors.White : Text); button.AddThemeColorOverride("font_focus_color", selected ? Ice : Muted);
+            button.AddThemeStyleboxOverride("hover", Box(selected ? new Color(Ice, .28f) : PreviewUi.Panel2.Lightened(.08f), new Color(Ice, .8f), 5));
             bool changed = SettingsRows.All.Any(row => row.Tab == Ids[i] && _settings.Changed(row.Key));
             button.Text = Tabs[i] + (changed ? " •" : "");
         }
