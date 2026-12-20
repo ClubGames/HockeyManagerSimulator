@@ -298,7 +298,10 @@ internal partial class InteractivePeriod : Control
         TrailTick(delta);
         if(ShowProcess(delta))return; // (a broadcast replay holds the match)
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
-        accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);int count=0;
+        // (a frame of the 60 fps cap comes 16.7 ms ± a little: taken as exactly one step, so the jitter does not make
+        // frames of 0 and 2 steps in turn — the play would judder at an even frame rate)
+        double frameDt=Math.Clamp(delta,0,.1);if(Math.Abs(frameDt-1.0/60)<.0025)frameDt=1.0/60;
+        accumulator=Math.Min(accumulator+frameDt,.1);int count=0;
         if(TicksInBackground)
         {
             // this frame's steps go to the session's thread; their states arrive at the next frame (above). At most two a
