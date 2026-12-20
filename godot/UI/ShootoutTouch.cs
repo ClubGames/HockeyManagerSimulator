@@ -241,6 +241,7 @@ internal partial class ShootoutTouch : Control
     // ---- drawing: see-through, a faint tint and a thin outline; the labels keep a shadow so they read over the ice ----
     public override void _Draw()
     {
+        using var _prof = PerfMeter.Scope("кнопки-рисунок"); 
         var font=UiTheme.Semibold??ThemeDB.FallbackFont;
         float f=Fit,a=opacity;
         if(pauseShown)

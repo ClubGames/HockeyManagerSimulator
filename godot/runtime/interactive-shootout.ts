@@ -40,6 +40,12 @@ export function extraPad(raw: any, rink: PlayRink): Partial<PadState> {
   for (const k of EXTRA_BUTTONS) { if (raw[k] === undefined) continue; if (typeof raw[k] !== 'boolean') bad(); if (raw[k]) out[k] = true; }
   if (raw.dekeKind !== undefined && raw.dekeKind !== null) { if (!DEKE_KINDS.includes(raw.dekeKind)) bad(); out.dekeKind = raw.dekeKind; }
   if (raw.dekeSide !== undefined && raw.dekeSide !== null && raw.dekeSide !== 0) { if (raw.dekeSide !== 1 && raw.dekeSide !== -1) bad(); out.dekeSide = raw.dekeSide; }
+  // the skill stick turned by a camera along the rink (PlayMatch framePad / screenToRink)
+  for (const k of ['srx', 'sry'] as const) {
+    if (raw[k] === undefined || raw[k] === null) continue;
+    if (!Number.isFinite(raw[k]) || Math.abs(raw[k]) > 1.000001) bad();
+    out[k] = Math.max(-1, Math.min(1, raw[k]));
+  }
   if (raw.aimPct !== undefined && raw.aimPct !== null) {
     const a = raw.aimPct;
     if (!a || typeof a !== 'object' || !Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.x > 100 || a.y < 0 || a.y > 100) bad();

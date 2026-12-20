@@ -766,6 +766,7 @@ internal partial class LiveShootoutRink : Control
     internal bool MinimapTop{get=>minimapTop;set{minimapTop=value;QueueRedraw();}}private bool minimapTop;
     public override void _Draw()
     {
+        using var _prof = PerfMeter.Scope("схема"); 
         Rect2 r;
         if(overlay3D)
         {

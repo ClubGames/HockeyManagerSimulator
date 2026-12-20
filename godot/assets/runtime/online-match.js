@@ -9383,6 +9383,11 @@ var HockeyOnlineMatch = (() => {
       if (raw.dekeSide !== 1 && raw.dekeSide !== -1) bad();
       out.dekeSide = raw.dekeSide;
     }
+    for (const k of ["srx", "sry"]) {
+      if (raw[k] === void 0 || raw[k] === null) continue;
+      if (!Number.isFinite(raw[k]) || Math.abs(raw[k]) > 1.000001) bad();
+      out[k] = Math.max(-1, Math.min(1, raw[k]));
+    }
     if (raw.aimPct !== void 0 && raw.aimPct !== null) {
       const a = raw.aimPct;
       if (!a || typeof a !== "object" || !Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.x > 100 || a.y < 0 || a.y > 100) bad();

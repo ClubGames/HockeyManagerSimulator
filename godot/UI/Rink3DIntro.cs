@@ -20,7 +20,7 @@ internal partial class Rink3DView
     private readonly List<MatchIntro.P2> _introPlaces = new();
     private ArenaShow? _show; private Godot.Environment? _env; private readonly List<DirectionalLight3D> _lights = new();
     private readonly List<Vector3> _coachHome = new();
-    private static readonly float[] LightBase = { .9f, .35f }; private const float AmbientBase = .55f, ExposureBase = 1.18f;
+    private static readonly float[] LightBase = { .9f, .35f }; private const float AmbientBase = .5f, ExposureBase = 1.0f;
     internal bool IntroActive => _intro != null;
     internal double IntroTime => _introT;
     internal double IntroLength => _intro?.T.Length ?? 0;

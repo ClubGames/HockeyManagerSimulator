@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 
 namespace HockeyManagerSimulator.UI;
@@ -131,6 +132,17 @@ internal sealed class PlayerFigure3D
         }
         ResetPose(); Solve();
         Array.Copy(_g, _restG, count);
+        // the bones the motion turns (the named ones and what they hang from); the fingers stay as they rest and are
+        // left out of the solves; each posed bone's own subtree, so turning it re-solves only what hangs from it
+        var posed = new bool[count];
+        foreach (int b in new[] { _hips, _abdomen, _torso, _chest, _neck, _head, _upperArm[0], _upperArm[1], _lowerArm[0], _lowerArm[1], _hand[0], _hand[1],
+                     _upperLeg[0], _upperLeg[1], _lowerLeg[0], _lowerLeg[1], _foot[0], _foot[1] })
+            for (int i = b; i >= 0 && !posed[i]; i = _parent[i]) posed[i] = true;
+        _posedOrder = _order.Where(i => posed[i]).ToArray();
+        _sub = new int[count][];
+        for (int b = 0; b < count; b++)
+            _sub[b] = posed[b] ? _posedOrder.Where(i => { for (int j = i; j >= 0; j = _parent[j]) if (j == b) return true; return false; }).ToArray() : Array.Empty<int>();
+        _sentRot = new Quaternion[count]; _sentPos = new Vector3[count];
         _armReach = (Dist(_upperArm[0], _lowerArm[0]) + Dist(_lowerArm[0], _hand[0])) * ScaleChar();
         _legLen = (Dist(_upperLeg[0], _lowerLeg[0]) + Dist(_lowerLeg[0], _foot[0])) * ScaleChar();
 
@@ -220,14 +232,20 @@ internal sealed class PlayerFigure3D
     /* ---------------- the skeleton ---------------- */
 
     private void ResetPose() { for (int i = 0; i < _rest.Length; i++) { _rot[i] = _rest[i].Basis.GetRotationQuaternion(); _pos[i] = _rest[i].Origin; } }
-    private void Solve()
+    private void Solve() => Solve(_order);
+    private void Solve(int[] bones)
     {
-        foreach (int i in _order)
+        foreach (int i in bones)
         {
             var local = new Transform3D(new Basis(_rot[i]) * Basis.FromScale(_restScale[i]), _pos[i]);
             _g[i] = _parent[i] < 0 ? local : _g[_parent[i]] * local;
         }
     }
+    /// <summary>The bone was turned or moved: re-solve it and what hangs from it (all else is unchanged — the same result as a full solve).</summary>
+    private void SolveFrom(int bone) { var sub = _sub[bone]; Solve(sub.Length > 0 ? sub : _order); }
+    private readonly int[] _posedOrder; private readonly int[][] _sub;
+    /// <summary>What the skeleton was last given (only changed bones are sent: each is a call into the engine).</summary>
+    private readonly Quaternion[] _sentRot; private readonly Vector3[] _sentPos; private bool _sent; private readonly float[] _sentHand = { -1, -1 };
     private Vector3 ToSk(Vector3 character) => _kInv * character;
     private Vector3 ToChar(Vector3 skeleton) => _k * skeleton;
     /// <summary>A world offset from him (metres) in his character space, for the heading he faces (world yaw about +y).</summary>
@@ -237,18 +255,18 @@ internal sealed class PlayerFigure3D
         return new Vector3(rel.Dot(left), rel.Y, rel.Dot(fwd));
     }
     /// <summary>Bone position in character space (after the last solve).</summary>
-    internal Vector3 BoneChar(string name) => ToChar(_g[Bone(name)].Origin);
+    internal Vector3 BoneChar(string name) { Solve(); return ToChar(_g[Bone(name)].Origin); }
     private Basis ParentRot(int i) => _parent[i] < 0 ? Basis.Identity : _g[_parent[i]].Basis.Orthonormalized();
     /// <summary>The bone's world (skeleton) orientation = a character-space rotation applied to its rest orientation.</summary>
     private void SetCharRot(int bone, Basis characterRotation)
     {
         var desired = _kRotInv * characterRotation * _kRot * _restG[bone].Basis.Orthonormalized();
-        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); Solve();
+        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); SolveFrom(bone);
     }
     private void SetCharPos(int bone, Vector3 character)
     {
         var p = _parent[bone] < 0 ? Transform3D.Identity : _g[_parent[bone]];
-        _pos[bone] = p.AffineInverse() * ToSk(character); Solve();
+        _pos[bone] = p.AffineInverse() * ToSk(character); SolveFrom(bone);
     }
     /// <summary>Turns a bone so that its child lies on the line to the target (skeleton space).</summary>
     private void Aim(int bone, int child, Vector3 target)
@@ -260,7 +278,7 @@ internal sealed class PlayerFigure3D
         if (dot > .999999f) return;
         Quaternion arc = dot < -.9999f ? new Quaternion(from.Cross(Math.Abs(from.Y) < .9f ? Vector3.Up : Vector3.Right).Normalized(), Mathf.Pi) : new Quaternion(from, to);
         var desired = new Basis(arc) * g.Basis.Orthonormalized();
-        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); Solve();
+        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); SolveFrom(bone);
     }
     /// <summary>Two-bone IK in character space: the end on the target (as near as the limb reaches), the middle joint toward the pole.</summary>
     private void Limb(int upper, int lower, int end, Vector3 targetChar, Vector3 poleChar)
@@ -276,9 +294,18 @@ internal sealed class PlayerFigure3D
     }
     private void Commit()
     {
-        for (int i = 0; i < _rot.Length; i++) { _sk.SetBonePoseRotation(i, _rot[i]); _sk.SetBonePosePosition(i, _pos[i]); }
+        for (int i = 0; i < _rot.Length; i++)
+        {
+            if (!_sent || _sentRot[i] != _rot[i]) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
+            if (!_sent || _sentPos[i] != _pos[i]) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
+        }
+        _sent = true;
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)
-        for (int s = 0; s < 2; s++) _sk.SetBonePoseScale(_hand[s], _restScale[_hand[s]] * (_official || (_offGear & (1 << s)) != 0 ? 1 : .6f));
+        for (int s = 0; s < 2; s++)
+        {
+            float k = _official || (_offGear & (1 << s)) != 0 ? 1 : .6f;
+            if (_sentHand[s] != k) { _sk.SetBonePoseScale(_hand[s], _restScale[_hand[s]] * k); _sentHand[s] = k; }
+        }
     }
 
     /* ---------------- the motion ---------------- */
@@ -362,6 +389,7 @@ internal sealed class PlayerFigure3D
 
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff, in Action act)
     {
+        using var _prof = PerfMeter.Scope("скелеты"); 
         // (a goalie keeps only his own moves: the puck held in the glove, covered, pressed to his chest, lain on)
         _act = _official ? new Action { Gesture = act.Gesture, GestureT = act.GestureT, Aim = act.Aim, Windup = act.Windup, Walk = act.Walk, T = act.T }
             : _goalie ? new Action { Move = act.Move, MoveT = act.MoveT, Sit = act.Sit, Look = act.Look, Up = act.Up, Walk = act.Walk, Wave = act.Wave, Shake = act.Shake, Vault = act.Vault, T = act.T,
@@ -424,7 +452,7 @@ internal sealed class PlayerFigure3D
         // (knocked sideways: the body goes with the hit)
         float jw = _act.JoltK > 0 ? C01(_act.JoltK) * Smooth(C01(_act.Stagger * 1.8f)) : 0;
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank + _act.Jolt.X * jw * .34f), Vector3.Zero);
-        ResetPose(); Solve(); _offGear = 0;
+        ResetPose(); Array.Copy(_restG, _g, _g.Length); _offGear = 0; // (the rest pose solved once, when he was made)
         if (_act.Sit && !_official) { _sitUp += (Smooth(C01(_act.Up)) - _sitUp) * (1 - Mathf.Exp(-6 * dt)); PoseSit(_sitUp); }
         else if (_act.Vault is float vault && !_official) PoseVault(C01(vault));
         else if (_goalie && !_act.Celebrates) PoseGoalie(dt, puckChar); else PoseSkater(amp, backward, puckChar, windup, faceoff, dt);

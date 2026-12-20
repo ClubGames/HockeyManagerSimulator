@@ -38,6 +38,7 @@ public partial class MainMenu : Control
     public override void _Ready()
     {
         SessionTrail.Begin();
+        PerfMeter.OnMainThread();
         AppWindow.ApplyStart();
         GcMark("menu _Ready entered");
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.

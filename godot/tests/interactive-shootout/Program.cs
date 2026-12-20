@@ -60,6 +60,12 @@ using(var p=JsonDocument.Parse(controls.NextPad())){var r=p.RootElement;if(!r.Tr
 using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.TryGetProperty("vision",out _)||!p.RootElement.TryGetProperty("lift",out _))throw new Exception("Mouse extra action lost");
 controls.SetAction(InteractiveInput.Lift,false);controls.SetMouseAction(InteractiveInput.Vision,false);controls.NextPad();controls.NextPad();
 using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("lift",out _)||p.RootElement.TryGetProperty("vision",out _))throw new Exception("Extra action stuck");
+// A 3D camera looking along the rink turns the move stick (screenToRink): screen right is the rink's +y toward +x.
+controls.Clear();controls.ScreenToward=1;controls.SetTouchDirection(1,0,true);
+using(var p=JsonDocument.Parse(controls.NextPad())){var r=p.RootElement;if(Math.Abs(r.GetProperty("mx").GetDouble())>1e-9||r.GetProperty("my").GetDouble()<.99)throw new Exception("Camera turn of the move stick wrong");}
+controls.ScreenToward=-1;using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("my").GetDouble()>-.99)throw new Exception("Camera turn toward -x wrong");
+controls.ScreenToward=2;using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.GetProperty("mx").GetDouble()>-.99)throw new Exception("Far-side camera turn wrong");
+controls.ScreenToward=0;controls.Clear();
 controls.SetGamepadAction(InteractiveInput.Poke,true);
 using(var p=JsonDocument.Parse(controls.NextPad()))if(!p.RootElement.TryGetProperty("poke",out _)||!p.RootElement.TryGetProperty("nhl",out _))throw new Exception("Pad poke or NHL flag lost");
 controls.ClearGamepad();controls.NextPad();using(var p=JsonDocument.Parse(controls.NextPad()))if(p.RootElement.TryGetProperty("nhl",out _)||p.RootElement.TryGetProperty("poke",out _))throw new Exception("Pad disconnect kept the NHL scheme");

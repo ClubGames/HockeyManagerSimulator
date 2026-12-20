@@ -285,7 +285,9 @@ internal partial class InteractivePeriod : Control
     private void RequestExit(){if(ModalOpen||careerSaving||simBusy)return;if(Ended||failed){Closed?.Invoke();return;}if(!paused&&!Break)TogglePause();exit.PopupCentered(new Vector2I((int)Math.Min(500,Math.Max(260,Size.X-32)),(int)Math.Min(240,Math.Max(160,Size.Y-32))));}
     public override void _Process(double delta)
     {
-        controls.Tick(delta);
+        using var _prof = PerfMeter.Scope("матч"); 
+        { using var _p2 = PerfMeter.Scope("кнопки"); controls.Tick(delta); }
+        input.ScreenToward=PadToward();
         if(Online){OnlineProcess(delta);return;}
         PerfMeter.Frame(this);
         if(game.Pending){JsonObject[] got;Exception? error=null;try{got=game.Collect();}catch(Exception e){got=Array.Empty<JsonObject>();error=e;}ApplyTicks(got,error);}
@@ -311,10 +313,14 @@ internal partial class InteractivePeriod : Control
         try{while(accumulator>=1.0/60&&count++<4&&!Ended&&!Break){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);ShowRecord();}if(count>0||Ended)UpdateState();}
         catch(Exception e){TickFailed(e);}
     }
+    /// <summary>framePad: a 3D camera turned along the rink (or from its far side) turns the sticks with it — screen right
+    /// stays right on the picture; the top view and the near-side cameras leave them as they are.</summary>
+    private int PadToward()=>view3d&&rink3d.Visible?rink3d.ScreenTurn:0;
     private void TickFailed(Exception e){failed=true;ClearInput();pause.Disabled=true;status.Text="Ошибка движка: "+e.Message;}
     /// <summary>The states of a batch of background steps, in order (each as a step used to be taken), then the screen once.</summary>
     private void ApplyTicks(JsonObject[] states,Exception? error)
     {
+        using var _prof = PerfMeter.Scope("состояния"); 
         try
         {
             foreach(var s in states){state=s;GameAudio.Instance?.MatchEvents(state,metadata["userSide"]?.GetValue<int>()??0);ShowRecord();}
@@ -522,6 +528,7 @@ internal partial class InteractivePeriod : Control
     }
     private void UpdateState()
     {
+        using var _prof = PerfMeter.Scope("табло"); 
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);if(view3d)PushFrame3D();
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;

@@ -212,6 +212,7 @@ internal partial class GameAudio : Node
     /// <summary>Sounds for the events of one rink step (the snapshot's "events"); userSide picks the organ's mood.</summary>
     internal void MatchEvents(JsonObject? state, int userSide = 0)
     {
+        using var _prof = PerfMeter.Scope("звук"); 
         if (state?["events"] is not JsonArray events || events.Count == 0) return;
         foreach (var e in events) if (e is JsonObject o) MatchEvent(o, userSide);
     }

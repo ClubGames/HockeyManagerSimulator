@@ -120,6 +120,11 @@ public sealed class InteractiveInput
     }
     public void SetKeyboardDirection(double x, double y) { kx = Math.Clamp(x, -1, 1); ky = Math.Clamp(y, -1, 1); }
     public void SetTouchDirection(double x, double y, bool active) { tx = Math.Clamp(x, -1, 1); ty = Math.Clamp(y, -1, 1); touchMoving = active; }
+    /// <summary>The 3D camera turned along the rink (playRink.ts screenToRink): 0 — the sticks are the rink's own axes
+    /// (the top view, the side cameras); +1 — the picture looks toward +x (screen up is +x, screen right +y); −1 — toward −x; 2 — across from the far side.</summary>
+    public int ScreenToward { get; set; }
+    /// <summary>screenToRink: a stick's screen direction in rink terms for a camera looking `toward` along the rink.</summary>
+    public static (double X, double Y) ScreenToRink(double sx, double sy, int toward) => toward switch { 0 => (sx, sy), 1 => (-sy, sx), -1 => (sy, -sx), _ => (-sx, -sy) };
     public string NextPad()
     {
         var k = keyboard.Next(); var t = touch.Next(); var g = gamepad.Next(); var m = mouse.Next();
@@ -131,10 +136,14 @@ public sealed class InteractiveInput
         var (sx,sy,_) = fingerSkill.Active ? fingerSkill : dragSkill.Active ? dragSkill : gameSkill;
         // a draw is also won with the right stick, as in NHL (gamepadPad)
         bool faceoff = On(Faceoff) || (gamepadUsed && Math.Sqrt(gameSkill.X*gameSkill.X+gameSkill.Y*gameSkill.Y) > .6);
+        // (framePad: the move stick turns with the camera; the skill stick's up/down stays the screen's — NHL style —
+        // and only the side of a deke or the stickhandling turns, as srx/sry)
+        int toward = ScreenToward; (x, y) = ScreenToRink(x, y, toward);
         var pad = new Dictionary<string, object> { ["mx"] = x, ["my"] = y, ["sx"] = sx, ["sy"] = sy,
             ["sprint"] = On(Sprint), ["shoot"] = On(Shoot), ["deke"] = On(Deke), ["pass"] = On(Pass), ["swap"] = On(Swap), ["faceoff"] = faceoff };
         for (int i = Poke; i < Count; i++) if (On(i)) pad[Names[i]] = true;
         if (gamepadUsed) pad["nhl"] = true;
+        if (toward != 0 && (sx != 0 || sy != 0)) { var (rx, ry) = ScreenToRink(sx, sy, toward); pad["srx"] = rx; pad["sry"] = ry; }
         // the swiped deke of whichever device holds the deke with one (mergePads)
         foreach (var s in new[] { t, k, m, g }) if (s.Held[Deke] && s.DekeKind != null) { pad["dekeKind"] = s.DekeKind; if (s.DekeSide != 0) pad["dekeSide"] = s.DekeSide; break; }
         if (aim is var (ax, ay)) pad["aimPct"] = new Dictionary<string, double> { ["x"] = ax, ["y"] = ay };
