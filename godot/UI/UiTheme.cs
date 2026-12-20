@@ -4,18 +4,18 @@ namespace HockeyManagerSimulator.UI;
 
 /// <summary>
 /// The app-wide look: one Theme set on the root menu, inherited by every screen, dialog and popup under it.
-/// A dark "night arena" palette (deep navy surfaces, ice-blue primary, the brand red as accent), Inter for text
-/// (Oswald stays for headings), rounded touch-sized controls, thin rounded scrollbars, soft shadows instead of
-/// borders. Screens that style a control themselves (PreviewUi helpers) use the same palette and metrics.
+/// Sharp athletic NHL 27 broadcast aesthetic: deep matte obsidian-carbon surfaces, crisp 1 px hairline dividers,
+/// low radii (3-4 px) with strong cyan/crimson accent edges, Inter for body copy (Oswald for display headings),
+/// thin scrollbars, and zero bloated drop-shadow clouds.
 /// </summary>
 internal static class UiTheme
 {
-    // palette — refined "Obsidian Ice" broadcast palette
-    internal static readonly Color Bg = Color.FromHtml("#060b14"), Surface = Color.FromHtml("#0d1626"), Surface2 = Color.FromHtml("#142138"),
-        Raised = Color.FromHtml("#1c2d4a"), Line = Color.FromHtml("#25395c"), Text = Color.FromHtml("#eef3f9"), Muted = Color.FromHtml("#8fa2bd"),
-        Primary = Color.FromHtml("#4ec8f4"), OnPrimary = Color.FromHtml("#031320"), Accent = Color.FromHtml("#ee3d4d"), Gold = Color.FromHtml("#f8c64d"),
-        Good = Color.FromHtml("#2dd494");
-    internal const int Radius = 13, RadiusSmall = 9;
+    // NHL 27 broadcast palette: deep matte carbon + electric ice cyan + championship crimson
+    internal static readonly Color Bg = Color.FromHtml("#05080f"), Surface = Color.FromHtml("#0b1019"), Surface2 = Color.FromHtml("#121926"),
+        Raised = Color.FromHtml("#1a2436"), Line = Color.FromHtml("#202e46"), Text = Color.FromHtml("#f3f6fb"), Muted = Color.FromHtml("#8395b0"),
+        Primary = Color.FromHtml("#00c2ff"), OnPrimary = Color.FromHtml("#03101a"), Accent = Color.FromHtml("#e81e30"), Gold = Color.FromHtml("#f5c142"),
+        Good = Color.FromHtml("#26cf8d");
+    internal const int Radius = 4, RadiusSmall = 3;
 
     private static Font? _regular, _semibold, _bold;
     /// <summary>Inter 4.1 (full character set: latin, cyrillic, arrows, shapes) at 400 / 600 / 800.</summary>
@@ -47,85 +47,86 @@ internal static class UiTheme
         t.SetColor("default_color", "RichTextLabel", Text);
         if (Bold != null) t.SetFont("bold_font", "RichTextLabel", Bold);
 
-        // buttons: filled, rounded, crisp hairline rim, the same margins in every state (no state changes the layout)
+        // buttons: sharp athletic geometry, crisp 1 px edge, consistent margins across states (no layout shift)
         foreach (string type in new[] { "Button", "OptionButton", "MenuButton", "CheckBox", "CheckButton" })
         {
-            var norm = Flat(Surface2, Radius, 12, 7, new Color(1, 1, 1, .08f), 1); norm.ShadowColor = new Color(0, 0, 0, .18f); norm.ShadowSize = 4; norm.ShadowOffset = new Vector2(0, 1);
+            var norm = Flat(Surface2, Radius, 12, 7, new Color(1, 1, 1, .085f), 1);
             t.SetStylebox("normal", type, norm);
-            var hov = Flat(Raised, Radius, 12, 7, new Color(Primary, .45f), 1); hov.ShadowColor = new Color(Primary, .12f); hov.ShadowSize = 6;
+            var hov = Flat(Raised, Radius, 12, 7, new Color(Primary, .65f), 1);
             t.SetStylebox("hover", type, hov);
-            t.SetStylebox("pressed", type, Flat(new Color(Primary, .26f), Radius, 12, 7, Primary, 1));
-            t.SetStylebox("hover_pressed", type, Flat(new Color(Primary, .32f), Radius, 12, 7, Primary, 1));
-            t.SetStylebox("disabled", type, Flat(new Color(Surface, .65f), Radius, 12, 7, new Color(1, 1, 1, .035f), 1));
-            var focus = Flat(new Color(0, 0, 0, 0), Radius + 2, 12, 7, Primary, 2); focus.SetExpandMarginAll(2); t.SetStylebox("focus", type, focus);
+            t.SetStylebox("pressed", type, Flat(new Color(Primary, .22f), Radius, 12, 7, Primary, 1));
+            t.SetStylebox("hover_pressed", type, Flat(new Color(Primary, .28f), Radius, 12, 7, Primary, 1));
+            t.SetStylebox("disabled", type, Flat(new Color(Surface, .65f), Radius, 12, 7, new Color(1, 1, 1, .04f), 1));
+            var focus = Flat(new Color(0, 0, 0, 0), Radius + 1, 12, 7, Primary, 2); focus.SetExpandMarginAll(1); t.SetStylebox("focus", type, focus);
             t.SetColor("font_color", type, Text); t.SetColor("font_hover_color", type, Colors.White); t.SetColor("font_pressed_color", type, Primary);
             t.SetColor("font_hover_pressed_color", type, Primary); t.SetColor("font_focus_color", type, Text); t.SetColor("font_disabled_color", type, new Color(Muted, .45f));
             if (Semibold != null) t.SetFont("font", type, Semibold);
-            t.SetFontSize("font_size", type, 14);
+            t.SetFontSize("font_size", type, 13);
         }
         t.SetConstant("h_separation", "Button", 8);
-        t.SetConstant("icon_max_width", "Button", 22);
+        t.SetConstant("icon_max_width", "Button", 20);
 
-        // text fields
+        // text fields: crisp dark inset with sharp cyan focus border
         foreach (string type in new[] { "LineEdit", "TextEdit", "SpinBox" })
         {
-            t.SetStylebox("normal", type, Flat(Bg, RadiusSmall, 12, 8, Line, 1));
-            t.SetStylebox("focus", type, Flat(Bg, RadiusSmall, 12, 8, Primary, 2));
-            t.SetStylebox("read_only", type, Flat(Surface, RadiusSmall, 12, 8, Line, 1));
-            t.SetColor("font_color", type, Text); t.SetColor("font_placeholder_color", type, new Color(Muted, .7f)); t.SetColor("caret_color", type, Primary);
+            t.SetStylebox("normal", type, Flat(Bg, RadiusSmall, 10, 7, Line, 1));
+            t.SetStylebox("focus", type, Flat(Bg, RadiusSmall, 10, 7, Primary, 1));
+            t.SetStylebox("read_only", type, Flat(Surface, RadiusSmall, 10, 7, Line, 1));
+            t.SetColor("font_color", type, Text); t.SetColor("font_placeholder_color", type, new Color(Muted, .65f)); t.SetColor("caret_color", type, Primary);
             t.SetColor("selection_color", type, new Color(Primary, .35f));
         }
 
-        // panels, popups, dialogs, tooltips
-        var panel = Flat(Surface, Radius + 3, 14, 12, new Color(1, 1, 1, .065f), 1); panel.ShadowColor = new Color(0, 0, 0, .42f); panel.ShadowSize = 14; panel.ShadowOffset = new Vector2(0, 4);
+        // panels, popups, dialogs, tooltips: flat architectural slate with crisp 1 px edge
+        var panel = Flat(Surface, Radius, 14, 12, new Color(1, 1, 1, .08f), 1);
         t.SetStylebox("panel", "PanelContainer", panel);
-        t.SetStylebox("panel", "Panel", Flat(Surface, Radius + 2, 0, 0));
-        var popup = Flat(Surface2, Radius, 6, 6, new Color(1, 1, 1, .1f), 1); popup.ShadowColor = new Color(0, 0, 0, .55f); popup.ShadowSize = 18; popup.ShadowOffset = new Vector2(0, 6);
+        t.SetStylebox("panel", "Panel", Flat(Surface, Radius, 0, 0));
+        var popup = Flat(Surface2, Radius, 4, 4, new Color(1, 1, 1, .14f), 1); popup.ShadowColor = new Color(0, 0, 0, .6f); popup.ShadowSize = 12; popup.ShadowOffset = new Vector2(0, 4);
         t.SetStylebox("panel", "PopupMenu", popup);
         t.SetStylebox("hover", "PopupMenu", Flat(new Color(Primary, .22f), RadiusSmall, 10, 6));
         t.SetColor("font_color", "PopupMenu", Text); t.SetColor("font_hover_color", "PopupMenu", Colors.White); t.SetColor("font_disabled_color", "PopupMenu", new Color(Muted, .5f));
-        t.SetConstant("v_separation", "PopupMenu", 10); t.SetFontSize("font_size", "PopupMenu", 15);
+        t.SetConstant("v_separation", "PopupMenu", 8); t.SetFontSize("font_size", "PopupMenu", 14);
         t.SetStylebox("panel", "PopupPanel", popup);
-        var tip = Flat(Raised, RadiusSmall, 10, 6); t.SetStylebox("panel", "TooltipPanel", tip); t.SetColor("font_color", "TooltipLabel", Text);
-        // embedded dialogs (AcceptDialog / ConfirmationDialog are windows): a rounded card with a title bar
-        var win = Flat(Surface, Radius + 4, 18, 14, Line, 1); win.ShadowColor = new Color(0, 0, 0, .55f); win.ShadowSize = 24; win.ExpandMarginTop = 30; win.BorderWidthTop = 30; win.BorderColor = Surface2;
+        var tip = Flat(Raised, RadiusSmall, 10, 6, new Color(1, 1, 1, .12f), 1); t.SetStylebox("panel", "TooltipPanel", tip); t.SetColor("font_color", "TooltipLabel", Text);
+        // embedded dialogs: sharp broadcast card with colored top accent strip
+        var win = Flat(Surface, Radius, 16, 14, Line, 1); win.ShadowColor = new Color(0, 0, 0, .62f); win.ShadowSize = 18; win.ExpandMarginTop = 32; win.BorderWidthTop = 32; win.BorderColor = Surface2;
         t.SetStylebox("embedded_border", "Window", win);
         var winFocus = (StyleBoxFlat)win.Duplicate(); t.SetStylebox("embedded_unfocused_border", "Window", winFocus);
-        t.SetColor("title_color", "Window", Text); if (Semibold != null) t.SetFont("title_font", "Window", Semibold); t.SetFontSize("title_font_size", "Window", 15);
-        t.SetConstant("title_height", "Window", 30);
+        t.SetColor("title_color", "Window", Text); if (Semibold != null) t.SetFont("title_font", "Window", Semibold); t.SetFontSize("title_font_size", "Window", 14);
+        t.SetConstant("title_height", "Window", 32);
         t.SetStylebox("panel", "AcceptDialog", Flat(Surface, Radius, 12, 10));
-        t.SetConstant("buttons_separation", "AcceptDialog", 10);
+        t.SetConstant("buttons_separation", "AcceptDialog", 8);
 
-        // scrolling: thin rounded bars that grow a little under the finger/mouse
+        // scrolling: razor-thin sharp bars
         foreach (string type in new[] { "VScrollBar", "HScrollBar" })
         {
             bool v = type == "VScrollBar";
-            var track = new StyleBoxFlat { BgColor = new Color(1, 1, 1, .03f) }; track.SetCornerRadiusAll(4);
+            var track = new StyleBoxFlat { BgColor = new Color(1, 1, 1, .025f) }; track.SetCornerRadiusAll(2);
             if (v) { track.ContentMarginLeft = track.ContentMarginRight = 3; } else { track.ContentMarginTop = track.ContentMarginBottom = 3; }
             t.SetStylebox("scroll", type, track); t.SetStylebox("scroll_focus", type, track);
-            StyleBoxFlat Grab(Color c) { var g = new StyleBoxFlat { BgColor = c }; g.SetCornerRadiusAll(4); if (v) g.ContentMarginLeft = g.ContentMarginRight = 3; else g.ContentMarginTop = g.ContentMarginBottom = 3; return g; }
-            t.SetStylebox("grabber", type, Grab(new Color(Muted, .35f))); t.SetStylebox("grabber_highlight", type, Grab(new Color(Muted, .6f))); t.SetStylebox("grabber_pressed", type, Grab(Primary));
+            StyleBoxFlat Grab(Color c) { var g = new StyleBoxFlat { BgColor = c }; g.SetCornerRadiusAll(2); if (v) g.ContentMarginLeft = g.ContentMarginRight = 3; else g.ContentMarginTop = g.ContentMarginBottom = 3; return g; }
+            t.SetStylebox("grabber", type, Grab(new Color(Muted, .38f))); t.SetStylebox("grabber_highlight", type, Grab(new Color(Muted, .65f))); t.SetStylebox("grabber_pressed", type, Grab(Primary));
         }
         t.SetStylebox("panel", "ScrollContainer", new StyleBoxEmpty());
 
-        // tabs
-        t.SetStylebox("tab_selected", "TabBar", Flat(new Color(Primary, .18f), RadiusSmall, 14, 8, Primary, 0));
-        t.SetStylebox("tab_unselected", "TabBar", Flat(new Color(0, 0, 0, 0), RadiusSmall, 14, 8));
-        t.SetStylebox("tab_hovered", "TabBar", Flat(Surface2, RadiusSmall, 14, 8));
-        t.SetColor("font_selected_color", "TabBar", Primary); t.SetColor("font_unselected_color", "TabBar", Muted); t.SetColor("font_hovered_color", "TabBar", Text);
+        // NHL underline tabs: sharp 3 px bottom cyan bar on active tab, zero pill bloat
+        var tabOn = Flat(new Color(Primary, .10f), 0, 14, 8, Primary, 0); tabOn.BorderWidthBottom = 3;
+        t.SetStylebox("tab_selected", "TabBar", tabOn);
+        t.SetStylebox("tab_unselected", "TabBar", Flat(new Color(0, 0, 0, 0), 0, 14, 8));
+        t.SetStylebox("tab_hovered", "TabBar", Flat(new Color(1, 1, 1, .04f), 0, 14, 8));
+        t.SetColor("font_selected_color", "TabBar", Colors.White); t.SetColor("font_unselected_color", "TabBar", Muted); t.SetColor("font_hovered_color", "TabBar", Text);
         foreach (string k in new[] { "tab_selected", "tab_unselected", "tab_hovered" }) t.SetStylebox(k, "TabContainer", t.GetStylebox(k, "TabBar"));
-        t.SetStylebox("panel", "TabContainer", Flat(Surface, Radius, 12, 12));
-        t.SetColor("font_selected_color", "TabContainer", Primary); t.SetColor("font_unselected_color", "TabContainer", Muted);
+        t.SetStylebox("panel", "TabContainer", Flat(Surface, Radius, 12, 12, new Color(1, 1, 1, .07f), 1));
+        t.SetColor("font_selected_color", "TabContainer", Colors.White); t.SetColor("font_unselected_color", "TabContainer", Muted);
 
-        // sliders, progress, separators, lists
-        var slider = Flat(Surface2, 4, 0, 3); t.SetStylebox("slider", "HSlider", slider);
-        t.SetStylebox("grabber_area", "HSlider", Flat(Primary, 4, 0, 3)); t.SetStylebox("grabber_area_highlight", "HSlider", Flat(Primary, 4, 0, 3));
-        t.SetStylebox("background", "ProgressBar", Flat(Surface2, 6, 0, 0)); t.SetStylebox("fill", "ProgressBar", Flat(Primary, 6, 0, 0));
+        // sliders, progress, separators, lists: sharp athletic bars
+        var slider = Flat(Surface2, 2, 0, 3); t.SetStylebox("slider", "HSlider", slider);
+        t.SetStylebox("grabber_area", "HSlider", Flat(Primary, 2, 0, 3)); t.SetStylebox("grabber_area_highlight", "HSlider", Flat(Primary.Lightened(.12f), 2, 0, 3));
+        t.SetStylebox("background", "ProgressBar", Flat(Surface2, 2, 0, 0)); t.SetStylebox("fill", "ProgressBar", Flat(Primary, 2, 0, 0));
         t.SetColor("font_color", "ProgressBar", Text);
-        t.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = new Color(Line, .7f), Thickness = 1 });
-        t.SetStylebox("separator", "VSeparator", new StyleBoxLine { Color = new Color(Line, .7f), Thickness = 1, Vertical = true });
-        t.SetStylebox("panel", "ItemList", Flat(Surface, Radius, 6, 6));
-        t.SetStylebox("selected", "ItemList", Flat(new Color(Primary, .22f), RadiusSmall, 6, 4)); t.SetStylebox("selected_focus", "ItemList", Flat(new Color(Primary, .3f), RadiusSmall, 6, 4));
+        t.SetStylebox("separator", "HSeparator", new StyleBoxLine { Color = new Color(1, 1, 1, .07f), Thickness = 1 });
+        t.SetStylebox("separator", "VSeparator", new StyleBoxLine { Color = new Color(1, 1, 1, .07f), Thickness = 1, Vertical = true });
+        t.SetStylebox("panel", "ItemList", Flat(Surface, Radius, 4, 4, new Color(1, 1, 1, .07f), 1));
+        t.SetStylebox("selected", "ItemList", Flat(new Color(Primary, .2f), RadiusSmall, 6, 4)); t.SetStylebox("selected_focus", "ItemList", Flat(new Color(Primary, .28f), RadiusSmall, 6, 4));
         t.SetStylebox("hovered", "ItemList", Flat(Surface2, RadiusSmall, 6, 4));
         t.SetColor("font_color", "ItemList", Text); t.SetColor("font_selected_color", "ItemList", Colors.White);
         t.SetConstant("v_separation", "ItemList", 6);

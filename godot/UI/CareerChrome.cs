@@ -89,8 +89,8 @@ internal static class CareerChrome
         if (b.GetNodeOrNull("NavBadge") is Node old) { b.RemoveChild(old); old.QueueFree(); }
         if (count <= 0) return;
         var chip = Chip(count.ToString(), Draw, 9); chip.Name = "NavBadge"; chip.MouseFilter = Control.MouseFilterEnum.Ignore;
-        chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 99, 5, 0)); chip.AddThemeColorOverride("font_color", Bg);
-        b.AddChild(chip); chip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop); chip.OffsetLeft = 6; chip.OffsetRight = 24; chip.OffsetTop = 3; chip.OffsetBottom = 17;
+        chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 2, 4, 0)); chip.AddThemeColorOverride("font_color", Bg);
+        b.AddChild(chip); chip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop); chip.OffsetLeft = 8; chip.OffsetRight = 24; chip.OffsetTop = 3; chip.OffsetBottom = 16;
     }
     /// <summary>The next unplayed game of the user's club from today on (none in the offseason).</summary>
     internal static (JsonElement Game, int Day)? NextGame(JsonElement state, string user)
@@ -114,92 +114,116 @@ internal static class CareerChrome
     internal static Button TopBar(Control parent, JsonElement state, Button back, Action<string> navigate, Action? saves = null)
     {
         var teams = Member(state, "teams"); string user = GetText(state, "userTeamId", ""); var club = Member(teams, user);
+        var clubColor = Color.FromString(GetText(club, "primaryColor", ""), Accent);
+        if (clubColor.Luminance < 0.08f) clubColor = Accent;
         var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        var style = UiTheme.Flat(new Color(PreviewUi.Panel, .94f), UiTheme.Radius + 3, 12, 7, new Color(1, 1, 1, .09f), 1);
-        style.ShadowColor = new Color(0, 0, 0, .35f); style.ShadowSize = 10; style.ShadowOffset = new Vector2(0, 3);
+        var style = UiTheme.Flat(new Color(Color.FromHtml("#090e17"), .97f), UiTheme.Radius, 12, 8, new Color(1, 1, 1, .09f), 1);
+        style.BorderWidthTop = 2;
         bar.AddThemeStyleboxOverride("panel", style);
         parent.AddChild(bar);
-        // Two rows as App.tsx on a phone: club · date · next game, then the phase and the tools (the bell).
-        var rows = new VBoxContainer(); rows.AddThemeConstantOverride("separation", 2); bar.AddChild(rows);
-        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 8); rows.AddChild(row);
-        var tools = new HBoxContainer(); tools.AddThemeConstantOverride("separation", 6); rows.AddChild(tools);
-        back.GetParent()?.RemoveChild(back); row.AddChild(back); back.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        // Subtle club-color accent line along the top edge inside the bar
+        var rows = new VBoxContainer(); rows.AddThemeConstantOverride("separation", 6); bar.AddChild(rows);
+        var accentStrip = new Panel { CustomMinimumSize = new Vector2(0, 2), MouseFilter = Control.MouseFilterEnum.Ignore };
+        accentStrip.AddThemeStyleboxOverride("panel", UiTheme.Flat(clubColor, 0, 0, 0)); rows.AddChild(accentStrip);
+
+        // Row 1: back | club logo + short/points | date (centered) | saves status
+        var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); rows.AddChild(row);
+        back.GetParent()?.RemoveChild(back); row.AddChild(back); back.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; back.CustomMinimumSize = new Vector2(36, 34);
         var logo = TeamLogo(club, 30); logo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; row.AddChild(logo);
         var clubBox = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter }; clubBox.AddThemeConstantOverride("separation", -2); row.AddChild(clubBox);
-        var shortLabel = Label(GetText(club, "short", user).ToUpperInvariant(), 15, Text, true); shortLabel.AutowrapMode = TextServer.AutowrapMode.Off; shortLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; clubBox.AddChild(shortLabel);
-        var points = Label($"{Int(Member(club, "record"), "points") ?? 0} оч.", 11, Muted); points.AutowrapMode = TextServer.AutowrapMode.Off; clubBox.AddChild(points);
-        var date = Label(SeasonDateText(state).ToUpperInvariant(), 13, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true;
-        date.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; date.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; date.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(date);
+        var shortLabel = Label(GetText(club, "short", user).ToUpperInvariant(), 16, Text, true); shortLabel.AutowrapMode = TextServer.AutowrapMode.Off; shortLabel.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; clubBox.AddChild(shortLabel);
+        var points = Label($"{Int(Member(club, "record"), "points") ?? 0} оч.", 11, StatIce); points.AutowrapMode = TextServer.AutowrapMode.Off; clubBox.AddChild(points);
+        var date = Label(SeasonDateText(state).ToUpperInvariant(), 14, Text, true); date.Name = "CareerDate"; date.AutowrapMode = TextServer.AutowrapMode.Off; date.ClipText = true;
+        date.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; date.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; date.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; date.HorizontalAlignment = HorizontalAlignment.Center; row.AddChild(date);
+
+        // SaveIndicator: neat right-aligned tool button with green dot pinned inside bounds
+        if (saves != null)
+        {
+            var save = IconButton("nav-save", "Сохранения · сохранено автоматически"); save.Name = "CareerSavesButton"; save.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; save.CustomMinimumSize = new Vector2(38, 34); MakeGhost(save); row.AddChild(save);
+            var dot = new Panel { Name = "CareerSaveDot", MouseFilter = Control.MouseFilterEnum.Ignore, Size = new Vector2(7, 7) };
+            dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(StatGood, 4, 0, 0)); save.AddChild(dot);
+            dot.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight); dot.OffsetLeft = -10; dot.OffsetRight = -3; dot.OffsetTop = 3; dot.OffsetBottom = 10;
+            save.Pressed += () => saves();
+        }
+
+        // Hairline divider separating identity row from status & utility toolbar
+        var sep = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = Control.MouseFilterEnum.Ignore };
+        sep.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .06f), 0, 0, 0)); rows.AddChild(sep);
+
+        // Row 2: phase · day | next game matchup chip (natural sizing, zero hack math) | bell, settings, fullscreen
+        var tools = new HBoxContainer(); tools.AddThemeConstantOverride("separation", 6); rows.AddChild(tools);
         string phase = GetText(state, "phase", "");
-        var phaseLabel = Label(phase == "playoffs" ? "Плей-офф" : phase == "offseason" ? "Межсезонье" : "Чемпионат · день " + ((Int(state, "day") ?? 0) + 1), 11, Muted); phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; phaseLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; phaseLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; phaseLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; tools.AddChild(phaseLabel);
+        var phaseLabel = Label(phase == "playoffs" ? "ПЛЕЙ-ОФФ" : phase == "offseason" ? "МЕЖСЕЗОНЬЕ" : "ЧЕМПИОНАТ · ДЕНЬ " + ((Int(state, "day") ?? 0) + 1), 11, Muted, true);
+        phaseLabel.AutowrapMode = TextServer.AutowrapMode.Off; phaseLabel.ClipText = true; phaseLabel.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        phaseLabel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; phaseLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; tools.AddChild(phaseLabel);
         if (NextGame(state, user) is { } next)
         {
             int today = Int(state, "day") ?? 0; bool isToday = next.Day == today;
             string opp = GetText(next.Game, "home", "") == user ? GetText(next.Game, "away", "") : GetText(next.Game, "home", "");
-            var chip = new Godot.Button { Name = "CareerNextGame", Flat = false, FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 34), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            var tone = isToday ? Accent : new Color(1, 1, 1, .16f);
+            var chip = new Godot.Button { Name = "CareerNextGame", Flat = false, FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 32), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
                 TooltipText = isToday ? "Матч сегодня — на обзоре" : "Следующий матч — на обзоре" };
-            var tone = isToday ? Accent : Line;
-            chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(isToday ? new Color(Accent, .15f) : new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 6, 2, new Color(tone, .7f), 1));
-            chip.AddThemeStyleboxOverride("hover", UiTheme.Flat(isToday ? new Color(Accent, .25f) : Panel2, UiTheme.RadiusSmall, 6, 2, new Color(tone, .9f), 1));
-            chip.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Accent, .3f), UiTheme.RadiusSmall, 6, 2, Accent, 1));
-            chip.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 6, 2, Ice, 2));
-            tools.AddChild(chip); // second row, so the date keeps the first one to itself
-            var inner = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; inner.AddThemeConstantOverride("separation", 5); chip.AddChild(inner); inner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect); inner.OffsetLeft = 6; inner.OffsetRight = -6;
-            var oppLogo = TeamLogo(Member(teams, opp), 18); oppLogo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; inner.AddChild(oppLogo);
-            var oppShort = Label(GetText(Member(teams, opp), "short", opp), 12, Text); oppShort.AutowrapMode = TextServer.AutowrapMode.Off; oppShort.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; oppShort.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; oppShort.MouseFilter = Control.MouseFilterEnum.Ignore; inner.AddChild(oppShort);
-            var when = Label(isToday ? "сегодня" : next.Day == today + 1 ? "завтра" : $"{next.Day - today} дн.", 12, isToday ? Accent : Muted); when.AutowrapMode = TextServer.AutowrapMode.Off; when.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; when.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; when.MouseFilter = Control.MouseFilterEnum.Ignore; inner.AddChild(when);
-            chip.CustomMinimumSize = new Vector2(18 + 12 + 10 + 12 * oppShort.Text.Length * .62f + 12 * when.Text.Length * .55f + 10, 34);
+            chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(isToday ? new Color(Accent, .16f) : new Color(1, 1, 1, .04f), UiTheme.RadiusSmall, 0, 0, tone, 1));
+            chip.AddThemeStyleboxOverride("hover", UiTheme.Flat(isToday ? new Color(Accent, .26f) : Panel2, UiTheme.RadiusSmall, 0, 0, isToday ? Accent : Ice, 1));
+            chip.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Accent, .32f), UiTheme.RadiusSmall, 0, 0, Accent, 1));
+            chip.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 0, 0, Ice, 2));
+            tools.AddChild(chip);
+            var inner = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+            inner.AddThemeConstantOverride("margin_left", 8); inner.AddThemeConstantOverride("margin_right", 8);
+            var inRow = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; inRow.AddThemeConstantOverride("separation", 6); inner.AddChild(inRow);
+            var oppLogo = TeamLogo(Member(teams, opp), 18); oppLogo.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; inRow.AddChild(oppLogo);
+            var oppShort = Label(GetText(Member(teams, opp), "short", opp), 12, Text); oppShort.AutowrapMode = TextServer.AutowrapMode.Off; oppShort.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; oppShort.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; oppShort.MouseFilter = Control.MouseFilterEnum.Ignore; inRow.AddChild(oppShort);
+            var when = Label(isToday ? "СЕГОДНЯ" : next.Day == today + 1 ? "ЗАВТРА" : $"{next.Day - today} ДН.", 10, isToday ? Accent : Ice, true); when.AutowrapMode = TextServer.AutowrapMode.Off; when.SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin; when.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; when.MouseFilter = Control.MouseFilterEnum.Ignore; inRow.AddChild(when);
+            // Measure natural container size cleanly (no magic char multipliers)
+            chip.AddChild(inner); inner.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+            var min = inner.GetCombinedMinimumSize();
+            chip.CustomMinimumSize = new Vector2(Math.Max(88, min.X + 18), 32);
             chip.Pressed += () => navigate("overview");
         }
         int pending = Pending(state);
-        var bell = IconButton("nav-bell", pending > 0 ? $"Входящие: {pending}" : "Входящие"); bell.Name = "CareerBell"; bell.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; bell.CustomMinimumSize = new Vector2(40, 32); MakeGhost(bell); tools.AddChild(bell);
+        var bell = IconButton("nav-bell", pending > 0 ? $"Входящие: {pending}" : "Входящие"); bell.Name = "CareerBell"; bell.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; bell.CustomMinimumSize = new Vector2(36, 32); MakeGhost(bell); tools.AddChild(bell);
         if (pending > 0)
         {
-            var badge = Chip(pending.ToString(), Draw, 10); badge.MouseFilter = Control.MouseFilterEnum.Ignore; bell.AddChild(badge);
-            badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 4, 3, 0)); badge.AddThemeColorOverride("font_color", Bg);
-            badge.Position = new Vector2(24, -2);
+            var badge = Chip(pending.ToString(), Draw, 9); badge.MouseFilter = Control.MouseFilterEnum.Ignore; bell.AddChild(badge);
+            badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 2, 4, 0)); badge.AddThemeColorOverride("font_color", Bg);
+            badge.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight); badge.OffsetLeft = -16; badge.OffsetRight = -2; badge.OffsetTop = 2; badge.OffsetBottom = 15;
         }
         bell.Pressed += () => navigate("inbox");
-        // App.tsx keeps «Настройки» and «Во весь экран» next to the bell (the full-screen switch only where it exists).
-        var gear = IconButton("settings", "Настройки"); gear.Name = "CareerSettings"; gear.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; gear.CustomMinimumSize = new Vector2(40, 32); MakeGhost(gear); tools.AddChild(gear);
+        var gear = IconButton("settings", "Настройки"); gear.Name = "CareerSettings"; gear.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; gear.CustomMinimumSize = new Vector2(36, 32); MakeGhost(gear); tools.AddChild(gear);
         gear.Pressed += () => OpenSettings(gear);
         if (OS.HasFeature("pc"))
         {
-            var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(40, 32); MakeGhost(full); tools.AddChild(full);
+            var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(36, 32); MakeGhost(full); tools.AddChild(full);
             full.TooltipText = "Во весь экран · F11"; full.Pressed += AppWindow.Toggle;
-        }
-        // SaveIndicator (Saves.tsx): «Сохранения» with the status dot — the career is saved after every action, so it is green
-        if (saves != null)
-        {
-            var save = IconButton("nav-save", "Сохранения · сохранено автоматически"); save.Name = "CareerSavesButton"; save.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; save.CustomMinimumSize = new Vector2(40, 32); MakeGhost(save); date.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; row.AddChild(save); // the first row's right end: the date gives way, the tools row stays as it was
-            var dot = new Panel { Name = "CareerSaveDot", MouseFilter = Control.MouseFilterEnum.Ignore, Size = new Vector2(8, 8), Position = new Vector2(28, 4) };
-            dot.AddThemeStyleboxOverride("panel", UiTheme.Flat(StatGood, 4, 0, 0)); save.AddChild(dot);
-            save.Pressed += () => saves();
         }
         return bell;
     }
 
-    /// <summary>Stat (ui.tsx): label, big value, muted note — a card of the overview's 2×3 grid.</summary>
+    /// <summary>Stat (NHL 27 athletic metric tile): crisp 3 px radius, top hairline accent, uppercase micro-label, bold display figure.</summary>
     internal static PanelContainer Stat(string label, Control value, string sub, bool wrapSub = false)
     {
         var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
-        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Panel2, .7f), UiTheme.RadiusSmall + 2, 11, 8, new Color(Line, .7f), 1));
-        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 1); card.AddChild(box);
-        var top = Label(label.ToUpperInvariant(), 10, Muted); top.AutowrapMode = TextServer.AutowrapMode.Off; top.ClipText = true; box.AddChild(top);
+        var boxStyle = UiTheme.Flat(new Color(Color.FromHtml("#0f1623"), .90f), UiTheme.RadiusSmall, 12, 9, new Color(1, 1, 1, .08f), 1);
+        boxStyle.BorderWidthTop = 2;
+        card.AddThemeStyleboxOverride("panel", boxStyle);
+        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 2); card.AddChild(box);
+        var top = Label(label.ToUpperInvariant(), 10, Muted); top.AutowrapMode = TextServer.AutowrapMode.Off; top.ClipText = true;
+        if (UiTheme.Semibold != null) top.AddThemeFontOverride("font", UiTheme.Semibold);
+        box.AddChild(top);
         box.AddChild(value);
         if (sub.Length > 0) { var note = Label(sub, 11, Muted); if (!wrapSub) { note.AutowrapMode = TextServer.AutowrapMode.Off; note.ClipText = true; note.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; } box.AddChild(note); }
         return card;
     }
     internal static Label StatValue(string text, Color? color = null)
     {
-        var l = Label(text, 19, color ?? Text, true); l.AutowrapMode = TextServer.AutowrapMode.Off; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; return l;
+        var l = Label(text, 20, color ?? Text, true); l.AutowrapMode = TextServer.AutowrapMode.Off; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; return l;
     }
     /// <summary>ResultPill: В… green, П red, the rest (ОТ/Б losses) amber.</summary>
     internal static Label ResultPill(string code)
     {
         var c = code.StartsWith("В", StringComparison.Ordinal) ? StatGood : code == "П" ? Loss : Draw;
         var pill = Chip(code, c, 10); pill.CustomMinimumSize = new Vector2(28, 20);
-        pill.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(c, .14f), 3, 2, 0));
+        pill.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(c, .16f), 2, 3, 0, new Color(c, .40f), 1));
         return pill;
     }
     /// <summary>The six cards on top of Dashboard.tsx: date, games, points, balance, form, budget.</summary>
@@ -332,18 +356,20 @@ internal static class CareerChrome
     }
     internal static void SetNavActive(Godot.Button b, bool on, bool gold = false)
     {
-        var fg = on ? Ice : gold ? Gold : Muted;
+        var fg = on ? Colors.White : gold ? Gold : Muted;
         foreach (string k in new[] { "font_color", "font_focus_color", "icon_normal_color", "icon_focus_color" }) b.AddThemeColorOverride(k, fg);
-        foreach (string k in new[] { "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color" }) b.AddThemeColorOverride(k, on ? Ice : Text);
-        StyleBoxFlat Tab(Color fill, Color border)
+        foreach (string k in new[] { "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color" }) b.AddThemeColorOverride(k, on ? Colors.White : Text);
+        // NHL 27 flat navigation tab: sharp 3 px electric cyan indicator bar along top edge, zero puffy rounded pills
+        StyleBoxFlat Tab(Color fill, Color barColor, int barH)
         {
-            var s = UiTheme.Flat(fill, 12, 4, 5, border, border.A > 0 ? 1 : 0);
+            var s = UiTheme.Flat(fill, 0, 4, 6, barColor, 0);
+            s.BorderWidthTop = barH;
             return s;
         }
-        b.AddThemeStyleboxOverride("normal", Tab(on ? new Color(Ice, .16f) : new Color(0, 0, 0, 0), on ? new Color(Ice, .45f) : new Color(0, 0, 0, 0)));
-        b.AddThemeStyleboxOverride("hover", Tab(on ? new Color(Ice, .22f) : new Color(1, 1, 1, .06f), on ? new Color(Ice, .55f) : new Color(0, 0, 0, 0)));
-        b.AddThemeStyleboxOverride("pressed", Tab(new Color(Ice, .1f), Ice));
-        b.AddThemeStyleboxOverride("hover_pressed", Tab(new Color(Ice, .1f), Ice));
-        var focus = Tab(new Color(0, 0, 0, 0), Ice); focus.SetBorderWidthAll(2); focus.SetCornerRadiusAll(12); b.AddThemeStyleboxOverride("focus", focus);
+        b.AddThemeStyleboxOverride("normal", Tab(on ? new Color(Ice, .12f) : new Color(0, 0, 0, 0), on ? Ice : new Color(0, 0, 0, 0), on ? 3 : 0));
+        b.AddThemeStyleboxOverride("hover", Tab(on ? new Color(Ice, .18f) : new Color(1, 1, 1, .05f), on ? Ice : new Color(1, 1, 1, .22f), on ? 3 : 2));
+        b.AddThemeStyleboxOverride("pressed", Tab(new Color(Ice, .20f), Ice, 3));
+        b.AddThemeStyleboxOverride("hover_pressed", Tab(new Color(Ice, .22f), Ice, 3));
+        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 2, 4, 6, Ice, 2); b.AddThemeStyleboxOverride("focus", focus);
     }
 }

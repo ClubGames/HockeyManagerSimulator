@@ -212,7 +212,7 @@ public partial class LegacyStandingsPreview : Control
     private void BuildCareerNav()
     {
         _navBar = new PanelContainer { Name = "CareerNav" };
-        var barStyle = new StyleBoxFlat { BgColor = new Color(PreviewUi.Panel, .96f), BorderColor = Line, BorderWidthTop = 1, ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 12 };
+        var barStyle = new StyleBoxFlat { BgColor = new Color(Color.FromHtml("#080c14"), .98f), BorderColor = new Color(1, 1, 1, .11f), BorderWidthTop = 1 };
         _navBar.AddThemeStyleboxOverride("panel", barStyle); AddChild(_navBar);
         _navBox = new BoxContainer(); _navBox.AddThemeConstantOverride("separation", 0); _navBar.AddChild(_navBox);
         foreach (var (id, icon, label) in new[] { ("overview", "nav-dashboard", "Обзор"), ("roster", "nav-roster", "Состав"), ("lineup", "nav-lines", "Звенья"), ("standings", "nav-table", "Таблица") })
@@ -225,7 +225,7 @@ public partial class LegacyStandingsPreview : Control
         if (pending > 0) _moreButton.TooltipText = $"Ещё · входящих: {pending}";
         var badges = CareerChrome.SectionBadges(_state); CareerChrome.NavBadge(_moreButton, badges.Offers + badges.Rfa + badges.Ltir);
         _moreSheet = new PanelContainer { Name = "CareerMoreSheet", Visible = false };
-        var sheetStyle = Card(PreviewUi.Panel, 12); sheetStyle.BorderColor = Line; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
+        var sheetStyle = Card(new Color(Color.FromHtml("#090e17"), .98f), 14); sheetStyle.BorderColor = new Color(1, 1, 1, .14f); sheetStyle.BorderWidthTop = 2; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
         // App.tsx «Все разделы»: the club card, the sections under group headings in two columns, then settings and the menu.
         _sheetScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; _moreSheet.AddChild(_sheetScroll);
         var sheet = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; sheet.AddThemeConstantOverride("separation", 8); _sheetScroll.AddChild(sheet);

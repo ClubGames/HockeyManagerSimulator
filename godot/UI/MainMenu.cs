@@ -101,9 +101,9 @@ void fragment() {
         if (UiTheme.Semibold != null) _notice.AddThemeFontOverride("font", UiTheme.Semibold);
         _fullscreen = new Button { Name = "Fullscreen", Text = "Во весь экран", FocusMode = FocusModeEnum.All };
         _fullscreen.AddThemeFontSizeOverride("font_size", 12); _fullscreen.AddThemeColorOverride("font_color", Muted);
-        _fullscreen.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .55f), 99, 12, 4, new Color(1, 1, 1, .08f), 1));
-        _fullscreen.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .9f), 99, 12, 4, new Color(Ice, .5f), 1));
-        _fullscreen.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .25f), 99, 12, 4, Ice, 1));
+        _fullscreen.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .68f), 4, 12, 5, new Color(1, 1, 1, .12f), 1));
+        _fullscreen.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .96f), 4, 12, 5, Ice, 1));
+        _fullscreen.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .22f), 4, 12, 5, Ice, 1));
         _fullscreen.Pressed += ToggleFullscreen; AddChild(_fullscreen); _fullscreen.Text = IsFullscreen ? "Обычный режим" : "Во весь экран"; _fullscreen.TooltipText = "F11"; AppWindow.Changed += FullscreenChanged;
         _unavailable = new AcceptDialog { Title = "Перенос интерфейса", DialogText = "Этот раздел ещё не перенесён в Godot. Исходная игра остаётся доступной." };
         AddChild(_unavailable);
@@ -393,14 +393,14 @@ void fragment() {
         float y = 0, height = _compact ? 66 : 82, gap = _compact ? 8 : 10, width = _nav.Size.X;
         if (_play)
         {
-            var back = new Button { Name = "Back", Text = "← Назад", Position = Vector2.Zero, Size = new Vector2(84, 28) };
-            back.AddThemeFontSizeOverride("font_size", 13); back.AddThemeColorOverride("font_color", Text);
-            back.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .7f), 8, 10, 4, Line, 1));
-            back.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Bg, .85f), 8, 10, 4, new Color(Text, .4f), 1));back.AddThemeFontSizeOverride("font_size", 12);back.AddThemeColorOverride("font_color", Muted);back.AddThemeColorOverride("font_hover_color", Text);
+            var back = new Button { Name = "Back", Text = "← Назад", Position = Vector2.Zero, Size = new Vector2(88, 30) };
+            back.AddThemeFontSizeOverride("font_size", 12); back.AddThemeColorOverride("font_color", Text); back.AddThemeColorOverride("font_hover_color", Colors.White);
+            back.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .82f), 3, 10, 4, new Color(1, 1, 1, .12f), 1));
+            back.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .96f), 3, 10, 4, Ice, 1));
             back.Pressed += () => SetLevel(false); _nav.AddChild(back);
-            var slash = new Panel { Position = new Vector2(94, 7), Size = new Vector2(6, 16), MouseFilter = MouseFilterEnum.Ignore }; slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 1, 0, 0)); _nav.AddChild(slash);
-            var title = Label("ИГРАТЬ", Text, 18, _cyrillicMedium); title.Position = new Vector2(106, 0); title.Size = new Vector2(width - 106, 30); title.VerticalAlignment = VerticalAlignment.Center; _nav.AddChild(title);
-            y = 35;
+            var slash = new Panel { Position = new Vector2(98, 6), Size = new Vector2(4, 18), MouseFilter = MouseFilterEnum.Ignore }; slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 0, 0, 0)); _nav.AddChild(slash);
+            var title = Label("ИГРАТЬ", Text, 19, _cyrillicBold ?? _cyrillicMedium); title.Position = new Vector2(110, 0); title.Size = new Vector2(width - 110, 30); title.VerticalAlignment = VerticalAlignment.Center; _nav.AddChild(title);
+            y = 38;
             Tile("career", "КАРЬЕРА", "Звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
             Tile("shootout", "БУЛЛИТЫ", "Вы бьёте, вратарь — компьютер", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
             Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Friendly));
@@ -420,45 +420,50 @@ void fragment() {
     }
     private void Tile(string id, string title, string subtitle, string icon, Color tone, float y, float width, float height, Action action)
     {
-        // Hero card (primary red CTA) vs sleek matte frosted glass cards
+        // NHL 27 sharp athletic hub card: 4 px radius, bold vertical left accent stripe, crisp matte slate surface
         bool isHero = tone == Accent;
+        var accentCol = isHero ? Accent : tone == Ice ? Ice : new Color(1, 1, 1, .35f);
         var button = new Button { Name = id, Position = new Vector2(0, y), Size = new Vector2(width, height), FocusMode = FocusModeEnum.All, ClipContents = true };
-        Color baseFill = isHero ? Color.FromHtml("#260d15") : new Color(Panel, .90f);
-        Color hoverFill = isHero ? Color.FromHtml("#34111c") : new Color(Panel2, .96f);
-        Color edge = isHero ? new Color(Accent, .68f) : tone == Ice ? new Color(Ice, .40f) : new Color(1, 1, 1, .10f);
-        Color edgeHover = isHero ? Accent.Lightened(.15f) : tone == Ice ? Ice : new Color(1, 1, 1, .32f);
-        StyleBoxFlat Card(Color c, Color border, Color shadow, int sSize)
+        Color baseFill = isHero ? Color.FromHtml("#1f0a11") : new Color(Color.FromHtml("#0b1019"), .93f);
+        Color hoverFill = isHero ? Color.FromHtml("#2d0d17") : new Color(Color.FromHtml("#141d2c"), .97f);
+        Color edge = isHero ? new Color(Accent, .55f) : tone == Ice ? new Color(Ice, .35f) : new Color(1, 1, 1, .10f);
+        Color edgeHover = isHero ? Accent.Lightened(.12f) : tone == Ice ? Ice : new Color(Ice, .65f);
+        StyleBoxFlat Card(Color c, Color border, int bLeft)
         {
-            var box = UiTheme.Flat(c, 16, 0, 0, border, 1);
-            box.ShadowColor = shadow; box.ShadowSize = sSize; box.ShadowOffset = new Vector2(0, 5);
+            var box = UiTheme.Flat(c, 4, 0, 0, border, 1);
+            box.BorderWidthLeft = bLeft;
+            box.ShadowColor = isHero ? new Color(Accent, .18f) : new Color(0, 0, 0, .35f); box.ShadowSize = isHero ? 14 : 8; box.ShadowOffset = new Vector2(0, 3);
             return box;
         }
-        button.AddThemeStyleboxOverride("normal", Card(baseFill, edge, isHero ? new Color(Accent, .22f) : new Color(0, 0, 0, .38f), isHero ? 20 : 14));
-        button.AddThemeStyleboxOverride("hover", Card(hoverFill, edgeHover, new Color(isHero ? Accent : tone == Line ? Ice : tone, .30f), 22));
-        button.AddThemeStyleboxOverride("pressed", Card(isHero ? Color.FromHtml("#1c0910") : new Color(UiTheme.Raised, .98f), edgeHover, new Color(0, 0, 0, .25f), 8));
-        button.AddThemeStyleboxOverride("hover_pressed", Card(isHero ? Color.FromHtml("#1c0910") : new Color(UiTheme.Raised, .98f), edgeHover, new Color(0, 0, 0, .25f), 8));
-        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 18, 0, 0, new Color(Ice, .85f), 2); focus.SetExpandMarginAll(2);
+        button.AddThemeStyleboxOverride("normal", Card(baseFill, edge, 4));
+        button.AddThemeStyleboxOverride("hover", Card(hoverFill, edgeHover, 5));
+        button.AddThemeStyleboxOverride("pressed", Card(isHero ? Color.FromHtml("#18070d") : new Color(UiTheme.Raised, .98f), edgeHover, 5));
+        button.AddThemeStyleboxOverride("hover_pressed", Card(isHero ? Color.FromHtml("#18070d") : new Color(UiTheme.Raised, .98f), edgeHover, 5));
+        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 4, 0, 0, Ice, 2); focus.SetExpandMarginAll(1);
         button.AddThemeStyleboxOverride("focus", focus);
-        // subtle top sheen line
-        var sheen = new Panel { Position = new Vector2(18, 1), Size = new Vector2(Math.Max(0, width - 36), 1), MouseFilter = MouseFilterEnum.Ignore };
-        sheen.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, isHero ? .18f : .09f), 0, 0, 0)); button.AddChild(sheen);
+        // crisp solid left accent strip inside clip bounds
+        var bar = new Panel { Position = new Vector2(0, 0), Size = new Vector2(4, height), MouseFilter = MouseFilterEnum.Ignore };
+        bar.AddThemeStyleboxOverride("panel", UiTheme.Flat(accentCol, 0, 0, 0)); button.AddChild(bar);
+        // razor-thin top specular line
+        var sheen = new Panel { Position = new Vector2(4, 0), Size = new Vector2(Math.Max(0, width - 4), 1), MouseFilter = MouseFilterEnum.Ignore };
+        sheen.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, isHero ? .16f : .08f), 0, 0, 0)); button.AddChild(sheen);
         button.Pressed += () => action(); _nav.AddChild(button); _items.Add(button);
         Tween? motion = null; bool hovered = false, focused = false;
         void MoveTile()
         {
             motion?.Kill(); motion = button.CreateTween();
-            motion.TweenProperty(button, "position:x", hovered || focused && !GamepadUiBridge.PointerMode ? 5.0 : 0.0, .15).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            motion.TweenProperty(button, "position:x", hovered || focused && !GamepadUiBridge.PointerMode ? 6.0 : 0.0, .14).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
         }
         button.MouseEntered += () => { hovered = true; MoveTile(); };
         button.MouseExited += () => { hovered = false; MoveTile(); };
         button.FocusEntered += () => { focused = true; MoveTile(); };
         button.FocusExited += () => { focused = false; MoveTile(); };
-        float iconBox = _compact ? 42 : 48, pad = 16;
-        var iconColor = isHero ? Colors.White : tone == Line ? new Color(Text, .92f) : tone;
+        float iconBox = _compact ? 40 : 46, pad = 16;
+        var iconColor = isHero ? Colors.White : tone == Line ? new Color(Text, .90f) : tone;
         var square = new Panel { Position = new Vector2(pad, (height - iconBox) / 2), Size = new Vector2(iconBox, iconBox), MouseFilter = MouseFilterEnum.Ignore };
         square.AddThemeStyleboxOverride("panel", isHero
-            ? UiTheme.Flat(Accent, 14, 0, 0, new Color(1, 1, 1, .28f), 1)
-            : UiTheme.Flat(tone == Line ? new Color(1, 1, 1, .07f) : new Color(tone, .16f), 14, 0, 0, new Color(tone == Line ? Colors.White : tone, .25f), 1));
+            ? UiTheme.Flat(Accent, 3, 0, 0, new Color(1, 1, 1, .22f), 1)
+            : UiTheme.Flat(tone == Line ? new Color(1, 1, 1, .06f) : new Color(tone, .14f), 3, 0, 0, new Color(tone == Line ? Colors.White : tone, .28f), 1));
         button.AddChild(square);
         if (icon is "play" or "settings" or "trophy" or "online")
         {
@@ -467,13 +472,13 @@ void fragment() {
                 Texture = GD.Load<Texture2D>($"res://assets/ui/{icon}.svg"), Modulate = iconColor, MouseFilter = MouseFilterEnum.Ignore };
             square.AddChild(image); image.Position = new Vector2((iconBox - g) / 2, (iconBox - g) / 2); image.Size = new Vector2(g, g);
         }
-        else { var symbol = Label(icon, iconColor, 20, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.VerticalAlignment = VerticalAlignment.Center; symbol.Position = Vector2.Zero; symbol.Size = new Vector2(iconBox, iconBox); square.AddChild(symbol); }
-        float textX = pad + iconBox + 15, textW = width - textX - 48;
-        var header = Label(title, Colors.White, _compact ? 20 : 22, _cyrillicBold ?? _cyrillicMedium); header.Position = new Vector2(textX, height / 2 - (_compact ? 23 : 26)); header.Size = new Vector2(textW, 28); header.ClipText = true; button.AddChild(header);
-        var sub = Label(subtitle, isHero ? new Color(1, 1, 1, .76f) : Muted, 12, UiTheme.Regular); sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; sub.Position = new Vector2(textX, height / 2 + 4); sub.Size = new Vector2(textW, 18); sub.ClipText = true; button.AddChild(sub);
-        var chevron = new Panel { Position = new Vector2(width - 40, (height - 28) / 2), Size = new Vector2(28, 28), MouseFilter = MouseFilterEnum.Ignore };
-        chevron.AddThemeStyleboxOverride("panel", isHero ? UiTheme.Flat(new Color(Accent, .38f), 14, 0, 0, new Color(Accent, .6f), 1) : UiTheme.Flat(new Color(1, 1, 1, .06f), 14, 0, 0)); button.AddChild(chevron);
-        var arrow = Label("›", isHero ? Colors.White : tone == Line ? Muted : tone, 18); arrow.HorizontalAlignment = HorizontalAlignment.Center; arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Position = new Vector2(1, -2); arrow.Size = new Vector2(26, 28); chevron.AddChild(arrow);
+        else { var symbol = Label(icon, iconColor, 19, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.VerticalAlignment = VerticalAlignment.Center; symbol.Position = Vector2.Zero; symbol.Size = new Vector2(iconBox, iconBox); square.AddChild(symbol); }
+        float textX = pad + iconBox + 14, textW = width - textX - 46;
+        var header = Label(title, Colors.White, _compact ? 20 : 22, _cyrillicBold ?? _cyrillicMedium); header.Position = new Vector2(textX, height / 2 - (_compact ? 22 : 25)); header.Size = new Vector2(textW, 28); header.ClipText = true; button.AddChild(header);
+        var sub = Label(subtitle, isHero ? new Color(1, 1, 1, .78f) : Muted, 12, UiTheme.Regular); sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; sub.Position = new Vector2(textX, height / 2 + 4); sub.Size = new Vector2(textW, 18); sub.ClipText = true; button.AddChild(sub);
+        var chevron = new Panel { Position = new Vector2(width - 38, (height - 28) / 2), Size = new Vector2(26, 28), MouseFilter = MouseFilterEnum.Ignore };
+        chevron.AddThemeStyleboxOverride("panel", isHero ? UiTheme.Flat(new Color(Accent, .32f), 3, 0, 0, new Color(Accent, .55f), 1) : UiTheme.Flat(new Color(1, 1, 1, .05f), 3, 0, 0, new Color(1, 1, 1, .08f), 1)); button.AddChild(chevron);
+        var arrow = Label("›", isHero ? Colors.White : tone == Line ? Muted : tone, 18); arrow.HorizontalAlignment = HorizontalAlignment.Center; arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Position = new Vector2(0, -2); arrow.Size = new Vector2(26, 28); chevron.AddChild(arrow);
     }
     private void SetLevel(bool play)
     {

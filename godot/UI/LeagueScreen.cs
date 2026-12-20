@@ -134,9 +134,11 @@ public partial class LeagueScreen : Control
     private static Control CareerBanner()
     {
         var card = new PanelContainer { Name = "CareerBanner", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        var style = Card(new Color(PreviewUi.Panel, .85f), 14); style.BorderColor = new Color(Accent, .35f); card.AddThemeStyleboxOverride("panel", style);
+        var style = Card(new Color(Color.FromHtml("#0b1019"), .94f), 14);
+        style.BorderColor = new Color(Accent, .55f); style.BorderWidthLeft = 4;
+        card.AddThemeStyleboxOverride("panel", style);
         var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 14); card.AddChild(row);
-        var logo = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(64, 64),
+        var logo = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, CustomMinimumSize = new Vector2(60, 60),
             Texture = GD.Load<Texture2D>("res://assets/reference/icon-game.png"), SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
         row.AddChild(logo);
         var texts = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter }; texts.AddThemeConstantOverride("separation", 0); row.AddChild(texts);
@@ -150,8 +152,8 @@ public partial class LeagueScreen : Control
     private void BuildStartBar(Button start)
     {
         _startBar = new PanelContainer { Name = "StartBar", Visible = false };
-        _startBar.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(PreviewUi.Panel, .97f), BorderColor = Line, BorderWidthTop = 1, ShadowColor = new Color(0, 0, 0, .4f), ShadowSize = 14,
-            ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 10 });
+        _startBar.AddThemeStyleboxOverride("panel", new StyleBoxFlat { BgColor = new Color(Color.FromHtml("#090e17"), .98f), BorderColor = Accent, BorderWidthTop = 2,
+            ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 9, ContentMarginBottom = 10 });
         AddChild(_startBar);
         _scroll.VisibilityChanged += LayoutPage; // career, calendar and other screens hide the page and the bar with it
         var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); _startBar.AddChild(row);
@@ -921,7 +923,18 @@ public partial class LeagueScreen : Control
             cells++;
             bool selected = (_kind == ScreenKind.Career || !_opponentTab ? _mine : _opponent)?.Id == team.Id;
             var tile = Button("", selected); tile.Name = "Team_" + team.Id; tile.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); tile.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 10; row.OffsetRight = -10;
+            var clubCol = Color.FromString(team.PrimaryColor, Ice);
+            if (clubCol.Luminance < 0.08f) clubCol = Ice;
+            var norm = UiTheme.Flat(selected ? new Color(Ice, .14f) : new Color(Color.FromHtml("#0f1623"), .92f), UiTheme.RadiusSmall, 0, 0, selected ? Ice : new Color(1, 1, 1, .08f), 1);
+            norm.BorderWidthLeft = 3;
+            var hov = UiTheme.Flat(selected ? new Color(Ice, .20f) : UiTheme.Raised, UiTheme.RadiusSmall, 0, 0, selected ? Ice : new Color(Ice, .55f), 1);
+            hov.BorderWidthLeft = 3;
+            tile.AddThemeStyleboxOverride("normal", norm);
+            tile.AddThemeStyleboxOverride("hover", hov);
+            var stripe = new Panel { MouseFilter = MouseFilterEnum.Ignore };
+            stripe.AddThemeStyleboxOverride("panel", UiTheme.Flat(selected ? Ice : clubCol, 0, 0, 0)); tile.AddChild(stripe);
+            stripe.SetAnchorsAndOffsetsPreset(LayoutPreset.LeftWide); stripe.OffsetRight = 3;
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); tile.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 12; row.OffsetRight = -10;
             var logo = Logo(team, 32); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; row.AddChild(logo);
             var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
             bool career = _kind == ScreenKind.Career;
