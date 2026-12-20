@@ -344,6 +344,6 @@ internal static class CareerChrome
         b.AddThemeStyleboxOverride("hover", Tab(on ? new Color(Ice, .22f) : new Color(1, 1, 1, .06f), on ? new Color(Ice, .55f) : new Color(0, 0, 0, 0)));
         b.AddThemeStyleboxOverride("pressed", Tab(new Color(Ice, .1f), Ice));
         b.AddThemeStyleboxOverride("hover_pressed", Tab(new Color(Ice, .1f), Ice));
-        var focus = Tab(new Color(0, 0, 0, 0), Ice, 0); focus.SetBorderWidthAll(2); focus.SetCornerRadiusAll(6); b.AddThemeStyleboxOverride("focus", focus);
+        var focus = Tab(new Color(0, 0, 0, 0), Ice); focus.SetBorderWidthAll(2); focus.SetCornerRadiusAll(12); b.AddThemeStyleboxOverride("focus", focus);
     }
 }
