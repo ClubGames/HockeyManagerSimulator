@@ -1,0 +1,39 @@
+name: Godot C# build
+
+# Fast feedback (about two minutes): the Godot C# project compiles and the engine-free
+# sound and mod tests pass. The full parity, preview and app workflows still run separately.
+on:
+  push:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build Godot C# project
+        run: dotnet build godot/HockeyManagerSimulator.csproj
+      # the played match's 60 Hz step in Jint: on CoreCLR (the desktop) and on Mono (Godot's C# runtime on Android)
+      - name: Rink step cost (CoreCLR)
+        run: dotnet run -c Release --project godot/tests/rink-bench/RinkBench.csproj
+      - name: Rink step cost (Mono)
+        continue-on-error: true
+        run: |
+          dotnet publish godot/tests/rink-bench/RinkBench.csproj -c Release -r linux-x64 --self-contained -p:UseMonoRuntime=true -o "$RUNNER_TEMP/bench-mono"
+          "$RUNNER_TEMP/bench-mono/RinkBench"
+      - name: Synthesized sound
+        run: bash godot/tests/annotate.sh dotnet run --project godot/tests/sound/Sound.csproj
+      - name: Replay video encoder (H.264/MP4, bit-exact against FFmpeg)
+        run: |
+          dotnet run --project godot/tests/h264/H264.csproj -- "$RUNNER_TEMP/h264"
+          python3 -m pip install --quiet --user --break-system-packages imageio-ffmpeg
+          python3 godot/tests/h264/check.py "$RUNNER_TEMP/h264"
+      - run: npm ci --no-audit --no-fund
+      - name: Mod loader (original loadMod in Node against Jint and ModLibrary)
+        run: bash godot/tests/annotate.sh node godot/tests/mods/parity.mjs

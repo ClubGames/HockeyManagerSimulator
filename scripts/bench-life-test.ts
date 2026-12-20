@@ -24,7 +24,12 @@ test('a timeout: called in play it waits for the whistle; both teams gather at t
   run(k, 1);
   assert.equal(k.callTimeout(0), 'next', 'in play: at the next whistle');
   assert.equal(k.callTimeout(0), null, 'only one');
-  assert.ok(run(k, 200, () => k.mode === 'timeout'), 'it comes at a stoppage');
+  const liveClock = k.clock; run(k, 1);
+  assert.equal(k.mode, 'play', 'the timeout does not interrupt live play');
+  assert.ok(k.clock > liveClock, 'play continues until the whistle');
+  // Force a real engine stoppage instead of assuming a whistle occurs within 200 s for this seed.
+  priv(k).startStop('freeze', { x: 30, y: 15 }, 0.5);
+  assert.ok(run(k, 5, () => k.mode === 'timeout'), 'it comes at the next stoppage');
   const out = k.drain();
   assert.ok(out.some(o => o.type === 'timeout' && o.side === 0), 'the books hear of it');
   for (const a of priv(k).skaters(0)) a.energy = 0.4;

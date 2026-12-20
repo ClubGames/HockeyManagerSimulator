@@ -8,6 +8,7 @@ import { parseRosterText } from '../src/game/roster';
 import { GameSim } from '../src/game/engine';
 import { EJECT_END, INFRACTIONS, SHORT_MIN, drawCall, ejects, penHeadline, penLength, pimOf, type PenaltyCall } from '../src/game/penalties';
 import { PlayRink } from '../src/game/playRink';
+import { bladePoint, carryOffset } from '../src/game/stickHandling';
 import { foulMove } from '../src/game/rinkPlayback';
 import { penaltyGesture } from '../src/components/officialCrew';
 
@@ -86,9 +87,12 @@ function duel(seed: number) {
   c.x = 30; c.y = 15; c.vx = c.vy = 0; c.fa = 0; c.stagger = 0; c.down = 0; c.act = null; c.protect = false; c.boardPlay = false;
   d.vx = d.vy = 0; d.act = null; d.cool = 0;
   p.puck.carrier = c; p.puck.dead = false; p.puck.shot = null; p.puck.passTo = null; p.puck.h = 0;
-  const putPuck = () => { const b = p.blade(c); p.puck.x = b.x; p.puck.y = b.y; };
-  putPuck();
-  return { k, p, c, d, putPuck };
+  // blade(c) returns the *current* puck position for a carrier, which may still
+  // be at the old faceoff location. Place this synthetic duel at a normal carry.
+  const off = carryOffset(c.hand, p.tau, 0, c.id.length);
+  const b = bladePoint(c.x, c.y, c.fa, off.forward, off.lateral);
+  p.puck.x = b.x; p.puck.y = b.y;
+  return { k, p, c, d };
 }
 
 test('a poke check is decided by where the sticks meet: on the puck it is taken, through his skates it is a trip', () => {

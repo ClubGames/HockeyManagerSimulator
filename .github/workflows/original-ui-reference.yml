@@ -1,0 +1,43 @@
+name: Original UI reference (review)
+# Review only: screenshots of the original web game for screen-by-screen comparison with the Godot port.
+on:
+  push:
+    paths:
+      - godot/tools/original-ui-capture.mjs
+      - .github/workflows/original-ui-reference.yml
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the original web game
+        run: npm ci --no-audit --no-fund && npx vite build
+      - name: Capture
+        run: |
+          mkdir -p /tmp/tools && (cd /tmp/tools && npm init -y >/dev/null && npm i --no-audit --no-fund puppeteer-core sharp >/dev/null 2>&1)
+          (npx vite preview --port 4173 --strictPort > /tmp/preview.log 2>&1 &) ; sleep 5
+          TOOLS_DIR=/tmp/tools node godot/tools/original-ui-capture.mjs http://localhost:4173/ /tmp/orig 390x844
+          ls /tmp/orig
+      - name: Sheet 1
+        run: SHARP_DIR=/tmp/tools SHEET_BYTES=30000 node godot/tools/ui-review-sheet.mjs /tmp/orig "o1=menu_390x844,play_390x844,settings_390x844,friendly_390x844"
+      - name: Sheet 2
+        run: SHARP_DIR=/tmp/tools SHEET_BYTES=30000 node godot/tools/ui-review-sheet.mjs /tmp/orig "o2=shootout_setup_390x844,online_390x844,career_start_390x844,career_start_picked_390x844"
+      - name: Sheet 3
+        run: SHARP_DIR=/tmp/tools SHEET_BYTES=30000 node godot/tools/ui-review-sheet.mjs /tmp/orig "o3=career_first_390x844,career_dashboard_390x844,career_inbox_390x844,career_roster_390x844"
+      - name: Sheet 4
+        run: SHARP_DIR=/tmp/tools SHEET_BYTES=30000 node godot/tools/ui-review-sheet.mjs /tmp/orig "o4=career_lines_390x844,career_management_390x844,career_schedule_390x844,career_standings_390x844"
+      - name: Sheet 5
+        run: SHARP_DIR=/tmp/tools SHEET_BYTES=30000 node godot/tools/ui-review-sheet.mjs /tmp/orig "o5=career_stats_390x844,career_trades_390x844,career_market_390x844,career_contracts_390x844"
+      - name: Sheet 6
+        run: SHARP_DIR=/tmp/tools SHEET_BYTES=30000 node godot/tools/ui-review-sheet.mjs /tmp/orig "o6=career_club_390x844,friendly_scrolled_390x844"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-ui
+          path: /tmp/orig/*.png

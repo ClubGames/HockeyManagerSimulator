@@ -2,8 +2,18 @@
 config_version=5
 
 [application]
-config/name="Hockey Manager Simulator (migration)"
+config/name="Hockey Manager Simulator Godot Preview"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="HockeyManagerSimulatorGodotPreview"
 run/main_scene="res://scenes/MainMenu.tscn"
+config/quit_on_go_back=false
+config/icon="res://assets/app/icon.png"
+config/windows_native_icon="res://assets/app/icon.ico"
+; the game's own logo (public/icon-512.png) instead of Godot's, on the icon's night blue
+boot_splash/bg_color=Color(0.0431, 0.0784, 0.1255, 1)
+boot_splash/show_image=true
+boot_splash/image="res://assets/app/splash.png"
+boot_splash/fullsize=false
 
 [dotnet]
 project/assembly_name="HockeyManagerSimulator"
@@ -11,3 +21,6 @@ project/assembly_name="HockeyManagerSimulator"
 [display]
 window/size/viewport_width=1366
 window/size/viewport_height=768
+
+[rendering]
+textures/vram_compression/import_etc2_astc=true
