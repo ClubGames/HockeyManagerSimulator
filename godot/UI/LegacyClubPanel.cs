@@ -70,16 +70,25 @@ internal partial class LegacyClubPanel : VBoxContainer
         AddChild(Label("КЛУБ · "+GetText(_team,"name"),20,Text,true));
         AddChild(Label("Только просмотр сохранения. Улучшения, перевод в ДСБТ и игровое время пока недоступны.",12,Ice));
         var summary=PanelBox(this,"Состояние клуба");summary.Name="ClubSummary";
-        summary.AddChild(Label($"Бюджет: {Money(_budget)} · касса за сезон: {Money(Long(_team,"seasonGateRevenue"))}",13));
-        summary.AddChild(Label($"Лазарет и ДСБТ: {_patients.Count} игроков"+(_missingHealth?" · данные неполны":""),12,Muted));
+        var sGrid=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};sGrid.AddThemeConstantOverride("h_separation",8);sGrid.AddThemeConstantOverride("v_separation",8);summary.AddChild(sGrid);
+        sGrid.AddChild(CareerChrome.Stat("Бюджет",CareerChrome.StatValue(Money(_budget),Good),""));
+        sGrid.AddChild(CareerChrome.Stat("Касса сезона",CareerChrome.StatValue(Money(Long(_team,"seasonGateRevenue")),Ice),""));
+        sGrid.AddChild(CareerChrome.Stat("Лазарет / ДСБТ",CareerChrome.StatValue($"{_patients.Count}",_patients.Count>0?Gold:Text),_missingHealth?"неполные данные":""));
         var cap=PanelBox(this,"Потолок зарплат");cap.Name="CapPanel";
         if(_cap==null)cap.AddChild(Label("Недостаточно данных для расчёта ФОТ",12,Muted));
         else
         {
             string Amount(double n)=>n.ToString("N0",System.Globalization.CultureInfo.GetCultureInfo("ru-RU"))+" ₽";
-            cap.AddChild(Label($"ФОТ: {Amount(_cap.TotalPayroll)} · потолок: {Amount(_cap.Cap)} · запас: {Amount(_cap.Space)}",13));
+            var bar=new ProgressBar{MinValue=0,MaxValue=Math.Max(1,_cap.Cap),Value=Math.Clamp(_cap.TotalPayroll,0,_cap.Cap),ShowPercentage=false,CustomMinimumSize=new Vector2(0,8),SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            bar.AddThemeStyleboxOverride("background",UiTheme.Flat(new Color(1,1,1,.08f),2,0,0));
+            bar.AddThemeStyleboxOverride("fill",UiTheme.Flat(_cap.Over?Accent:_cap.TotalPayroll>_cap.Cap*0.9?Gold:Good,2,0,0));
+            cap.AddChild(bar);
+            var cGrid=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};cGrid.AddThemeConstantOverride("h_separation",8);cGrid.AddThemeConstantOverride("v_separation",6);cap.AddChild(cGrid);
+            cGrid.AddChild(CareerChrome.Stat("ФОТ",CareerChrome.StatValue(Amount(_cap.TotalPayroll),_cap.Over?Accent:Text),""));
+            cGrid.AddChild(CareerChrome.Stat("Потолок",CareerChrome.StatValue(Amount(_cap.Cap),Muted),""));
+            cGrid.AddChild(CareerChrome.Stat(_cap.Over?"Превышение":"Запас",CareerChrome.StatValue(Amount(_cap.Over?_cap.Excess:_cap.Space),_cap.Over?Accent:Good),""));
             cap.AddChild(Label($"База: {Amount(_cap.BasePayroll)} · льгота фарма: {Amount(_cap.VhlRelief)} · ДСБТ: {Amount(_cap.LtirRelief)} · мёртвые деньги: {Amount(_cap.DeadCap)}",12,Muted));
-            cap.AddChild(Label(_cap.Over?$"Превышение: {Amount(_cap.Excess)} · потенциальный штраф: {Amount(_cap.DailyFine)} / день":"Превышения нет",12,_cap.Over?Ice:Muted));
+            if(_cap.Over)cap.AddChild(Label($"Потенциальный штраф: {Amount(_cap.DailyFine)} / день",12,Accent));
             string blocked=string.Join(", ",_cap.SuspendedIds.Select(id=>GetText(Member(_players,id),"name",id)));
             cap.AddChild(Label($"Блокировка: {(_cap.SanctionsActive?"действует":"нет")} · льготных дней: {_cap.GraceDaysLeft} · отстранены: {(blocked.Length>0?blocked:"—")}",12,Muted));
             cap.AddChild(Label($"Дней нарушения: {_cap.ViolationDays} · матчей: {_cap.ViolationGames} · снято очков: {_cap.PointsDeducted} · уплачено штрафов: {Amount(_cap.FinesTotal)}",12,Muted));
@@ -112,9 +121,23 @@ internal partial class LegacyClubPanel : VBoxContainer
     }
     private static void Facility(VBoxContainer parent,string title,int level,string effect)
     {
-        var row=new VBoxContainer();parent.AddChild(row);row.AddChild(Label($"{title} · ур. {level}/{MedicalRules.FacilityMaxLevel}",14,Text,true));
-        row.AddChild(Label(effect,12,Muted));int? cost=MedicalRules.FacilityUpgradeCost(level);
-        row.AddChild(Label(cost.HasValue?$"Стоимость следующего уровня: {Money(cost.Value)}":"Максимальный уровень",12,Ice));row.AddChild(new HSeparator());
+        var card=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        card.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(1,1,1,.028f),3,11,9,new Color(1,1,1,.06f),1));parent.AddChild(card);
+        var row=new VBoxContainer();row.AddThemeConstantOverride("separation",5);card.AddChild(row);
+        var head=new HBoxContainer();head.AddThemeConstantOverride("separation",8);row.AddChild(head);
+        head.AddChild(Label(title.ToUpperInvariant(),13,Text,true));
+        var dots=new HBoxContainer{SizeFlagsVertical=SizeFlags.ShrinkCenter};dots.AddThemeConstantOverride("separation",3);head.AddChild(dots);
+        for(int i=0;i<MedicalRules.FacilityMaxLevel;i++)
+        {
+            var d=new Panel{CustomMinimumSize=new Vector2(10,6),MouseFilter=Control.MouseFilterEnum.Ignore};
+            d.AddThemeStyleboxOverride("panel",UiTheme.Flat(i<level?Ice:new Color(1,1,1,.14f),1,0,0));dots.AddChild(d);
+        }
+        row.AddChild(Label(effect,12,Muted));
+        int? cost=MedicalRules.FacilityUpgradeCost(level);
+        var foot=new HBoxContainer();row.AddChild(foot);
+        foot.AddChild(Chip($"УР. {level}/{MedicalRules.FacilityMaxLevel}",Ice,10));
+        foot.AddChild(new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill});
+        foot.AddChild(Chip(cost.HasValue?$"Апгрейд: {Money(cost.Value)}":"МАКСИМУМ",cost.HasValue?Gold:Good,10));
     }
     internal void VerifyReference(JsonElement expected)
     {

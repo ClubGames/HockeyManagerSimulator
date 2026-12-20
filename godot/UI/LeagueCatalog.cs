@@ -84,19 +84,54 @@ internal static class LeagueCatalog
         try { return Library.FilePath(id, rel) is string full ? full : null; } catch (ArgumentException) { return null; }
     }
     private static readonly Dictionary<string, Texture2D?> _textures = new();
-    /// <summary>A club logo: res:// through the importer, files of installed mods straight from disk (png, jpg, webp, svg).</summary>
+    /// <summary>A club logo: crisp 2x lossless SVG rasterization with mipmaps (for built-in and mod SVGs) and mipmapped raster images.</summary>
     internal static Texture2D? LogoTexture(Team team)
     {
         var path = AssetPath(team.Logo); if (path == null) return null;
         if (_textures.TryGetValue(path, out var cached)) return cached;
         Texture2D? texture = null;
-        if (path.StartsWith("res://", StringComparison.Ordinal)) texture = GD.Load<Texture2D>(path);
+        var ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        if (path.StartsWith("res://", StringComparison.Ordinal))
+        {
+            if (ext == ".svg" && Godot.FileAccess.FileExists(path))
+            {
+                var bytes = Godot.FileAccess.GetFileAsBytes(path);
+                if (bytes.Length > 0)
+                {
+                    var img = new Image();
+                    if (img.LoadSvgFromBuffer(bytes, 2.0f) == Error.Ok && !img.IsEmpty())
+                    {
+                        img.GenerateMipmaps();
+                        texture = ImageTexture.CreateFromImage(img);
+                    }
+                }
+            }
+            if (texture == null)
+            {
+                var loaded = GD.Load<Texture2D>(path);
+                if (loaded != null)
+                {
+                    var img = loaded.GetImage();
+                    if (img != null && !img.IsEmpty() && !img.HasMipmaps())
+                    {
+                        if (img.IsCompressed()) img.Decompress();
+                        img.GenerateMipmaps();
+                        texture = ImageTexture.CreateFromImage(img);
+                    }
+                    else texture = loaded;
+                }
+            }
+        }
         else if (System.IO.File.Exists(path))
         {
             var image = new Image();
-            var ext = System.IO.Path.GetExtension(path).ToLowerInvariant(); var bytes = System.IO.File.ReadAllBytes(path);
-            var err = ext switch { ".png" => image.LoadPngFromBuffer(bytes), ".jpg" or ".jpeg" => image.LoadJpgFromBuffer(bytes), ".webp" => image.LoadWebpFromBuffer(bytes), ".svg" => image.LoadSvgFromBuffer(bytes, 2), _ => Error.FileUnrecognized };
-            if (err == Error.Ok && !image.IsEmpty()) texture = ImageTexture.CreateFromImage(image);
+            var bytes = System.IO.File.ReadAllBytes(path);
+            var err = ext switch { ".png" => image.LoadPngFromBuffer(bytes), ".jpg" or ".jpeg" => image.LoadJpgFromBuffer(bytes), ".webp" => image.LoadWebpFromBuffer(bytes), ".svg" => image.LoadSvgFromBuffer(bytes, 2.0f), _ => Error.FileUnrecognized };
+            if (err == Error.Ok && !image.IsEmpty())
+            {
+                if (!image.HasMipmaps()) image.GenerateMipmaps();
+                texture = ImageTexture.CreateFromImage(image);
+            }
         }
         _textures[path] = texture; return texture;
     }

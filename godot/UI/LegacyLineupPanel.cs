@@ -135,8 +135,10 @@ internal partial class LegacyLineupPanel : VBoxContainer
         tag.Name="LineupLegionnaires";tag.SizeFlagsVertical=SizeFlags.ShrinkCenter;head.AddChild(tag);
         var auto=Button("Автосостав");auto.Name="LineupAuto";auto.CustomMinimumSize=new Vector2(0,32);head.AddChild(auto);auto.Pressed+=()=>ActionRequested?.Invoke("autoLineupBest",new JsonObject());
         var reset=Button("Сбросить");reset.Name="LineupReset";reset.CustomMinimumSize=new Vector2(0,32);MakeGhost(reset);head.AddChild(reset);reset.Pressed+=()=>ActionRequested?.Invoke("autoLineup",new JsonObject());
-        var tabs=new GridContainer{Name="LineupSections",Columns=4,SizeFlagsHorizontal=SizeFlags.ExpandFill};tabs.AddThemeConstantOverride("h_separation",4);
-        var tabsBox=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};tabsBox.AddThemeStyleboxOverride("panel",UiTheme.Flat(PreviewUi.Panel,UiTheme.RadiusSmall,4,4,Line,1));tabsBox.AddChild(tabs);AddChild(tabsBox);MoveChild(tabsBox,3);
+        var tabs=new GridContainer{Name="LineupSections",Columns=4,SizeFlagsHorizontal=SizeFlags.ExpandFill};tabs.AddThemeConstantOverride("h_separation",2);
+        var tabsBox=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};tabsBox.AddThemeStyleboxOverride("panel",UiTheme.Flat(Color.FromHtml("#090e17"),0,0,0,new Color(1,1,1,.09f),0));
+        ((StyleBoxFlat)tabsBox.GetThemeStylebox("panel")).BorderWidthBottom=1;
+        tabsBox.AddChild(tabs);AddChild(tabsBox);MoveChild(tabsBox,3);
         var sections=new (string Id,string Title,Control Box)[]{("5v5","5×5 Звенья",even),("special","ЧБ и ЧМ",special),("goalies","Вратари U20",goalies),("tactics","Тактика",leaders)};
         var buttons=new List<Godot.Button>();
         void Show(string id)
@@ -145,15 +147,19 @@ internal partial class LegacyLineupPanel : VBoxContainer
             for(int i=0;i<buttons.Count;i++)
             {
                 bool on=sections[i].Id==id;var b=buttons[i];
-                b.AddThemeStyleboxOverride("normal",UiTheme.Flat(on?Accent:new Color(Panel2,.5f),UiTheme.RadiusSmall-3,4,4));
-                b.AddThemeStyleboxOverride("hover",UiTheme.Flat(on?Accent:Panel2,UiTheme.RadiusSmall-3,4,4));
-                b.AddThemeColorOverride("font_color",on?Colors.White:Muted);b.AddThemeColorOverride("font_hover_color",on?Colors.White:Text);
+                var nStyle=UiTheme.Flat(on?new Color(Accent,.14f):new Color(0,0,0,0),0,6,8,on?Accent:new Color(0,0,0,0),0);nStyle.BorderWidthBottom=on?3:0;
+                var hStyle=UiTheme.Flat(on?new Color(Accent,.20f):new Color(1,1,1,.05f),0,6,8,on?Accent:new Color(1,1,1,.25f),0);hStyle.BorderWidthBottom=on?3:2;
+                b.AddThemeStyleboxOverride("normal",nStyle);
+                b.AddThemeStyleboxOverride("hover",hStyle);
+                b.AddThemeColorOverride("font_color",on?Colors.White:Muted);b.AddThemeColorOverride("font_hover_color",Colors.White);
             }
         }
         foreach(var (id,title,_) in sections)
         {
-            var b=new Godot.Button{Name="LineupSection_"+id,Text=title,FocusMode=FocusModeEnum.All,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,36),ClipText=true,TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis};
-            b.AddThemeFontSizeOverride("font_size",11);b.AddThemeStyleboxOverride("pressed",UiTheme.Flat(Accent,UiTheme.RadiusSmall-3,4,4));b.AddThemeStyleboxOverride("focus",UiTheme.Flat(new Color(0,0,0,0),UiTheme.RadiusSmall-3,4,4,Ice,2));
+            var b=new Godot.Button{Name="LineupSection_"+id,Text=title,FocusMode=FocusModeEnum.All,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,38),ClipText=true,TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis};
+            b.AddThemeFontSizeOverride("font_size",12);if(UiTheme.Semibold!=null)b.AddThemeFontOverride("font",UiTheme.Semibold);
+            var pStyle=UiTheme.Flat(new Color(Accent,.24f),0,6,8,Accent,0);pStyle.BorderWidthBottom=3;
+            b.AddThemeStyleboxOverride("pressed",pStyle);b.AddThemeStyleboxOverride("focus",UiTheme.Flat(new Color(0,0,0,0),0,6,8,Ice,2));
             string sid=id;b.Pressed+=()=>Show(sid);tabs.AddChild(b);buttons.Add(b);
         }
         if(_editor!=null)MoveChild(_editor,GetChildCount()-1);
@@ -161,9 +167,43 @@ internal partial class LegacyLineupPanel : VBoxContainer
     }
     private void AddLine(VBoxContainer parent,string title,IEnumerable<string?> ids,string? chemistry=null,string? labelName=null)
     {
-        var list=ids.ToList();parent.AddChild(Label(title,13,Ice,true));
-        parent.AddChild(Label(list.Count==0?"Нет данных":string.Join("  ·  ",list.Select(PlayerName)),13,Text));
-        if(chemistry!=null){var label=Label(chemistry,12,Muted);if(labelName!=null)label.Name=labelName;parent.AddChild(label);}
+        var list=ids.ToList();
+        var card=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        var cs=UiTheme.Flat(new Color(1,1,1,.028f),3,10,8,Ice,0);cs.BorderWidthLeft=3;
+        card.AddThemeStyleboxOverride("panel",cs);parent.AddChild(card);
+        var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",6);card.AddChild(col);
+        var head=new HBoxContainer();head.AddThemeConstantOverride("separation",8);col.AddChild(head);
+        var tLbl=Label(title.ToUpperInvariant(),12,Ice,true);tLbl.AutowrapMode=TextServer.AutowrapMode.Off;head.AddChild(tLbl);
+        if(chemistry!=null)
+        {
+            var cLbl=Label(chemistry,11,Muted);cLbl.HorizontalAlignment=HorizontalAlignment.Right;cLbl.AutowrapMode=TextServer.AutowrapMode.Off;cLbl.ClipText=true;cLbl.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;
+            if(labelName!=null)cLbl.Name=labelName;head.AddChild(cLbl);
+        }
+        if(list.Count==0){col.AddChild(Label("Нет данных",12,Muted));return;}
+        int cols=list.Count>=4?Math.Min(3,list.Count):Math.Max(1,list.Count);
+        var grid=new GridContainer{Columns=cols,SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        grid.AddThemeConstantOverride("h_separation",6);grid.AddThemeConstantOverride("v_separation",6);col.AddChild(grid);
+        foreach(var id in list)
+        {
+            var slot=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            slot.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(Color.FromHtml("#0d1420"),.92f),2,8,6,new Color(1,1,1,.07f),1));
+            grid.AddChild(slot);
+            var row=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("separation",6);slot.AddChild(row);
+            var p=string.IsNullOrEmpty(id)?default:Member(_players,id);
+            string pos=p.ValueKind==JsonValueKind.Object?Position(GetText(p,"position","")):"";
+            int? ovr=p.ValueKind==JsonValueKind.Object?Int(p,"overall"):null;
+            if(pos.Length>0)
+            {
+                var pCol=pos is "ЛЗ" or "ПЗ" or "З"?Gold:pos is "В"?Good:Ice;
+                var pChip=Chip(pos,pCol,9);pChip.CustomMinimumSize=new Vector2(24,18);pChip.AddThemeStyleboxOverride("normal",UiTheme.Flat(new Color(pCol,.16f),2,2,0));pChip.SizeFlagsVertical=SizeFlags.ShrinkCenter;row.AddChild(pChip);
+            }
+            var nLbl=Label(PlayerName(id),12,string.IsNullOrEmpty(id)?Muted:Text);nLbl.AutowrapMode=TextServer.AutowrapMode.Off;nLbl.ClipText=true;nLbl.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;nLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;nLbl.VerticalAlignment=VerticalAlignment.Center;row.AddChild(nLbl);
+            if(ovr.HasValue)
+            {
+                var oCol=ovr.Value>=84?Gold:ovr.Value>=76?Ice:Muted;
+                var oLbl=Label(ovr.Value.ToString(),13,oCol,true);oLbl.AutowrapMode=TextServer.AutowrapMode.Off;oLbl.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;oLbl.VerticalAlignment=VerticalAlignment.Center;row.AddChild(oLbl);
+            }
+        }
     }
     internal void VerifyReference(JsonElement expected)
     {

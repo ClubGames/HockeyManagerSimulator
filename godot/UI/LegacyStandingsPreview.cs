@@ -343,10 +343,14 @@ public partial class LegacyStandingsPreview : Control
             bool on = id == page;
             if (_navButtons.Contains(button)) { CareerChrome.SetNavActive(button, on); continue; }
             if (_sheetMembers.Contains(button)) { StyleSheetButton(button, on); continue; }
-            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? Ice : Panel2, 99, 14, 6, on ? Ice : new Color(1, 1, 1, .06f), 1));
-            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? Ice.Lightened(.1f) : UiTheme.Raised, 99, 14, 6, Ice, 1));
-            button.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), 99, 14, 6, on ? Colors.White : Ice, 2));
-            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) button.AddThemeColorOverride(k, on ? UiTheme.OnPrimary : k == "font_hover_color" ? Colors.White : Text);
+            var flat = new StyleBoxFlat { BgColor = on ? new Color(Ice, .12f) : new Color(0, 0, 0, 0), BorderColor = on ? Ice : new Color(0, 0, 0, 0), BorderWidthBottom = on ? 3 : 0, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            var hov = new StyleBoxFlat { BgColor = on ? new Color(Ice, .18f) : new Color(1, 1, 1, .05f), BorderColor = on ? Ice : new Color(1, 1, 1, .25f), BorderWidthBottom = on ? 3 : 2, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            var foc = new StyleBoxFlat { BgColor = on ? new Color(Ice, .14f) : new Color(1, 1, 1, .04f), BorderColor = Ice, BorderWidthBottom = 3, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            button.AddThemeStyleboxOverride("normal", flat);
+            button.AddThemeStyleboxOverride("hover", hov);
+            button.AddThemeStyleboxOverride("pressed", hov);
+            button.AddThemeStyleboxOverride("focus", foc);
+            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) button.AddThemeColorOverride(k, on ? Colors.White : k == "font_hover_color" ? Colors.White : Muted);
         }
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -384,10 +388,11 @@ public partial class LegacyStandingsPreview : Control
         {
             bool main = id is "conf" or "all", on = main ? (id == "all") == all : !all && id == _mode;
             var fill = on ? (main ? Accent : Ice) : main ? Panel2 : new Color(0, 0, 0, 0);
-            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(fill, UiTheme.RadiusSmall - (main ? 0 : 3), main ? 12 : 9, main ? 4 : 2));
-            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? fill : Panel2, UiTheme.RadiusSmall - (main ? 0 : 3), main ? 12 : 9, main ? 4 : 2));
+            var edge = on ? fill : main ? new Color(1, 1, 1, .09f) : new Color(0, 0, 0, 0);
+            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(fill, UiTheme.RadiusSmall, main ? 12 : 10, main ? 5 : 3, edge, main || on ? 1 : 0));
+            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? fill.Lightened(.08f) : UiTheme.Raised, UiTheme.RadiusSmall, main ? 12 : 10, main ? 5 : 3, on ? fill : Ice, 1));
             var fg = on ? (main ? Colors.White : Bg) : Muted;
-            foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Text : fg);
+            foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Colors.White : fg);
         }
         _confBox.Visible = !all;
         _columns.Text = _full ? "Компактно" : "Все колонки";
@@ -406,31 +411,66 @@ public partial class LegacyStandingsPreview : Control
         var body = PanelBox(_table, title);
         var rows = Ranked(conference);
         var byId = _teams.ToDictionary(t => t.Id);
+        var teamsJson = LegacyViewData.Member(_state, "teams");
         var horizontal = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         body.AddChild(horizontal);
-        var grid = new GridContainer { Columns = _full ? 13 : 7, SizeFlagsHorizontal = SizeFlags.ExpandFill }; grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 5); horizontal.AddChild(grid);
-        void Cell(string text, Color color, bool expand = false)
+        var tableWrap = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; tableWrap.AddThemeConstantOverride("separation", 2); horizontal.AddChild(tableWrap);
+        int cols = _full ? 13 : 7;
+        float[] widths = _full
+            ? new float[] { 26, 0, 28, 28, 34, 28, 34, 28, 28, 48, 34, 34, 72 }
+            : new float[] { 26, 0, 28, 28, 28, 36, 36 };
+        HBoxContainer MakeRow(StyleBoxFlat bg)
         {
-            var label = Label(text, 12, color); label.AutowrapMode = TextServer.AutowrapMode.Off; label.ClipText = expand;
-            label.SizeFlagsHorizontal = expand ? SizeFlags.ExpandFill : SizeFlags.ShrinkEnd; grid.AddChild(label);
+            var p = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; p.AddThemeStyleboxOverride("panel", bg); tableWrap.AddChild(p);
+            var h = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; h.AddThemeConstantOverride("separation", 6); p.AddChild(h); return h;
         }
-        Cell("#", Muted); Cell("Команда", Muted, true);
-        foreach (var text in (_full ? new[] { "И", "В", "ВОТ", "ВБ", "ПОТ", "ПБ", "П", "Ш", "±", "О", "Форма" } : new[] { "И", "В", "П", "±", "О" })) Cell(text, Muted);
+        void Put(HBoxContainer h, string text, int idx, Color color, bool right = true, bool bold = false)
+        {
+            var l = Label(text, 12, color, bold); l.AutowrapMode = TextServer.AutowrapMode.Off; l.VerticalAlignment = VerticalAlignment.Center;
+            if (widths[idx] > 0) { l.CustomMinimumSize = new Vector2(widths[idx], 0); l.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; l.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left; }
+            else { l.SizeFlagsHorizontal = SizeFlags.ExpandFill; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; }
+            h.AddChild(l);
+        }
+        // Header strip
+        var hBg = UiTheme.Flat(new Color(1, 1, 1, .05f), 2, 8, 6, new Color(Ice, .35f), 0); hBg.BorderWidthBottom = 1;
+        var head = MakeRow(hBg);
+        Put(head, "#", 0, Muted, true);
+        Put(head, "КОМАНДА", 1, Muted, false);
+        string[] hNames = _full ? new[] { "И", "В", "ВОТ", "ВБ", "ПОТ", "ПБ", "П", "Ш", "±", "О", "ФОРМА" } : new[] { "И", "В", "П", "±", "О" };
+        for (int c = 0; c < hNames.Length; c++) Put(head, hNames[c], c + 2, c == hNames.Length - (_full ? 2 : 1) ? Ice : Muted, true);
+
         for (int i = 0; i < rows.Count; i++)
         {
-            var t = byId[rows[i].Id]; var color = t.Id == _userId ? Ice : Text;
-            Cell((i + 1).ToString(), Muted);
-            // TeamInfo.tsx TeamLink: the club name opens the club card
-            var link = new Godot.Button { Name = "StandingsTeam_" + t.Id, Text = t.Name + (t.Id == _userId ? " · вы" : ""), Flat = true, Alignment = HorizontalAlignment.Left, ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.All, TooltipText = $"О клубе «{t.Name}»", MouseDefaultCursorShape = CursorShape.PointingHand };
+            var t = byId[rows[i].Id]; bool mine = t.Id == _userId; var color = mine ? Colors.White : Text;
+            var rBg = UiTheme.Flat(mine ? new Color(Ice, .13f) : i % 2 == 0 ? new Color(1, 1, 1, .022f) : new Color(0, 0, 0, .06f), 2, 8, 6, mine ? Ice : new Color(0, 0, 0, 0), 0);
+            if (mine) rBg.BorderWidthLeft = 3;
+            var row = MakeRow(rBg);
+            Put(row, (i + 1).ToString(), 0, i < 8 && conference != null ? Ice : Muted, true, i < 8 && conference != null);
+            var clubCell = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(140, 22) }; clubCell.AddThemeConstantOverride("separation", 7); row.AddChild(clubCell);
+            if (teamsJson.ValueKind == JsonValueKind.Object && teamsJson.TryGetProperty(t.Id, out var tj))
+            {
+                var logo = CareerChrome.TeamLogo(tj, 18); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; clubCell.AddChild(logo);
+            }
+            var link = new Godot.Button { Name = "StandingsTeam_" + t.Id, Text = t.Name + (mine ? " · вы" : ""), Flat = true, Alignment = HorizontalAlignment.Left, ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.All, TooltipText = $"О клубе «{t.Name}»", MouseDefaultCursorShape = CursorShape.PointingHand };
             link.AddThemeFontSizeOverride("font_size", 12); link.AddThemeColorOverride("font_color", color); link.AddThemeColorOverride("font_hover_color", Ice); link.AddThemeColorOverride("font_focus_color", Ice);
-            foreach (string sb in new[] { "normal", "hover", "pressed", "focus" }) link.AddThemeStyleboxOverride(sb, sb == "focus" ? UiTheme.Flat(new Color(0, 0, 0, 0), 4, 0, 0, Ice, 1) : new StyleBoxEmpty());
-            string teamId = t.Id; link.Pressed += () => OpenTeam(teamId); grid.AddChild(link);
-            Cell(t.Games.ToString(), color); Cell((_full ? t.W : t.W + t.Otw + t.Sow).ToString(), color);
-            if (_full) { Cell(t.Otw.ToString(), Muted); Cell(t.Sow.ToString(), Muted); Cell(t.Otl.ToString(), Muted); Cell(t.Sol.ToString(), Muted); }
-            Cell((_full ? t.L : t.L + t.Otl + t.Sol).ToString(), color);
-            if (_full) Cell($"{t.Gf}:{t.Ga}", Muted);
-            var diff = t.Gf - t.Ga; Cell(diff > 0 ? "+" + diff : diff.ToString(), color); Cell(t.Points.ToString(), Ice);
-            if (_full) Cell(t.Last, Muted);
+            if (mine && UiTheme.Semibold != null) link.AddThemeFontOverride("font", UiTheme.Semibold);
+            foreach (string sb in new[] { "normal", "hover", "pressed", "focus" }) link.AddThemeStyleboxOverride(sb, sb == "focus" ? UiTheme.Flat(new Color(0, 0, 0, 0), 2, 0, 0, Ice, 1) : new StyleBoxEmpty());
+            string teamId = t.Id; link.Pressed += () => OpenTeam(teamId); clubCell.AddChild(link);
+            int ci = 2;
+            Put(row, t.Games.ToString(), ci++, color);
+            Put(row, (_full ? t.W : t.W + t.Otw + t.Sow).ToString(), ci++, color);
+            if (_full) { Put(row, t.Otw.ToString(), ci++, Muted); Put(row, t.Sow.ToString(), ci++, Muted); Put(row, t.Otl.ToString(), ci++, Muted); Put(row, t.Sol.ToString(), ci++, Muted); }
+            Put(row, (_full ? t.L : t.L + t.Otl + t.Sol).ToString(), ci++, color);
+            if (_full) Put(row, $"{t.Gf}:{t.Ga}", ci++, Muted);
+            var diff = t.Gf - t.Ga; Put(row, diff > 0 ? "+" + diff : diff.ToString(), ci++, diff > 0 ? CareerChrome.StatGood : diff < 0 ? Accent : Muted);
+            Put(row, t.Points.ToString(), ci++, Ice, true, true);
+            if (_full) Put(row, t.Last, ci++, Muted, true);
+            // Playoff cutoff divider line after 8th place in conference tables
+            if (conference != null && i == 7 && rows.Count > 8)
+            {
+                var cut = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
+                cut.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Accent, .65f), 0, 0, 0)); tableWrap.AddChild(cut);
+            }
         }
         if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
     }

@@ -177,7 +177,8 @@ internal static class PreviewUi
     {
         var texture = LeagueCatalog.LogoTexture(team);
         var image = new TextureRect { Texture = texture, CustomMinimumSize = new Vector2(size, size),
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered, MouseFilter = Control.MouseFilterEnum.Ignore };
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
+            TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmaps, MouseFilter = Control.MouseFilterEnum.Ignore };
         if (texture == null)
         {
             var color = Color.FromString(team.PrimaryColor, Panel2);

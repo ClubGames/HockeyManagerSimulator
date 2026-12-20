@@ -70,12 +70,12 @@ internal partial class CareerInboxPanel : VBoxContainer
         var offers=Get(_state,"offers");if(offers.ValueKind==JsonValueKind.Array)foreach(var o in offers.EnumerateArray())
         {
             count++;long id=Num(o,"id");var box=PanelBox(this,"Обмен · "+Team(Str(o,"from")));box.Name="InboxDecision_offer_"+id;box.AddChild(Label($"Получаем: {Names(Get(o,"give"))}\nОтдаём: {Names(Get(o,"get"))}\nСрок: день {Num(o,"expires")}\n{Str(o,"reason")}",13));
-            var row=new HFlowContainer();box.AddChild(row);Action(row,"Принять","offer",new JsonObject{["id"]=id,["accept"]=true},"Принять предложение обмена?");Action(row,"Отклонить","offer",new JsonObject{["id"]=id,["accept"]=false});var counter=Button("Изменить");counter.Name="InboxCounter_"+id;row.AddChild(counter);counter.Pressed+=()=>NavigateRequested?.Invoke("tradeCounter",id.ToString());
+            var row=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("h_separation",6);row.AddThemeConstantOverride("v_separation",6);box.AddChild(row);Action(row,"Принять","offer",new JsonObject{["id"]=id,["accept"]=true},"Принять предложение обмена?");Action(row,"Отклонить","offer",new JsonObject{["id"]=id,["accept"]=false});var counter=Button("Изменить");counter.Name="InboxCounter_"+id;counter.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(counter);counter.Pressed+=()=>NavigateRequested?.Invoke("tradeCounter",id.ToString());
         }
         var rfa=Get(_state,"rfaOffers");if(rfa.ValueKind==JsonValueKind.Array)foreach(var o in rfa.EnumerateArray())
         {
             count++;long id=Num(o,"id");var box=PanelBox(this,"Оффершит · "+Player(Str(o,"playerId")));box.Name="InboxDecision_rfa_"+id;box.AddChild(Label($"{Team(Str(o,"fromTeamId"))} · {Num(o,"salary")/1000000.0:0.##} млн × {Num(o,"years")} лет · компенсация {Num(o,"compensation")/1000000.0:0.##} млн",13));
-            var row=new HFlowContainer();box.AddChild(row);Action(row,"Повторить контракт","rfa",new JsonObject{["id"]=id,["match"]=true},"Повторить условия оффершита?");Action(row,"Отпустить за компенсацию","rfa",new JsonObject{["id"]=id,["match"]=false},"Отпустить игрока за компенсацию?");
+            var row=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("h_separation",6);row.AddThemeConstantOverride("v_separation",6);box.AddChild(row);Action(row,"Повторить контракт","rfa",new JsonObject{["id"]=id,["match"]=true},"Повторить условия оффершита?");Action(row,"Отпустить за компенсацию","rfa",new JsonObject{["id"]=id,["match"]=false},"Отпустить игрока за компенсацию?");
         }
         var waivers=Get(_state,"waivers");if(waivers.ValueKind==JsonValueKind.Array)foreach(var w in waivers.EnumerateArray())
         {

@@ -66,12 +66,12 @@ internal partial class CareerOffseasonPanel : VBoxContainer
                 if(entry.ValueKind!=JsonValueKind.String)continue;string id=entry.GetString()??"";var p=Get(players,id);if(p.ValueKind!=JsonValueKind.Object)continue;
                 var row=PanelBox(contracts,"");bool rfa=N(p,"age")<28;var c=Get(p,"contract");
                 row.AddChild(Label($"{Player(id)} · {S(p,"position")} · {N(p,"age")} лет · {(rfa?"ОСА":"НСА")}\nОклад {D(c,"salary")/1e6:0.##} млн · рейтинг {N(p,"overall")}",13,Text));
-                // The three decisions side by side (they wrap on a narrow phone) instead of a tower of full-width buttons.
-                var decisions=new HFlowContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};decisions.AddThemeConstantOverride("h_separation",8);decisions.AddThemeConstantOverride("v_separation",8);row.AddChild(decisions);
-                var negotiate=Button("Переговоры");negotiate.Name="OffseasonNegotiate_"+id;MakePrimary(negotiate);decisions.AddChild(negotiate);negotiate.Pressed+=()=>NegotiateRequested?.Invoke(id);
+                // Clean equal-width grid for contract decisions
+                var decisions=new GridContainer{Columns=rfa?3:2,SizeFlagsHorizontal=SizeFlags.ExpandFill};decisions.AddThemeConstantOverride("h_separation",6);decisions.AddThemeConstantOverride("v_separation",6);row.AddChild(decisions);
+                var negotiate=Button("Переговоры");negotiate.Name="OffseasonNegotiate_"+id;negotiate.SizeFlagsHorizontal=SizeFlags.ExpandFill;MakePrimary(negotiate);decisions.AddChild(negotiate);negotiate.Pressed+=()=>NegotiateRequested?.Invoke(id);
                 if(rfa)Action(decisions,"Сохранить права ОСА","qualify",new JsonObject{["id"]=id},"Игрок покинет состав и станет свободным агентом, но права ОСА останутся у клуба. Возможен оффершит. Продолжить?","OffseasonQualify_"+id);
                 Action(decisions,"Отпустить без прав","letGo",new JsonObject{["id"]=id},"Игрок уйдёт на рынок свободных агентов без сохранения прав. Продолжить?","OffseasonLetGo_"+id);
-                foreach(var child in decisions.GetChildren())if(child is Control cc)cc.CustomMinimumSize=new Vector2(150,Math.Max(cc.CustomMinimumSize.Y,40));
+                foreach(var child in decisions.GetChildren())if(child is Control cc)cc.CustomMinimumSize=new Vector2(0,Math.Max(cc.CustomMinimumSize.Y,40));
             }
             var progressions=Get(plan,"progressions");var growth=PanelBox(this,"Развитие вашего клуба");
             var changed=progressions.ValueKind==JsonValueKind.Array?progressions.EnumerateArray().Where(x=>S(Get(players,S(x,"id")),"teamId")==user).OrderByDescending(x=>Math.Abs(N(x,"to")-N(x,"from"))).ToArray():Array.Empty<JsonElement>();
