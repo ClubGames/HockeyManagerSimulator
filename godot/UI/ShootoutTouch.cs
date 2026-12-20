@@ -238,103 +238,236 @@ internal partial class ShootoutTouch : Control
     }
     private ulong skillHintUntil=Time.GetTicksMsec()+9000;private bool skillUsed,skillHintGone;
 
-    // ---- drawing: see-through, a faint tint and a thin outline; the labels keep a shadow so they read over the ice ----
+    // ---- drawing: frosted dark-glass broadcast style with category colour coding, soft shadows & crisp vector icons ----
+    private static (Color Tint, Color Rim) CategoryStyle(int action) => action switch
+    {
+        InteractiveInput.Shoot => (UiTheme.Accent, Color.FromHtml("#ff6b77")),
+        InteractiveInput.Sprint or InteractiveInput.Hustle => (UiTheme.Good, Color.FromHtml("#6ef5a9")),
+        InteractiveInput.Pin or InteractiveInput.Push or InteractiveInput.R3 => (Color.FromHtml("#f59e0b"), Color.FromHtml("#fbbf24")),
+        InteractiveInput.Fight or InteractiveInput.O => (UiTheme.Gold, Color.FromHtml("#fde047")),
+        InteractiveInput.Vision => (Color.FromHtml("#94a3b8"), Color.FromHtml("#cbd5e1")),
+        _ => (UiTheme.Primary, Color.FromHtml("#7dd8f7")),
+    };
+
+    private void DrawActionIcon(int action, Vector2 c, float s, Color col)
+    {
+        float w = Math.Max(1.2f, s * .17f);
+        switch (action)
+        {
+            case InteractiveInput.Shoot: // stylized puck + speed lines
+                DrawLine(c + new Vector2(-s, s * .15f), c + new Vector2(-s * .35f, s * .15f), new Color(col, .65f), w);
+                DrawLine(c + new Vector2(-s * .85f, -s * .32f), c + new Vector2(-s * .25f, -s * .32f), new Color(col, .5f), w * .85f);
+                DrawCircle(c + new Vector2(s * .3f, 0), s * .42f, col);
+                DrawArc(c + new Vector2(s * .3f, 0), s * .42f, 0, Mathf.Tau, 14, Colors.White, Math.Max(.8f, w * .45f), true);
+                break;
+            case InteractiveInput.Sprint or InteractiveInput.Hustle: // double forward chevron
+                for (int k = 0; k < 2; k++)
+                {
+                    float ox = (k - .5f) * s * .55f;
+                    DrawLine(c + new Vector2(ox - s * .28f, -s * .52f), c + new Vector2(ox + s * .28f, 0), col, w);
+                    DrawLine(c + new Vector2(ox + s * .28f, 0), c + new Vector2(ox - s * .28f, s * .52f), col, w);
+                }
+                break;
+            case InteractiveInput.Pass: // directional arrow
+                DrawLine(c + new Vector2(-s * .7f, 0), c + new Vector2(s * .65f, 0), col, w);
+                DrawLine(c + new Vector2(s * .18f, -s * .45f), c + new Vector2(s * .68f, 0), col, w);
+                DrawLine(c + new Vector2(s * .18f, s * .45f), c + new Vector2(s * .68f, 0), col, w);
+                break;
+            case InteractiveInput.Swap: // two opposing arrows
+                DrawLine(c + new Vector2(-s * .62f, -s * .26f), c + new Vector2(s * .58f, -s * .26f), col, w * .9f);
+                DrawLine(c + new Vector2(s * .22f, -s * .56f), c + new Vector2(s * .6f, -s * .26f), col, w * .9f);
+                DrawLine(c + new Vector2(s * .62f, s * .26f), c + new Vector2(-s * .58f, s * .26f), col, w * .9f);
+                DrawLine(c + new Vector2(-s * .22f, s * .56f), c + new Vector2(-s * .6f, s * .26f), col, w * .9f);
+                break;
+            case InteractiveInput.Deke: // zig-zag wave
+                DrawPolyline(new[] {
+                    c + new Vector2(-s * .75f, s * .28f), c + new Vector2(-s * .22f, -s * .42f),
+                    c + new Vector2(s * .25f, s * .38f), c + new Vector2(s * .75f, -s * .28f)
+                }, col, w);
+                break;
+            case InteractiveInput.Lb: // shield
+                DrawPolyline(new[] {
+                    c + new Vector2(0, -s * .65f), c + new Vector2(s * .58f, -s * .38f),
+                    c + new Vector2(s * .48f, s * .24f), c + new Vector2(0, s * .68f),
+                    c + new Vector2(-s * .48f, s * .24f), c + new Vector2(-s * .58f, -s * .38f),
+                    c + new Vector2(0, -s * .65f)
+                }, col, w);
+                break;
+            case InteractiveInput.Lift: // angled stick lift
+                DrawLine(c + new Vector2(-s * .55f, s * .55f), c + new Vector2(s * .45f, -s * .45f), col, w);
+                DrawLine(c + new Vector2(s * .1f, -s * .55f), c + new Vector2(s * .5f, -s * .5f), col, w);
+                DrawLine(c + new Vector2(s * .5f, -s * .5f), c + new Vector2(s * .55f, -s * .1f), col, w);
+                break;
+            case InteractiveInput.Pin: // board wall + impact
+                DrawLine(c + new Vector2(s * .5f, -s * .65f), c + new Vector2(s * .5f, s * .65f), col, w * 1.25f);
+                DrawLine(c + new Vector2(-s * .62f, 0), c + new Vector2(s * .2f, 0), col, w);
+                DrawLine(c + new Vector2(-s * .1f, -s * .35f), c + new Vector2(s * .22f, 0), col, w);
+                DrawLine(c + new Vector2(-s * .1f, s * .35f), c + new Vector2(s * .22f, 0), col, w);
+                break;
+            case InteractiveInput.Push or InteractiveInput.R3: // impact burst
+                DrawCircle(c, s * .22f, col);
+                for (int i = 0; i < 6; i++)
+                {
+                    float ang = Mathf.Tau * i / 6;
+                    DrawLine(c + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * s * .38f,
+                        c + new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * s * .72f, col, w * .9f);
+                }
+                break;
+            case InteractiveInput.Vision: // eye
+                DrawArc(c + new Vector2(0, s * .28f), s * .82f, -Mathf.Pi * .76f, -Mathf.Pi * .24f, 12, col, w, true);
+                DrawArc(c + new Vector2(0, -s * .28f), s * .82f, Mathf.Pi * .24f, Mathf.Pi * .76f, 12, col, w, true);
+                DrawCircle(c, s * .22f, col);
+                break;
+            case InteractiveInput.Fight: // crossed bolts
+                DrawLine(c + new Vector2(-s * .52f, -s * .52f), c + new Vector2(s * .52f, s * .52f), col, w);
+                DrawLine(c + new Vector2(s * .52f, -s * .52f), c + new Vector2(-s * .52f, s * .52f), col, w);
+                break;
+            default: // subtle dot
+                DrawCircle(c, s * .25f, col);
+                break;
+        }
+    }
+
     public override void _Draw()
     {
         using var _prof = PerfMeter.Scope("кнопки-рисунок"); 
-        var font=UiTheme.Semibold??ThemeDB.FallbackFont;
+        var font=UiTheme.Bold??UiTheme.Semibold??ThemeDB.FallbackFont;
         float f=Fit,a=opacity;
         if(pauseShown)
         {
-            var pr=PauseRect;var c=pr.GetCenter();DrawCircle(c,pr.Size.X/2,new Color(.03f,.06f,.11f,.62f));DrawArc(c,pr.Size.X/2,0,Mathf.Tau,32,new Color(1,1,1,.28f),1.5f,true);
-            DrawRect(new Rect2(c+new Vector2(-7,-8),new Vector2(5,16)),Colors.White);DrawRect(new Rect2(c+new Vector2(2,-8),new Vector2(5,16)),Colors.White);
+            var pr=PauseRect;var c=pr.GetCenter();float r=pr.Size.X/2;
+            DrawCircle(c+new Vector2(0,2),r+1,new Color(0,0,0,.35f));
+            DrawCircle(c,r,new Color(.03f,.06f,.12f,.78f));
+            DrawArc(c,r,0,Mathf.Tau,28,new Color(1,1,1,.26f),1.4f,true);
+            DrawArc(c,r-1.5f,-Mathf.Pi*.82f,-Mathf.Pi*.18f,14,new Color(1,1,1,.18f),1.1f,true);
+            DrawStyleBox(UiTheme.Flat(Colors.White,2,0,0),new Rect2(c+new Vector2(-6,-8),new Vector2(4.2f,16)));
+            DrawStyleBox(UiTheme.Flat(Colors.White,2,0,0),new Rect2(c+new Vector2(1.8f,-8),new Vector2(4.2f,16)));
         }
-        var shadow=new Color(0,0,0,.55f);
+        var shadow=new Color(0,0,0,.65f);
         void Text(Vector2 center,string text,int size,Color color,float width)
         {
             var pos=new Vector2(center.X-width/2,center.Y+size*.36f);
-            DrawStringOutline(font,pos,text,HorizontalAlignment.Center,width,size,3,shadow);
+            DrawStringOutline(font,pos,text,HorizontalAlignment.Center,width,size,2,shadow);
             DrawString(font,pos,text,HorizontalAlignment.Center,width,size,color);
         }
-        // the skating stick: a dashed hint at its corner, or the ring where the thumb is
+        // the skating stick: dark frosted halo under crisp dashed ring so it reads on bright ice too
         float sr=StickRadius;
         if(active.Contains(Move))
         {
             var o=stickOrigin??FixedStick;
-            DrawCircle(o,sr,new Color(1,1,1,.06f*a));DrawArc(o,sr,0,Mathf.Tau,48,new Color(1,1,1,.3f*a),1.5f,true);
-            var knob=o+stick*sr;DrawCircle(knob,24,new Color(1,1,1,.4f*a));DrawArc(knob,24,0,Mathf.Tau,32,new Color(1,1,1,.5f*a),1.5f,true);
+            DrawCircle(o,sr,new Color(.03f,.06f,.12f,.26f*a));
+            DrawArc(o,sr,0,Mathf.Tau,40,new Color(1,1,1,.55f*a),1.8f,true);
+            var knob=o+stick*sr;
+            DrawCircle(knob+new Vector2(0,2),24,new Color(0,0,0,.35f*a));
+            DrawCircle(knob,23,new Color(1,1,1,.46f*a));
+            DrawArc(knob,23,0,Mathf.Tau,28,new Color(UiTheme.Primary,.85f*a),1.8f,true);
         }
         else
         {
             var c=floating?new Vector2(lefty?Size.X-20-56:20+56,Size.Y-24-56):FixedStick;
-            Dashed(c,56,new Color(1,1,1,(floating?.25f:.4f)*a));if(!floating)DrawCircle(c,56,new Color(1,1,1,.05f*a));
-            Text(c,"стик",10,new Color(1,1,1,(floating?.5f:.6f)*a),112);
+            DrawCircle(c,56,new Color(.03f,.06f,.12f,(floating?.14f:.24f)*a));
+            Dashed(c,56,new Color(1,1,1,(floating?.5f:.65f)*a));
+            // subtle cardinal arrows
+            var chev=new Color(1,1,1,(floating?.38f:.52f)*a);
+            DrawCircle(c+new Vector2(0,-38),2.2f,chev);DrawCircle(c+new Vector2(0,38),2.2f,chev);
+            DrawCircle(c+new Vector2(-38,0),2.2f,chev);DrawCircle(c+new Vector2(38,0),2.2f,chev);
+            Text(c,"СТИК",9,new Color(1,1,1,(floating?.78f:.88f)*a),112);
         }
-        // the skill stick
+        // the skill stick: darker outer halo + bright ice-cyan dashes so it stays visible over white ice
         if(skillEnabled&&SkillZone(f) is {Size.X:>0} zone)
         {
             if(active.Contains(Skill))
             {
-                DrawCircle(skillOrigin,SkillRadius,new Color(1,1,1,.06f*a));DrawArc(skillOrigin,SkillRadius,0,Mathf.Tau,48,new Color(PreviewUi.Ice,.45f*a),1.5f,true);
-                var knob=skillOrigin+skill*SkillRadius;DrawCircle(knob,24,new Color(PreviewUi.Ice,.45f*a));
+                DrawCircle(skillOrigin,SkillRadius,new Color(.03f,.08f,.14f,.30f*a));
+                DrawArc(skillOrigin,SkillRadius,0,Mathf.Tau,40,new Color(UiTheme.Primary,.8f*a),1.8f,true);
+                var knob=skillOrigin+skill*SkillRadius;
+                DrawCircle(knob,23,new Color(UiTheme.Primary,.55f*a));
+                DrawArc(knob,23,0,Mathf.Tau,28,new Color(Colors.White,.8f*a),1.5f,true);
             }
             else
             {
                 var c=new Vector2(lefty?zone.Position.X+8+56:zone.End.X-8-56,Size.Y-40-56);
-                Dashed(c,56,new Color(PreviewUi.Ice,.35f*a));
-                // the three ways are spelled out only for the first seconds (and until the stick is used): then just its name,
-                // so the words do not sit on the ice for the whole match
+                DrawCircle(c,56,new Color(.02f,.08f,.15f,.18f*a));
+                Dashed(c,56,new Color(UiTheme.Primary,.72f*a));
                 bool explain=!skillUsed&&Time.GetTicksMsec()<skillHintUntil;
-                Text(c+new Vector2(0,explain?-14:0),"клюшка",10,new Color(PreviewUi.Ice,.8f*a),112);
+                Text(c+new Vector2(0,explain?-14:0),"КЛЮШКА",9,new Color(Color.FromHtml("#9ee6ff"),.92f*a),112);
                 if(explain)
                 {
-                    Text(c+new Vector2(0,2),"назад и вперёд — щелчок",8,new Color(1,1,1,.55f*a),112);
-                    Text(c+new Vector2(0,14),"рывок вперёд — кистевой",8,new Color(1,1,1,.55f*a),112);
-                    Text(c+new Vector2(0,26),"вбок — финт",8,new Color(1,1,1,.55f*a),112);
+                    Text(c+new Vector2(0,2),"назад-вперёд — щелчок",8,new Color(1,1,1,.78f*a),112);
+                    Text(c+new Vector2(0,14),"рывок вперёд — кистевой",8,new Color(1,1,1,.78f*a),112);
+                    Text(c+new Vector2(0,26),"вбок — финт",8,new Color(1,1,1,.78f*a),112);
                 }
             }
         }
-        // the cluster
+        // the action cluster: frosted dark-glass circles + category tint + vector icon + crisp label
         foreach(var (action,s,label) in Spots())
         {
-            var r=Box(s,f);var c=r.GetCenter();float rad=r.Size.X/2;bool on=active.Contains(ButtonBase+action);
+            var r=Box(s,f);var c=r.GetCenter();bool on=active.Contains(ButtonBase+action);
+            float rad=(r.Size.X/2)*(on?.93f:1f);
             bool shot=action==InteractiveInput.Shoot,extra=action>=InteractiveInput.Poke;
-            Color fill=on?new Color(1,1,1,.3f):shot?new Color(UiTheme.Accent,.3f):new Color(0,0,0,extra?.25f:.15f);
-            Color rim=shot?new Color(UiTheme.Accent,.6f):new Color(1,1,1,extra?.2f:.3f);
-            if(solid&&!on){fill=new Color(0,0,0,.5f);rim=new Color(1,1,1,.6f);}
-            DrawCircle(c,rad*(on?.95f:1),new Color(fill,fill.A*a));DrawArc(c,rad*(on?.95f:1),0,Mathf.Tau,40,new Color(rim,rim.A*a),1.5f,true);
-            int size=(int)Math.Round(Math.Clamp(rad*(shot?.3f:extra?.34f:.36f),8,15));
-            Text(c,label,size,new Color(1,1,1,.9f*a),rad*2-4);
+            var (tint,rimCol)=CategoryStyle(action);
+            float baseAlpha=solid?.78f:shot?.68f:extra?.56f:.60f;
+            Color darkBase=new Color(.025f,.055f,.11f,baseAlpha*a);
+            Color tintFill=on?new Color(tint,.58f*a):darkBase.Lerp(new Color(tint,baseAlpha*a),shot?.52f:.16f);
+            Color rim=on?Colors.White:new Color(rimCol,(shot?.92f:extra?.62f:.75f)*a);
+
+            // soft drop shadow
+            DrawCircle(c+new Vector2(0,on?1:2.5f),rad+1,new Color(0,0,0,(on?.25f:.38f)*a));
+            // frosted disc
+            DrawCircle(c,rad,tintFill);
+            // top specular sheen
+            DrawArc(c,rad-2,-Mathf.Pi*.82f,-Mathf.Pi*.18f,16,new Color(1,1,1,(on?.45f:.20f)*a),Math.Max(1.2f,rad*.055f),true);
+            // crisp outer rim
+            DrawArc(c,rad,0,Mathf.Tau,36,rim,shot?2.1f:1.5f,true);
+
+            // vector icon above short label (when circle is large enough)
+            bool showIcon=rad>=19;
+            if(showIcon)
+            {
+                var iconCol=new Color(on?Colors.White:rimCol.Lightened(.18f),.95f*a);
+                DrawActionIcon(action,c+new Vector2(0,-rad*.24f),rad*(shot?.28f:.27f),iconCol);
+            }
+            int size=(int)Math.Round(Math.Clamp(rad*(shot?.27f:extra?.31f:.32f),8,13));
+            Text(showIcon?c+new Vector2(0,rad*.30f):c,label,size,new Color(1,1,1,(on?1f:.96f)*a),rad*2-6);
+
             if(IsDekeSwipe(ButtonBase+action))
             {
-                // the four ways, faintly round the label
-                var dim=new Color(1,1,1,.45f*a);int t=Math.Max(7,(int)(rad*.22f));
-                DrawString(font,c+new Vector2(-t/2f,-rad+t+2),"▲",HorizontalAlignment.Left,-1,t,dim);DrawString(font,c+new Vector2(-t/2f,rad-3),"▼",HorizontalAlignment.Left,-1,t,dim);
-                DrawString(font,c+new Vector2(-rad+3,t*.36f),"◀",HorizontalAlignment.Left,-1,t,dim);DrawString(font,c+new Vector2(rad-t-3,t*.36f),"▶",HorizontalAlignment.Left,-1,t,dim);
+                var dim=new Color(rimCol,.65f*a);int t=Math.Max(6,(int)(rad*.19f));
+                DrawString(font,c+new Vector2(-t/2f,-rad+t+1),"▲",HorizontalAlignment.Left,-1,t,dim);
+                DrawString(font,c+new Vector2(-t/2f,rad-2),"▼",HorizontalAlignment.Left,-1,t,dim);
+                DrawString(font,c+new Vector2(-rad+3,t*.36f),"◀",HorizontalAlignment.Left,-1,t,dim);
+                DrawString(font,c+new Vector2(rad-t-2,t*.36f),"▶",HorizontalAlignment.Left,-1,t,dim);
                 if(swipeFlash!=null)
                 {
-                    var tw=font.GetStringSize(swipeFlash,fontSize:10).X+12;var box=new Rect2(c.X-tw/2,r.Position.Y-24,tw,18);
-                    DrawStyleBox(UiTheme.Flat(new Color(0,0,0,.6f),4,0,0),box);Text(box.GetCenter(),swipeFlash,10,PreviewUi.Ice,tw);
+                    var tw=font.GetStringSize(swipeFlash,fontSize:10).X+14;var box=new Rect2(c.X-tw/2,r.Position.Y-24,tw,19);
+                    DrawStyleBox(UiTheme.Flat(new Color(.02f,.05f,.10f,.88f),99,0,0,new Color(UiTheme.Primary,.6f),1),box);
+                    Text(box.GetCenter(),swipeFlash,10,UiTheme.Primary,tw);
                 }
             }
         }
-        // the draw: one big button left of the cluster, pressed as the puck falls
+        // the draw: prominent ice-glass pill left of the cluster
         if(faceoff&&passEnabled)
         {
             var r=FaceoffRect(f);bool on=active.Contains(ButtonBase+InteractiveInput.Faceoff);
-            DrawStyleBox(UiTheme.Flat(new Color(on?Colors.White:PreviewUi.Ice,(on?.3f:.35f)*a),16,0,0,new Color(PreviewUi.Ice,.7f*a),1),r);
-            Text(r.GetCenter(),"Вбрасывание",(int)Math.Clamp(r.Size.Y*.24f,10,14),Colors.White,r.Size.X);
+            var sb=UiTheme.Flat(new Color(on?UiTheme.Primary:new Color(.03f,.09f,.18f),(on?.85f:.78f)*a),16,0,0,new Color(UiTheme.Primary,.92f*a),2);
+            sb.ShadowColor=new Color(0,0,0,.38f);sb.ShadowSize=8;
+            DrawStyleBox(sb,r);
+            Text(r.GetCenter(),"ВБРАСЫВАНИЕ",(int)Math.Clamp(r.Size.Y*.21f,10,13),Colors.White,r.Size.X-8);
         }
-        // the bench's calls: a row at the top right, out of the thumbs' way
+        // the bench's calls: solid dark-glass pills with category status dots so they pop cleanly over the crowd
         foreach(var (region,box,label,enabled) in CallRects())
         {
-            bool on=active.Contains(region);float k=enabled?1:.4f;
-            DrawStyleBox(UiTheme.Flat(new Color(on?Colors.White:Colors.Black,(on?.3f:.25f)*k),13,0,0,new Color(1,1,1,.25f*k),1),box);
-            Text(box.GetCenter(),label,11,new Color(1,1,1,.9f*k),box.Size.X);
+            bool on=active.Contains(region);float k=enabled?1:.45f;int idx=region-CallBase;
+            Color dot=idx==0?UiTheme.Primary:idx==1?(pulled?UiTheme.Accent:UiTheme.Good):UiTheme.Gold;
+            var sb=UiTheme.Flat(new Color(on?dot:new Color(.03f,.06f,.12f),(on?.65f:.76f)*k),13,0,0,new Color(1,1,1,(on?.75f:.20f)*k),1);
+            sb.ShadowColor=new Color(0,0,0,.32f);sb.ShadowSize=6;
+            DrawStyleBox(sb,box);
+            DrawCircle(new Vector2(box.Position.X+8,box.GetCenter().Y),2.8f,new Color(dot,k));
+            Text(box.GetCenter()+new Vector2(3,0),label,11,new Color(1,1,1,.95f*k),box.Size.X-14);
         }
     }
     private void Dashed(Vector2 c,float r,Color color)
     {
-        const int n=28;for(int i=0;i<n;i+=1){if(i%2==1)continue;float a0=Mathf.Tau*i/n,a1=Mathf.Tau*(i+1)/n;DrawArc(c,r,a0,a1,4,color,1.2f,true);}
+        const int n=28;for(int i=0;i<n;i+=1){if(i%2==1)continue;float a0=Mathf.Tau*i/n,a1=Mathf.Tau*(i+1)/n;DrawArc(c,r,a0,a1,3,color,1.5f,true);}
     }
 }

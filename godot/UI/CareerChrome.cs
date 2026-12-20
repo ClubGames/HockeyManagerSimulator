@@ -89,7 +89,7 @@ internal static class CareerChrome
         if (b.GetNodeOrNull("NavBadge") is Node old) { b.RemoveChild(old); old.QueueFree(); }
         if (count <= 0) return;
         var chip = Chip(count.ToString(), Draw, 9); chip.Name = "NavBadge"; chip.MouseFilter = Control.MouseFilterEnum.Ignore;
-        chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 3, 3, 0)); chip.AddThemeColorOverride("font_color", Bg);
+        chip.AddThemeStyleboxOverride("normal", UiTheme.Flat(Draw, 99, 5, 0)); chip.AddThemeColorOverride("font_color", Bg);
         b.AddChild(chip); chip.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop); chip.OffsetLeft = 6; chip.OffsetRight = 24; chip.OffsetTop = 3; chip.OffsetBottom = 17;
     }
     /// <summary>The next unplayed game of the user's club from today on (none in the offseason).</summary>
@@ -115,7 +115,9 @@ internal static class CareerChrome
     {
         var teams = Member(state, "teams"); string user = GetText(state, "userTeamId", ""); var club = Member(teams, user);
         var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        var style = UiTheme.Flat(new Color(PreviewUi.Panel, .92f), UiTheme.Radius + 2, 10, 6, new Color(1, 1, 1, .06f), 1); bar.AddThemeStyleboxOverride("panel", style);
+        var style = UiTheme.Flat(new Color(PreviewUi.Panel, .94f), UiTheme.Radius + 3, 12, 7, new Color(1, 1, 1, .09f), 1);
+        style.ShadowColor = new Color(0, 0, 0, .35f); style.ShadowSize = 10; style.ShadowOffset = new Vector2(0, 3);
+        bar.AddThemeStyleboxOverride("panel", style);
         parent.AddChild(bar);
         // Two rows as App.tsx on a phone: club · date · next game, then the phase and the tools (the bell).
         var rows = new VBoxContainer(); rows.AddThemeConstantOverride("separation", 2); bar.AddChild(rows);

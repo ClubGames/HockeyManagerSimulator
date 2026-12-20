@@ -10,12 +10,12 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 internal static class UiTheme
 {
-    // palette
-    internal static readonly Color Bg = Color.FromHtml("#070c16"), Surface = Color.FromHtml("#0f1828"), Surface2 = Color.FromHtml("#16223a"),
-        Raised = Color.FromHtml("#1d2c48"), Line = Color.FromHtml("#26375a"), Text = Color.FromHtml("#e6ecf4"), Muted = Color.FromHtml("#93a3bb"),
-        Primary = Color.FromHtml("#62c3ea"), OnPrimary = Color.FromHtml("#04131f"), Accent = Color.FromHtml("#e5484d"), Gold = Color.FromHtml("#ffc94a"),
-        Good = Color.FromHtml("#34d399");
-    internal const int Radius = 12, RadiusSmall = 9;
+    // palette — refined "Obsidian Ice" broadcast palette
+    internal static readonly Color Bg = Color.FromHtml("#060b14"), Surface = Color.FromHtml("#0d1626"), Surface2 = Color.FromHtml("#142138"),
+        Raised = Color.FromHtml("#1c2d4a"), Line = Color.FromHtml("#25395c"), Text = Color.FromHtml("#eef3f9"), Muted = Color.FromHtml("#8fa2bd"),
+        Primary = Color.FromHtml("#4ec8f4"), OnPrimary = Color.FromHtml("#031320"), Accent = Color.FromHtml("#ee3d4d"), Gold = Color.FromHtml("#f8c64d"),
+        Good = Color.FromHtml("#2dd494");
+    internal const int Radius = 13, RadiusSmall = 9;
 
     private static Font? _regular, _semibold, _bold;
     /// <summary>Inter 4.1 (full character set: latin, cyrillic, arrows, shapes) at 400 / 600 / 800.</summary>
@@ -47,17 +47,19 @@ internal static class UiTheme
         t.SetColor("default_color", "RichTextLabel", Text);
         if (Bold != null) t.SetFont("bold_font", "RichTextLabel", Bold);
 
-        // buttons: filled, rounded, the same margins in every state (no state changes the layout)
+        // buttons: filled, rounded, crisp hairline rim, the same margins in every state (no state changes the layout)
         foreach (string type in new[] { "Button", "OptionButton", "MenuButton", "CheckBox", "CheckButton" })
         {
-            t.SetStylebox("normal", type, Flat(Surface2, Radius, 12, 6, new Color(1, 1, 1, .05f), 1));
-            t.SetStylebox("hover", type, Flat(Raised, Radius, 12, 6, new Color(Primary, .35f), 1));
-            t.SetStylebox("pressed", type, Flat(new Color(Primary, .28f), Radius, 12, 6, Primary, 1));
-            t.SetStylebox("hover_pressed", type, Flat(new Color(Primary, .34f), Radius, 12, 6, Primary, 1));
-            t.SetStylebox("disabled", type, Flat(new Color(Surface, .7f), Radius, 12, 6, new Color(1, 1, 1, .03f), 1));
-            var focus = Flat(new Color(0, 0, 0, 0), Radius + 2, 12, 6, Primary, 2); focus.SetExpandMarginAll(2); t.SetStylebox("focus", type, focus);
+            var norm = Flat(Surface2, Radius, 12, 7, new Color(1, 1, 1, .08f), 1); norm.ShadowColor = new Color(0, 0, 0, .18f); norm.ShadowSize = 4; norm.ShadowOffset = new Vector2(0, 1);
+            t.SetStylebox("normal", type, norm);
+            var hov = Flat(Raised, Radius, 12, 7, new Color(Primary, .45f), 1); hov.ShadowColor = new Color(Primary, .12f); hov.ShadowSize = 6;
+            t.SetStylebox("hover", type, hov);
+            t.SetStylebox("pressed", type, Flat(new Color(Primary, .26f), Radius, 12, 7, Primary, 1));
+            t.SetStylebox("hover_pressed", type, Flat(new Color(Primary, .32f), Radius, 12, 7, Primary, 1));
+            t.SetStylebox("disabled", type, Flat(new Color(Surface, .65f), Radius, 12, 7, new Color(1, 1, 1, .035f), 1));
+            var focus = Flat(new Color(0, 0, 0, 0), Radius + 2, 12, 7, Primary, 2); focus.SetExpandMarginAll(2); t.SetStylebox("focus", type, focus);
             t.SetColor("font_color", type, Text); t.SetColor("font_hover_color", type, Colors.White); t.SetColor("font_pressed_color", type, Primary);
-            t.SetColor("font_hover_pressed_color", type, Primary); t.SetColor("font_focus_color", type, Text); t.SetColor("font_disabled_color", type, new Color(Muted, .5f));
+            t.SetColor("font_hover_pressed_color", type, Primary); t.SetColor("font_focus_color", type, Text); t.SetColor("font_disabled_color", type, new Color(Muted, .45f));
             if (Semibold != null) t.SetFont("font", type, Semibold);
             t.SetFontSize("font_size", type, 14);
         }
@@ -75,10 +77,10 @@ internal static class UiTheme
         }
 
         // panels, popups, dialogs, tooltips
-        var panel = Flat(Surface, Radius + 2, 14, 12); panel.ShadowColor = new Color(0, 0, 0, .35f); panel.ShadowSize = 10; panel.ShadowOffset = new Vector2(0, 3);
+        var panel = Flat(Surface, Radius + 3, 14, 12, new Color(1, 1, 1, .065f), 1); panel.ShadowColor = new Color(0, 0, 0, .42f); panel.ShadowSize = 14; panel.ShadowOffset = new Vector2(0, 4);
         t.SetStylebox("panel", "PanelContainer", panel);
         t.SetStylebox("panel", "Panel", Flat(Surface, Radius + 2, 0, 0));
-        var popup = Flat(Surface2, Radius, 6, 6, Line, 1); popup.ShadowColor = new Color(0, 0, 0, .45f); popup.ShadowSize = 14;
+        var popup = Flat(Surface2, Radius, 6, 6, new Color(1, 1, 1, .1f), 1); popup.ShadowColor = new Color(0, 0, 0, .55f); popup.ShadowSize = 18; popup.ShadowOffset = new Vector2(0, 6);
         t.SetStylebox("panel", "PopupMenu", popup);
         t.SetStylebox("hover", "PopupMenu", Flat(new Color(Primary, .22f), RadiusSmall, 10, 6));
         t.SetColor("font_color", "PopupMenu", Text); t.SetColor("font_hover_color", "PopupMenu", Colors.White); t.SetColor("font_disabled_color", "PopupMenu", new Color(Muted, .5f));

@@ -128,6 +128,46 @@ internal static class RinkPainter
     }
     private static Vector2[] Close(Vector2[] p) { var a = new Vector2[p.Length + 1]; p.CopyTo(a, 0); a[^1] = p[0]; return a; }
 
+    /// <summary>Compact player marker for the corner minimap: crisp, small, fast, and readable even in crowded board battles.</summary>
+    internal static void SkaterCompact(CanvasItem c, Rect2 r, double x, double y, Kit kit, int side, bool goalie, bool carrier = false, bool control = false, double fall = 0)
+    {
+        var at = At(r, x, y);
+        float body = Math.Clamp(S(r, 1.35), 2.4f, 4.0f);
+        if (carrier && !goalie)
+        {
+            c.DrawCircle(at, body + 2.3f, new Color(Carrier, .26f));
+            c.DrawArc(at, body + 2.3f, 0, Mathf.Tau, 16, Carrier, 1.3f, true);
+        }
+        if (control)
+        {
+            c.DrawCircle(at, body + 1.8f, new Color(Control, .24f));
+            c.DrawArc(at, body + 1.8f, 0, Mathf.Tau, 16, Control, 1.3f, true);
+        }
+        if (goalie)
+        {
+            var box = new Rect2(at - new Vector2(body * 1.15f, body * .85f), new Vector2(body * 2.3f, body * 1.7f));
+            c.DrawRect(box, kit.Jersey); c.DrawRect(box, kit.Trim, false, 1f);
+        }
+        else
+        {
+            c.DrawCircle(at, body, kit.Jersey);
+            c.DrawArc(at, body, 0, Mathf.Tau, 14, side == 1 ? kit.Trim : new Color(kit.Trim, .85f), 1.1f, true);
+        }
+        if (fall > .35)
+        {
+            float f = body * .9f; var col = new Color(Fall, (float)Math.Min(1, fall));
+            c.DrawLine(at + new Vector2(-f, -f), at + new Vector2(f, f), col, 1.1f);
+            c.DrawLine(at + new Vector2(f, -f), at + new Vector2(-f, f), col, 1.1f);
+        }
+    }
+    /// <summary>Compact puck marker for the corner minimap: high contrast so it always stands out inside a scrum.</summary>
+    internal static void PuckCompact(CanvasItem c, Rect2 r, double x, double y)
+    {
+        var at = At(r, x, y);
+        c.DrawCircle(at, 3.2f, new Color(0, 0, 0, .55f));
+        c.DrawCircle(at, 2.3f, Colors.White);
+        c.DrawCircle(at, 1.5f, Color.FromHtml("#0a1321"));
+    }
     /// <summary>One player as RinkSvg draws him: shadow, carrier/control rings, fall cross, kit body and number.</summary>
     internal static void Skater(CanvasItem c, Rect2 r, double x, double y, Kit kit, int side, bool goalie, string? number = null, bool carrier = false, bool control = false,
         double fall = 0, Vector2? heading = null, Color? highlight = null)

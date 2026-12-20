@@ -7,7 +7,7 @@ internal static class PreviewUi
     // The palette of UiTheme under the names every screen already uses.
     internal static readonly Color Bg = UiTheme.Bg, Panel = UiTheme.Surface, Panel2 = UiTheme.Surface2,
         Line = UiTheme.Line, Text = UiTheme.Text, Muted = UiTheme.Muted,
-        Ice = Color.FromHtml("#86cdea"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good, Soft = Color.FromHtml("#a9bdd3");
+        Ice = Color.FromHtml("#64cdf5"), Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good, Soft = Color.FromHtml("#a9bdd3");
     /// <summary>Minimum height of a tappable control (logical px; the content scale makes it ~44 dp on a phone).</summary>
     internal const int TouchHeight = 38;
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
@@ -134,12 +134,12 @@ internal static class PreviewUi
         b.AddThemeStyleboxOverride("pressed", ButtonBox(c.Darkened(.15f), c));
         b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(c.Darkened(.1f), c));
     }
-    /// <summary>A card: rounded surface with a soft shadow, no border.</summary>
+    /// <summary>A card: elevated rounded glass surface with soft shadow and subtle top-edge sheen.</summary>
     internal static StyleBoxFlat Card(Color? fill = null, int pad = 14)
     {
-        var style = UiTheme.Flat(fill ?? Panel, UiTheme.Radius + 2, pad + 2, pad);
-        style.BorderColor = new Color(1, 1, 1, .055f); style.SetBorderWidthAll(1);
-        style.ShadowColor = new Color(0, 0, 0, .22f); style.ShadowSize = 8; style.ShadowOffset = new Vector2(0, 2);
+        var style = UiTheme.Flat(fill ?? new Color(Panel, .95f), UiTheme.Radius + 3, pad + 2, pad);
+        style.BorderColor = new Color(1, 1, 1, .075f); style.SetBorderWidthAll(1); style.BorderWidthTop = 1;
+        style.ShadowColor = new Color(0, 0, 0, .32f); style.ShadowSize = 12; style.ShadowOffset = new Vector2(0, 4);
         return style;
     }
     private const string CardMeta = "hms_card";
@@ -202,10 +202,13 @@ internal static class PreviewUi
         var c = new ColorRect { Color = Bg, MouseFilter = Control.MouseFilterEnum.Ignore };
         c.Material = new ShaderMaterial { Shader = new Shader { Code = @"shader_type canvas_item;
 void fragment() {
- vec3 base = mix(vec3(0.035, 0.058, 0.102), vec3(0.020, 0.035, 0.066), UV.y);
- float glow = max(0.0, 1.0 - distance(UV * vec2(1.0, 1.4), vec2(0.5, -0.15)) / 0.8);
- float red = max(0.0, 1.0 - distance(UV, vec2(1.05, 1.05)) / 0.7);
- COLOR = vec4(base + vec3(0.24, 0.70, 0.96) * glow * glow * 0.16 + vec3(0.94, 0.23, 0.29) * red * red * 0.07, 1.0);
+ vec3 base = mix(vec3(0.028, 0.050, 0.095), vec3(0.016, 0.028, 0.055), UV.y);
+ float spot = max(0.0, 1.0 - distance(UV * vec2(1.0, 1.35), vec2(0.5, -0.10)) / 0.85);
+ float red = max(0.0, 1.0 - distance(UV, vec2(1.02, 1.02)) / 0.72);
+ float rim = max(0.0, 1.0 - distance(UV, vec2(-0.05, 0.65)) / 0.58);
+ float vig = 1.0 - 0.18 * smoothstep(0.45, 0.95, distance(UV, vec2(0.5, 0.45)));
+ vec3 col = base + vec3(0.18, 0.68, 0.96) * spot * spot * 0.17 + vec3(0.92, 0.20, 0.28) * red * red * 0.09 + vec3(0.18, 0.42, 0.75) * rim * rim * 0.07;
+ COLOR = vec4(col * vig, 1.0);
 }" } };
         return c;
     }

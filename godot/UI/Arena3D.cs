@@ -162,26 +162,32 @@ internal partial class Arena3D : Node3D
     }
     private static Color Mix(Color a, Color b, float t) => a.Lerp(b, t);
 
-    /// <summary>paintCrowd: rows of tiny shirts (most in the home colours) on seats in the club colour, stair aisles every sector.</summary>
+    /// <summary>paintCrowd: calm, moody arena stands so the ice, players and top HUD read crisply without barcode moiré.</summary>
     internal static Canvas Crowd(int w, int h, Club home, int seed, int rows, double empty)
     {
-        var c = new Canvas(w, h, Color.FromHtml("#121c28")); var rand = Rng(seed); float rh = h / (float)rows, u = w / 1024f;
-        var palette = new[] { home.Primary, home.Primary, home.Secondary, Color.FromHtml("#d9dde2"), Color.FromHtml("#2a3644"), Color.FromHtml("#55606d"), Color.FromHtml("#8a6d5a"), Color.FromHtml("#c9a27e") };
-        Color dark = Color.FromHtml("#0b121a"), seat = Mix(home.Primary, dark, .55f), seatBack = Mix(home.Primary, dark, .35f);
+        var c = new Canvas(w, h, Color.FromHtml("#0e1622")); var rand = Rng(seed); float rh = h / (float)rows, u = w / 1024f;
+        var darkTone = Color.FromHtml("#0f1722");
+        var palette = new[]
+        {
+            Mix(home.Primary, darkTone, .45f), Mix(home.Primary, darkTone, .55f), Mix(home.Secondary, darkTone, .62f),
+            Color.FromHtml("#4b5563"), Color.FromHtml("#222d3b"), Color.FromHtml("#374151"),
+            Color.FromHtml("#4a3f38"), Color.FromHtml("#5c4f44")
+        };
+        Color dark = Color.FromHtml("#080d14"), seat = Mix(home.Primary, dark, .68f), seatBack = Mix(home.Primary, dark, .56f);
         const int sectors = 3; float aisle = 14 * u;
         for (int r = 0; r < rows; r++)
         {
             float y0 = r * rh;
-            c.Rect(0, y0, w, rh, Color.FromHtml(r % 2 == 1 ? "#1b2735" : "#172230"));
-            c.Rect(0, y0 + rh * .92f, w, rh * .08f, Color.FromHtml("#2b3846"));
-            for (float x = 0; x < w; x += (float)(4 + rand() * 1.2) * u)
+            c.Rect(0, y0, w, rh, Color.FromHtml(r % 2 == 1 ? "#131c28" : "#101824"));
+            c.Rect(0, y0 + rh * .92f, w, rh * .08f, Color.FromHtml("#1c2633"));
+            for (float x = 0; x < w; x += (float)(6 + rand() * 1.6) * u)
             {
                 if ((x + aisle) % (w / (float)sectors) < aisle * 2) continue; // stairs
-                c.Rect(x, y0 + rh * .3f, 3.4f * u, rh * .45f, seatBack);
-                c.Rect(x, y0 + rh * .7f, 3.4f * u, rh * .18f, seat);
+                c.Rect(x, y0 + rh * .28f, 5.2f * u, rh * .5f, seatBack);
+                c.Rect(x, y0 + rh * .72f, 5.2f * u, rh * .16f, seat);
                 if (rand() < empty) continue;
-                c.Rect(x, y0 + rh * .35f, 3 * u, rh * .55f, palette[(int)(rand() * palette.Length) % palette.Length]);
-                c.Rect(x + .5f * u, y0 + rh * .12f, 2 * u, rh * .25f, Color.FromHtml(rand() < .5 ? "#e0b896" : "#c79a78"));
+                c.Rect(x + .3f * u, y0 + rh * .34f, 4.6f * u, rh * .52f, palette[(int)(rand() * palette.Length) % palette.Length]);
+                c.Rect(x + 1.2f * u, y0 + rh * .15f, 2.8f * u, rh * .22f, Color.FromHtml(rand() < .5 ? "#7a6454" : "#665346"));
             }
         }
         for (int k = 0; k < sectors; k++)
@@ -190,10 +196,10 @@ internal partial class Arena3D : Node3D
             for (int r = 0; r < rows * 2; r++)
             {
                 float y0 = r * rh / 2;
-                c.Rect(x0, y0, aisle * 2, rh / 2, Color.FromHtml(r % 2 == 1 ? "#3a4652" : "#46525e"));
-                c.Rect(x0, y0 + rh / 2 - rh * .06f, aisle * 2, rh * .06f, Color.FromHtml("#b8962e"));
+                c.Rect(x0, y0, aisle * 2, rh / 2, Color.FromHtml(r % 2 == 1 ? "#1f2936" : "#263140"));
+                c.Rect(x0, y0 + rh / 2 - rh * .06f, aisle * 2, rh * .06f, Color.FromHtml("#4b4534"));
             }
-            c.Rect(x0 + aisle - u, 0, 2 * u, h, Color.FromHtml("#9aa6b0"));
+            c.Rect(x0 + aisle - u, 0, 2 * u, h, Color.FromHtml("#424e5c"));
         }
         return c;
     }
@@ -298,11 +304,11 @@ internal partial class Arena3D : Node3D
         _ribbon = Mat(Colors.White, Ribbon(home, away).Texture(), unshaded: true);
         Add(Sweep(new[] { (new P(5, 1.4f, 0), new P(5.2f, 1.9f, 1)) }, 20), _ribbon, "LedRibbon");
         var lower = Crowd(1024, 256, home, 5, 11, .08).Texture(); var upper = Crowd(1024, 256, home, 9, 11, .18).Texture(); CrowdTiers = 2;
-        Add(Sweep(new[] { (new P(5.2f, 1.9f, 1), new P(12.6f, 6.9f, 0)) }, 20, 20), Mat(new Color(.82f, .82f, .86f), lower, unshaded: true), "CrowdLower");
-        Add(Sweep(new[] { (new P(12.6f, 6.9f, 0), new P(12.6f, 7.25f, 0)), (new P(12.6f, 7.25f, 0), new P(12.9f, 7.25f, 0)) }, 20, 20), Mat(Color.FromHtml("#202b37")), "TierRail");
-        Add(Sweep(new[] { (new P(12.9f, 7.25f, 0), new P(12.9f, 8.75f, 1)) }, 10, 20), Mat(Colors.White, Suites(1024, 64, home).Texture(), unshaded: true), "VipBoxes");
-        Add(Sweep(new[] { (new P(12.9f, 8.75f, 0), new P(13.5f, 8.75f, 1)) }, 20, 20), Mat(Color.FromHtml("#141d27")), "TierLedge");
-        Add(Sweep(new[] { (new P(13.5f, 8.75f, 1), new P(21, 13.6f, 0)) }, 20, 20), Mat(new Color(.72f, .72f, .76f), upper, unshaded: true), "CrowdUpper");
+        Add(Sweep(new[] { (new P(5.2f, 1.9f, 1), new P(12.6f, 6.9f, 0)) }, 20, 20), Mat(new Color(.62f, .66f, .74f), lower, unshaded: true), "CrowdLower");
+        Add(Sweep(new[] { (new P(12.6f, 6.9f, 0), new P(12.6f, 7.25f, 0)), (new P(12.6f, 7.25f, 0), new P(12.9f, 7.25f, 0)) }, 20, 20), Mat(Color.FromHtml("#1a2430")), "TierRail");
+        Add(Sweep(new[] { (new P(12.9f, 7.25f, 0), new P(12.9f, 8.75f, 1)) }, 10, 20), Mat(new Color(.72f, .74f, .78f), Suites(1024, 64, home).Texture(), unshaded: true), "VipBoxes");
+        Add(Sweep(new[] { (new P(12.9f, 8.75f, 0), new P(13.5f, 8.75f, 1)) }, 20, 20), Mat(Color.FromHtml("#101822")), "TierLedge");
+        Add(Sweep(new[] { (new P(13.5f, 8.75f, 1), new P(21, 13.6f, 0)) }, 20, 20), Mat(new Color(.46f, .50f, .58f), upper, unshaded: true), "CrowdUpper");
         Add(Sweep(new[] { (new P(21, 13.6f, 0), new P(21, 22, 1)) }, 20, 20), Mat(Color.FromHtml("#070d15"), unshaded: true), "BackWall");
         var roof = Mat(Color.FromHtml("#05090f"), unshaded: true); roof.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         _roof.Add(Add(Sweep(new[] { (new P(21, 22, 0), new P(-CornerR + .5f, 23.5f, 1)) }, 20, 20), roof, "Roof"));

@@ -16,7 +16,7 @@ internal sealed class PreviewSettingsStore
     private static Spec Volume(string value) => new(value, Enumerable.Range(0, 21).Select(x => ((x * 5).ToString(), $"{x * 5}%")).ToArray(), true);
     internal static readonly IReadOnlyDictionary<string, Spec> Specs = new Dictionary<string, Spec>
     {
-        ["showFps"] = Toggle(false), ["matchView"] = Choice("3d", "3d|3D", "2d|2D"),
+        ["showFps"] = Toggle(false), ["showPerf"] = Toggle(false), ["matchView"] = Choice("3d", "3d|3D", "2d|2D"),
         ["matchCamera"] = Choice("broadcast", "broadcast|ТВ", "dynamic|Динамичная", "high|Высокая", "zone|Зона", "overhead|Сверху", "vertical|Вертикальная", "ice|Со льда", "end|Из-за ворот"),
         ["matchZoom"] = Choice("1", ".7|Крупно", ".85|Ближе", "1|Обычно", "1.2|Дальше", "1.45|Общий план"),
         ["matchResolution"] = Choice("auto", "auto|Авто", "low|Экономно", "medium|Средне", "high|Чётко", "native|Как экран"),

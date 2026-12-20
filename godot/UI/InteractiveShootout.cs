@@ -697,37 +697,46 @@ internal partial class LiveShootoutRink : Control
         if(next==bug)return;bug=next;QueueRedraw();
     }
     internal bool ScorebugShown=>bug!=null;
+    private static StyleBoxFlat? _bugBack,_hudCard,_hudStripe,_barBg,_barFill,_powFill,_menCardNorm,_menCardPp;
+    private static readonly StyleBoxFlat[] _cellBoxes=new StyleBoxFlat[6];
     private float DrawScorebug(Font font)
     {
         if(bug is not { } b||Size.X<200)return 0;
         // Inter (the app face): it has the digits and Cyrillic both, unlike the Oswald subsets
         font=UiTheme.Semibold??font;var bold=UiTheme.Bold??font;
-        const float h=28,x0=8,y=8;
+        const float h=30,x0=8,y=8;
         // room: up to the minimap at the top centre (a landscape phone) or short of the pause corner
         float room=minimapTop&&Size.X>Size.Y*1.3f?MinimapRect.Position.X-x0-10:Size.X-x0-56;
         bool uneven=hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0].Trim()!=m[1].Trim();
         string Abbr(string name){var w=name.Split(' ',StringSplitOptions.RemoveEmptyEntries);var t=w.Length>0?w[^1]:name;return (t.Length<=4?t:t[..3]).ToUpperInvariant();}
         (string Text,Font F,int Size,float Pad,int Kind)[] Parts(bool brief)=>new[]{
-            (brief?Abbr(b.Home):b.Home,bold,13,brief?7f:9f,0),(b.HomeScore.ToString(),bold,16,8f,2),(b.AwayScore.ToString(),bold,16,8f,2),(brief?Abbr(b.Away):b.Away,bold,13,brief?7f:9f,1),
-            (brief?b.Period.Replace(" ПЕРИОД","-й"):b.Period,font,11,brief?5f:8f,3),(b.Clock,bold,14,brief?6f:8f,4)}
-            .Concat(uneven?new[]{(hudMen,font,12,brief?6f:8f,5)}:Array.Empty<(string,Font,int,float,int)>()).ToArray();
+            (brief?Abbr(b.Home):b.Home,bold,12,brief?8f:10f,0),(b.HomeScore.ToString(),bold,16,9f,2),(b.AwayScore.ToString(),bold,16,9f,2),(brief?Abbr(b.Away):b.Away,bold,12,brief?8f:10f,1),
+            (brief?b.Period.Replace(" ПЕРИОД","-й"):b.Period,font,11,brief?6f:9f,3),(b.Clock,bold,13,brief?7f:9f,4)}
+            .Concat(uneven?new[]{(hudMen,bold,11,brief?6f:9f,5)}:Array.Empty<(string,Font,int,float,int)>()).ToArray();
         float Width((string Text,Font F,int Size,float Pad,int Kind)[] ps)=>ps.Sum(p=>p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2);
         var parts=Parts(false);if(Width(parts)>room)parts=Parts(true);
         float total=Width(parts);
-        var back=new StyleBoxFlat{BgColor=new Color(.02f,.04f,.08f,.9f),ShadowColor=new Color(0,0,0,.35f),ShadowSize=6,AntiAliasing=true};back.SetCornerRadiusAll(5);
-        DrawStyleBox(back,new Rect2(x0,y,total,h));
+        if(_bugBack==null){_bugBack=UiTheme.Flat(new Color(.02f,.045f,.09f,.93f),8,0,0,new Color(1,1,1,.14f),1);_bugBack.ShadowColor=new Color(0,0,0,.42f);_bugBack.ShadowSize=10;_bugBack.ShadowOffset=new Vector2(0,3);}
+        DrawStyleBox(_bugBack,new Rect2(x0,y,total,h));
         Color Jersey(int side){var k=KitFor(side);return k.Jersey.Luminance>.85f?k.Trim:k.Jersey;}
         Color Ink(Color c)=>c.Luminance>.6f?new Color(.05f,.07f,.1f):Colors.White;
         float x=x0;int prev=-1;
         foreach(var p in parts)
         {
             float w=p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2;
-            Color fill=p.Kind switch{0=>Jersey(0),1=>Jersey(1),2=>new Color(.07f,.1f,.16f),5=>new Color(UiTheme.Accent,.95f),_=>new Color(0,0,0,0)};
-            Color ink=p.Kind switch{0=>Ink(Jersey(0)),1=>Ink(Jersey(1)),3=>new Color(.72f,.82f,.9f),4=>Color.FromHtml("#8fd8f0"),_=>Colors.White};
+            Color fill=p.Kind switch{0=>Jersey(0),1=>Jersey(1),2=>new Color(.07f,.11f,.19f),5=>new Color(UiTheme.Accent,.95f),_=>new Color(0,0,0,0)};
+            Color ink=p.Kind switch{0=>Ink(Jersey(0)),1=>Ink(Jersey(1)),3=>new Color(.76f,.84f,.92f),4=>Color.FromHtml("#7ce0ff"),_=>Colors.White};
             var cell=new Rect2(x,y,w,h);
-            if(fill.A>0){var sb=new StyleBoxFlat{BgColor=fill,AntiAliasing=true};if(x==x0){sb.CornerRadiusTopLeft=5;sb.CornerRadiusBottomLeft=5;}if(p.Kind==5){sb.CornerRadiusTopRight=5;sb.CornerRadiusBottomRight=5;}DrawStyleBox(sb,cell);}
+            if(fill.A>0)
+            {
+                var sb=_cellBoxes[p.Kind]??=new StyleBoxFlat{AntiAliasing=true};
+                sb.BgColor=fill;sb.CornerRadiusTopLeft=x==x0?8:0;sb.CornerRadiusBottomLeft=x==x0?8:0;
+                sb.CornerRadiusTopRight=p.Kind==5?8:0;sb.CornerRadiusBottomRight=p.Kind==5?8:0;
+                DrawStyleBox(sb,cell);
+            }
             DrawString(p.F,new Vector2(x,y+h/2+p.Size*.36f),p.Text,HorizontalAlignment.Center,w,p.Size,ink);
-            if(p.Kind==2&&prev==2)DrawRect(new Rect2(x-.5f,y+7,1,h-14),new Color(1,1,1,.22f));
+            if(p.Kind==2&&prev==2)DrawRect(new Rect2(x-.5f,y+7,1,h-14),new Color(1,1,1,.20f));
+            if(p.Kind==3)DrawRect(new Rect2(x-.5f,y+8,1,h-16),new Color(1,1,1,.14f));
             x+=w;prev=p.Kind;
         }
         LastScorebug=new Rect2(x0,y,total,h);
@@ -738,23 +747,31 @@ internal partial class LiveShootoutRink : Control
     private void DrawHud()
     {
         using var _prof = PerfMeter.Scope("схема-HUD");
-        var font=hudFont??=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont;
+        var font=UiTheme.Semibold??(hudFont??=GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2")??ThemeDB.FallbackFont);
         float top=Math.Max(6,DrawScorebug(font));
         // a portrait phone: the call buttons of the pad run along y=50 on the right — the chip goes under them
         if(bug!=null&&minimapTop&&Size.X<=Size.Y*1.3f)top=ShootoutTouch.CallsTop+34;
         if(hudName.Length>0&&Size.X>=220&&Size.Y>=90)
         {
-            float w=Math.Min(190,Size.X*.42f);var box=new Rect2(6,top,w,hudPower>.01?40:30);
-            var card=new StyleBoxFlat{BgColor=new Color(.03f,.06f,.11f,.8f),AntiAliasing=true};card.SetCornerRadiusAll(8);DrawStyleBox(card,box);
-            var stripe=new StyleBoxFlat{BgColor=KitFor(hudSide).Jersey,AntiAliasing=true};stripe.CornerRadiusTopLeft=stripe.CornerRadiusBottomLeft=8;DrawStyleBox(stripe,new Rect2(box.Position,new Vector2(4,box.Size.Y)));
-            DrawString(font,box.Position+new Vector2(9,14),hudName,HorizontalAlignment.Left,w-14,12,Colors.White);
-            if(hudEnergy>=0){var bar=new Rect2(box.Position+new Vector2(9,20),new Vector2(w-16,5));float e=(float)Math.Clamp(hudEnergy,0,1);
-                DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*e,bar.Size.Y)),e>.6f?Color.FromHtml("#3ddc84"):e>.3f?Color.FromHtml("#ffd23f"):Color.FromHtml("#ff5a4f"));}
-            if(hudPower>.01){var bar=new Rect2(box.Position+new Vector2(9,30),new Vector2(w-16,5));float pw=(float)Math.Clamp(hudPower,0,1);
-                DrawRect(bar,new Color(1,1,1,.14f));DrawRect(new Rect2(bar.Position,new Vector2(bar.Size.X*pw,bar.Size.Y)),pw>.6f?Color.FromHtml("#ff3b30"):Color.FromHtml("#ffd23f"));}
+            float w=Math.Min(196,Size.X*.42f);var box=new Rect2(8,top,w,hudPower>.01?42:32);
+            if(_hudCard==null){_hudCard=UiTheme.Flat(new Color(.02f,.045f,.09f,.86f),8,0,0,new Color(1,1,1,.12f),1);_hudCard.ShadowColor=new Color(0,0,0,.32f);_hudCard.ShadowSize=6;}
+            DrawStyleBox(_hudCard,box);
+            if(_hudStripe==null){_hudStripe=new StyleBoxFlat{AntiAliasing=true};_hudStripe.CornerRadiusTopLeft=_hudStripe.CornerRadiusBottomLeft=8;}
+            _hudStripe.BgColor=KitFor(hudSide).Jersey;
+            DrawStyleBox(_hudStripe,new Rect2(box.Position,new Vector2(4,box.Size.Y)));
+            DrawString(font,box.Position+new Vector2(10,15),hudName,HorizontalAlignment.Left,w-16,12,Colors.White);
+            _barBg??=UiTheme.Flat(new Color(1,1,1,.14f),3,0,0);
+            if(hudEnergy>=0){var bar=new Rect2(box.Position+new Vector2(10,21),new Vector2(w-18,5));float e=(float)Math.Clamp(hudEnergy,0,1);
+                _barFill??=UiTheme.Flat(UiTheme.Good,3,0,0);_barFill.BgColor=e>.6f?UiTheme.Good:e>.3f?UiTheme.Gold:UiTheme.Accent;
+                DrawStyleBox(_barBg,bar);DrawStyleBox(_barFill,new Rect2(bar.Position,new Vector2(bar.Size.X*e,bar.Size.Y)));}
+            if(hudPower>.01){var bar=new Rect2(box.Position+new Vector2(10,31),new Vector2(w-18,5));float pw=(float)Math.Clamp(hudPower,0,1);
+                _powFill??=UiTheme.Flat(UiTheme.Gold,3,0,0);_powFill.BgColor=pw>.6f?UiTheme.Accent:UiTheme.Gold;
+                DrawStyleBox(_barBg,bar);DrawStyleBox(_powFill,new Rect2(bar.Position,new Vector2(bar.Size.X*pw,bar.Size.Y)));}
         }
         if(hudMen.Length>0&&Size.X>=220&&bug==null){var size=font.GetStringSize(hudMen,HorizontalAlignment.Left,-1,13);var box=new Rect2(Size.X-size.X-20,6,size.X+14,22);
-            var menCard=new StyleBoxFlat{BgColor=hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1]?new Color(UiTheme.Accent,.9f):new Color(.03f,.06f,.11f,.8f),AntiAliasing=true};menCard.SetCornerRadiusAll(8);DrawStyleBox(menCard,box);
+            bool uneven=hudMen.Contains('×')&&hudMen.Split('×') is var m&&m.Length==2&&m[0]!=m[1];
+            var menCard=uneven?(_menCardPp??=UiTheme.Flat(new Color(UiTheme.Accent,.92f),8,0,0,new Color(1,1,1,.2f),1)):(_menCardNorm??=UiTheme.Flat(new Color(.02f,.045f,.09f,.84f),8,0,0,new Color(1,1,1,.12f),1));
+            DrawStyleBox(menCard,box);
             DrawString(font,box.Position+new Vector2(7,16),hudMen,HorizontalAlignment.Left,-1,13,Colors.White);}
     }
     /// <summary>Over the 3D view (matchView 3d): no ice of its own, only the HUD, the banner and, with matchMinimap, a small 2D rink in the corner.</summary>
@@ -780,22 +797,31 @@ internal partial class LiveShootoutRink : Control
         if(r.Size.X<8)return;
         using var _p2 = PerfMeter.Scope("схема-игроки");
         string? carrier=frame?["carrier"]?.GetValue<string>();
+        bool compact=overlay3D&&r.Size.X<240;
         if(frame?["skaters"] is JsonArray skaters)foreach(var s in skaters)
         {
             if(s?["box"]?.GetValue<bool>()==true||s?["pos"] is not JsonObject p)continue;
             double x=p["x"]?.GetValue<double>()??50,y=p["y"]?.GetValue<double>()??50;string id=s["id"]?.GetValue<string>()??"";
             bool goalie=s["goalie"]?.GetValue<bool>()==true,ctrl=s["ctrl"]?.GetValue<bool>()==true,hasPuck=carrier!=null&&carrier==id;
             int side=s["side"]?.GetValue<int>()??0;double fall=s["fall"] is JsonValue fv&&fv.TryGetValue<double>(out double f)?f:0;
-            Vector2? heading=s["dir"] is JsonObject d?new Vector2((float)(d["x"]?.GetValue<double>()??0),(float)(d["y"]?.GetValue<double>()??0)):null;
-            RinkPainter.Skater(this,r,x,y,KitFor(side),side,goalie,numbers.GetValueOrDefault(id),hasPuck,ctrl,fall,heading);
+            if(compact)RinkPainter.SkaterCompact(this,r,x,y,KitFor(side),side,goalie,hasPuck,ctrl,fall);
+            else
+            {
+                Vector2? heading=s["dir"] is JsonObject d?new Vector2((float)(d["x"]?.GetValue<double>()??0),(float)(d["y"]?.GetValue<double>()??0)):null;
+                RinkPainter.Skater(this,r,x,y,KitFor(side),side,goalie,numbers.GetValueOrDefault(id),hasPuck,ctrl,fall,heading);
+            }
         }
-        if(frame?["faceoff"]?.GetValue<bool>()==true)
+        if(frame?["faceoff"]?.GetValue<bool>()==true&&!compact)
         {
             if(frame["official"] is JsonObject o)RinkPainter.Official(this,r,o["x"]?.GetValue<double>()??50,o["y"]?.GetValue<double>()??50);
             else if(frame["puck"] is JsonObject fp)RinkPainter.Official(this,r,(fp["x"]?.GetValue<double>()??50)+1,(fp["y"]?.GetValue<double>()??50)+6);
         }
         if(PositionForAim(aim) is Vector2 target)RinkPainter.Aim(this,r,target,aim?["charge"]?.GetValue<double>()??0);
-        if(frame?["puck"] is JsonObject puck)RinkPainter.Puck(this,r,puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50,puck["h"] is JsonValue hv&&hv.TryGetValue<double>(out double ph)?ph:0);
+        if(frame?["puck"] is JsonObject puck)
+        {
+            if(compact)RinkPainter.PuckCompact(this,r,puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50);
+            else RinkPainter.Puck(this,r,puck["x"]?.GetValue<double>()??50,puck["y"]?.GetValue<double>()??50,puck["h"] is JsonValue hv&&hv.TryGetValue<double>(out double ph)?ph:0);
+        }
         DrawHud();DrawFlash();
     }
     private RinkMarkingsLayer? marks;
@@ -822,8 +848,13 @@ internal sealed partial class RinkMarkingsLayer : Control
     public override void _Draw(){if(Rink is Rect2 r)Paint(this,r,Overlay,Size);}
     internal static void Paint(CanvasItem c,Rect2 r,bool overlay,Vector2 size)
     {
-        if(overlay)c.DrawRect(r.Grow(3),new Color(.04f,.08f,.13f,.72f));
-        else c.DrawRect(new Rect2(Vector2.Zero,size),Color.FromHtml("#0a1828"));
+        if(overlay)
+        {
+            var bezel=UiTheme.Flat(new Color(.02f,.045f,.09f,.86f),14,0,0,new Color(1,1,1,.18f),1);
+            bezel.ShadowColor=new Color(0,0,0,.45f);bezel.ShadowSize=10;bezel.ShadowOffset=new Vector2(0,3);
+            c.DrawStyleBox(bezel,r.Grow(4));
+        }
+        else c.DrawRect(new Rect2(Vector2.Zero,size),Color.FromHtml("#07111e"));
         if(r.Size.X>=8)RinkPainter.Markings(c,r);
     }
 }
