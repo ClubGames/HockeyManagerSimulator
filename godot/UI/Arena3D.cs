@@ -169,7 +169,7 @@ internal partial class Arena3D : Node3D
         var darkTone = Color.FromHtml("#0f1722");
         var palette = new[]
         {
-            Mix(home.Primary, darkTone, .45f), Mix(home.Primary, darkTone, .55f), Mix(home.Secondary, darkTone, .62f),
+            home.Primary, home.Primary, Mix(home.Secondary, darkTone, .62f),
             Color.FromHtml("#4b5563"), Color.FromHtml("#222d3b"), Color.FromHtml("#374151"),
             Color.FromHtml("#4a3f38"), Color.FromHtml("#5c4f44")
         };
@@ -304,11 +304,11 @@ internal partial class Arena3D : Node3D
         _ribbon = Mat(Colors.White, Ribbon(home, away).Texture(), unshaded: true);
         Add(Sweep(new[] { (new P(5, 1.4f, 0), new P(5.2f, 1.9f, 1)) }, 20), _ribbon, "LedRibbon");
         var lower = Crowd(1024, 256, home, 5, 11, .08).Texture(); var upper = Crowd(1024, 256, home, 9, 11, .18).Texture(); CrowdTiers = 2;
-        Add(Sweep(new[] { (new P(5.2f, 1.9f, 1), new P(12.6f, 6.9f, 0)) }, 20, 20), Mat(new Color(.62f, .66f, .74f), lower, unshaded: true), "CrowdLower");
+        Add(Sweep(new[] { (new P(5.2f, 1.9f, 1), new P(12.6f, 6.9f, 0)) }, 20, 20), Mat(new Color(.52f, .56f, .64f), lower, unshaded: true), "CrowdLower");
         Add(Sweep(new[] { (new P(12.6f, 6.9f, 0), new P(12.6f, 7.25f, 0)), (new P(12.6f, 7.25f, 0), new P(12.9f, 7.25f, 0)) }, 20, 20), Mat(Color.FromHtml("#1a2430")), "TierRail");
         Add(Sweep(new[] { (new P(12.9f, 7.25f, 0), new P(12.9f, 8.75f, 1)) }, 10, 20), Mat(new Color(.72f, .74f, .78f), Suites(1024, 64, home).Texture(), unshaded: true), "VipBoxes");
         Add(Sweep(new[] { (new P(12.9f, 8.75f, 0), new P(13.5f, 8.75f, 1)) }, 20, 20), Mat(Color.FromHtml("#101822")), "TierLedge");
-        Add(Sweep(new[] { (new P(13.5f, 8.75f, 1), new P(21, 13.6f, 0)) }, 20, 20), Mat(new Color(.46f, .50f, .58f), upper, unshaded: true), "CrowdUpper");
+        Add(Sweep(new[] { (new P(13.5f, 8.75f, 1), new P(21, 13.6f, 0)) }, 20, 20), Mat(new Color(.38f, .42f, .50f), upper, unshaded: true), "CrowdUpper");
         Add(Sweep(new[] { (new P(21, 13.6f, 0), new P(21, 22, 1)) }, 20, 20), Mat(Color.FromHtml("#070d15"), unshaded: true), "BackWall");
         var roof = Mat(Color.FromHtml("#05090f"), unshaded: true); roof.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
         _roof.Add(Add(Sweep(new[] { (new P(21, 22, 0), new P(-CornerR + .5f, 23.5f, 1)) }, 20, 20), roof, "Roof"));
