@@ -132,7 +132,7 @@ internal static class PreviewUi
     /// <summary>NHL 27 architectural card: sharp 4 px corners, flat matte carbon surface, crisp 1 px hairline.</summary>
     internal static StyleBoxFlat Card(Color? fill = null, int pad = 14)
     {
-        var style = UiTheme.Flat(fill ?? new Color(Panel, .94f), UiTheme.Radius, pad, Math.Max(10, pad - 2));
+        var style = UiTheme.Flat(fill ?? new Color(Panel, .94f), UiTheme.Radius, pad, System.Math.Max(10, pad - 2));
         style.BorderColor = new Color(1, 1, 1, .08f); style.SetBorderWidthAll(1);
         return style;
     }
