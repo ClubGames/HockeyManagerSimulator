@@ -19,6 +19,8 @@ internal sealed class PreviewSettingsStore
         ["showFps"] = Toggle(false), ["matchView"] = Choice("3d", "3d|3D", "2d|2D"),
         ["matchCamera"] = Choice("broadcast", "broadcast|ТВ", "dynamic|Динамичная", "high|Высокая", "zone|Зона", "overhead|Сверху", "vertical|Вертикальная", "ice|Со льда", "end|Из-за ворот"),
         ["matchZoom"] = Choice("1", ".7|Крупно", ".85|Ближе", "1|Обычно", "1.2|Дальше", "1.45|Общий план"),
+        ["matchResolution"] = Choice("auto", "auto|Авто", "low|Экономно", "medium|Средне", "high|Чётко", "native|Как экран"),
+        ["matchFps"] = Choice("auto", "auto|Авто", "30|30", "60|60", "0|Без ограничения"),
         ["matchMinimap"] = Toggle(true), ["matchIntro"] = Toggle(true), ["matchReplays"] = Toggle(true), ["matchOutro"] = Toggle(true),
         ["matchSpeed"] = Choice("2", "1|×1", "2|×2", "4|×4"), ["matchRink2d"] = Toggle(true), ["matchAdvice"] = Toggle(true),
         ["playPeriod"] = Choice("5", "3|3 мин", "5|5 мин", "8|8 мин", "12|12 мин", "20|20 мин"),

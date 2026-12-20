@@ -25,6 +25,7 @@ internal static class PerfMeter
     /* ---- the main thread's own sections (ms per drawn frame, the heaviest first) ---- */
     private static readonly Dictionary<string, double> Sections = new();
     private static int _gc0, _gc1, _gc2;
+    private static long _alloc0, _mine0; private static double _procSum, _procMax, _gapMax; private static int _procN; private static ulong _frameUs;
     internal readonly struct Section : IDisposable
     {
         private readonly string _name; private readonly long _t0;
@@ -50,6 +51,9 @@ internal static class PerfMeter
         ulong now = Time.GetTicksMsec();
         if (_t0 == 0 || now - _last > 5000) { Start(screen, now); return; }
         _last = now;
+        // every frame: the process time (its mean and worst, not one frame's), the longest gap between frames
+        double proc = Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000; _procSum += proc; _procN++; _procMax = Math.Max(_procMax, proc);
+        ulong us = Time.GetTicksUsec(); if (_frameUs > 0) _gapMax = Math.Max(_gapMax, (us - _frameUs) / 1000.0); _frameUs = us;
         double secs = (now - _t0) / 1000.0; if (secs < 1) return;
         long frames = Engine.GetFramesDrawn(); double drawn = Math.Max(1, frames - _frames0);
         var (ticks, js, parse, wait) = InteractiveShootoutKernel.Stats.Take();
@@ -62,17 +66,19 @@ internal static class PerfMeter
             view = FormattableString.Invariant($" · 3D {sub.Size.X}×{sub.Size.Y} ЦП {RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid):0.0} ГП {RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid):0.0} мс");
         }
         Line = FormattableString.Invariant(
-            $"{drawn / secs:0} к/с · шаг {js:0.0}+{parse:0.0} мс ×{ticks / secs:0}/с · ожидание {wait / drawn:0.0} мс/кадр · процесс {Performance.GetMonitor(Performance.Monitor.TimeProcess) * 1000:0.0} мс · экран ЦП {cpu:0.0} ГП {gpu:0.0} мс{view}");
+            $"{drawn / secs:0} к/с · худший кадр {_gapMax:0} мс · шаг {js:0.0}+{parse:0.0} мс ×{ticks / secs:0}/с · ожидание {wait / drawn:0.0} мс/кадр · процесс ср {_procSum / Math.Max(1, _procN):0.0} макс {_procMax:0.0} мс · экран ЦП {cpu:0.0} ГП {gpu:0.0} мс{view}");
         SectionsLine = string.Join(" · ", Sections.OrderByDescending(e => e.Value).Take(8).Select(e => FormattableString.Invariant($"{e.Key} {e.Value / drawn:0.0}")));
         Sections.Clear();
         int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
-        Line += FormattableString.Invariant($" · сборки {g0 - _gc0}/{g1 - _gc1}/{g2 - _gc2} · мс/кадр: {SectionsLine}");
-        _gc0 = g0; _gc1 = g1; _gc2 = g2;
+        long all = GC.GetTotalAllocatedBytes(false), mine = GC.GetAllocatedBytesForCurrentThread();
+        Line += FormattableString.Invariant($" · сборки {g0 - _gc0}/{g1 - _gc1}/{g2 - _gc2} · память {(all - _alloc0) / secs / 1048576:0.0} МБ/с, экран {(mine - _mine0) / secs / 1048576:0.0} · мс/кадр: {SectionsLine}");
+        _gc0 = g0; _gc1 = g1; _gc2 = g2; _alloc0 = all; _mine0 = mine; _procSum = 0; _procN = 0; _procMax = 0; _gapMax = 0;
         At = now; _t0 = now; _frames0 = frames;
     }
     private static void Start(Node screen, ulong now)
     {
         _t0 = _last = now; _frames0 = Engine.GetFramesDrawn(); InteractiveShootoutKernel.Stats.Take();
+        _alloc0 = GC.GetTotalAllocatedBytes(false); _mine0 = GC.GetAllocatedBytesForCurrentThread(); _procSum = 0; _procN = 0; _procMax = 0; _gapMax = 0; _frameUs = 0;
         Sections.Clear(); _gc0 = GC.CollectionCount(0); _gc1 = GC.CollectionCount(1); _gc2 = GC.CollectionCount(2);
         RenderingServer.ViewportSetMeasureRenderTime(screen.GetViewport().GetViewportRid(), true);
     }

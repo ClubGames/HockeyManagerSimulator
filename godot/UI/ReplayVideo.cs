@@ -113,13 +113,13 @@ internal static class ReplayVideo
         var started = System.Diagnostics.Stopwatch.StartNew();
 
         string camera0 = stage.Camera; double zoom0 = stage.Zoom, time0 = Math.Max(0, stage.Time);
-        bool stretch0 = stage.View.Stretch, graphics0 = stage.Overlay.ShowGraphics; var size0 = vp.Size; var mode0 = vp.RenderTargetUpdateMode;
+        bool auto0 = stage.View.AutoSize, graphics0 = stage.Overlay.ShowGraphics; var size0 = vp.Size; var mode0 = vp.RenderTargetUpdateMode;
         var msaa0 = vp.Msaa3D; float scale0 = vp.Scaling3DScale;
         var tree = (SceneTree)Engine.GetMainLoop();
         long bytes = 0;
         try
         {
-            stage.View.Stretch = false; vp.Size = new Vector2I(w, h); vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+            stage.View.AutoSize = false; vp.Size = new Vector2I(w, h); vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
             if (o.Fast) stage.SetQuality("standard");
             stage.Overlay.ShowGraphics = o.Graphics; stage.Overlay.Watermark = o.Graphics; stage.Zoom = 1;
             await using (var file = new FileStream(part, FileMode.Create, System.IO.FileAccess.Write, FileShare.None, 1 << 20))
@@ -164,7 +164,7 @@ internal static class ReplayVideo
         {
             if (GodotObject.IsInstanceValid(stage) && GodotObject.IsInstanceValid(vp))
             {
-                vp.RenderTargetUpdateMode = mode0; stage.View.Stretch = stretch0; if (!stretch0) vp.Size = size0;
+                vp.RenderTargetUpdateMode = mode0; stage.View.AutoSize = auto0; if (!auto0) vp.Size = size0;
                 vp.Msaa3D = msaa0; vp.Scaling3DScale = scale0;
                 stage.Overlay.ShowGraphics = graphics0; stage.Overlay.Watermark = false; stage.Overlay.SlowSpeed = null;
                 stage.Camera = camera0; stage.Zoom = zoom0; stage.Show(time0);

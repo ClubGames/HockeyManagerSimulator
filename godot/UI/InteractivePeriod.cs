@@ -253,7 +253,8 @@ internal partial class InteractivePeriod : Control
         touchToggle.AddThemeColorOverride("icon_normal_color",touch.Visible?Ice:Text);
         pause.AddThemeColorOverride("icon_normal_color",paused?Ice:Text);
     }
-    public override void _ExitTree(){GetWindow().FocusExited-=FocusLost;game.Flushing=null;try{game.Collect();}catch(Exception){}}
+    public override void _EnterTree()=>MatchFrameRate.Enter();
+    public override void _ExitTree(){MatchFrameRate.Exit();GetWindow().FocusExited-=FocusLost;game.Flushing=null;try{game.Collect();}catch(Exception){}}
     private void ClearInput()=>controls.Clear();
     private void FocusLost(){if(!paused&&!Ended&&!failed&&!Break)TogglePause();else ClearInput();}
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}

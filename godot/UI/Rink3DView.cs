@@ -14,7 +14,7 @@ namespace HockeyManagerSimulator.UI;
 /// The players are simple figures in their kit colours, not the original's rigged model with gear and animation
 /// (its glb needs EXT_meshopt_compression, which Godot 4.4 does not import). Physics and input are untouched.
 /// </summary>
-internal partial class Rink3DView : SubViewportContainer
+internal partial class Rink3DView : Control
 {
     private SubViewport _viewport = null!;
     private Camera3D _camera = null!;
@@ -68,14 +68,14 @@ internal partial class Rink3DView : SubViewportContainer
 
     public Rink3DView()
     {
-        Name = "Rink3D"; Stretch = true; MouseFilter = MouseFilterEnum.Ignore;
+        Name = "Rink3D"; MouseFilter = MouseFilterEnum.Ignore;
         SizeFlagsHorizontal = SizeFlags.ExpandFill; SizeFlagsVertical = SizeFlags.ExpandFill;
     }
 
     public override void _Ready()
     {
         _viewport = new SubViewport { Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa2X, HandleInputLocally = false };
-        AddChild(_viewport);
+        AddChild(_viewport); FitViewport(); PreviewSettingsStore.SettingsChanged += OnSettings;
         _world = new Node3D { Name = "Arena" }; _viewport.AddChild(_world);
         var env = new Godot.Environment
         {
@@ -129,9 +129,58 @@ internal partial class Rink3DView : SubViewportContainer
     private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); _tracks?.Clear(); }
     internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null && _intro == null && _outro == null) Sync(); }
 
+    /* ---- the picture's own resolution ----
+       The picture used to be a SubViewportContainer's: the 3D drawn at the control's size in interface units — on a
+       phone, whose interface is scaled ×3.5 for its density, 800×360 pixels stretched over a 2800×1260 screen. Now the
+       view draws its viewport's picture itself, over its whole rect, and sizes it in the screen's real pixels, as far as
+       the «3D resolution» setting's pixel budget allows (never below the old size); its 2D layer (a replay's
+       graphics) keeps laying out in interface units. */
+    /// <summary>Off: the viewport keeps a size set from outside (a video export renders at its own size).</summary>
+    internal bool AutoSize
+    {
+        get => _autoSize;
+        set
+        {
+            _autoSize = value; if (_viewport == null) return;
+            if (value) { _fitted = default; FitViewport(); }
+            else { _viewport.Size2DOverride = Vector2I.Zero; _viewport.Size2DOverrideStretch = false; }
+        }
+    }
+    private bool _autoSize = true; private (Vector2 Size, float Dpr, string Q) _fitted;
+    /// <summary>The pixel budget of the «matchResolution» setting (pixels of the 3D picture; 0 — the screen's own).</summary>
+    internal static double PixelBudget(string quality, bool mobile) => quality switch
+    {
+        "low" => 450_000, "medium" => 1_000_000, "high" => 2_000_000, "native" => 0,
+        _ => mobile ? 1_000_000 : 0, // auto
+    };
+    /// <summary>The picture's size in pixels for a view of `size` interface units at `dpr` pixels a unit, within `budget`.</summary>
+    internal static Vector2I RenderSize(Vector2 size, float dpr, double budget)
+    {
+        var phys = size * Math.Max(1, dpr);
+        double s = budget > 0 ? Math.Sqrt(budget / Math.Max(1, phys.X * phys.Y)) : 1;
+        s = Math.Clamp(s, 1 / Math.Max(1, dpr), 1); // (never coarser than one pixel a unit, never finer than the screen)
+        return new Vector2I(Math.Max(2, (int)Math.Round(phys.X * s)), Math.Max(2, (int)Math.Round(phys.Y * s)));
+    }
+    private void OnSettings() { _fitted = default; FitViewport(); }
+    public override void _ExitTree() => PreviewSettingsStore.SettingsChanged -= OnSettings;
+    public override void _Notification(int what) { if (what == NotificationResized) FitViewport(); }
+    private void FitViewport()
+    {
+        if (_viewport == null || !_autoSize || Size.X < 2 || Size.Y < 2) return;
+        float dpr = IsInsideTree() ? GetViewport().GetFinalTransform().X.Length() * GetGlobalTransformWithCanvas().X.Length() : 1;
+        string q = PreviewSettingsStore.Open().Get("matchResolution");
+        if (_fitted == (Size, dpr, q)) return;
+        _fitted = (Size, dpr, q);
+        _viewport.Size = RenderSize(Size, dpr, PixelBudget(q, OS.HasFeature("mobile")));
+        _viewport.Size2DOverride = new Vector2I(Math.Max(2, (int)Math.Round(Size.X)), Math.Max(2, (int)Math.Round(Size.Y))); _viewport.Size2DOverrideStretch = true;
+        QueueRedraw();
+    }
+    public override void _Draw() { if (_viewport != null) DrawTextureRect(_viewport.GetTexture(), new Rect2(Vector2.Zero, Size), false); }
+
     public override void _Process(double delta)
     {
         if (_viewport == null || !IsVisibleInTree()) return;
+        FitViewport();
         using var _prof = PerfMeter.Scope("3D"); 
         if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
         if (_outro != null && OutroProcess(Math.Clamp(delta, 0, .1))) return;
@@ -149,6 +198,9 @@ internal partial class Rink3DView : SubViewportContainer
         double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
         if (_goalSide >= 0 && (_goalT += dt) > 6) _goalSide = -1;
         _animFrame++; int nth = 0;
+        // (the camera's frustum, for the men out of the picture: posed every sixth frame)
+        bool lod = CelebrationOf == null && !Driven && _camera.IsInsideTree();
+        if (lod) { var planes = _camera.GetFrustum(); for (int i = 0; i < 6 && i < planes.Count; i++) _frustum[i] = planes[i]; }
         foreach (var (id, fig) in _figures)
         {
             if (!fig.Node.Visible) { fig.SeatDt = -1; continue; }
@@ -169,11 +221,13 @@ internal partial class Rink3DView : SubViewportContainer
                 fig.Act.Look = _puck.Visible ? Mathf.Wrap(toPuck - fig.Heading, -Mathf.Pi, Mathf.Pi) : 0; fig.Act.Up = fig.Act.Cheer;
                 // (the bench barely moves: each man there is posed every third frame, in turn, over the time since —
                 // at once when he has just sat down; a replay's or a celebration's bench every frame)
-                if (fig.SeatDt >= 0 && CelebrationOf == null && _goalSide < 0 && (nth + _animFrame) % 3 != 0) { fig.SeatDt += dt; continue; }
+                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 3 : 6) : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            fig.SeatDt = -1;
-            fig.Animate(dt, _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
+            // (on the ice: every frame in the picture or near the puck; out of it, every sixth)
+            if (Skip(fig, lod && !carrier && !InView(fig.World) && fig.World.DistanceTo(_puckWorld) > 4 ? 6 : 1, nth, false, dt)) continue;
+            fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
+            fig.SeatDt = 0;
         }
         foreach (var o in _crewFigs) if (o?.Node.Visible == true) o.Animate(dt, null, false, 0, false);
         // the steel's cuts in the ice and the snow it throws in a hard stop (not lying down, not off the ice)
@@ -226,6 +280,25 @@ internal partial class Rink3DView : SubViewportContainer
     private double _stopT; private bool _wasStopped;
     private readonly Dictionary<string, int> _benchSlot = new();
     private long _animFrame;
+    private readonly Plane[] _frustum = new Plane[6];
+    /// <summary>A man (a sphere round his middle) is at least partly in the camera's picture (the frustum read this frame).</summary>
+    private bool InView(Vector3 feet)
+    {
+        var c = feet + new Vector3(0, .9f, 0);
+        foreach (var p in _frustum) if (p.Normal != Vector3.Zero && p.DistanceTo(c) > 1.4f) return false;
+        return true;
+    }
+    /// <summary>
+    /// Level of detail: posed only every `every`-th frame (in turn by `nth`), the time since gathered in SeatDt for the
+    /// next pose — at once when his kind of pose changed (sat down, stood up, came into the picture).
+    /// </summary>
+    private bool Skip(Figure fig, int every, int nth, bool seated, double dt)
+    {
+        if (fig.LodSeated != seated || fig.LodEvery > every) fig.SeatDt = -1;
+        fig.LodSeated = seated; fig.LodEvery = every;
+        if (every <= 1 || fig.SeatDt < 0 || (nth + _animFrame) % every == 0) return false;
+        fig.SeatDt += dt; return true;
+    }
     private const int BenchSlots = 16;
     private const float BenchFloor = .05f;
     /// <summary>The seat slot in front of the passage from the tunnel (arenaBenches.ts SEAT_GAP: the last one used) and
@@ -586,7 +659,7 @@ internal partial class Rink3DView : SubViewportContainer
         private readonly MeshInstance3D _ring;
         internal readonly PlayerFigure3D? Rig;
         /// <summary>Seated: drawn time since he was last posed (−1: not seated at his last pose).</summary>
-        internal double SeatDt = -1;
+        internal double SeatDt = -1; internal bool LodSeated; internal int LodEvery = 1;
         private string?[]? _trackKeys;
         /// <summary>His two skates' keys in the ice cuts (made once, not two strings a frame).</summary>
         internal string TrackKey(string id, int s) => (_trackKeys ??= new[] { id + "/L", id + "/R" })[s]!;
@@ -829,7 +902,7 @@ internal partial class Rink3DView : SubViewportContainer
         if (_camera == null || !IsVisibleInTree() || !_camera.IsInsideTree()) return null;
         var local = GetGlobalTransformWithCanvas().AffineInverse() * global;
         if (local.X < 0 || local.Y < 0 || local.X > Size.X || local.Y > Size.Y) return null;
-        var p = local / Math.Max(1, StretchShrink);
+        var p = local * new Vector2(_viewport.Size.X / Math.Max(1, Size.X), _viewport.Size.Y / Math.Max(1, Size.Y));
         Vector3 from = _camera.ProjectRayOrigin(p), dir = _camera.ProjectRayNormal(p);
         if (dir.Y > -1e-4f) return null;
         var hit = from + dir * (-from.Y / dir.Y);
