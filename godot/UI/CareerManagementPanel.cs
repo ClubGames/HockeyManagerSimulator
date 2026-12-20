@@ -80,7 +80,9 @@ public partial class CareerManagementPanel : VBoxContainer
     private void Send(string action, JsonObject? args = null) => ActionRequested?.Invoke(action,args ?? new JsonObject());
     private void AddAction(Control parent, string title, Action action, string? confirm = null, string? name = null)
     {
-        var b=Button(title); if(name!=null)b.Name=name; parent.AddChild(b);
+        var b=Button(title); if(name!=null)b.Name=name;
+        if(parent is GridContainer){b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;b.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;b.CustomMinimumSize=new Vector2(0,36);}
+        parent.AddChild(b);
         if(confirm == null) b.Pressed += action;
         else { var dialog=new ConfirmationDialog { Title="Подтвердите действие", DialogText=confirm }; AddChild(dialog); dialog.Confirmed += action; b.Pressed += () => dialog.PopupCentered(); }
     }
@@ -92,10 +94,10 @@ public partial class CareerManagementPanel : VBoxContainer
         _status=Label("",13,Ice); _status.Name="ManagementStatus"; AddChild(_status);
         // Coaching.tsx: «Штаб и рынок» / «Подготовка и раздевалка» (ice when on); roles and farm moves get a third tab.
         _groupTitle=Label("",20,Text,true);_groupTitle.Name="ManagementPageTitle";_groupTitle.Visible=false;AddChild(_groupTitle);MoveChild(_groupTitle,0);
-        _tabsRow=new HFlowContainer{Name="ManagementSections"};_tabsRow.AddThemeConstantOverride("h_separation",8);_tabsRow.AddThemeConstantOverride("v_separation",8);AddChild(_tabsRow);
+        _tabsRow=new HBoxContainer{Name="ManagementSections",SizeFlagsHorizontal=SizeFlags.ExpandFill};_tabsRow.AddThemeConstantOverride("separation",2);AddChild(_tabsRow);
         foreach(var (id,title) in new[]{("staff","Штаб и рынок"),("preparation","Подготовка и раздевалка"),("roster","Состав и роли")})
         {
-            var b=Button(title);b.Name="ManageTab_"+id;b.CustomMinimumSize=new Vector2(0,36);_tabsRow.AddChild(b);_tabButtons[id]=b;string tab=id;
+            var b=Button(title);b.Name="ManageTab_"+id;b.CustomMinimumSize=new Vector2(0,38);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;b.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;_tabsRow.AddChild(b);_tabButtons[id]=b;string tab=id;
             b.Pressed+=()=>{_tab=tab;ShowGroup("manage");};
         }
         var players=Get(_state,"players"); var teams=Get(_state,"teams"); string user=Str(_state,"userTeamId"); var team=Get(teams,user);
@@ -103,13 +105,13 @@ public partial class CareerManagementPanel : VBoxContainer
         _own=Picker(roster,"Игрок вашего клуба"); _own.Name="ManageOwnPlayer";
         var ids=Get(team,"players");
         if(ids.ValueKind==JsonValueKind.Array) foreach(var id in ids.EnumerateArray()) { if(id.ValueKind!=JsonValueKind.String)continue; string key=id.GetString()??""; var p=Get(players,key); Add(_own,$"{Str(p,"name")} · {Str(p,"position")}",key); }
-        var roles=new HFlowContainer(); roster.AddChild(roles);
+        var roles=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};roles.AddThemeConstantOverride("h_separation",6);roles.AddThemeConstantOverride("v_separation",6); roster.AddChild(roles);
         foreach(var (title,role) in new[]{("Капитан","C"),("Ассистент","A"),("Снять роль","")}) { string r=role; AddAction(roles,title,()=>Send("role",new JsonObject { ["id"]=Selected(_own), ["role"]=r==""?null:r })); }
-        var moves=new HFlowContainer(); roster.AddChild(moves);
-        foreach(var (title,cmd) in new[]{("В фарм / на драфт отказов","farm"),("Вызвать из фарма","recall"),("В ДСБТ","ltir"),("Вывести из ДСБТ","activate"),("Игра с травмой","playHurt")}) { string c=cmd; AddAction(moves,title,()=>Send(c,new JsonObject { ["id"]=Selected(_own) })); }
+        var moves=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};moves.AddThemeConstantOverride("h_separation",6);moves.AddThemeConstantOverride("v_separation",6); roster.AddChild(moves);
+        foreach(var (title,cmd) in new[]{("В фарм / отказы","farm"),("Вызвать из фарма","recall"),("В ДСБТ","ltir"),("Вывести из ДСБТ","activate"),("Игра с травмой","playHurt")}) { string c=cmd; AddAction(moves,title,()=>Send(c,new JsonObject { ["id"]=Selected(_own) })); }
         AddAction(roster,"Расторгнуть контракт",()=>Send("release",new JsonObject { ["id"]=Selected(_own) }),"Расторгнуть контракт выбранного игрока? Оригинальные правила могут предусматривать расходы.");
         var lines=PanelBox(this,"Звенья и подготовка");lines.Name="ManageLines";
-        var lineupActions=new HFlowContainer(); lines.AddChild(lineupActions);
+        var lineupActions=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};lineupActions.AddThemeConstantOverride("h_separation",6);lineupActions.AddThemeConstantOverride("v_separation",6); lines.AddChild(lineupActions);
         AddAction(lineupActions,"Автосостав",()=>Send("autoLineupBest"),"Заменить текущие звенья автоматически?", "ManageAutoLineup");
         AddAction(lineupActions,"Поменять вратарей",()=>Send("swapGoalies"));
         var focus=Picker(lines,"Командная подготовка"); foreach(var (name,id) in new[]{("Баланс","balanced"),("Атака","attack"),("Защита","defense"),("Спецбригады","special"),("Восстановление","recovery"),("Сыгранность","chemistry"),("Навыки","skills")})Add(focus,name,id);
@@ -142,12 +144,13 @@ public partial class CareerManagementPanel : VBoxContainer
         contract.AddChild(Label("Цель бонуса (для командных достижений — 0)",12,Muted));var target=_bonusTarget=new SpinBox{Name="ContractBonusTarget",MinValue=0,MaxValue=1000,Step=1,SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(target);
         contract.AddChild(Label("Сумма бонуса, млн",12,Muted));var bonusAmount=_bonusAmount=new SpinBox{Name="ContractBonusAmount",MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(bonusAmount);
         _bonusSummary=Label("Бонусы не добавлены.",12,Ice);_bonusSummary.Name="ContractBonusSummary";contract.AddChild(_bonusSummary);
-        var bonusActions=new HFlowContainer();contract.AddChild(bonusActions);
-        AddAction(bonusActions,"Добавить или изменить",()=>{string key=Selected(bonus);if(key.Length==0||bonusAmount.Value<=0){_bonusSummary.Text="Выберите вид и положительную сумму бонуса.";return;}_bonuses.RemoveAll(b=>b.Kind==key);_bonuses.Add(new Bonus(key,(int)target.Value,bonusAmount.Value));ShowBonuses();},null,"ContractBonusAdd");
-        AddAction(bonusActions,"Удалить выбранный",()=>{_bonuses.RemoveAll(b=>b.Kind==Selected(bonus));ShowBonuses();});
-        AddAction(bonusActions,"Очистить бонусы",()=>{_bonuses.Clear();ShowBonuses();});
+        var bonusActions=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};bonusActions.AddThemeConstantOverride("h_separation",6);bonusActions.AddThemeConstantOverride("v_separation",6);contract.AddChild(bonusActions);
+        AddAction(bonusActions,"Добавить",()=>{string key=Selected(bonus);if(key.Length==0||bonusAmount.Value<=0){_bonusSummary.Text="Выберите вид и положительную сумму бонуса.";return;}_bonuses.RemoveAll(b=>b.Kind==key);_bonuses.Add(new Bonus(key,(int)target.Value,bonusAmount.Value));ShowBonuses();},null,"ContractBonusAdd");
+        AddAction(bonusActions,"Удалить",()=>{_bonuses.RemoveAll(b=>b.Kind==Selected(bonus));ShowBonuses();});
+        AddAction(bonusActions,"Очистить",()=>{_bonuses.Clear();ShowBonuses();});
         contract.AddChild(Label("Добавляйте несколько разных достижений. Бонусы неподходящего амплуа оригинал не включит в контракт; суммарный бонус и подъёмные ограничены 50% оклада каждый.",12,Muted));
         AddAction(contract,"Отправить предложение",()=> {var bonuses=new JsonArray();foreach(var b in _bonuses)bonuses.Add(new JsonObject{["kind"]=b.Kind,["target"]=b.Target,["amount"]=b.Amount*1000000});Send("contract",new JsonObject { ["id"]=Selected(_target),["salary"]=salary.Value*1000000,["years"]=(int)years.Value,["nmc"]=nmc.ButtonPressed,["twoWay"]=twoWay.ButtonPressed,["signing"]=signing.Value*1000000,["bonuses"]=bonuses });},"Отправить предложение выбранному игроку? Попытка переговоров может быть потрачена.","ManageContract");
+        if(contract.FindChild("ManageContract",true,false) is Godot.Button sendDeal)MakePrimary(sendDeal,Accent);
         var pitch=Picker(contract,"Заинтересовать игрока"); foreach(var (name,id) in new[]{("Обещать ведущую роль","role"),("Амбиции","ambition"),("Тренер","coach"),("Развитие","development"),("Переезд · 2 млн","relocation")})Add(pitch,name,id);
         AddAction(contract,"Обсудить проект",()=>Send("pitch",new JsonObject{["id"]=Selected(_target),["pitch"]=Selected(pitch)}),"Ведущая роль создаёт обязательство, а помощь с переездом стоит 2 млн. Применить выбранный аргумент?");
         // Market.tsx / Contracts.tsx: the list cards above the negotiation form; a card's button opens the form with the player
@@ -166,16 +169,17 @@ public partial class CareerManagementPanel : VBoxContainer
         var giving=_tradeGive;var getting=_tradeGet;var selection=Label("Пока никто не выбран.",12,Ice);selection.Name="TradeSelection";trade.AddChild(selection);
         void ShowSelection(){selection.Text="Отдаём: "+(giving.Count==0?"—":string.Join(", ",giving.Select(id=>Str(Get(players,id),"name"))))+"\nПолучаем: "+(getting.Count==0?"—":string.Join(", ",getting.Select(id=>Str(Get(players,id),"name"))));_tradeRefresh?.Invoke();}
         _tradeShowSelection=ShowSelection;
-        var pickTrade=new HFlowContainer();trade.AddChild(pickTrade);
+        var pickTrade=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};pickTrade.AddThemeConstantOverride("h_separation",6);pickTrade.AddThemeConstantOverride("v_separation",6);trade.AddChild(pickTrade);
         void Toggle(List<string> list,string id){if(id.Length==0)return;if(list.Contains(id))list.Remove(id);else if(list.Count<3)list.Add(id);else _status.Text="Не больше трёх игроков с каждой стороны.";ShowSelection();}
-        AddAction(pickTrade,"Добавить / убрать своего",()=>Toggle(giving,Selected(_own)),null,"TradeToggleOwn");
-        AddAction(pickTrade,"Добавить / убрать партнёра",()=>Toggle(getting,Selected(desired)),null,"TradeToggleOther");
-        AddAction(pickTrade,"Очистить выбор",()=>{giving.Clear();getting.Clear();ShowSelection();},null,"TradeClear");
+        AddAction(pickTrade,"± Своего",()=>Toggle(giving,Selected(_own)),null,"TradeToggleOwn");
+        AddAction(pickTrade,"± Партнёра",()=>Toggle(getting,Selected(desired)),null,"TradeToggleOther");
+        AddAction(pickTrade,"Очистить",()=>{giving.Clear();getting.Clear();ShowSelection();},null,"TradeClear");
         trade.AddChild(Label("Доплата вашего клуба, млн (отрицательная — в вашу пользу)",12,Muted));var cash=_tradeCash=new SpinBox{Name="TradeCash",MinValue=-200,MaxValue=200,Step=0.1,Value=0,SizeFlagsHorizontal=SizeFlags.ExpandFill};trade.AddChild(cash);
         var tradeDetails=Label("",12,Ice);tradeDetails.Name="TradeDetails";trade.AddChild(tradeDetails);
         var tradeWindows=Label("",12,Muted);tradeWindows.Name="TradeWindows";trade.AddChild(tradeWindows);
-        var verdict=Label("Выберите игроков, чтобы оценить предложение.",12,Muted);verdict.Name="TradeVerdict";trade.AddChild(verdict);
-        var propose=Button("Предложить сделку");propose.Name="TradePropose";propose.Disabled=true;trade.AddChild(propose);
+        var verdict=Label("Выберите игроков, чтобы оценить предложение.",12,Muted);verdict.Name="TradeVerdict";
+        var verdictBox=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};var vs=UiTheme.Flat(new Color(1,1,1,.035f),3,10,8,Ice,0);vs.BorderWidthLeft=3;verdictBox.AddThemeStyleboxOverride("panel",vs);verdictBox.AddChild(verdict);trade.AddChild(verdictBox);
+        var propose=Button("Предложить сделку");propose.Name="TradePropose";MakePrimary(propose,Accent);propose.Disabled=true;trade.AddChild(propose);
         string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/trade-preview.js"),stateText=_state.GetRawText();
         JsonObject Offer(){var a=new JsonArray();var b=new JsonArray();foreach(string id in giving)a.Add(id);foreach(string id in getting)b.Add(id);return new JsonObject{["partner"]=Selected(partner),["give"]=a,["get"]=b,["cash"]=cash.Value*1000000};}
         void RefreshVerdict()
@@ -201,7 +205,7 @@ public partial class CareerManagementPanel : VBoxContainer
         var tradeConfirm=new ConfirmationDialog{Title="Предложить сделку?"};AddChild(tradeConfirm);JsonObject? pendingOffer=null;int confirmedRequest=0;
         propose.Pressed+=()=>{pendingOffer=Offer();confirmedRequest=Volatile.Read(ref _tradeRequest);tradeConfirm.DialogText=verdict.Text+"\n\nПри согласии обмен совершается сразу.";tradeConfirm.PopupCentered();};
         tradeConfirm.Confirmed+=()=>{if(pendingOffer==null||confirmedRequest!=Volatile.Read(ref _tradeRequest)){_status.Text="Условия изменились; проверьте предложение заново.";return;}Send("trade",pendingOffer);};
-        var block=new HFlowContainer();trade.AddChild(block);
+        var block=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};block.AddThemeConstantOverride("h_separation",6);block.AddThemeConstantOverride("v_separation",6);trade.AddChild(block);
         foreach(var (title,flag) in new[]{("Выставить на обмен","block"),("Не продавать","keep"),("Снять отметку","")}) { string f=flag;AddAction(block,title,()=>Send("tradeFlag",new JsonObject{["id"]=Selected(_own),["flag"]=f==""?null:f})); }
         AddAction(trade,"Предложить блок клубам",()=>Send("shop"));
         var wants=Get(Get(_state,"tradeBlock"),"wants");trade.AddChild(Label("Кого ищем на рынке обменов",13,Ice));
@@ -216,9 +220,10 @@ public partial class CareerManagementPanel : VBoxContainer
         foreach(var suggestion in suggestions)
         {
             var candidate=suggestion;string score=candidate.Rating.Value+(candidate.Rating.Exact?"":$" ± {candidate.Rating.Error}");
-            var row=new HFlowContainer();suggestionBox.AddChild(row);
-            row.AddChild(Label($"{candidate.Name} · {candidate.Position} · {candidate.Age} лет · {Str(Get(teams,candidate.Team),"short")} · {score} · {candidate.Salary/1e6:0.##} млн",12,Ice));
-            AddAction(row,"Открыть сделку",()=>{RestoreTrade(new TradeForm(candidate.Team,candidate.Id,Array.Empty<string>(),new[]{candidate.Id},0));_status.Text="Игрок добавлен в предложение. Подберите ответную часть сделки выше.";},null,"TradeSuggestion_"+candidate.Id);
+            var strip=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};strip.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(1,1,1,.028f),3,10,6,new Color(1,1,1,.06f),1));suggestionBox.AddChild(strip);
+            var row=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("separation",8);strip.AddChild(row);
+            var txt=Label($"{candidate.Name} · {candidate.Position} · {candidate.Age} лет · {Str(Get(teams,candidate.Team),"short")} · {score} · {candidate.Salary/1e6:0.##} млн",12,Ice);txt.SizeFlagsHorizontal=SizeFlags.ExpandFill;txt.AutowrapMode=TextServer.AutowrapMode.WordSmart;row.AddChild(txt);
+            AddAction(row,"Открыть",()=>{RestoreTrade(new TradeForm(candidate.Team,candidate.Id,Array.Empty<string>(),new[]{candidate.Id},0));_status.Text="Игрок добавлен в предложение. Подберите ответную часть сделки выше.";},null,"TradeSuggestion_"+candidate.Id);
         }
         trade.AddChild(Label("Выкуп прав ОСА: выберите свободного агента в разделе переговоров выше. Цена рассчитывается по правилам оригинала и списывается сразу.",12,Muted));
         string rightsCandidate="";var rightsDialog=new ConfirmationDialog{Title="Выкупить права?"};AddChild(rightsDialog);rightsDialog.Confirmed+=()=>Send("buyRights",new JsonObject{["id"]=rightsCandidate});
@@ -237,7 +242,7 @@ public partial class CareerManagementPanel : VBoxContainer
         var coachPitch=Picker(staff,"Аргумент в переговорах");foreach(var (name,key) in new[]{("Цели клуба","ambition"),("Гарантия полномочий","authority"),("Долгосрочный проект","project"),("Бюджет на штаб · 3 млн","staff")})Add(coachPitch,name,key);
         AddAction(staff,"Обсудить с тренером",()=>Send("coachPitch",new JsonObject{["id"]=Selected(coach),["pitch"]=Selected(coachPitch),["years"]=(int)coachYears.Value}),"Гарантия полномочий увеличит стоимость увольнения; бюджет на штаб стоит 3 млн. Применить выбранный аргумент?");
         AddAction(staff,"Уволить тренера на должности",()=>Send("coachFire",new JsonObject{["role"]=Selected(coachRole)}),"Уволить тренера? Компенсация рассчитывается по контракту.");
-        var meetings=new HFlowContainer();staff.AddChild(meetings);
+        var meetings=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};meetings.AddThemeConstantOverride("h_separation",6);meetings.AddThemeConstantOverride("v_separation",6);staff.AddChild(meetings);
         foreach(var (title,kind) in new[]{("Поддержка","support"),("Требовательный разговор","demand"),("Сплочение","bonding")}){string k=kind;AddAction(meetings,title,()=>Send("meeting",new JsonObject{["kind"]=k}),"Провести собрание команды? Возможные расходы и ограничения определяются правилами игры.");}
         var scouting=PanelBox(this,"Скаутинг");scouting.Name="ScoutingPanel";
         var scoutState=Get(_state,"scouting");var assignments=Get(scoutState,"assignments");var knowledge=Get(scoutState,"knowledge");
@@ -259,10 +264,10 @@ public partial class CareerManagementPanel : VBoxContainer
         var scoutAgent=Label("",12,Ice);scoutAgent.Name="ScoutAgentInfo";scouting.AddChild(scoutAgent);
         void RefreshScout(){tradePlayerInfo.Text=ScoutInfo(Selected(desired));scoutPartner.Text="Игрок партнёра: "+ScoutInfo(Selected(desired));scoutAgent.Text="Игрок для переговоров: "+ScoutInfo(Selected(_target));}
         _scoutRefresh=RefreshScout;desired.ItemSelected+=_=>RefreshScout();partner.ItemSelected+=_=>RefreshScout();RefreshScout();
-        var scoutActions=new HFlowContainer();scouting.AddChild(scoutActions);
-        AddAction(scoutActions,"Изучить игрока партнёра",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(desired)}),null,"ScoutPartner");
-        AddAction(scoutActions,"Изучить агента",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(_target)}),null,"ScoutAgent");
-        AddAction(scoutActions,"Изучить клуб",()=>Send("scout",new JsonObject{["kind"]="team",["target"]=Selected(partner)}),null,"ScoutTeam");
+        var scoutActions=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};scoutActions.AddThemeConstantOverride("h_separation",6);scoutActions.AddThemeConstantOverride("v_separation",6);scouting.AddChild(scoutActions);
+        AddAction(scoutActions,"Игрок партнёра",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(desired)}),null,"ScoutPartner");
+        AddAction(scoutActions,"Агент",()=>Send("scout",new JsonObject{["kind"]="player",["target"]=Selected(_target)}),null,"ScoutAgent");
+        AddAction(scoutActions,"Клуб",()=>Send("scout",new JsonObject{["kind"]="team",["target"]=Selected(partner)}),null,"ScoutTeam");
         if(assignmentCount==0)scouting.AddChild(Label("Скауты свободны.",12,Muted));
         if(assignments.ValueKind==JsonValueKind.Array)foreach(var task in assignments.EnumerateArray())
         {
@@ -278,7 +283,7 @@ public partial class CareerManagementPanel : VBoxContainer
             scouting.AddChild(Label(description+$" · с дня {startDay}",12,Ice));
             AddAction(scouting,"Отозвать скаута",()=>Send("scoutCancel",new JsonObject{["kind"]=k,["target"]=scoutTarget}),null,"ScoutCancel_"+k+"_"+scoutTarget);
         }
-        var facilities=PanelBox(this,"Инфраструктура");facilities.Name="ManageFacilities"; var departments=new HFlowContainer(); facilities.AddChild(departments);
+        var facilities=PanelBox(this,"Инфраструктура");facilities.Name="ManageFacilities"; var departments=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};departments.AddThemeConstantOverride("h_separation",6);departments.AddThemeConstantOverride("v_separation",6); facilities.AddChild(departments);
         foreach(var (name,key) in new[]{("Медицина","medical"),("Академия","academy"),("Арена","arena"),("Скаутинг","scouting")}) { string k=key; AddAction(departments,name,()=>Send("upgrade",new JsonObject { ["key"]=k }),"Улучшить отдел? Стоимость будет списана по правилам игры."); }
         if(Str(_state,"phase")=="offseason")
         {
@@ -292,7 +297,7 @@ public partial class CareerManagementPanel : VBoxContainer
         ShowGroup(_group);
     }
     internal void SetStatus(string message) { if(_status!=null)_status.Text=message; }
-    private Label _groupTitle=null!; private HFlowContainer _tabsRow=null!; private string _group="manage"; private static string _tab="staff"; // the tab survives the rebuild after a decision
+    private Label _groupTitle=null!; private HBoxContainer _tabsRow=null!; private string _group="manage"; private static string _tab="staff"; // the tab survives the rebuild after a decision
     private readonly Dictionary<string,Godot.Button> _tabButtons=new();
     /// <summary>
     /// The original has separate sections for the team (Coaching.tsx), trades, the market, contracts and the club;
@@ -311,9 +316,12 @@ public partial class CareerManagementPanel : VBoxContainer
         foreach(var (id,b) in _tabButtons)
         {
             bool on=id==_tab;
-            b.AddThemeStyleboxOverride("normal",UiTheme.Flat(on?Ice:Panel2,UiTheme.RadiusSmall,14,6,on?Ice:Line,1));
-            b.AddThemeStyleboxOverride("hover",UiTheme.Flat(on?Ice.Lightened(.1f):UiTheme.Raised,UiTheme.RadiusSmall,14,6,Ice,1));
-            foreach(string k in new[]{"font_color","font_hover_color","font_focus_color"})b.AddThemeColorOverride(k,on?Bg:k=="font_hover_color"?Colors.White:Text);
+            var n=UiTheme.Flat(on?new Color(Ice,.14f):new Color(0,0,0,0),0,10,7,on?Ice:new Color(1,1,1,.10f),0);n.BorderWidthBottom=on?3:1;
+            var h=UiTheme.Flat(on?new Color(Ice,.20f):new Color(1,1,1,.05f),0,10,7,on?Ice:new Color(1,1,1,.25f),0);h.BorderWidthBottom=on?3:2;
+            b.AddThemeStyleboxOverride("normal",n);
+            b.AddThemeStyleboxOverride("hover",h);
+            b.AddThemeStyleboxOverride("pressed",h);
+            foreach(string k in new[]{"font_color","font_hover_color","font_focus_color"})b.AddThemeColorOverride(k,on?Colors.White:k=="font_hover_color"?Colors.White:Muted);
         }
     }
     internal string Group=>_group;

@@ -360,7 +360,7 @@ public partial class CareerMatchPanel : VBoxContainer
     private static Control MatchScoreboard(JsonElement teams,string home,string away,int hs,int @as,string stage,string periods,string status)
     {
         var card=new PanelContainer{Name="MatchScoreboard",SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        var style=UiTheme.Flat(new Color(Bg,.7f),UiTheme.Radius,12,10,new Color(Ice,.25f),1);card.AddThemeStyleboxOverride("panel",style);
+        var style=UiTheme.Flat(new Color("090e17",.94f),3,12,10,new Color(Ice,.35f),1);style.BorderWidthTop=2;card.AddThemeStyleboxOverride("panel",style);
         var v=new VBoxContainer();v.AddThemeConstantOverride("separation",6);card.AddChild(v);
         var row=new HBoxContainer{Alignment=BoxContainer.AlignmentMode.Center};row.AddThemeConstantOverride("separation",10);v.AddChild(row);
         Control Side(string id)
@@ -389,8 +389,8 @@ public partial class CareerMatchPanel : VBoxContainer
         var right=Label(b.ToString(),12,lowerBetter?(b<a?Good:Text):(b>a?Good:Text),true);right.AutowrapMode=TextServer.AutowrapMode.Off;head.AddChild(right);
         var bar=new HBoxContainer{CustomMinimumSize=new Vector2(0,5)};bar.AddThemeConstantOverride("separation",2);v.AddChild(bar);
         float total=Math.Max(1,a+b);
-        var l=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,a/total),CustomMinimumSize=new Vector2(0,5)};l.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Ice,3,0,0));bar.AddChild(l);
-        var r=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,b/total),CustomMinimumSize=new Vector2(0,5)};r.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Accent,3,0,0));bar.AddChild(r);
+        var l=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,a/total),CustomMinimumSize=new Vector2(0,5)};l.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Ice,0,0,0));bar.AddChild(l);
+        var r=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,b/total),CustomMinimumSize=new Vector2(0,5)};r.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Accent,0,0,0));bar.AddChild(r);
     }
     /// <summary>A journal line: the time as a pill, a goal in gold with a green edge, a penalty in red.</summary>
     private static Control EventRow(string time,string text,string type)

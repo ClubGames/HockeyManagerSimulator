@@ -99,10 +99,16 @@ internal partial class LegacySchedulePanel : VBoxContainer
         _reports.Clear();
         if (_days.Count == 0) { _body.AddChild(Label("В сохранении нет календаря", 13, Muted)); return; }
         DrawWindows(); DrawEvents();
-        var views = new HFlowContainer(); _body.AddChild(views);
-        foreach (var (id, text) in new[] { ("grid", "Календарь по дням недели (Пн–Вс)"), ("list", "Список матчей") })
+        var views = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill }; views.AddThemeConstantOverride("h_separation", 2); _body.AddChild(views);
+        foreach (var (id, text) in new[] { ("grid", "Календарь (Пн–Вс)"), ("list", "Список матчей") })
         {
-            var b = Button(text, _view == id); b.Name = "CalendarView_" + id; views.AddChild(b);
+            bool on = _view == id;
+            var b = Button(text, on); b.Name = "CalendarView_" + id; b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.ClipText = true; b.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            var n = UiTheme.Flat(on ? new Color(Ice, .14f) : new Color(0, 0, 0, 0), 0, 10, 7, on ? Ice : new Color(1, 1, 1, .10f), 0); n.BorderWidthBottom = on ? 3 : 1;
+            var h = UiTheme.Flat(on ? new Color(Ice, .20f) : new Color(1, 1, 1, .05f), 0, 10, 7, on ? Ice : new Color(1, 1, 1, .25f), 0); h.BorderWidthBottom = on ? 3 : 2;
+            b.AddThemeStyleboxOverride("normal", n); b.AddThemeStyleboxOverride("hover", h); b.AddThemeStyleboxOverride("pressed", h);
+            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) b.AddThemeColorOverride(k, on ? Colors.White : k == "font_hover_color" ? Colors.White : Muted);
+            views.AddChild(b);
             b.Pressed += () => { _view = id; _listPage = 0; Refresh(); };
         }
         int shown = Math.Min(_today, Math.Max(0, _days.Count - 1));

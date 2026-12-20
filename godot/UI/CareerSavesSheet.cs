@@ -42,7 +42,8 @@ public partial class CareerSavesSheet : Control
         var dim = new ColorRect { Color = new Color(0, 0, 0, .62f), MouseFilter = MouseFilterEnum.Stop }; AddChild(dim); dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         dim.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true }) Close(); };
         var panel = new PanelContainer { Name = "SavesPanel" }; AddChild(panel);
-        panel.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, 16, 16, 14, Line, 1));
+        var panelStyle = UiTheme.Flat(new Color("090e17", .98f), 4, 18, 16, new Color(1, 1, 1, .14f), 1); panelStyle.BorderWidthTop = 3; panelStyle.BorderColor = Ice;
+        panel.AddThemeStyleboxOverride("panel", panelStyle);
         var col = new VBoxContainer(); col.AddThemeConstantOverride("separation", 10); panel.AddChild(col);
         var head = new HBoxContainer(); col.AddChild(head);
         var title = Label("СОХРАНЕНИЯ", 20, Text, true); title.SizeFlagsHorizontal = SizeFlags.ExpandFill; head.AddChild(title);
@@ -51,10 +52,11 @@ public partial class CareerSavesSheet : Control
         var scroll = new ScrollContainer { Name = "SavesScroll", HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsVertical = SizeFlags.ExpandFill }; col.AddChild(scroll);
         _list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _list.AddThemeConstantOverride("separation", 8); scroll.AddChild(_list);
         _status = Label("", 12, Ice); _status.Name = "SavesStatus"; col.AddChild(_status);
-        var foot = new HFlowContainer(); foot.AddThemeConstantOverride("h_separation", 8); foot.AddThemeConstantOverride("v_separation", 8); col.AddChild(foot);
-        var exit = Button("Сохранить и выйти в главное меню"); exit.Name = "SavesExit"; exit.Icon = Icon("back"); MakeGhost(exit); foot.AddChild(exit);
+        var foot = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; foot.AddThemeConstantOverride("separation", 8); col.AddChild(foot);
+        var exit = Button("В главное меню"); exit.Name = "SavesExit"; exit.Icon = Icon("back"); MakeGhost(exit); foot.AddChild(exit);
         exit.Pressed += () => { Close(); ExitRequested?.Invoke(); };
-        var done = Button("Закрыть"); done.Name = "SavesDone"; foot.AddChild(done); done.Pressed += Close;
+        foot.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        var done = Button("ГОТОВО"); done.Name = "SavesDone"; MakePrimary(done, Ice); foot.AddChild(done); done.Pressed += Close;
         Refresh();
         Resized += Place; Place();
         CallDeferred(nameof(FocusFirst));
@@ -94,7 +96,9 @@ public partial class CareerSavesSheet : Control
     {
         bool current = slot.Id == _currentId;
         var card = new PanelContainer { Name = "SaveRow_" + slot.Id, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(current ? new Color(Accent, .08f) : Panel2, UiTheme.RadiusSmall, 12, 10, current ? new Color(Accent, .6f) : Line, 1));
+        var rs = UiTheme.Flat(current ? new Color(Ice, .08f) : new Color(1, 1, 1, .03f), 3, 12, 10, current ? Ice : new Color(1, 1, 1, .08f), 1);
+        if (current) rs.BorderWidthLeft = 3;
+        card.AddThemeStyleboxOverride("panel", rs);
         var col = new VBoxContainer(); col.AddThemeConstantOverride("separation", 6); card.AddChild(col);
         var top = new HBoxContainer(); top.AddThemeConstantOverride("separation", 8); col.AddChild(top);
         var name = Label(slot.Name, 15, slot.Damaged ? Muted : Text, true); name.SizeFlagsHorizontal = SizeFlags.ExpandFill; name.AutowrapMode = TextServer.AutowrapMode.Off; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; top.AddChild(name);
@@ -102,7 +106,7 @@ public partial class CareerSavesSheet : Control
         string created = slot.Created > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(slot.Created).ToLocalTime().ToString("dd.MM.yyyy HH:mm") : "—";
         col.AddChild(Label(slot.Damaged ? "Файл повреждён — восстановите его из списка карьер в меню." : $"Создана {created} · правок {slot.Revision}", 11, Muted));
         if (slot.Damaged) return card;
-        var actions = new HFlowContainer(); actions.AddThemeConstantOverride("h_separation", 8); actions.AddThemeConstantOverride("v_separation", 6); col.AddChild(actions);
+        var actions = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; actions.AddThemeConstantOverride("separation", 8); col.AddChild(actions);
         if (!current)
         {
             var load = PrimaryButton("Загрузить"); load.Name = "SaveLoad_" + slot.Id; actions.AddChild(load);

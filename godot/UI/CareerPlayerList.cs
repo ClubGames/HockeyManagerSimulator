@@ -43,7 +43,7 @@ internal static class CareerPlayerList
     private static PanelContainer Row(Control parent, string name)
     {
         var card = new PanelContainer { Name = name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Bg, .45f), UiTheme.RadiusSmall, 10, 8, new Color(Line, .7f), 1));
+        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color("090e17", .82f), 3, 12, 8, new Color(1, 1, 1, .08f), 1));
         parent.AddChild(card); return card;
     }
 
@@ -270,7 +270,8 @@ internal static class CareerPlayerList
         string league = Str(Get(state, "league"), "name"); if (league.Length == 0) league = "ХЛ";
         bool hard = cap.SanctionsActive; var tone = hard ? Accent : Gold;
         var panel = new PanelContainer { Name = "ContractsSanctions", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        panel.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(tone, .11f), UiTheme.RadiusSmall, 12, 10, new Color(tone, hard ? .9f : .6f), 1)); body.AddChild(panel);
+        var ss = UiTheme.Flat(new Color(tone, .10f), 3, 12, 10, new Color(tone, hard ? .9f : .6f), 1); ss.BorderWidthLeft = 4;
+        panel.AddThemeStyleboxOverride("panel", ss); body.AddChild(panel);
         var v = new VBoxContainer(); v.AddThemeConstantOverride("separation", 5); panel.AddChild(v);
         var head = new HFlowContainer(); head.AddThemeConstantOverride("h_separation", 8); head.AddThemeConstantOverride("v_separation", 4); v.AddChild(head);
         var title = Label(hard ? $"⛔ Жёсткие санкции {league} за превышение потолка зарплат активны!" : $"⚠ Превышение потолка зарплат на {CareerChrome.Money(cap.Excess)} — льготный срок: ещё {cap.GraceDaysLeft} дн.", 13, tone, true);
@@ -289,10 +290,13 @@ internal static class CareerPlayerList
 
     internal static void Tab(Button b, bool on, Color tone)
     {
-        b.CustomMinimumSize = new Vector2(0, 30);
-        b.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? tone : new Color(Bg, .6f), UiTheme.RadiusSmall, 10, 4, on ? tone : Line, 1));
-        b.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? tone.Lightened(.1f) : UiTheme.Raised, UiTheme.RadiusSmall, 10, 4, tone, 1));
-        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) b.AddThemeColorOverride(k, on ? (tone == Gold || tone == Ice ? Bg : Colors.White) : Muted);
+        b.CustomMinimumSize = new Vector2(0, 32);
+        var n = UiTheme.Flat(on ? new Color(tone, .16f) : new Color(0, 0, 0, 0), 0, 12, 5, on ? tone : new Color(1, 1, 1, .12f), 0); n.BorderWidthBottom = on ? 3 : 1;
+        var h = UiTheme.Flat(on ? new Color(tone, .22f) : new Color(1, 1, 1, .06f), 0, 12, 5, on ? tone : new Color(1, 1, 1, .28f), 0); h.BorderWidthBottom = on ? 3 : 2;
+        b.AddThemeStyleboxOverride("normal", n);
+        b.AddThemeStyleboxOverride("hover", h);
+        b.AddThemeStyleboxOverride("pressed", h);
+        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) b.AddThemeColorOverride(k, on ? Colors.White : k == "font_hover_color" ? Colors.White : Muted);
         b.AddThemeFontSizeOverride("font_size", 12);
     }
 }

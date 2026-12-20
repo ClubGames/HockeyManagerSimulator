@@ -54,9 +54,9 @@ internal partial class CareerLineupEditor : VBoxContainer
              Add(_player,$"{Str(p,"name")} · {Str(p,"position")}{note}",id);}
         }
         _slot.ItemSelected += _ => RefreshPlayers(); RefreshPlayers();
-        var apply=Button("Поставить игрока");apply.Name="LineupApply";box.AddChild(apply);apply.Pressed += () => {if(_slot.Selected<0)return;var s=_slots[_slot.Selected];string id=Selected(_player);ActionRequested?.Invoke("lineupSlot",new JsonObject{["slot"]=s.Key,["row"]=s.Row,["col"]=s.Col,["id"]=id.Length==0?null:id});};
-        var actions=new HFlowContainer();box.AddChild(actions);
-        foreach(var (title,kind) in new[]{("Автобольшинство","pp"),("Автоменьшинство","pk"),("Все спецбригады","all")}){string k=kind;var b=Button(title);actions.AddChild(b);b.Pressed+=()=>ActionRequested?.Invoke("specialAuto",new JsonObject{["kind"]=k});}
+        var apply=Button("Поставить игрока");apply.Name="LineupApply";MakePrimary(apply,Ice);box.AddChild(apply);apply.Pressed += () => {if(_slot.Selected<0)return;var s=_slots[_slot.Selected];string id=Selected(_player);ActionRequested?.Invoke("lineupSlot",new JsonObject{["slot"]=s.Key,["row"]=s.Row,["col"]=s.Col,["id"]=id.Length==0?null:id});};
+        var actions=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};actions.AddThemeConstantOverride("h_separation",6);actions.AddThemeConstantOverride("v_separation",6);box.AddChild(actions);
+        foreach(var (title,kind) in new[]{("Автобольшинство","pp"),("Автоменьшинство","pk"),("Все спецбригады","all")}){string k=kind;var b=Button(title);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;b.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;actions.AddChild(b);b.Pressed+=()=>ActionRequested?.Invoke("specialAuto",new JsonObject{["kind"]=k});}
     }
     internal void SetStatus(string text){if(_status!=null)_status.Text=text;}
 }
