@@ -39,11 +39,14 @@ internal partial class Rink3DView : Control
     private string? _released; private int _releaseFrames;
     // the last goal: the side that scored, how long ago (s of drawn time), the man who last had the puck for them
     private int _goalSide = -1; private double _goalT; private string? _lastCarrier, _scorer;
+    private readonly StandardMaterial3D?[] _goalLightMats = new StandardMaterial3D?[2];
+    private int _goalLightNet = -1;
 
     /// <summary>A goal (the score went up for `side`): its skaters celebrate — the stick up, the scorer with a fist pump.</summary>
     internal void Goal(int side)
     {
         _goalSide = side; _goalT = 0;
+        _goalLightNet = _puckWorld.X >= 0 ? 1 : 0;
         _calls.Add(new OfficialCrew.Call("goal", "", _puckWorld.X, _puckWorld.Z)); // (the puck in the net: that end's referee points at it)
         _scorer = _lastCarrier != null && _figures.TryGetValue(_lastCarrier, out var f) && f.Side == side ? _lastCarrier : null;
     }
@@ -90,23 +93,28 @@ internal partial class Rink3DView : Control
             AdjustmentEnabled = true, AdjustmentBrightness = 1.0f, AdjustmentContrast = 1.14f, AdjustmentSaturation = 1.3f,
         };
         _world.AddChild(new WorldEnvironment { Environment = env }); _env = env;
-        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-62, 25, 0), LightEnergy = .9f });
-        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-50, -150, 0), LightEnergy = .35f });
+        // Three-point NHL broadcast lighting: warm-white key, cool-ice rim/fill, overhead edge separation
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-58, 28, 0), LightColor = Color.FromHtml("#fff8ee"), LightEnergy = 1.0f });
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-42, -148, 0), LightColor = Color.FromHtml("#bcd8ff"), LightEnergy = .44f });
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-74, 180, 0), LightColor = Color.FromHtml("#e6f2ff"), LightEnergy = .22f });
         foreach (var light in _lights) _world.AddChild(light);
         BuildArena();
         _show = new ArenaShow(); _world.AddChild(_show);
         _tracks = new SkateTracks(); _world.AddChild(_tracks); _spray = new IceSpray(); _world.AddChild(_spray);
         _puck = new Node3D { Name = "Puck" }; _world.AddChild(_puck);
-        // A real puck is 7.6 cm across; it is drawn half again as large so it reads from the broadcast camera.
-        _puck.AddChild(Mesh(new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .04f, RadialSegments = 16 }, Color.FromHtml("#0d0d0f"), new Vector3(0, .02f, 0)));
+        // Pro vulcanized rubber puck (drawn ~1.5x real size so it reads crisply from broadcast cameras) with glossy bevel rim
+        var puckMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#0f1014"), Roughness = .32f, Metallic = .16f, ClearcoatEnabled = true, Clearcoat = .25f, ClearcoatRoughness = .28f };
+        _puck.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .038f, RadialSegments = 24 }, MaterialOverride = puckMat, Position = new Vector3(0, .019f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        _puck.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = .048f, OuterRadius = .058f, Rings = 24, RingSegments = 8 }, MaterialOverride = puckMat, Position = new Vector3(0, .034f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         // its trail when it flies (the last ~0.17 s of it, LiveScene3D's), its shadow on the ice when it is in the air
         _trail = new MeshInstance3D { Name = "PuckTrail", Mesh = _trailMesh, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(Color.FromHtml("#efad3d"), .7f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha } };
         _world.AddChild(_trail);
-        _puckShadow = Mesh(new CylinderMesh { TopRadius = .06f, BottomRadius = .06f, Height = .002f, RadialSegments = 14 }, new Color(0, 0, 0, .35f), Vector3.Zero, unshaded: true);
+        _puckShadow = Mesh(new CylinderMesh { TopRadius = .062f, BottomRadius = .062f, Height = .002f, RadialSegments = 16 }, new Color(0, 0, 0, .38f), Vector3.Zero, unshaded: true);
         _puckShadow.Visible = false; _world.AddChild(_puckShadow);
         _aim = new Node3D { Name = "AimMark", Visible = false }; _world.AddChild(_aim);
-        _aim.AddChild(Mesh(new TorusMesh { InnerRadius = .32f, OuterRadius = .42f, Rings = 24, RingSegments = 6 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true));
+        _aim.AddChild(Mesh(new TorusMesh { InnerRadius = .32f, OuterRadius = .42f, Rings = 28, RingSegments = 8 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true));
+        _aim.AddChild(Mesh(new CylinderMesh { TopRadius = .09f, BottomRadius = .09f, Height = .012f, RadialSegments = 16 }, new Color(1f, .86f, .28f, .85f), new Vector3(0, .022f, 0), unshaded: true));
         _camera = new Camera3D { Name = "MatchCamera", Near = .05f, Far = 260, Current = true }; _world.AddChild(_camera);
         ApplyCamera(0, true);
     }
@@ -196,7 +204,15 @@ internal partial class Rink3DView : Control
         using var _prof = PerfMeter.Scope("анимация"); 
         if (dt <= 0) return;
         double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
-        if (_goalSide >= 0 && (_goalT += dt) > 6) _goalSide = -1;
+        if (_goalSide >= 0 && (_goalT += dt) > 6) { _goalSide = -1; _goalLightNet = -1; }
+        for (int n = 0; n < 2; n++)
+            if (_goalLightMats[n] is StandardMaterial3D gm)
+            {
+                bool lit = _goalSide >= 0 && _goalLightNet == n && Math.Sin(_goalT * 14) > -.25;
+                gm.EmissionEnabled = lit;
+                gm.EmissionEnergyMultiplier = lit ? 4.5f : 0f;
+                gm.AlbedoColor = lit ? Color.FromHtml("#ff2a3c") : Color.FromHtml("#5a0f18");
+            }
         _animFrame++; int nth = 0;
         // (the camera's frustum, for the men out of the picture: posed every sixth frame)
         bool lod = CelebrationOf == null && !Driven && _camera.IsInsideTree();
@@ -468,9 +484,9 @@ internal partial class Rink3DView : Control
     private void BuildArena()
     {
         const float L = (float)RinkGeometry.Length, W = (float)RinkGeometry.Width;
-        // Ice with the IIHF markings baked into one texture.
+        // Ice with the IIHF markings baked into one texture and glossy broadcast sheen.
         var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        ice.MaterialOverride = new StandardMaterial3D { AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#e2eaf2"), Roughness = .25f, Metallic = .05f, Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
+        ice.MaterialOverride = new StandardMaterial3D { AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#e2eaf2"), Roughness = .18f, Metallic = .06f, MetallicSpecular = .55f, ClearcoatEnabled = true, Clearcoat = .35f, ClearcoatRoughness = .20f, Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
         _world.AddChild(ice);
         // The floor under everything; the bowl (stands, roof, scoreboard, board ads) is Arena3D, dressed per match.
         _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0)));
@@ -560,19 +576,88 @@ internal partial class Rink3DView : Control
         }
         // the timekeepers' desk between the boxes
         Block(new Vector3(2.2f, .9f, .6f), new Vector3(0, .45f, W / 2 + 1.0f), wallMat);
-        // Nets: red posts and crossbar on the goal line, white netting behind.
+        // Pro IIHF/NHL Nets: glossy enamel red tubular posts/crossbar, curved D-frame base & top bars, center spine, white skirting, diamond twine netting & goal light lamp.
+        var postMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#d91c2b"), Roughness = .24f, Metallic = .34f, ClearcoatEnabled = true, Clearcoat = .5f, ClearcoatRoughness = .22f };
+        var skirtMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#eef2f6"), Roughness = .6f };
+        var netTex = NettingTexture();
+        var netMat = new StandardMaterial3D
+        {
+            AlbedoTexture = netTex, AlbedoColor = new Color(1, 1, 1, .9f), Roughness = .85f,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
+            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+            Uv1Scale = new Vector3(4.5f, 3.2f, 1),
+        };
+        var sideNetMat = (StandardMaterial3D)netMat.Duplicate();
+        sideNetMat.Uv1Scale = new Vector3(3.0f, 3.2f, 1);
+        static void Pipe(Node3D to, Material m, Vector3 a, Vector3 b, float r = .032f)
+        {
+            var d = b - a; float len = d.Length(); if (len < 1e-4f) return;
+            var mi = new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = r, BottomRadius = r, Height = len, RadialSegments = 12 }, MaterialOverride = m, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var up = d / len;
+            var refV = Math.Abs(up.Y) > .98f ? Vector3.Forward : Vector3.Up;
+            var x = up.Cross(refV).Normalized();
+            mi.Transform = new Transform3D(new Basis(x, up, x.Cross(up)), (a + b) * .5f);
+            to.AddChild(mi);
+        }
         foreach (int dir in new[] { -1, 1 })
         {
             float gx = dir * (float)(RinkGeometry.Length / 2 - RinkGeometry.GoalLine), hw = (float)RinkGeometry.GoalWidth / 2, gh = (float)RinkGeometry.GoalHeight, depth = (float)RinkGeometry.GoalDepth;
             var net = new Node3D { Name = dir < 0 ? "NetLeft" : "NetRight", Position = new Vector3(gx, 0, 0) }; _world.AddChild(net);
-            var red = Color.FromHtml("#d1202f");
-            foreach (float z in new[] { -hw, hw }) net.AddChild(Mesh(new CylinderMesh { TopRadius = .03f, BottomRadius = .03f, Height = gh, RadialSegments = 8 }, red, new Vector3(0, gh / 2, z)));
-            var bar = Mesh(new CylinderMesh { TopRadius = .03f, BottomRadius = .03f, Height = hw * 2, RadialSegments = 8 }, red, new Vector3(0, gh, 0)); bar.RotationDegrees = new Vector3(90, 0, 0); net.AddChild(bar);
-            var mesh = new Color(1, 1, 1, .35f);
-            net.AddChild(Mesh(new BoxMesh { Size = new Vector3(.02f, gh * .8f, hw * 2) }, mesh, new Vector3(dir * depth, gh * .4f, 0)));
-            var roof = Mesh(new BoxMesh { Size = new Vector3(depth, .02f, hw * 2) }, mesh, new Vector3(dir * depth / 2, gh * .9f, 0)); roof.RotationDegrees = new Vector3(0, 0, dir * -12); net.AddChild(roof);
-            foreach (float z in new[] { -hw, hw }) net.AddChild(Mesh(new BoxMesh { Size = new Vector3(depth, gh * .85f, .02f) }, mesh, new Vector3(dir * depth / 2, gh * .42f, z)));
+            // Front posts & crossbar + rounded top corners
+            foreach (float z in new[] { -hw, hw })
+            {
+                Pipe(net, postMat, new Vector3(0, 0, z), new Vector3(0, gh, z), .034f);
+                net.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = .036f, Height = .072f, RadialSegments = 12, Rings = 6 }, MaterialOverride = postMat, Position = new Vector3(0, gh, z), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            }
+            Pipe(net, postMat, new Vector3(0, gh, -hw), new Vector3(0, gh, hw), .034f);
+            // Back base D-frame + upper curved bar + rear vertical/angled spine
+            float backD = dir * depth, midD = dir * depth * .68f, roofY = gh * .82f;
+            Pipe(net, postMat, new Vector3(0, .03f, -hw), new Vector3(midD, .03f, -hw * .96f), .028f);
+            Pipe(net, postMat, new Vector3(midD, .03f, -hw * .96f), new Vector3(backD, .03f, -hw * .55f), .028f);
+            Pipe(net, postMat, new Vector3(backD, .03f, -hw * .55f), new Vector3(backD, .03f, hw * .55f), .028f);
+            Pipe(net, postMat, new Vector3(backD, .03f, hw * .55f), new Vector3(midD, .03f, hw * .96f), .028f);
+            Pipe(net, postMat, new Vector3(midD, .03f, hw * .96f), new Vector3(0, .03f, hw), .028f);
+            // Upper rear frame pipes
+            Pipe(net, postMat, new Vector3(0, gh, -hw), new Vector3(midD, roofY, -hw * .9f), .025f);
+            Pipe(net, postMat, new Vector3(0, gh, hw), new Vector3(midD, roofY, hw * .9f), .025f);
+            Pipe(net, postMat, new Vector3(midD, roofY, -hw * .9f), new Vector3(midD, roofY, hw * .9f), .025f);
+            Pipe(net, postMat, new Vector3(midD, roofY, 0), new Vector3(backD, .03f, 0), .022f);
+            // Bottom white skirting around back
+            net.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.028f, .14f, hw * 1.15f) }, MaterialOverride = skirtMat, Position = new Vector3(backD, .07f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            // Diamond twine netting (back, angled roof, left & right sides)
+            net.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(hw * 2, roofY) }, MaterialOverride = netMat, Position = new Vector3(backD * .86f, roofY * .5f, 0), RotationDegrees = new Vector3(0, dir < 0 ? 90 : -90, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            var roofAlong = new Vector3(midD, roofY - gh, 0); float roofLen = roofAlong.Length();
+            var rbx = roofAlong / Math.Max(1e-4f, roofLen); var rby = Vector3.Back; var rbz = rbx.Cross(rby).Normalized();
+            net.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(roofLen, hw * 2) }, MaterialOverride = netMat, Transform = new Transform3D(new Basis(rbx, rby, rbz), new Vector3(midD * .5f, (gh + roofY) * .5f, 0)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            foreach (float z in new[] { -hw, hw })
+                net.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(depth * .86f, gh * .88f) }, MaterialOverride = sideNetMat, Position = new Vector3(depth * dir * .43f, gh * .44f, z * .97f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            // Goal light lamp behind the net on the back glass rail (flares bright red when scored!)
+            var lightMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#5a0f18"), Emission = Color.FromHtml("#ff1e30"), EmissionEnabled = false, Roughness = .2f };
+            _goalLightMats[dir < 0 ? 0 : 1] = lightMat;
+            float lx = dir * (float)(RinkGeometry.Length / 2 + .22f);
+            _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.18f, .12f, .24f) }, MaterialOverride = Mat(Color.FromHtml("#151a22")), Position = new Vector3(lx, (float)RinkGeometry.BoardsHeight + .32f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            _world.AddChild(new MeshInstance3D { Name = dir < 0 ? "GoalLightLeft" : "GoalLightRight", Mesh = new CylinderMesh { TopRadius = .085f, BottomRadius = .095f, Height = .16f, RadialSegments = 14 }, MaterialOverride = lightMat, Position = new Vector3(lx, (float)RinkGeometry.BoardsHeight + .45f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
+    }
+
+    private static ImageTexture? _netTexture;
+    /// <summary>Procedural crisp diamond twine netting texture for the goal cages.</summary>
+    private static ImageTexture NettingTexture()
+    {
+        if (_netTexture != null) return _netTexture;
+        const int sz = 64; var data = new byte[sz * sz * 4];
+        for (int y = 0; y < sz; y++)
+            for (int x = 0; x < sz; x++)
+            {
+                int d1 = (x + y) % 16, d2 = (x - y + sz * 4) % 16;
+                float edge = Math.Min(Math.Min(d1, 16 - d1), Math.Min(d2, 16 - d2));
+                float a = edge <= 1.2f ? 0.72f : edge <= 2.1f ? 0.25f : 0f;
+                int i = (y * sz + x) * 4;
+                data[i] = 242; data[i + 1] = 246; data[i + 2] = 252; data[i + 3] = (byte)(a * 255);
+            }
+        var img = Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, data);
+        img.GenerateMipmaps();
+        return _netTexture = ImageTexture.CreateFromImage(img);
     }
 
     /// <summary>The boards' inner outline (world x, z) round the 8.5 m corners.</summary>

@@ -18,6 +18,9 @@ internal partial class InteractiveShootout : Control
     private readonly InteractiveInput input = new();
     private readonly InteractiveReplayBuffer replay = new();
     private PlayControls controls = null!;
+    private Rink3DView rink3d = null!;
+    private Button viewButton = null!;
+    private bool view3d;
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
     private Label score = null!, status = null!, detail = null!;
@@ -80,6 +83,7 @@ internal partial class InteractiveShootout : Control
         attemptsLabel=Label("",11,Muted);attemptsLabel.Name="InteractiveAttempts";attemptsLabel.ClipText=true;attemptsLabel.AutowrapMode=TextServer.AutowrapMode.Off;indicators.AddChild(attemptsLabel);
         charge=Label("",11,Ice);charge.Name="InteractiveCharge";charge.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;indicators.AddChild(charge);
         replayButton=Button("▶ Повтор");replayButton.Name="InteractiveReplay";replayButton.FocusMode=FocusModeEnum.None;replayButton.Disabled=true;indicators.AddChild(replayButton);replayButton.Pressed+=ToggleReplay;
+        viewButton=IconButton("cube","3D","3D");viewButton.Name="InteractiveView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";indicators.AddChild(viewButton);viewButton.Pressed+=ToggleView;
         var helpButton=IconButton("help","Справка");helpButton.Name="InteractiveHelp";helpButton.FocusMode=FocusModeEnum.None;indicators.AddChild(helpButton);
         string helpCopy="Ваша попытка: двигайтесь к воротам. Зажмите и отпустите бросок; направление движения влияет на прицел. Финт — отдельная кнопка. В попытке соперника управляемого игрока нет.\n\n"+ControlReference.HelpText(true)+"\n\nСиние — хозяева (Х), красные — гости (Г). Золотое кольцо — ваш игрок, чёрная точка — шайба, полоска у игрока — направление, голубое кольцо — владелец шайбы. Жёлтая метка на воротах показывает исходный прицел до ошибки броска (не гарантию гола); в 2D высота не показана. ● — гол, ○ — незабитая попытка. Повтор показывает записанные кадры недавних попыток, только в памяти; старые удаляются при достижении лимита. Повтор: R или крестовина вниз — открыть; пробел/A — пауза, стрелки или крестовина влево/вправо — перемотка, вверх/вниз — выбор попытки, Esc/Start/B — закрыть. F1 или Back открывает эту справку, крестовина прокручивает её. После закрытия справки игра остаётся на паузе. После завершения N или Y предлагает новую серию с подтверждением; Esc или B возвращает к выбору команд. Стрелки вверх/вниз или LB/RB прокручивают список попыток. Серия не сохраняется.";
         helpCopy+="\n\nКлавиши и кнопки геймпада переназначаются в настройках: Управление → Клавиатура или Геймпад.";
@@ -94,6 +98,7 @@ internal partial class InteractiveShootout : Control
         restartConfirm.WindowInput+=e=>HandleDialogGamepad(restartConfirm,e);GamepadUiBridge.MarkExplicit(restartConfirm);
         rink=new LiveShootoutRink{ Name="InteractiveRink",CustomMinimumSize=new Vector2(0,80) };
         var rinkStack=new Control{Name="InteractiveRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);
+        rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);
         rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
         replayNav=new HBoxContainer{Name="InteractiveReplayNavigation",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(replayNav);
         replayPrev=Button("◀");replayPrev.Name="InteractiveReplayPrevious";replayPrev.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayPrev);replayPrev.Pressed+=()=>SelectReplay(replayIndex-1);
@@ -109,9 +114,10 @@ internal partial class InteractiveShootout : Control
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
         restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";MakePrimary(restart);restart.CustomMinimumSize=new Vector2(0,34);restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
         touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.ApplySettings(settings,110);
+        ApplyViewSettings(settings);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));
-        foreach(var ghost in new Button[]{back,touchToggle,helpButton})MakeGhost(ghost);
+        foreach(var ghost in new Button[]{back,touchToggle,viewButton,helpButton})MakeGhost(ghost);
         GetWindow().FocusExited+=FocusLost; UpdateState();
     }
     public override void _ExitTree() { GetWindow().FocusExited-=FocusLost; }
@@ -207,11 +213,41 @@ internal partial class InteractiveShootout : Control
         var selected=SelectedReplay;var frames=selected.Frames;int lo=0,hi=frames.Count-1;
         while(hi-lo>1){int mid=(lo+hi)/2;if(frames[mid].Time<=replayTime)lo=mid;else hi=mid;}
         if(replayTime>=frames[hi].Time)lo=hi;
-        rink.SetFrame(frames[lo].Frame);double duration=frames[^1].Time-frames[0].Time;
+        rink.SetFrame(frames[lo].Frame);if(view3d)rink3d.SetFrame(frames[lo].Frame,null);double duration=frames[^1].Time-frames[0].Time;
         updatingSeek=true;replaySeek.Value=duration>0?(replayTime-frames[0].Time)/duration:0;updatingSeek=false;
         status.Text=FormattableString.Invariant($"Повтор · {replayTime-frames[0].Time:0.0} / {duration:0.0} с · реальное движение")+(selected.Truncated?" · начало обрезано":"");
         var attempt=selected.Attempt;int side=attempt?["side"]?.GetValue<int>()??0;
         detail.Text=$"Раунд {attempt?["round"]} · {(side==0?"хозяева":"гости")} · {PlayerName(Str(attempt?["shooter"]))} · {(attempt?["goal"]?.GetValue<bool>()==true?"гол":"не забит")} · запись в памяти";
+    }
+    internal bool View3D => view3d;
+    private int PadToward() => view3d && rink3d != null && rink3d.Visible ? rink3d.ScreenTurn : 0;
+    private void ApplyViewSettings(PreviewSettingsStore settings)
+    {
+        rink3d.CameraMode = settings.Get("matchCamera");
+        rink3d.Zoom = double.TryParse(settings.Get("matchZoom"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double zoom) ? zoom : 1;
+        rink.Minimap = settings.Get("matchMinimap") == "true";
+        SetView3D(settings.Get("matchView") == "3d");
+    }
+    private void SetView3D(bool on)
+    {
+        view3d = on;
+        rink3d.Visible = on;
+        rink.Overlay3D = on;
+        viewButton.Text = on ? "2D" : "3D";
+        viewButton.AddThemeColorOverride("icon_normal_color", on ? Ice : Text);
+        if (on && state != null) PushFrame3D();
+    }
+    private void ToggleView()
+    {
+        SetView3D(!view3d);
+        PreviewSettingsStore.Open().Set("matchView", view3d ? "3d" : "2d");
+    }
+    private void PushFrame3D()
+    {
+        int liveSide = state?["shootout"]?["live"]?["side"]?.GetValue<int>() ?? userSide;
+        rink3d.Attack = liveSide == 1 ? -1 : 1;
+        if (replaying) { if (replay.History.Count > 0) ShowReplayFrame(); return; }
+        rink3d.SetFrame(state?["frame"] as JsonObject, state?["aim"] as JsonObject);
     }
     public override void _Process(double delta)
     {
@@ -223,6 +259,7 @@ internal partial class InteractiveShootout : Control
         // Avoid a spiral after stalls: simulation slows instead of skipping physics or input edges.
         accumulator=Math.Min(accumulator+Math.Clamp(delta,0,.1),.1);
         int count=0;
+        input.ScreenToward=PadToward();
         try {
             while(accumulator>=1.0/60 && count++<4 && !Ended){accumulator-=1.0/60;state=game.Tick(input.NextPad());GameAudio.Instance?.MatchEvents(state,userSide);if(replay.Observe(state))replayButton.Disabled=replay.Frames.Count<2;}
             if(count>0 || Ended)UpdateState();
@@ -234,18 +271,21 @@ internal partial class InteractiveShootout : Control
     private void UpdateState()
     {
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+        if(view3d)PushFrame3D();
         string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
         var tally=state["shootout"]?["so"] as JsonArray;
         int h=tally?[0]?.GetValue<int>()??0,a=tally?[1]?.GetValue<int>()??0;
         score.Text=$"Х {home}  {h} : {a}  {away} Г";
+        var live=state["shootout"]?["live"];
+        rink3d.SetScoreboard(h,a,live?["round"] is JsonNode rnb?$"БУЛЛИТЫ · Р{rnb}":"БУЛЛИТЫ");
         var attempts=state["attempts"] as JsonArray;
         string last="";
         if(attempts is { Count: > 0 }) {var x=attempts[^1]!;last=$" · {PlayerName(Str(x["shooter"]))}: {(x["goal"]?.GetValue<bool>()==true?"гол":"не забит")}";}
         int seen=attempts?.Count??0;
         if(shownAttempts>=0&&seen>shownAttempts&&!replaying&&attempts![^1] is JsonNode done){bool scored=done["goal"]?.GetValue<bool>()==true;int side=done["side"]?.GetValue<int>()??0;
-            rink.Flash(scored?"ГОЛ!":"НЕ ЗАБИТ",$"{PlayerName(Str(done["shooter"]))} · {h}:{a}",scored?(rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey):Color.FromHtml("#93a4bc"),1.6);}
+            rink.Flash(scored?"ГОЛ!":"НЕ ЗАБИТ",$"{PlayerName(Str(done["shooter"]))} · {h}:{a}",scored?(rink.KitFor(side).Jersey.Luminance>.85f?rink.KitFor(side).Trim:rink.KitFor(side).Jersey):Color.FromHtml("#93a4bc"),1.6);
+            if(scored)rink3d.Goal(side);}
         shownAttempts=seen;
-        var live=state["shootout"]?["live"];
         string player=Str(live?["shooter"]);
         int liveSide=live?["side"]?.GetValue<int>()??-1;
         string phase=Ended?(h==a?"Серия завершена без победителя":$"Победитель: {(h>a?home:away)} ({(h>a?"хозяева":"гости")})"):paused?"Пауза":player.Length>0?$"Раунд {live!["round"]} · {(liveSide==userSide?"ваш":"соперник")} {(liveSide==0?"→":"←")} · {PlayerName(player)}":"Подготовка попытки";
@@ -339,9 +379,10 @@ internal partial class InteractiveShootout : Control
         else if(e is InputEventScreenDrag drag&&touch.Visible&&controls.Fingers.ContainsKey(drag.Index)){controls.TouchMove(drag.Index,drag.Position);GetViewport().SetInputAsHandled();}
     }
     private bool Live=>!replaying&&!paused&&!failed&&!Ended;
-    /// <summary>The mouse's point on the 2D rink as drawn (PlayMatch svgPick).</summary>
+    /// <summary>The mouse's point on the rink (3D raycast when 3D view is on, else 2D rink fit).</summary>
     private Vector2? PickRink(Vector2 global)
     {
+        if (view3d && rink3d != null && rink3d.Visible) return rink3d.PickPercent(global);
         var local=rink.GetGlobalTransformWithCanvas().AffineInverse()*global;var r=RinkPainter.Fit(rink.Size,4);
         if(r.Size.X<8)return null;
         float x=(local.X-r.Position.X)/r.Size.X*100,y=(local.Y-r.Position.Y)/r.Size.Y*100;
@@ -353,7 +394,7 @@ internal partial class InteractiveShootout : Control
     {
         if(!paused)TogglePause();
         var bounds=GetViewport().GetVisibleRect();
-        var controls=new List<Control>{score,status,detail,attemptsLabel,charge,rink,touch,pause,touchToggle,replayButton,replayNav,replayPrev,replayCount,replaySeek,replayNext,resultScroll,restart};
+        var controls=new List<Control>{score,status,detail,attemptsLabel,charge,rink,touch,pause,touchToggle,replayButton,viewButton,replayNav,replayPrev,replayCount,replaySeek,replayNext,resultScroll,restart};
         if(FindChild("InteractiveHelp",true,false) is Control helpButton)controls.Add(helpButton);
         foreach(Control c in controls)
         {

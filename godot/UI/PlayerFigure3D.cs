@@ -73,6 +73,7 @@ internal sealed class PlayerFigure3D
     private int _offGear; private float _offSide = 1;
     internal int GearOff => _offGear;
     private readonly MeshInstance3D _shaft, _blade;
+    private readonly MeshInstance3D? _knob, _paddle, _bladeTape;
     private readonly Node3D[] _gloves = new Node3D[2], _blades = new Node3D[2], _pads = new Node3D[2];
     private readonly Label3D? _number;
     internal bool SrgbColors { get; }
@@ -157,7 +158,7 @@ internal sealed class PlayerFigure3D
             {
                 string m = mesh.SurfaceGetMaterial(i)?.ResourceName ?? "";
                 Material? mat = null;
-                if (feet) mat = Plain(Color.FromHtml("#16191f"), .45f);
+                if (feet) mat = Glossy(Color.FromHtml("#141820"), .38f, .18f, .35f);
                 else if (m == "Jersey") { mat = KitMaterial(official ? 4 : 0, kit.Jersey, kit.Trim, kit.Trim2); if (mesh is ArrayMesh am && MaxColorG(am, i) is float g) srgb = g > .84f; }
                 else if (legs && m == "Skin") mat = KitMaterial(1, kit.Socks, kit.SockTrim, kit.Trim2);
                 else if (legs && m == "Pants") mat = KitMaterial(2, kit.Pants, kit.Trim, kit.Trim2);
@@ -168,36 +169,143 @@ internal sealed class PlayerFigure3D
         if (srgb) foreach (var mi in FindAll<MeshInstance3D>(_instance)) for (int i = 0; i < (mi.Mesh?.GetSurfaceCount() ?? 0); i++)
             if (mi.GetSurfaceOverrideMaterial(i) is ShaderMaterial sm) sm.SetShaderParameter("srgb_colors", true);
 
-        // gear: helmet, gloves, blades, stick, goalie pads — plain shapes placed from the posed bones every frame
+        // gear: sculpted pro helmet/mask, gloves, blocker/catcher, leg pads, skate holders & runners, stick with tape/paddle
+        var shellMat = Glossy(goalie ? kit.Helmet.Lerp(Colors.White, .26f) : kit.Helmet, .24f, .12f, .65f);
+        var darkTrimMat = Glossy(Color.FromHtml("#141820"), .48f, .1f);
+        var visorMat = Glossy(new Color(.62f, .82f, .98f, .36f), .08f, .18f, .8f, transparent: true);
+        var steelMat = Glossy(Color.FromHtml("#dce6ee"), .18f, .92f);
+        var holderMat = Glossy(Color.FromHtml("#eef2f6"), .34f, .05f);
+        var padMat = Glossy(kit.Pads, .52f, .02f, .12f);
+        var padAccentMat = Glossy(kit.Jersey, .55f, .04f);
+        var padTrimMat = Glossy(kit.Trim, .52f, .04f);
+        var gloveMat = Glossy(kit.Glove, .62f, .04f);
+        var gloveCuffMat = Glossy(kit.Glove.Darkened(.18f), .56f, .05f);
+        var stickCarbonMat = Glossy(Color.FromHtml("#1d2229"), .36f, .32f, .25f);
+        var tapeMat = Glossy(Color.FromHtml("#f0f3f7"), .82f);
+        var darkTapeMat = Glossy(Color.FromHtml("#1a1d22"), .84f);
+        var goalieWoodMat = Glossy(Color.FromHtml("#dfd8c8"), .48f, .08f);
+
+        static MeshInstance3D Part(Node3D to, Mesh mesh, Material mat, Vector3 at, Vector3? rotDeg = null, Vector3? scale = null)
+        {
+            var mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            if (rotDeg is Vector3 r) mi.RotationDegrees = r;
+            if (scale is Vector3 sc) mi.Scale = sc;
+            to.AddChild(mi);
+            return mi;
+        }
+
         Model.AddChild(_helmet);
-        if (official) _helmet.AddChild(Rink3DView.Mesh(new SphereMesh { Radius = .14f, Height = .2f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, kit.Helmet, new Vector3(0, .1f, .01f)));
+        if (official)
+        {
+            Part(_helmet, new SphereMesh { Radius = .142f, Height = .205f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, shellMat, new Vector3(0, .1f, .01f), scale: new Vector3(.97f, .92f, 1.08f));
+            Part(_helmet, new BoxMesh { Size = new Vector3(.23f, .03f, .06f) }, darkTrimMat, new Vector3(0, .065f, .11f));
+        }
+        else if (goalie)
+        {
+            // Sculpted elongated goalie mask with painted center stripe, flared chin guard and wire cage
+            Part(_helmet, new SphereMesh { Radius = .148f, Height = .29f, RadialSegments = 18, Rings = 9 }, shellMat, new Vector3(0, .115f, -.005f), scale: new Vector3(.98f, .94f, 1.15f));
+            Part(_helmet, new BoxMesh { Size = new Vector3(.055f, .065f, .28f) }, padAccentMat, new Vector3(0, .212f, .01f), new Vector3(14, 0, 0));
+            Part(_helmet, new BoxMesh { Size = new Vector3(.02f, .05f, .27f) }, padTrimMat, new Vector3(0, .218f, .01f), new Vector3(14, 0, 0));
+            Part(_helmet, new SphereMesh { Radius = .118f, Height = .19f, RadialSegments = 14, Rings = 7 }, shellMat, new Vector3(0, .01f, .105f), new Vector3(16, 0, 0), new Vector3(.92f, .95f, .96f));
+            // Rear backplate & twin harness straps
+            Part(_helmet, new BoxMesh { Size = new Vector3(.17f, .18f, .035f) }, darkTrimMat, new Vector3(0, .09f, -.145f), new Vector3(-12, 0, 0));
+            foreach (float sy in new[] { .04f, .14f })
+                Part(_helmet, new BoxMesh { Size = new Vector3(.24f, .022f, .02f) }, holderMat, new Vector3(0, sy, -.11f));
+            // Cheek paint accents
+            foreach (float sx in new[] { -1f, 1f })
+                Part(_helmet, new BoxMesh { Size = new Vector3(.018f, .055f, .14f) }, padAccentMat, new Vector3(sx * .135f, .05f, .05f), new Vector3(-18, sx * 16, 0));
+            // Real metal grid cage bars (horizontal + vertical)
+            var hBar = new CylinderMesh { TopRadius = .0055f, BottomRadius = .0055f, Height = .165f, RadialSegments = 6 };
+            var vBar = new CylinderMesh { TopRadius = .0055f, BottomRadius = .0055f, Height = .155f, RadialSegments = 6 };
+            foreach (float hy in new[] { .02f, .06f, .10f, .138f })
+                Part(_helmet, hBar, steelMat, new Vector3(0, hy, .165f + (hy < .08f ? .008f : 0)), new Vector3(0, 0, 90));
+            foreach (float vx in new[] { -.052f, 0f, .052f })
+                Part(_helmet, vBar, steelMat, new Vector3(vx, .079f, .172f - Math.Abs(vx) * .18f), new Vector3(8, 0, 0));
+        }
         else
         {
-            var shell = Rink3DView.Mesh(new SphereMesh { Radius = .145f, Height = .29f, RadialSegments = 16, Rings = 8 }, goalie ? kit.Helmet.Lerp(Colors.White, .2f) : kit.Helmet, new Vector3(0, .11f, -.005f));
-            shell.Scale = new Vector3(.98f, .9f, 1.1f); _helmet.AddChild(shell);
-            if (goalie) _helmet.AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.2f, .2f, .02f) }, Color.FromHtml("#9aa3ab"), new Vector3(0, .06f, .15f)));
-            else _helmet.AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.22f, .05f, .02f) }, new Color(.1f, .12f, .15f, .7f), new Vector3(0, .09f, .155f)));
+            // Pro skater helmet: oval shell, subtle crown trim, rear guard, ear guards & curved glossy visor
+            Part(_helmet, new SphereMesh { Radius = .144f, Height = .28f, RadialSegments = 18, Rings = 9 }, shellMat, new Vector3(0, .112f, -.005f), scale: new Vector3(.97f, .9f, 1.12f));
+            Part(_helmet, new BoxMesh { Size = new Vector3(.05f, .032f, .24f) }, padTrimMat, new Vector3(0, .225f, -.008f));
+            Part(_helmet, new BoxMesh { Size = new Vector3(.18f, .07f, .04f) }, darkTrimMat, new Vector3(0, .052f, -.138f), new Vector3(-18, 0, 0));
+            foreach (float sx in new[] { -1f, 1f })
+                Part(_helmet, new BoxMesh { Size = new Vector3(.02f, .08f, .065f) }, darkTrimMat, new Vector3(sx * .136f, .048f, -.01f));
+            // Curved tinted visor
+            Part(_helmet, VisorMesh(), visorMat, new Vector3(0, .085f, .01f));
         }
+
         for (int s = 0; s < 2; s++)
         {
             _gloves[s] = new Node3D { Name = s == 0 ? "GloveL" : "GloveR" }; Model.AddChild(_gloves[s]);
-            if (official) _gloves[s].AddChild(Rink3DView.Mesh(new SphereMesh { Radius = .05f, Height = .1f, RadialSegments = 8, Rings = 4 }, Color.FromHtml("#e0b48c"), Vector3.Zero));
-            else if (goalie && (s == 0) == (_bladeSide > 0)) { var c = Rink3DView.Mesh(new SphereMesh { Radius = .13f, Height = .26f, RadialSegments = 10, Rings = 6 }, kit.Pads, Vector3.Zero); c.Scale = new Vector3(1.25f, 1.15f, .75f); _gloves[s].AddChild(c); }
-            else if (goalie) _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.22f, .32f, .05f) }, kit.Pads, Vector3.Zero));
+            if (official)
+                Part(_gloves[s], new SphereMesh { Radius = .05f, Height = .1f, RadialSegments = 10, Rings = 5 }, Glossy(Color.FromHtml("#e0b48c"), .72f), Vector3.Zero);
+            else if (goalie && (s == 0) == (_bladeSide > 0))
+            {
+                // Goalie Catcher (Trapper): broad oval cuff + flared palm + dark laced web pocket
+                Part(_gloves[s], new SphereMesh { Radius = .135f, Height = .27f, RadialSegments = 14, Rings = 7 }, padMat, Vector3.Zero, scale: new Vector3(1.28f, 1.18f, .62f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.19f, .19f, .038f) }, darkTrimMat, new Vector3(_bladeSide * .04f, .05f, .068f), new Vector3(-12, _bladeSide * 10, 0));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.23f, .032f, .05f) }, padAccentMat, new Vector3(0, -.07f, .05f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.21f, .02f, .052f) }, padTrimMat, new Vector3(0, -.095f, .05f));
+                Part(_gloves[s], new CylinderMesh { TopRadius = .085f, BottomRadius = .098f, Height = .12f, RadialSegments = 12 }, gloveCuffMat, new Vector3(0, -.06f, -.08f), new Vector3(90, 0, 0));
+            }
+            else if (goalie)
+            {
+                // Goalie Blocker: angled rectangular deflection board + curved top ramp + club graphic stripe
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.23f, .34f, .052f) }, padMat, Vector3.Zero);
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.232f, .065f, .068f) }, padMat, new Vector3(0, .148f, .016f), new Vector3(-28, 0, 0));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.055f, .30f, .058f) }, padAccentMat, new Vector3(-_bladeSide * .065f, -.01f, .004f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.02f, .30f, .06f) }, padTrimMat, new Vector3(-_bladeSide * .025f, -.01f, .004f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.13f, .16f, .08f) }, darkTrimMat, new Vector3(0, -.02f, -.055f));
+            }
             else
             {
-                // the fist round the shaft (the glove's z along the forearm, x along the stick) and the cuff behind it
-                _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.1f, .11f, .12f) }, kit.Glove, Vector3.Zero));
-                _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.115f, .115f, .12f) }, kit.Glove.Darkened(.15f), new Vector3(0, 0, -.11f)));
+                // Pro skater glove: contoured hand + rounded knuckle roll + thumb + flared split cuff with stripe
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.096f, .105f, .118f) }, gloveMat, Vector3.Zero);
+                Part(_gloves[s], new CylinderMesh { TopRadius = .044f, BottomRadius = .044f, Height = .098f, RadialSegments = 8 }, gloveMat, new Vector3(0, .035f, .048f), new Vector3(0, 0, 90));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.032f, .048f, .072f) }, gloveMat, new Vector3(s == 0 ? -.052f : .052f, -.012f, .025f), new Vector3(-18, 0, 0));
+                Part(_gloves[s], new CylinderMesh { TopRadius = .056f, BottomRadius = .064f, Height = .115f, RadialSegments = 10 }, gloveCuffMat, new Vector3(0, 0, -.108f), new Vector3(90, 0, 0), new Vector3(.95f, 1, 1.05f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.112f, .02f, .024f) }, padTrimMat, new Vector3(0, .048f, -.112f));
             }
             _blades[s] = new Node3D(); Model.AddChild(_blades[s]);
-            _blades[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.012f, .045f, .31f) }, Color.FromHtml("#c9d6de"), new Vector3(0, .0225f, .03f)));
-            if (goalie) { _pads[s] = new Node3D(); Model.AddChild(_pads[s]); _pads[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.27f, 1, .19f) }, kit.Pads, Vector3.Zero)); }
+            // Pro skate blade holder (white molded towers + bridge) + polished steel runner
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.011f, .022f, .31f) }, steelMat, new Vector3(0, .011f, .03f));
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.028f, .038f, .07f) }, holderMat, new Vector3(0, .038f, -.055f));
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.028f, .038f, .075f) }, holderMat, new Vector3(0, .038f, .105f));
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.024f, .022f, .22f) }, holderMat, new Vector3(0, .032f, .025f));
+            if (goalie)
+            {
+                // Multi-roll butterfly leg pads (unit Y span 1.0 scaled by PlaceGear)
+                _pads[s] = new Node3D(); Model.AddChild(_pads[s]);
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.27f, .96f, .16f) }, padMat, Vector3.Zero);
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.265f, .16f, .19f) }, padMat, new Vector3(0, -.42f, .035f), new Vector3(14, 0, 0));
+                // 3 horizontal knee/thigh rolls
+                foreach (float ry in new[] { .22f, .34f, .44f })
+                    Part(_pads[s], new CylinderMesh { TopRadius = .052f, BottomRadius = .052f, Height = .268f, RadialSegments = 10 }, padMat, new Vector3(0, ry, .078f), new Vector3(0, 0, 90), new Vector3(.72f, 1, 1.05f));
+                // Outer club-color graphic bands
+                float outX = s == 0 ? .095f : -.095f;
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.058f, .86f, .17f) }, padAccentMat, new Vector3(outX, -.02f, .004f));
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.022f, .86f, .175f) }, padTrimMat, new Vector3(outX * .64f, -.02f, .005f));
+                // Dark rear leg channel & straps
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.18f, .78f, .05f) }, darkTrimMat, new Vector3(0, -.02f, -.085f));
+            }
         }
-        _shaft = Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.028f, .028f, 1) }, goalie ? Color.FromHtml("#d8d2c4") : Color.FromHtml("#22262c"), Vector3.Zero);
-        // the blade stands on its edge (a goalie's wider paddle up the shaft is left out)
-        _blade = Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.012f, goalie ? .09f : .07f, goalie ? .38f : .32f) }, goalie ? Color.FromHtml("#d8d2c4") : Color.FromHtml("#f2f2f2"), Vector3.Zero);
-        _stick.AddChild(_shaft); _stick.AddChild(_blade); _stick.Visible = !official; Model.AddChild(_stick);
+        _shaft = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.026f, .026f, 1) }, MaterialOverride = goalie ? goalieWoodMat : stickCarbonMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _blade = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.013f, goalie ? .095f : .072f, goalie ? .40f : .33f) }, MaterialOverride = goalie ? goalieWoodMat : tapeMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _stick.AddChild(_shaft); _stick.AddChild(_blade);
+        if (!official)
+        {
+            _knob = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.036f, .036f, .085f) }, MaterialOverride = darkTapeMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _bladeTape = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.016f, goalie ? .098f : .076f, goalie ? .22f : .20f) }, MaterialOverride = goalie ? tapeMat : darkTapeMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _stick.AddChild(_knob); _stick.AddChild(_bladeTape);
+            if (goalie)
+            {
+                _paddle = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.024f, .086f, .56f) }, MaterialOverride = goalieWoodMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                var pStripe = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.026f, .088f, .10f) }, MaterialOverride = padAccentMat, Position = new Vector3(0, 0, .06f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                _paddle.AddChild(pStripe);
+                _stick.AddChild(_paddle);
+            }
+        }
+        _stick.Visible = !official; Model.AddChild(_stick);
         if (!official && number.Length > 0)
         {
             _number = new Label3D { Text = number, FontSize = 96, PixelSize = .0024f, OutlineSize = 18, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, DoubleSided = false, Shaded = false, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps };
@@ -1279,10 +1387,17 @@ internal sealed class PlayerFigure3D
     /// <summary>The stick from the blade's heel along `dir` (up to the knob); the blade on its edge on the ice, its toe out along the shaft's line.</summary>
     private void SetStick(Vector3 heel, Vector3 dir, float length, bool goalie)
     {
-        _shaft.Transform = new Transform3D(Basis.LookingAt(dir, Math.Abs(dir.Y) > .98f ? Vector3.Forward : Vector3.Up), heel + dir * (length / 2)).ScaledLocal(new Vector3(1, 1, length));
+        var up = Math.Abs(dir.Y) > .98f ? Vector3.Forward : Vector3.Up;
+        var shaftBasis = Basis.LookingAt(dir, up);
+        _shaft.Transform = new Transform3D(shaftBasis, heel + dir * (length / 2)).ScaledLocal(new Vector3(1, 1, length));
+        if (_knob != null) _knob.Transform = new Transform3D(shaftBasis, heel + dir * (length - .04f));
+        if (_paddle != null) _paddle.Transform = new Transform3D(shaftBasis, heel + dir * .31f);
         var toe = new Vector3(-dir.X, 0, -dir.Z); if (toe.LengthSquared() < 1e-4f) toe = new Vector3(0, 0, 1); toe = toe.Normalized();
-        float bladeLen = goalie ? .38f : .32f;
-        _blade.Transform = new Transform3D(Basis.LookingAt(toe, Vector3.Up), heel + toe * (bladeLen / 2 - .02f) + new Vector3(0, (goalie ? .045f : .035f) - .02f, 0));
+        float bladeLen = goalie ? .40f : .33f;
+        float bladeY = (goalie ? .045f : .035f) - .02f;
+        var bladeBasis = Basis.LookingAt(toe, Vector3.Up);
+        _blade.Transform = new Transform3D(bladeBasis, heel + toe * (bladeLen / 2 - .02f) + new Vector3(0, bladeY, 0));
+        if (_bladeTape != null) _bladeTape.Transform = new Transform3D(bladeBasis, heel + toe * (bladeLen * .58f) + new Vector3(0, bladeY, 0));
         LastBlade = heel;
     }
 
@@ -1574,11 +1689,42 @@ internal sealed class PlayerFigure3D
     /* ---------------- kit material ---------------- */
 
     private static Shader? _kitShader;
+    private static ArrayMesh? _visorMesh;
     private static readonly Dictionary<string, Material> _materials = new();
-    private static Material Plain(Color c, float rough)
+    private static Material Glossy(Color c, float rough, float metallic = 0, float clearcoat = 0, bool transparent = false)
     {
-        string key = "p" + c.ToHtml() + rough; if (_materials.TryGetValue(key, out var m)) return m;
-        return _materials[key] = new StandardMaterial3D { AlbedoColor = c, Roughness = rough };
+        string key = $"g{c.ToHtml()}{rough:0.##}{metallic:0.##}{clearcoat:0.##}{(transparent ? 1 : 0)}";
+        if (_materials.TryGetValue(key, out var m)) return m;
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = c, Roughness = rough, Metallic = metallic,
+            ClearcoatEnabled = clearcoat > 0, Clearcoat = clearcoat, ClearcoatRoughness = Math.Max(.08f, rough * .65f),
+            Transparency = transparent || c.A < 1 ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
+            CullMode = transparent ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
+        };
+        return _materials[key] = mat;
+    }
+    /// <summary>Curved polycarbonate visor arc shared by all skaters.</summary>
+    private static ArrayMesh VisorMesh()
+    {
+        if (_visorMesh != null) return _visorMesh;
+        const int seg = 12; const float r = .152f, halfH = .029f, span = 1.06f;
+        var verts = new List<Vector3>(); var norms = new List<Vector3>(); var idx = new List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float t = i / (float)seg, a = (t - .5f) * 2 * span;
+            float taper = 1f - .38f * MathF.Pow(MathF.Abs(t - .5f) * 2, 1.8f);
+            float sx = MathF.Sin(a), sz = MathF.Cos(a);
+            var n = new Vector3(sx, 0, sz);
+            verts.Add(new Vector3(sx * r, halfH, sz * r));
+            verts.Add(new Vector3(sx * r, halfH - halfH * 2 * taper, sz * r));
+            norms.Add(n); norms.Add(n);
+            if (i > 0) { int k = i * 2; idx.AddRange(new[] { k - 2, k - 1, k, k - 1, k + 1, k }); }
+        }
+        var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max);
+        arr[(int)Mesh.ArrayType.Vertex] = verts.ToArray(); arr[(int)Mesh.ArrayType.Normal] = norms.ToArray(); arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        _visorMesh = new ArrayMesh(); _visorMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr);
+        return _visorMesh;
     }
     /// <summary>Port of kitMaterial (playerModel.ts): kind 0 jersey, 1 socks, 2 pants, 3 referee, 4 linesman; bands from rest |x| and y.</summary>
     internal static Material KitMaterial(int kind, Color baseColor, Color trim, Color trim2)
@@ -1587,7 +1733,7 @@ internal sealed class PlayerFigure3D
         _kitShader ??= new Shader { Code = KitShaderCode };
         var m = new ShaderMaterial { Shader = _kitShader };
         m.SetShaderParameter("base_color", baseColor); m.SetShaderParameter("trim", trim); m.SetShaderParameter("trim2", trim2);
-        m.SetShaderParameter("kind", kind); m.SetShaderParameter("roughness_value", kind == 2 ? .8f : .86f);
+        m.SetShaderParameter("kind", kind); m.SetShaderParameter("roughness_value", kind == 2 ? .72f : .80f);
         return _materials[key] = m;
     }
     internal const string KitShaderCode = @"shader_type spatial;
@@ -1596,7 +1742,7 @@ uniform vec3 base_color : source_color;
 uniform vec3 trim : source_color;
 uniform vec3 trim2 : source_color;
 uniform int kind = 0;
-uniform float roughness_value = 0.86;
+uniform float roughness_value = 0.80;
 uniform bool srgb_colors = false;
 varying vec2 rest;
 float band(float v, float a, float b) { return step(a, v) * step(v, b); }
@@ -1614,20 +1760,30 @@ void fragment() {
 		col = mix(col, trim, clamp(st + step(1.46, y) * step(ax, 0.29) * step(0.03, ax), 0.0, 1.0));
 		if (kind < 4) col = mix(col, trim2, band(ax, 0.3, 0.36));
 	} else if (kind == 0) {
-		float t1 = band(y, 1.065, 1.115) * step(ax, 0.3) + band(ax, 0.435, 0.48) + step(1.475, y) * step(ax, 0.29) * step(0.04, ax);
-		float t2 = band(y, 1.13, 1.15) * step(ax, 0.3) + band(ax, 0.495, 0.512);
-		col = mix(mix(col, trim, clamp(t1, 0.0, 1.0)), trim2, clamp(t2, 0.0, 1.0));
+		// crisp jersey waist/hem, sleeve stripes, shoulder yoke accent & V-collar trim
+		float hem = band(y, 1.045, 1.072) * step(ax, 0.305);
+		float t1 = band(y, 1.072, 1.118) * step(ax, 0.305) + band(ax, 0.432, 0.482) + step(1.472, y) * step(ax, 0.295) * step(0.035, ax);
+		float t2 = band(y, 1.126, 1.150) * step(ax, 0.305) + band(ax, 0.494, 0.514);
+		float collar = band(y, 1.448, 1.474) * step(ax, 0.088);
+		col = mix(col, trim2, clamp(hem + collar, 0.0, 1.0));
+		col = mix(col, trim, clamp(t1, 0.0, 1.0));
+		col = mix(col, trim2, clamp(t2, 0.0, 1.0));
+		// subtle vertical chest seam & shoulder depth darkening
+		col *= 1.0 - 0.06 * smoothstep(1.09, 1.02, y) * step(ax, 0.30);
 	} else if (kind == 1) {
-		col = mix(mix(col, trim, band(y, 0.34, 0.40)), trim2, band(y, 0.42, 0.445));
+		col = mix(mix(col, trim, band(y, 0.335, 0.40)), trim2, band(y, 0.415, 0.448));
 	} else {
-		col = mix(col, trim, clamp(band(y, 0.645, 0.675) + band(ax, 0.175, 0.2) * step(0.7, y), 0.0, 1.0));
+		col = mix(col, trim, clamp(band(y, 0.642, 0.678) + band(ax, 0.172, 0.202) * step(0.7, y), 0.0, 1.0));
 	}
 	if (kind < 3) {
 		float folds = sin(y * 95.0 + sin(ax * 24.0) * 2.0) * sin(ax * 38.0 + y * 19.0);
-		col *= 0.98 + 0.02 * folds;
+		float weave = sin(y * 280.0) * sin(ax * 280.0) * 0.012;
+		col *= 0.97 + 0.025 * folds + weave;
 	}
 	ALBEDO = col;
 	ROUGHNESS = roughness_value;
+	RIM = 0.26;
+	RIM_TINT = 0.45;
 }
 ";
 }
