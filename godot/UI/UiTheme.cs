@@ -10,12 +10,12 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 internal static class UiTheme
 {
-    // NHL 27 broadcast palette: deep matte carbon + electric ice cyan + championship crimson
-    internal static readonly Color Bg = Color.FromHtml("#05080f"), Surface = Color.FromHtml("#0b1019"), Surface2 = Color.FromHtml("#121926"),
-        Raised = Color.FromHtml("#1a2436"), Line = Color.FromHtml("#202e46"), Text = Color.FromHtml("#f3f6fb"), Muted = Color.FromHtml("#8395b0"),
-        Primary = Color.FromHtml("#00c2ff"), OnPrimary = Color.FromHtml("#03101a"), Accent = Color.FromHtml("#e81e30"), Gold = Color.FromHtml("#f5c142"),
+    // NHL 27 frosted broadcast palette: deep slate-ice navy + electric sky-cyan + championship crimson
+    internal static readonly Color Bg = Color.FromHtml("#060e18"), Surface = Color.FromHtml("#0d1a2c"), Surface2 = Color.FromHtml("#132338"),
+        Raised = Color.FromHtml("#1b314e"), Line = Color.FromHtml("#263f5f"), Text = Color.FromHtml("#f4f7fc"), Muted = Color.FromHtml("#8da3be"),
+        Primary = Color.FromHtml("#38c8ff"), OnPrimary = Color.FromHtml("#041422"), Accent = Color.FromHtml("#ef233c"), Gold = Color.FromHtml("#f5c142"),
         Good = Color.FromHtml("#26cf8d");
-    internal const int Radius = 4, RadiusSmall = 3;
+    internal const int Radius = 7, RadiusSmall = 5;
 
     private static Font? _regular, _semibold, _bold;
     /// <summary>Inter 4.1 (full character set: latin, cyrillic, arrows, shapes) at 400 / 600 / 800.</summary>

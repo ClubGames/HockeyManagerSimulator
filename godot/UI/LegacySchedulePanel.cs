@@ -318,16 +318,38 @@ internal partial class LegacySchedulePanel : VBoxContainer
     }
     private void AddGame(VBoxContainer parent, Game g)
     {
-        // A single wrapping label keeps both club names visible on narrow screens.
-        // Separate expanding Labels collapse to zero width in a compact HBox in Godot.
-        var row=Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}",12,IsMine(g)?Ice:Text);
-        row.Name="CalendarGameLine";row.HorizontalAlignment=HorizontalAlignment.Center;parent.AddChild(row);
-        if(g.Played && g.Result.ValueKind==JsonValueKind.Object)
+        bool mine = IsMine(g);
+        var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var cs = UiTheme.Flat(new Color(Color.FromHtml(mine ? "#132944" : "#0f1e31"), .86f), 8, 12, 9, mine ? new Color(Ice, .75f) : new Color(1, 1, 1, .10f), 1);
+        if (mine) cs.BorderWidthLeft = 3;
+        card.AddThemeStyleboxOverride("panel", cs); parent.AddChild(card);
+
+        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; col.AddThemeConstantOverride("separation", 6); card.AddChild(col);
+        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; top.AddThemeConstantOverride("separation", 8); col.AddChild(top);
+
+        var awayLogo = CareerChrome.TeamLogo(Member(_teams, g.Away), 28); awayLogo.SizeFlagsVertical = SizeFlags.ShrinkCenter; top.AddChild(awayLogo);
+        var awayName = Label(ShortOf(g.Away).ToUpperInvariant(), 14, mine && g.Away == _userId ? Colors.White : Text, true);
+        awayName.AutowrapMode = TextServer.AutowrapMode.Off; awayName.ClipText = true; awayName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; awayName.SizeFlagsHorizontal = SizeFlags.ExpandFill; awayName.VerticalAlignment = VerticalAlignment.Center; top.AddChild(awayName);
+
+        var scoreChip = Chip(Score(g), g.Played ? (mine ? Ice : Text) : Muted, 12);
+        scoreChip.CustomMinimumSize = new Vector2(62, 26);
+        scoreChip.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(g.Played ? Ice : new Color(1, 1, 1, .35f), g.Played ? .16f : .07f), 5, 8, 2, new Color(g.Played ? Ice : new Color(1, 1, 1, .2f), .45f), 1));
+        scoreChip.SizeFlagsVertical = SizeFlags.ShrinkCenter; top.AddChild(scoreChip);
+
+        var homeName = Label(ShortOf(g.Home).ToUpperInvariant(), 14, mine && g.Home == _userId ? Colors.White : Text, true);
+        homeName.AutowrapMode = TextServer.AutowrapMode.Off; homeName.HorizontalAlignment = HorizontalAlignment.Right; homeName.ClipText = true; homeName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; homeName.SizeFlagsHorizontal = SizeFlags.ExpandFill; homeName.VerticalAlignment = VerticalAlignment.Center; top.AddChild(homeName);
+        var homeLogo = CareerChrome.TeamLogo(Member(_teams, g.Home), 28); homeLogo.SizeFlagsVertical = SizeFlags.ShrinkCenter; top.AddChild(homeLogo);
+
+        // Full matchup caption keeps both club names clear and preserves CalendarGameLine layout check.
+        var row = Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}", 11, mine ? Ice : Muted);
+        row.Name = "CalendarGameLine"; row.HorizontalAlignment = HorizontalAlignment.Center; row.SizeFlagsHorizontal = SizeFlags.ExpandFill; col.AddChild(row);
+
+        if (g.Played && g.Result.ValueKind == JsonValueKind.Object)
         {
-            var report=new VBoxContainer { Name="CalendarReportDetail",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false };parent.AddChild(report);
-            if(g.Id is int reportId)_reports[reportId]=report;
-            var open=Button("Протокол");open.Name="CalendarReport_"+(g.Id?.ToString()??$"{g.Day}_{g.Home}_{g.Away}");parent.AddChild(open);
-            open.Pressed+=()=>{if(report.Visible){report.Visible=false;return;}foreach(Node child in report.GetChildren()){report.RemoveChild(child);child.QueueFree();}DrawReport(report,g);report.Visible=true;};
+            var report = new VBoxContainer { Name = "CalendarReportDetail", SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false }; col.AddChild(report);
+            if (g.Id is int reportId) _reports[reportId] = report;
+            var open = Button("Протокол"); open.Name = "CalendarReport_" + (g.Id?.ToString() ?? $"{g.Day}_{g.Home}_{g.Away}"); open.CustomMinimumSize = new Vector2(0, 36); col.AddChild(open);
+            open.Pressed += () => { if (report.Visible) { report.Visible = false; return; } foreach (Node child in report.GetChildren()) { report.RemoveChild(child); child.QueueFree(); } DrawReport(report, g); report.Visible = true; };
         }
     }
     // derbies.ts: the line under the title in the game box
@@ -356,7 +378,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private void DrawReport(Control parent,Game g)
     {
         var card=new PanelContainer{Name="GameBox",SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        card.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(UiTheme.Bg,.6f),UiTheme.Radius,12,12,new Color(Ice,.22f),1));parent.AddChild(card);
+        card.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(Color.FromHtml("#0c1828"),.90f),10,12,12,new Color(Ice,.30f),1));parent.AddChild(card);
         var box=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddThemeConstantOverride("separation",10);card.AddChild(box);
         // the clubs and the score: guests left, hosts right (as the original)
         var head=new HBoxContainer{Name="GameBoxHead"};head.AddThemeConstantOverride("separation",6);box.AddChild(head);

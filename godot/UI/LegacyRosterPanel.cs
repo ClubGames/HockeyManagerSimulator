@@ -122,27 +122,52 @@ internal partial class LegacyRosterPanel : VBoxContainer
         });
         _count.Text = $"Показано {selected.Count} из {_players.Count} игроков";
         if (selected.Count == 0) _list.AddChild(Label("Нет игроков для отображения", 12, Muted));
+        var myTeam = Member(Member(_state, "teams"), GetText(_state, "userTeamId", ""));
+        string capId = Member(myTeam, "captainId").ValueKind == JsonValueKind.String ? Member(myTeam, "captainId").GetString() ?? "" : "";
+        var altSet = new HashSet<string>();
+        var rawAlts = Member(myTeam, "assistantIds");
+        if (rawAlts.ValueKind == JsonValueKind.Array) foreach (var x in rawAlts.EnumerateArray()) if (x.ValueKind == JsonValueKind.String && x.GetString() is string aid) altSet.Add(aid);
         foreach (var player in selected)
         {
-            string flags = $"{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}";
+            bool hurt = Member(player.Raw, "injury").ValueKind == JsonValueKind.Object;
+            bool ltir = Bool(player.Raw, "inLtir");
+            string flags = $"{(player.Farm ? " · ВЛ" : "")}{(hurt ? " · травма" : "")}{(ltir ? " · ДСБТ" : "")}";
+            int ovr = player.Overall ?? 0;
+            var ovrTone = ovr >= 84 ? Gold : ovr >= 76 ? Ice : new Color(1, 1, 1, .22f);
             var b = Button(""); b.TooltipText = $"#{Val(player.Number)}  {player.Name} · {Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{flags}";
-            b.Name = "RosterPlayer_" + player.Id; b.CustomMinimumSize = new Vector2(0, 56); _list.AddChild(b);
-            var rowStyle = UiTheme.Flat(new Color(1, 1, 1, .028f), 3, 0, 0, new Color(1, 1, 1, .06f), 1);
+            b.Name = "RosterPlayer_" + player.Id; b.CustomMinimumSize = new Vector2(0, 60); _list.AddChild(b);
+            var rowStyle = UiTheme.Flat(new Color(Color.FromHtml("#112135"), .86f), 7, 0, 0, new Color(1, 1, 1, .09f), 1);
+            rowStyle.BorderWidthLeft = 3; rowStyle.BorderColor = new Color(ovrTone, ovr >= 76 ? .80f : .22f);
+            var hovStyle = UiTheme.Flat(new Color(Color.FromHtml("#17304d"), .94f), 7, 0, 0, Ice, 1);
+            hovStyle.BorderWidthLeft = 3;
             b.AddThemeStyleboxOverride("normal", rowStyle);
-            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); b.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 10; row.OffsetRight = -10;
+            b.AddThemeStyleboxOverride("hover", hovStyle);
+            var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); b.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 12; row.OffsetRight = -10;
             Label Cell(string text, int size, Color color, float width = 0) { var l = Label(text, size, color); l.AutowrapMode = TextServer.AutowrapMode.Off; l.SizeFlagsVertical = SizeFlags.ShrinkCenter; l.MouseFilter = MouseFilterEnum.Ignore; if (width > 0) { l.CustomMinimumSize = new Vector2(width, 0); l.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; } return l; }
             var number = Cell(Val(player.Number), 12, Muted, 24); number.HorizontalAlignment = HorizontalAlignment.Right; row.AddChild(number);
             var posColor = player.Position is "D" or "З" ? Color.FromHtml("#f5c142") : player.Position is "G" or "В" ? Color.FromHtml("#26cf8d") : Ice;
-            var badge = Chip(Position(player.Position), posColor, 10); badge.CustomMinimumSize = new Vector2(28, 22); badge.SizeFlagsVertical = SizeFlags.ShrinkCenter; badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(posColor, .14f), 2, 2, 0, new Color(posColor, .38f), 1)); row.AddChild(badge);
-            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
-            var name = Cell(player.Name, 14, Text); if (UiTheme.Semibold != null) name.AddThemeFontOverride("font", UiTheme.Semibold); name.SizeFlagsHorizontal = SizeFlags.ExpandFill; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; info.AddChild(name);
+            var badge = Chip(Position(player.Position), posColor, 10); badge.CustomMinimumSize = new Vector2(30, 24); badge.SizeFlagsVertical = SizeFlags.ShrinkCenter; badge.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(posColor, .16f), 4, 3, 0, new Color(posColor, .42f), 1)); row.AddChild(badge);
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 1); row.AddChild(info);
+            var nameRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }; nameRow.AddThemeConstantOverride("separation", 6); info.AddChild(nameRow);
+            var name = Cell(player.Name, 14, Colors.White); if (UiTheme.Semibold != null) name.AddThemeFontOverride("font", UiTheme.Semibold); name.SizeFlagsHorizontal = SizeFlags.ExpandFill; name.ClipText = true; name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; nameRow.AddChild(name);
+            if (player.Id == capId || altSet.Contains(player.Id))
+            {
+                bool isC = player.Id == capId;
+                var rb = Chip(isC ? "К" : "А", isC ? Gold : Ice, 9); rb.CustomMinimumSize = new Vector2(18, 18);
+                rb.AddThemeStyleboxOverride("normal", UiTheme.Flat(isC ? Gold : Ice, 3, 3, 0)); rb.AddThemeColorOverride("font_color", Bg);
+                rb.SizeFlagsVertical = SizeFlags.ShrinkCenter; nameRow.AddChild(rb);
+            }
+            if (hurt)
+            {
+                var hb = Chip("Т", Accent, 9); hb.CustomMinimumSize = new Vector2(18, 18);
+                hb.AddThemeStyleboxOverride("normal", UiTheme.Flat(Accent, 3, 3, 0)); hb.AddThemeColorOverride("font_color", Colors.White);
+                hb.SizeFlagsVertical = SizeFlags.ShrinkCenter; nameRow.AddChild(hb);
+            }
             var contract = Member(player.Raw, "contract"); long? salary = Long(contract, "salary"); int? years = Int(contract, "years");
             string deal = salary.HasValue ? $" · {CareerChrome.Money(salary.Value)}{(years.HasValue ? $" × {years} г." : "")}" : "";
             var meta = Cell($"{Val(player.Age)} л. · {GetText(player.Raw, "country", "—")}{deal}{flags}", 11, flags.Length > 0 ? Gold : Muted); meta.SizeFlagsHorizontal = SizeFlags.ExpandFill; meta.ClipText = true; meta.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; info.AddChild(meta);
-            int ovr = player.Overall ?? 0;
-            var ovrTone = ovr >= 84 ? Gold : ovr >= 76 ? Ice : Muted;
-            var rating = Cell(Val(player.Overall), 16, ovr >= 76 ? Bg : Text, 38); rating.HorizontalAlignment = HorizontalAlignment.Center; rating.VerticalAlignment = VerticalAlignment.Center; rating.CustomMinimumSize = new Vector2(38, 30);
-            rating.AddThemeStyleboxOverride("normal", UiTheme.Flat(ovr >= 76 ? ovrTone : new Color(1, 1, 1, .08f), 3, 0, 0)); if (PreviewUi.HeadingFont != null) rating.AddThemeFontOverride("font", PreviewUi.HeadingFont); row.AddChild(rating);
+            var rating = Cell(Val(player.Overall), 18, ovr >= 76 ? Bg : Text, 42); rating.HorizontalAlignment = HorizontalAlignment.Center; rating.VerticalAlignment = VerticalAlignment.Center; rating.CustomMinimumSize = new Vector2(42, 34);
+            rating.AddThemeStyleboxOverride("normal", UiTheme.Flat(ovr >= 76 ? ovrTone : new Color(1, 1, 1, .10f), 6, 0, 0)); if (PreviewUi.HeadingFont != null) rating.AddThemeFontOverride("font", PreviewUi.HeadingFont); row.AddChild(rating);
             b.Pressed += () => ShowPlayer(player);
         }
     }

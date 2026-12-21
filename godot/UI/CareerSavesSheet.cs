@@ -42,7 +42,7 @@ public partial class CareerSavesSheet : Control
         var dim = new ColorRect { Color = new Color(0, 0, 0, .62f), MouseFilter = MouseFilterEnum.Stop }; AddChild(dim); dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         dim.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true }) Close(); };
         var panel = new PanelContainer { Name = "SavesPanel" }; AddChild(panel);
-        var panelStyle = UiTheme.Flat(new Color("090e17", .98f), 4, 18, 16, new Color(1, 1, 1, .14f), 1); panelStyle.BorderWidthTop = 3; panelStyle.BorderColor = Ice;
+        var panelStyle = UiTheme.Flat(new Color(Color.FromHtml("#0c1828"), .97f), 12, 18, 16, new Color(1, 1, 1, .15f), 1); panelStyle.BorderWidthTop = 3; panelStyle.BorderColor = Ice;
         panel.AddThemeStyleboxOverride("panel", panelStyle);
         var col = new VBoxContainer(); col.AddThemeConstantOverride("separation", 10); panel.AddChild(col);
         var head = new HBoxContainer(); col.AddChild(head);

@@ -117,7 +117,7 @@ internal static class CareerChrome
         var clubColor = Color.FromString(GetText(club, "primaryColor", ""), Accent);
         if (clubColor.Luminance < 0.08f) clubColor = Accent;
         var bar = new PanelContainer { Name = "CareerTopBar", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        var style = UiTheme.Flat(new Color(Color.FromHtml("#090e17"), .97f), UiTheme.Radius, 12, 8, new Color(1, 1, 1, .09f), 1);
+        var style = UiTheme.Flat(new Color(Color.FromHtml("#0d1a2c"), .86f), 10, 12, 8, new Color(1, 1, 1, .12f), 1);
         style.BorderWidthTop = 2;
         bar.AddThemeStyleboxOverride("panel", style);
         parent.AddChild(bar);
@@ -199,12 +199,12 @@ internal static class CareerChrome
         return bell;
     }
 
-    /// <summary>Stat (NHL 27 athletic metric tile): crisp 3 px radius, top hairline accent, uppercase micro-label, bold display figure.</summary>
+    /// <summary>Stat (NHL 27 frosted metric tile): smooth 8 px radius, translucent slate-ice surface, subtle cyan top accent, uppercase micro-label, bold display figure.</summary>
     internal static PanelContainer Stat(string label, Control value, string sub, bool wrapSub = false)
     {
         var card = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, MouseFilter = Control.MouseFilterEnum.Ignore };
-        var boxStyle = UiTheme.Flat(new Color(Color.FromHtml("#0f1623"), .90f), UiTheme.RadiusSmall, 12, 9, new Color(1, 1, 1, .08f), 1);
-        boxStyle.BorderWidthTop = 2;
+        var boxStyle = UiTheme.Flat(new Color(Color.FromHtml("#101f33"), .82f), 8, 12, 9, new Color(1, 1, 1, .10f), 1);
+        boxStyle.BorderWidthTop = 2; boxStyle.BorderColor = new Color(StatIce, .35f);
         card.AddThemeStyleboxOverride("panel", boxStyle);
         var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 2); card.AddChild(box);
         var top = Label(label.ToUpperInvariant(), 10, Muted); top.AutowrapMode = TextServer.AutowrapMode.Off; top.ClipText = true;

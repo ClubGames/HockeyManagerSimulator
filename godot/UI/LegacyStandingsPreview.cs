@@ -222,8 +222,7 @@ public partial class LegacyStandingsPreview : Control
 
         // NHL 27 broadcast top section strip: EVERY career section directly accessible in 1 click / swipe (never buried in «Ещё»)
         var topNavPanel = new PanelContainer { Name = "CareerTopNav", SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        var topNavStyle = UiTheme.Flat(new Color(Color.FromHtml("#090e17"), .96f), UiTheme.RadiusSmall, 6, 0, new Color(1, 1, 1, .09f), 0);
-        topNavStyle.BorderWidthBottom = 1;
+        var topNavStyle = UiTheme.Flat(new Color(Color.FromHtml("#0d1a2c"), .86f), 8, 6, 0, new Color(1, 1, 1, .12f), 1);
         topNavPanel.AddThemeStyleboxOverride("panel", topNavStyle);
         _topNavScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         topNavPanel.AddChild(_topNavScroll);
@@ -274,7 +273,7 @@ public partial class LegacyStandingsPreview : Control
         _moreScrim.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true }) { if (_moreSheet != null) _moreSheet.Visible = false; _moreScrim.Visible = false; LayoutPage(); } };
 
         _moreSheet = new PanelContainer { Name = "CareerMoreSheet", Visible = false };
-        var sheetStyle = UiTheme.Flat(new Color(Color.FromHtml("#090e17"), .99f), 4, 14, 12, new Color(1, 1, 1, .14f), 1); sheetStyle.BorderColor = clubTone; sheetStyle.BorderWidthTop = 3; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
+        var sheetStyle = UiTheme.Flat(new Color(Color.FromHtml("#0c1828"), .97f), 12, 14, 12, new Color(1, 1, 1, .15f), 1); sheetStyle.BorderColor = clubTone; sheetStyle.BorderWidthTop = 3; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
         // App.tsx «Все разделы»: the club card, the sections under group headings in two columns, then settings and the menu.
         _sheetScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; _moreSheet.AddChild(_sheetScroll);
         var sheet = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; sheet.AddThemeConstantOverride("separation", 8); _sheetScroll.AddChild(sheet);

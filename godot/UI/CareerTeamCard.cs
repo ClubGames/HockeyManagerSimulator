@@ -58,7 +58,8 @@ internal sealed partial class CareerTeamCard : Control
         var dim = new ColorRect { Color = new Color(0, 0, 0, .62f), MouseFilter = MouseFilterEnum.Stop }; dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); AddChild(dim);
         dim.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Close(); };
         _panel = new PanelContainer { Name = "TeamCardPanel" };
-        var cardStyle = UiTheme.Flat(Color.FromHtml("#090e17"), UiTheme.Radius, 0, 0, new Color(1, 1, 1, .12f), 1); cardStyle.BorderWidthTop = 2;
+        var cardClubColor = Color.FromString(S(_team, "primaryColor"), Ice); if (cardClubColor.Luminance < 0.08f) cardClubColor = Ice;
+        var cardStyle = UiTheme.Flat(new Color(Color.FromHtml("#0c1828"), .97f), 12, 0, 0, new Color(1, 1, 1, .14f), 1); cardStyle.BorderWidthTop = 3; cardStyle.BorderColor = cardClubColor;
         _panel.AddThemeStyleboxOverride("panel", cardStyle); AddChild(_panel);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; _panel.AddChild(scroll);
         var margin = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
