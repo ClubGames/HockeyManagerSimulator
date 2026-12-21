@@ -8,8 +8,8 @@ internal static class PreviewUi
     internal static readonly Color Bg = UiTheme.Bg, Panel = UiTheme.Surface, Panel2 = UiTheme.Surface2,
         Line = UiTheme.Line, Text = UiTheme.Text, Muted = UiTheme.Muted,
         Ice = UiTheme.Primary, Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good, Soft = Color.FromHtml("#9eb2cc");
-    /// <summary>Minimum height of a tappable control (logical px; the content scale makes it ~44 dp on a phone).</summary>
-    internal const int TouchHeight = 38;
+    /// <summary>Minimum height of a tappable control (logical px; comfortable ~44-48 dp on phones).</summary>
+    internal const int TouchHeight = 42;
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
     {
         var box = new StyleBoxFlat { BgColor = fill, BorderColor = border, ContentMarginLeft = pad, ContentMarginRight = pad, ContentMarginTop = pad, ContentMarginBottom = pad };

@@ -24,7 +24,7 @@ internal partial class CareerOverviewPanel : VBoxContainer
     private void Link(Control parent, string label, string page)
     {
         var b = Button(label); b.Name = "Overview_" + page; b.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.CustomMinimumSize = new Vector2(0, 38);
+        b.SizeFlagsHorizontal = SizeFlags.ExpandFill; b.CustomMinimumSize = new Vector2(0, 44);
         parent.AddChild(b); b.Pressed += () => Navigate?.Invoke(page);
     }
     private static PanelContainer RowStrip(int index)

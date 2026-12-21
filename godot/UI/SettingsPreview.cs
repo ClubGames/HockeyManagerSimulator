@@ -131,7 +131,7 @@ public partial class SettingsPreview : Control
         _resetButton = null;
         if (_confirmReset)
         {
-            var ask = TextLabel("Сбросить все настройки?", 13, Text); ask.VerticalAlignment = VerticalAlignment.Center; ask.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; _footer.AddChild(ask);
+            var ask = TextLabel("Сбросить все настройки?", 13, Text); ask.AutowrapMode = TextServer.AutowrapMode.Off; ask.VerticalAlignment = VerticalAlignment.Center; ask.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; _footer.AddChild(ask);
             var yes = SegButton("Да, сбросить"); yes.AddThemeStyleboxOverride("normal", Box(new Color(PreviewUi.Accent, .25f), PreviewUi.Accent, 12, 5, 3, 1));
             yes.Pressed += () => { _settings.Reset(); _confirmReset = false; Refresh(); }; _footer.AddChild(yes);
             var no = SegButton("Отмена"); no.Pressed += () => { _confirmReset = false; Refresh(); }; _footer.AddChild(no);

@@ -68,20 +68,20 @@ internal partial class LegacyRosterPanel : VBoxContainer
         if (_careerSlot) { groups.Add(("WAIVERS", $"Отказы ({ActiveWaivers().Count})")); groups.Add(("HOF", $"Зал славы ({Hall().Count})")); }
         foreach (var (id, title) in groups)
         {
-            var button = Button(title); button.CustomMinimumSize = new Vector2(0, 34); button.Name = "RosterTab_" + id; _tabs[id] = button; tabs.AddChild(button);
+            var button = Button(title); button.CustomMinimumSize = new Vector2(0, 40); button.Name = "RosterTab_" + id; _tabs[id] = button; tabs.AddChild(button);
             button.Pressed += () => { _group = id; ClearDetail(); Refresh(); };
         }
         var tabRule = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
         tabRule.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .09f), 0, 0, 0)); tabWrap.AddChild(tabRule);
 
-        // Clean single-row Search + Sort + Direction toolbar
+        // Clean single-row Search + Sort + Direction toolbar (touch-friendly 42 px height)
         var tools = new HBoxContainer(); tools.AddThemeConstantOverride("separation", 6); AddChild(tools);
-        var search = new LineEdit { Name = "RosterSearch", PlaceholderText = "Поиск игрока…", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(120, 36), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var search = new LineEdit { Name = "RosterSearch", PlaceholderText = "Поиск игрока…", ClearButtonEnabled = true, CustomMinimumSize = new Vector2(110, 42), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         search.TextChanged += value => { _query = value.Trim(); ClearDetail(); Refresh(); }; tools.AddChild(search);
-        var sort = new OptionButton { Name = "RosterSort", FitToLongestItem = false, ClipText = true, CustomMinimumSize = new Vector2(128, 36) };
+        var sort = new OptionButton { Name = "RosterSort", FitToLongestItem = false, ClipText = true, CustomMinimumSize = new Vector2(128, 42) };
         foreach (var title in new[] { "По рейтингу", "По имени", "По возрасту", "По номеру", "По потенциалу" }) sort.AddItem(title);
         sort.ItemSelected += i => { _sort = new[] { "overall", "name", "age", "number", "potential" }[(int)i]; _ascending = _sort == "name"; Refresh(); }; tools.AddChild(sort);
-        var direction = Button("↑↓"); direction.CustomMinimumSize = new Vector2(38, 36); direction.TooltipText = "Изменить направление сортировки"; direction.Pressed += () => { _ascending = !_ascending; Refresh(); }; tools.AddChild(direction);
+        var direction = Button("↑↓"); direction.CustomMinimumSize = new Vector2(44, 42); direction.TooltipText = "Изменить направление сортировки"; direction.Pressed += () => { _ascending = !_ascending; Refresh(); }; tools.AddChild(direction);
         _count = Label("", 12, Muted); AddChild(_count);
         _detail = new VBoxContainer { Name = "PlayerDetails" }; AddChild(_detail);
         _list = PanelBox(this, "Игроки"); _list.Name = "RosterList"; Refresh();
@@ -126,7 +126,7 @@ internal partial class LegacyRosterPanel : VBoxContainer
         {
             string flags = $"{(player.Farm ? " · ВЛ" : "")}{(Member(player.Raw, "injury").ValueKind == JsonValueKind.Object ? " · травма" : "")}{(Bool(player.Raw,"inLtir") ? " · ДСБТ" : "")}";
             var b = Button(""); b.TooltipText = $"#{Val(player.Number)}  {player.Name} · {Position(player.Position)} · {Val(player.Age)} лет · ОБЩ {Val(player.Overall)}{flags}";
-            b.Name = "RosterPlayer_" + player.Id; b.CustomMinimumSize = new Vector2(0, 50); _list.AddChild(b);
+            b.Name = "RosterPlayer_" + player.Id; b.CustomMinimumSize = new Vector2(0, 56); _list.AddChild(b);
             var rowStyle = UiTheme.Flat(new Color(1, 1, 1, .028f), 3, 0, 0, new Color(1, 1, 1, .06f), 1);
             b.AddThemeStyleboxOverride("normal", rowStyle);
             var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 10); b.AddChild(row); row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); row.OffsetLeft = 10; row.OffsetRight = -10;
@@ -166,8 +166,12 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private void AddLimits()
     {
         var team = Member(Member(_state, "teams"), GetText(_state, "userTeamId", ""));
-        var strip = new PanelContainer { Name = "RosterLimits", SizeFlagsHorizontal = SizeFlags.ExpandFill }; strip.AddThemeStyleboxOverride("panel", UiTheme.Flat(PreviewUi.Panel, UiTheme.Radius, 12, 9, Line, 1)); AddChild(strip);
-        var flow = new HFlowContainer(); flow.AddThemeConstantOverride("h_separation", 8); flow.AddThemeConstantOverride("v_separation", 6); strip.AddChild(flow);
+        var clubTone = Color.FromString(GetText(team, "primaryColor", ""), Ice); if (clubTone.Luminance < 0.08f) clubTone = Ice;
+        var strip = new PanelContainer { Name = "RosterLimits", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var ss = UiTheme.Flat(new Color("090e17", .92f), 3, 12, 10, new Color(1, 1, 1, .09f), 1); ss.BorderWidthTop = 2; ss.BorderColor = clubTone;
+        strip.AddThemeStyleboxOverride("panel", ss); AddChild(strip);
+        var wrap = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; wrap.AddThemeConstantOverride("separation", 8); strip.AddChild(wrap);
+        var flow = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; flow.AddThemeConstantOverride("h_separation", 12); flow.AddThemeConstantOverride("v_separation", 6); wrap.AddChild(flow);
         void Item(string caption, string value, Color tone)
         {
             var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 6); flow.AddChild(row);
@@ -185,7 +189,15 @@ internal partial class LegacyRosterPanel : VBoxContainer
         string WhoIs(JsonElement id) => id.ValueKind == JsonValueKind.String ? _players.FirstOrDefault(p => p.Id == id.GetString())?.Name ?? "" : "";
         string captain = WhoIs(Member(team, "captainId")); var alts = Member(team, "assistantIds");
         var altNames = alts.ValueKind == JsonValueKind.Array ? alts.EnumerateArray().Select(WhoIs).Where(n => n.Length > 0).ToList() : new List<string>();
-        if (captain.Length > 0) { var c = Label($"К: {captain}{(altNames.Count > 0 ? " · А: " + string.Join(", ", altNames) : "")}", 11, Gold); c.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; flow.AddChild(c); }
+        if (captain.Length > 0)
+        {
+            var sep = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
+            sep.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .07f), 0, 0, 0)); wrap.AddChild(sep);
+            var leadRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; leadRow.AddThemeConstantOverride("separation", 8); wrap.AddChild(leadRow);
+            var cBadge = Chip("К", Gold, 10); cBadge.CustomMinimumSize = new Vector2(22, 20); cBadge.SizeFlagsVertical = SizeFlags.ShrinkCenter; leadRow.AddChild(cBadge);
+            var cText = Label($"{captain}{(altNames.Count > 0 ? "   ·   А: " + string.Join(", ", altNames) : "")}", 12, Text);
+            cText.AutowrapMode = TextServer.AutowrapMode.WordSmart; cText.SizeFlagsHorizontal = SizeFlags.ExpandFill; cText.SizeFlagsVertical = SizeFlags.ShrinkCenter; leadRow.AddChild(cText);
+        }
     }
     private List<JsonElement> ActiveWaivers()
     {

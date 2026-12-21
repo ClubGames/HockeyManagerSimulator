@@ -288,7 +288,7 @@ internal static class CareerChrome
         var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 10); body.AddChild(head);
         var pill = new Godot.Panel { CustomMinimumSize = new Vector2(4, 18), SizeFlagsVertical = Control.SizeFlags.ShrinkCenter, MouseFilter = Control.MouseFilterEnum.Ignore };
         pill.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 2, 0, 0)); head.AddChild(pill);
-        head.AddChild(Label("УПРАВЛЕНИЕ КОМАНДОЙ", 17, Text, true));
+        var titleLbl = Label("УПРАВЛЕНИЕ КОМАНДОЙ", 17, Text, true); titleLbl.AutowrapMode = TextServer.AutowrapMode.Off; titleLbl.ClipText = true; titleLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; titleLbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill; head.AddChild(titleLbl);
         var tag = Chip(form.Played > 0 ? $"{form.Wins} побед / {form.Played} матчей" : "Начало сезона", form.Crisis ? Loss : StatGood, 11); tag.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; head.AddChild(tag);
         double Num(string k) { var v = Member(m, k); return v.ValueKind == JsonValueKind.Number ? v.GetDouble() : 0; }
         var players = Member(state, "players"); var ids = Member(team, "players"); var morales = new List<double>();
@@ -348,9 +348,9 @@ internal static class CareerChrome
     {
         var b = new Godot.Button { Name = "CareerPage_" + id, Text = label, Icon = Icon(icon), IconAlignment = HorizontalAlignment.Center, VerticalIconAlignment = VerticalAlignment.Top,
             ExpandIcon = false, ClipText = true, TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis, FocusMode = Control.FocusModeEnum.All,
-            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 54), TooltipText = label };
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 58), TooltipText = label };
         b.AddThemeConstantOverride("icon_max_width", 20); b.AddThemeConstantOverride("h_separation", 2);
-        b.AddThemeFontSizeOverride("font_size", 10); if (UiTheme.Regular != null) b.AddThemeFontOverride("font", UiTheme.Regular);
+        b.AddThemeFontSizeOverride("font_size", 11); if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
         SetNavActive(b, false);
         return b;
     }
