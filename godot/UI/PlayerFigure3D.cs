@@ -61,6 +61,7 @@ internal sealed class PlayerFigure3D
     private readonly Transform3D _k, _kInv; // skeleton space ↔ character space
     private readonly Basis _kRot, _kRotInv;
     private readonly int[] _parent, _order; private readonly Transform3D[] _rest, _restG; private readonly Vector3[] _restScale;
+    private readonly Basis[] _restScaleBasis, _restBasisOrthoInv;
     private readonly Quaternion[] _rot; private readonly Vector3[] _pos; private readonly Transform3D[] _g;
     private readonly int _hips, _abdomen, _torso, _chest, _neck, _head;
     private readonly int[] _upperArm = new int[2], _lowerArm = new int[2], _hand = new int[2], _upperLeg = new int[2], _lowerLeg = new int[2], _foot = new int[2];
@@ -88,6 +89,8 @@ internal sealed class PlayerFigure3D
     /// is the way his hips and toes turn in it (+1 to his left), each player's own.
     /// </summary>
     private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle, _oneHand, _save; private Vector3 _saveAt; private Vector2 _velSample; private readonly int _stopSide;
+    // subtle per-player skating style seeded from shirt number (power/speed/glide feel)
+    private readonly float _styleWide, _styleLow, _styleLean, _styleSeed;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
     /// <summary>His velocity from the moves between frames (world x, z; m/s).</summary>
@@ -110,6 +113,10 @@ internal sealed class PlayerFigure3D
         _bladeSide = hand == 'R' ? -1 : 1;
         int hash = 17; foreach (char c in number) hash = hash * 31 + c;
         _stopSide = (hash & 1) != 0 ? 1 : -1;
+        _styleSeed = ((hash >> 2) & 63) / 63f;
+        _styleWide = (((hash >> 4) & 31) / 31f - .5f) * .045f;
+        _styleLow = (((hash >> 6) & 31) / 31f - .5f) * .04f;
+        _styleLean = (((hash >> 8) & 31) / 31f - .5f) * .07f;
         _instance = template.Instantiate<Node3D>(); _instance.Name = "Body"; _instance.Position = new Vector3(0, Lift, 0);
         Model.AddChild(_instance);
         _sk = Find<Skeleton3D>(_instance) ?? throw new Exception("player model has no Skeleton3D");
@@ -121,8 +128,13 @@ internal sealed class PlayerFigure3D
 
         int count = _sk.GetBoneCount();
         _parent = new int[count]; _rest = new Transform3D[count]; _restG = new Transform3D[count]; _restScale = new Vector3[count];
+        _restScaleBasis = new Basis[count]; _restBasisOrthoInv = new Basis[count];
         _rot = new Quaternion[count]; _pos = new Vector3[count]; _g = new Transform3D[count];
-        for (int i = 0; i < count; i++) { _parent[i] = _sk.GetBoneParent(i); _rest[i] = _sk.GetBoneRest(i); _restScale[i] = _rest[i].Basis.Scale; }
+        for (int i = 0; i < count; i++)
+        {
+            _parent[i] = _sk.GetBoneParent(i); _rest[i] = _sk.GetBoneRest(i); _restScale[i] = _rest[i].Basis.Scale;
+            _restScaleBasis[i] = Basis.FromScale(_restScale[i]);
+        }
         _order = Order(_parent);
         _hips = Bone("Hips"); _abdomen = Bone("Abdomen"); _torso = Bone("Torso"); _chest = Bone("Chest"); _neck = Bone("Neck"); _head = Bone("Head");
         for (int s = 0; s < 2; s++)
@@ -133,6 +145,7 @@ internal sealed class PlayerFigure3D
         }
         ResetPose(); Solve();
         Array.Copy(_g, _restG, count);
+        for (int i = 0; i < count; i++) _restBasisOrthoInv[i] = _restG[i].Basis.Orthonormalized().Inverse();
         // the bones the motion turns (the named ones and what they hang from); the fingers stay as they rest and are
         // left out of the solves; each posed bone's own subtree, so turning it re-solves only what hangs from it
         var posed = new bool[count];
@@ -345,9 +358,14 @@ internal sealed class PlayerFigure3D
     {
         foreach (int i in bones)
         {
-            var local = new Transform3D(new Basis(_rot[i]) * Basis.FromScale(_restScale[i]), _pos[i]);
+            var local = new Transform3D(new Basis(_rot[i]) * _restScaleBasis[i], _pos[i]);
             _g[i] = _parent[i] < 0 ? local : _g[_parent[i]] * local;
         }
+    }
+    private void SolveOne(int i)
+    {
+        var local = new Transform3D(new Basis(_rot[i]) * _restScaleBasis[i], _pos[i]);
+        _g[i] = _parent[i] < 0 ? local : _g[_parent[i]] * local;
     }
     /// <summary>The bone was turned or moved: re-solve it and what hangs from it (all else is unchanged — the same result as a full solve).</summary>
     private void SolveFrom(int bone) { var sub = _sub[bone]; Solve(sub.Length > 0 ? sub : _order); }
@@ -366,6 +384,18 @@ internal sealed class PlayerFigure3D
     internal Vector3 BoneChar(string name) { Solve(); return ToChar(_g[Bone(name)].Origin); }
     private Basis ParentRot(int i) => _parent[i] < 0 ? Basis.Identity : _g[_parent[i]].Basis.Orthonormalized();
     /// <summary>The bone's world (skeleton) orientation = a character-space rotation applied to its rest orientation.</summary>
+    private void SetCharRotNoSolve(int bone, Basis characterRotation)
+    {
+        var desired = _kRotInv * characterRotation * _kRot * _restG[bone].Basis.Orthonormalized();
+        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized();
+        SolveOne(bone);
+    }
+    private void SetCharPosNoSolve(int bone, Vector3 character)
+    {
+        var p = _parent[bone] < 0 ? Transform3D.Identity : _g[_parent[bone]];
+        _pos[bone] = p.AffineInverse() * ToSk(character);
+        SolveOne(bone);
+    }
     private void SetCharRot(int bone, Basis characterRotation)
     {
         var desired = _kRotInv * characterRotation * _kRot * _restG[bone].Basis.Orthonormalized();
@@ -386,9 +416,9 @@ internal sealed class PlayerFigure3D
         if (dot > .999999f) return;
         Quaternion arc = dot < -.9999f ? new Quaternion(from.Cross(Math.Abs(from.Y) < .9f ? Vector3.Up : Vector3.Right).Normalized(), Mathf.Pi) : new Quaternion(from, to);
         var desired = new Basis(arc) * g.Basis.Orthonormalized();
-        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); SolveFrom(bone);
+        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized();
     }
-    /// <summary>Two-bone IK in character space: the end on the target (as near as the limb reaches), the middle joint toward the pole.</summary>
+    /// <summary>Two-bone IK in character space: direct 3-bone chain update (skips redundant full subtree sweeps).</summary>
     private void Limb(int upper, int lower, int end, Vector3 targetChar, Vector3 poleChar)
     {
         Vector3 a = _g[upper].Origin, target = ToSk(targetChar), pole = (_kRotInv * poleChar).Normalized();
@@ -398,14 +428,17 @@ internal sealed class PlayerFigure3D
         float cosA = Mathf.Clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Mathf.Sqrt(Math.Max(0, 1 - cosA * cosA));
         Vector3 m = pole - n * pole.Dot(n); if (m.LengthSquared() < 1e-8f) m = n.Cross(Vector3.Right); m = m.Normalized();
         Aim(upper, lower, a + n * (l1 * cosA) + m * (l1 * sinA));
+        SolveOne(upper); SolveOne(lower); SolveOne(end);
         Aim(lower, end, a + n * dist);
+        SolveOne(lower); SolveOne(end);
     }
     private void Commit()
     {
-        for (int i = 0; i < _rot.Length; i++)
+        // Only push posed bones (~18 vs ~45+ including fingers) and skip sub-epsilon changes to minimize C#->C++ bridge calls.
+        foreach (int i in _posedOrder)
         {
-            if (!_sent || _sentRot[i] != _rot[i]) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
-            if (!_sent || _sentPos[i] != _pos[i]) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
+            if (!_sent || Math.Abs(_sentRot[i].Dot(_rot[i])) < .9999985f) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
+            if (!_sent || _sentPos[i].DistanceSquaredTo(_pos[i]) > 1e-6f) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
         }
         _sent = true;
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)
@@ -611,17 +644,33 @@ internal sealed class PlayerFigure3D
             double psi = _phase + (s == 0 ? 0 : Math.PI);
             float u = (float)(psi / (Math.PI * 2) - Math.Floor(psi / (Math.PI * 2)));
             float x, z, y = 0, yaw;
-            // forward: each blade pushes out and back, then swings in under the hip, lifted; backward: C-cuts out and forward
-            float outX = .42f * amp, startZ = (backward ? -.05f : .12f) * amp, endZ = (backward ? .18f : -.32f) * amp;
-            if (u < .62f) { float k = u / .62f; x = side * (width + outX * k); z = Mathf.Lerp(startZ, endZ, k); }
-            else { float k = Smooth((u - .62f) / .38f); x = side * (width + outX * (1 - k)); z = Mathf.Lerp(endZ, startZ, k); y = .09f * amp * Mathf.Sin(Mathf.Pi * k); }
-            yaw = side * (backward ? -.2f : .18f + .3f * amp) * (u < .62f ? 1 : .4f);
+            // forward: non-linear athletic power push out & back with crisp toe-flick, tight recovery tuck under hip
+            float outX = (.43f + _styleWide * .5f) * amp, startZ = (backward ? -.05f : .13f) * amp, endZ = (backward ? .19f : -.34f) * amp;
+            float toePitch = 0;
+            if (u < .62f)
+            {
+                float k = u / .62f, pk = MathF.Pow(k, .78f);
+                x = side * (width + outX * pk);
+                z = Mathf.Lerp(startZ, endZ, pk);
+                // ball-of-foot push-off pitch ramps up sharply near end of stride (0.35 -> 0.62)
+                toePitch = backward ? -.06f * amp * k : (.22f * amp * Smooth((k - .45f) / .55f) - .06f * amp * (1 - k));
+            }
+            else
+            {
+                float k = Smooth((u - .62f) / .38f);
+                x = side * (width + outX * (1 - k) * (1 - .18f * MathF.Sin(Mathf.Pi * k)));
+                z = Mathf.Lerp(endZ, startZ, k);
+                y = .098f * amp * Mathf.Sin(Mathf.Pi * k);
+                toePitch = backward ? 0 : .12f * amp * (1 - k) - .05f * amp * k;
+            }
+            yaw = side * (backward ? -.2f : .18f + .32f * amp) * (u < .62f ? 1 : .42f);
             float push = (float)Math.Max(0, Math.Sin(psi)), backS = (float)Math.Sin(psi);
             if (_burst > .01f)
             {
                 // the start: short, quick, V-shaped pushes on the toes, the skates turned well out, high off the ice coming back
                 float b = Smooth(_burst), up = Smooth((float)Math.Max(0, -Math.Sin(psi + .5)));
                 x = Mathf.Lerp(x, side * (.21f + .12f * push), b); y = Mathf.Lerp(y, .1f * up, b); z = Mathf.Lerp(z, .02f - .2f * backS, b); yaw = Mathf.Lerp(yaw, side * (.6f + .2f * push), b);
+                toePitch = Mathf.Lerp(toePitch, .2f * push, b);
             }
             if (Math.Abs(_cross) > .01f)
             {
@@ -635,23 +684,29 @@ internal sealed class PlayerFigure3D
                 // a shuffle: wide, low side steps, the skates never crossing
                 float sw = Math.Abs(_shuffle);
                 x = Mathf.Lerp(x, side * (.25f + .07f * backS), sw); y = Mathf.Lerp(y, .06f * push, sw); z = Mathf.Lerp(z, .06f, sw); yaw = Mathf.Lerp(yaw, side * .2f, sw);
+                toePitch *= 1 - sw;
             }
             var ankle = new Vector3(x, Lift + .023f + y, z + .03f);
+            // NHL edge carving: roll blades into the turn proportional to body bank (flat in hard stop)
+            float edgeRoll = Mathf.Clamp(_bank * .72f * (1 - _stop), -.24f, .24f);
             if (_stop > 0)
             {
                 // the stop: both skates turned across, one out ahead of the other, the blades scraping the ice (playerModel.ts)
                 bool front = side == -_stopSide;
                 ankle = ankle.Lerp(new Vector3((front ? -.02f : .06f) * _stopSide, Lift + .023f, front ? .46f : 0), _stop);
                 yaw = Mathf.Lerp(yaw, _stopSide * 1.45f, _stop);
+                toePitch *= 1 - _stop;
+                edgeRoll = Mathf.Lerp(edgeRoll, -_stopSide * .18f, _stop);
             }
             var pole = new Vector3(side * .25f, 0, 1);
             if (_legW[s] > 0)
             {
                 // an act's leg (a kick of the puck, a knee, laid out in a dive, thrown about in a fall)
                 ankle = ankle.Lerp(_legAt[s], _legW[s]); yaw = Mathf.Lerp(yaw, _legYaw[s], _legW[s]); pole = pole.Lerp(_legPole[s], _legW[s]).Normalized();
+                toePitch *= 1 - _legW[s]; edgeRoll *= 1 - _legW[s];
             }
             Limb(_upperLeg[s], _lowerLeg[s], _foot[s], ankle, pole);
-            SetCharRot(_foot[s], Yaw(yaw));
+            SetCharRotNoSolve(_foot[s], Yaw(yaw) * Pitch(toePitch) * Roll(edgeRoll));
         }
         _legW[0] = _legW[1] = 0;
     }
@@ -669,14 +724,16 @@ internal sealed class PlayerFigure3D
     /// <param name="back">The hips this far back (m): sitting back against a stop.</param>
     private void Body(float crouch, float lean, float twist, float sway, float hipYaw = 0, float back = 0)
     {
+        // Single-pass spine solve (1 subtree update instead of 7 nested full-body solves)
         var hips = ToChar(_restG[_hips].Origin);
-        SetCharPos(_hips, new Vector3(hips.X + sway, hips.Y - crouch, hips.Z - lean * .12f - back));
-        SetCharRot(_hips, Pitch(lean * .55f) * Yaw(twist * .3f + hipYaw));
-        SetCharRot(_abdomen, Pitch(lean * .85f) * Yaw(twist * .55f + hipYaw * .12f));
-        SetCharRot(_torso, Pitch(lean) * Yaw(twist * .8f));
-        SetCharRot(_chest, Pitch(lean * 1.05f) * Yaw(twist));
-        SetCharRot(_neck, Pitch(lean * .45f) * Yaw(twist * .6f));
-        SetCharRot(_head, Pitch(lean * .15f) * Yaw(twist * .3f));
+        SetCharPosNoSolve(_hips, new Vector3(hips.X + sway, hips.Y - crouch, hips.Z - lean * .12f - back));
+        SetCharRotNoSolve(_hips, Pitch(lean * .55f) * Yaw(twist * .3f + hipYaw));
+        SetCharRotNoSolve(_abdomen, Pitch(lean * .85f) * Yaw(twist * .55f + hipYaw * .12f));
+        SetCharRotNoSolve(_torso, Pitch(lean) * Yaw(twist * .8f));
+        SetCharRotNoSolve(_chest, Pitch(lean * 1.05f) * Yaw(twist));
+        SetCharRotNoSolve(_neck, Pitch(lean * .45f) * Yaw(twist * .6f));
+        SetCharRotNoSolve(_head, Pitch(lean * .15f) * Yaw(twist * .3f));
+        SolveFrom(_hips);
     }
 
     /* ---------------- the stick in both hands (a smaller port of the original's grip / fitStick / holdOn) ---------------- */
@@ -694,15 +751,12 @@ internal sealed class PlayerFigure3D
     internal float StickRiseNow => _stickDir.Y;
     private struct StickFit { public Vector3 Heel, Dir; public float Top, Low, LowFree, TopMiss; }
 
-    /// <summary>One hand onto the stick at `at`: the arm solved, then again with the fist's middle (not the wrist) on the shaft.</summary>
+    /// <summary>One hand onto the stick at `at`: the arm solved, then once refined with the fist's middle on the shaft.</summary>
     private void HoldOn(int s, Vector3 at, Vector3 pole)
     {
         Limb(_upperArm[s], _lowerArm[s], _hand[s], at, pole);
-        for (int i = 0; i < 2; i++)
-        {
-            var f = (ToChar(_g[_hand[s]].Origin) - ToChar(_g[_lowerArm[s]].Origin)).Normalized();
-            Limb(_upperArm[s], _lowerArm[s], _hand[s], at - f * Fist, pole);
-        }
+        var f = (ToChar(_g[_hand[s]].Origin) - ToChar(_g[_lowerArm[s]].Origin)).Normalized();
+        Limb(_upperArm[s], _lowerArm[s], _hand[s], at - f * Fist, pole);
     }
 
     /// <summary>The closest points of two segments.</summary>
@@ -747,14 +801,20 @@ internal sealed class PlayerFigure3D
         for (int s = 0; s < 2; s++) { var knee = ToChar(_g[_lowerLeg[s]].Origin); _caps[2 + 2 * s] = (ToChar(_g[_upperLeg[s]].Origin), knee, .095f); _caps[3 + 2 * s] = (knee, ToChar(_g[_foot[s]].Origin), .07f); }
         Vector3 Clear(Vector3 d)
         {
-            for (int it = 0; it < 4; it++) for (int ci = _caps.Length - 1; ci >= 0; ci--)
+            for (int it = 0; it < 4; it++)
             {
-                var (a, b, r) = _caps[ci];
-                var (p, q, dd) = SegSeg(heel + d * (ci < 2 ? 0 : .12f), heel + d * L, a, b);
-                float need = r + .03f - dd; if (need <= 0) continue;
-                var push = p - q; if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
-                push -= d * push.Dot(d); if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
-                d = (p + push.Normalized() * (need + .002f) - heel).Normalized();
+                bool hit = false;
+                for (int ci = _caps.Length - 1; ci >= 0; ci--)
+                {
+                    var (a, b, r) = _caps[ci];
+                    var (p, q, dd) = SegSeg(heel + d * (ci < 2 ? 0 : .12f), heel + d * L, a, b);
+                    float need = r + .03f - dd; if (need <= 0) continue;
+                    hit = true;
+                    var push = p - q; if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
+                    push -= d * push.Dot(d); if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
+                    d = (p + push.Normalized() * (need + .002f) - heel).Normalized();
+                }
+                if (!hit) break;
             }
             return Flatten(d);
         }
@@ -810,12 +870,17 @@ internal sealed class PlayerFigure3D
         // a hockey stance: knees well bent, the chest leant out over them, the head up (Body keeps the face forward)
         // (an official at the dot: bent over the puck held out, upright again after the drop)
         float offReady = !_official ? 0 : _act.Gesture == "ready" ? Smooth(Math.Min(1, _act.GestureT / .4f)) : _act.Gesture == "drop" ? 1 - Smooth((_act.GestureT - .25f) / .3f) : 0;
-        float crouch = _official ? .03f + .04f * amp + offReady * .14f : .15f + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
-        float lean = _official ? .08f + .18f * amp + offReady * .45f + (_act.Gesture == "goal" ? .08f : 0) : (backward ? .36f : .6f + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
-        float bob = .02f * amp * Mathf.Cos((float)_phase * 2), sway = .045f * amp * Mathf.Cos((float)_phase);
+        float crouch = _official ? .03f + .04f * amp + offReady * .14f : .15f + _styleLow + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
+        float lean = _official ? .08f + .18f * amp + offReady * .45f + (_act.Gesture == "goal" ? .08f : 0) : (backward ? .36f : .6f + _styleLean + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
+        float bob = .022f * amp * Mathf.Cos((float)_phase * 2), sway = .048f * amp * Mathf.Cos((float)_phase);
         _dribbleT += dt;
+        // subtle pelvic/shoulder counter-rotation synced with each push stride (NHL athletic torso feel)
+        float strideTwist = _official ? 0 : .08f * amp * Mathf.Sin((float)_phase);
+        // subtle alive breathing on idle skaters standing on the ice
+        float idleBreath = !_official && amp < .08f && !faceoff ? Mathf.Sin(_dribbleT * 1.9f + _styleSeed * 6.28f) * (1 - amp / .08f) : 0;
+        crouch += idleBreath * .009f;
         // the shoulders: the bottom hand's one a little forward carrying it, turned back in the windup, round through the release
-        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + (_releaseKind == 4 ? -.4f : .45f) * through);
+        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + (_releaseKind == 4 ? -.4f : .45f) * through) + strideTwist;
         float st = _official ? 0 : _stop;
         // what the match has him doing (playerModel.ts pose: the same weights and targets, simplified)
         var a = _act;
@@ -1328,9 +1393,17 @@ internal sealed class PlayerFigure3D
         want = Math.Max(want, Math.Max(cHold, Math.Max(clHold, lHold))) * (1 - dive) * (1 - gPlay);
         _drop += (want - _drop) * Math.Min(1, dt * 6); float d = Smooth(_drop);
         float gCrouch = .2f + .3f * d - (gSave + bSave) * (1 - d) * .04f + lHold * .04f;
+        // subtle alive breathing sway & active head tracking toward the puck (shootouts & live play!)
+        _dribbleT += dt;
+        bool gBusy = dive > .05f || gHold > .05f || cHold > .05f || clHold > .05f || lHold > .05f;
+        float gBreath = !gBusy ? Mathf.Sin(_dribbleT * 2.1f + _styleSeed * 6.28f) * .012f * (1 - d) : 0;
+        float gSway = !gBusy ? Mathf.Sin(_dribbleT * 1.15f + _styleSeed * 5f) * .022f * (1 - d) : 0;
+        float gLook = !gBusy && puckChar is Vector3 lp && lp.Z > -.4f ? Mathf.Clamp(Mathf.Atan2(lp.X, Math.Max(.4f, lp.Z)), -.68f, .68f) : 0;
         // (laid out after the puck: the body straight, the head up)
-        gCrouch = Mathf.Lerp(gCrouch, .05f, dive);
-        Body(gCrouch, (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f + gPlay * .14f, 0, 0, 0, clHold * .06f);
+        gCrouch = Mathf.Lerp(gCrouch + gBreath, .05f, dive);
+        float gLean = (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f + gPlay * .14f;
+        Body(gCrouch, gLean, gLook * .22f, gSway, 0, clHold * .06f);
+        if (Math.Abs(gLook) > 1e-3f) SetCharRot(_neck, Pitch(gLean * .45f) * Yaw(gLook * .62f));
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? 1 : -1;
@@ -1403,7 +1476,7 @@ internal sealed class PlayerFigure3D
 
     private void PlaceGear()
     {
-        Transform3D CharOf(int bone) { var g = _g[bone]; return new Transform3D(_kRot * g.Basis.Orthonormalized() * _restG[bone].Basis.Orthonormalized().Inverse() * _kRotInv, ToChar(g.Origin)); }
+        Transform3D CharOf(int bone) { var g = _g[bone]; return new Transform3D(_kRot * g.Basis.Orthonormalized() * _restBasisOrthoInv[bone] * _kRotInv, ToChar(g.Origin)); }
         // gear is modelled in character space at rest: placed by the bone's rotation away from its rest orientation
         _helmet.Transform = CharOf(_head);
         for (int s = 0; s < 2; s++)

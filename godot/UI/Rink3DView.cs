@@ -235,13 +235,13 @@ internal partial class Rink3DView : Control
                 // heads and shoulders follow the play; the bench stands up when the team scores
                 float toPuck = Mathf.Atan2(-(_puckWorld.Z - fig.World.Z), _puckWorld.X - fig.World.X);
                 fig.Act.Look = _puck.Visible ? Mathf.Wrap(toPuck - fig.Heading, -Mathf.Pi, Mathf.Pi) : 0; fig.Act.Up = fig.Act.Cheer;
-                // (the bench barely moves: each man there is posed every third frame, in turn, over the time since —
+                // (the bench barely moves: each man there is posed every 4th/8th frame, in turn, over the time since —
                 // at once when he has just sat down; a replay's or a celebration's bench every frame)
-                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 3 : 6) : 1, nth, true, dt)) continue;
+                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 4 : 8) : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            // (on the ice: every frame in the picture or near the puck; out of it, every sixth)
-            if (Skip(fig, lod && !carrier && !InView(fig.World) && fig.World.DistanceTo(_puckWorld) > 4 ? 6 : 1, nth, false, dt)) continue;
+            // (on the ice: every frame in the picture or near the puck; out of it, every 8th)
+            if (Skip(fig, lod && !carrier && !InView(fig.World) && fig.World.DistanceTo(_puckWorld) > 4.5f ? 8 : 1, nth, false, dt)) continue;
             fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
             fig.SeatDt = 0;
         }
