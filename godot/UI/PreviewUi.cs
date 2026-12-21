@@ -129,11 +129,11 @@ internal static class PreviewUi
         b.AddThemeStyleboxOverride("pressed", pres);
         b.AddThemeStyleboxOverride("hover_pressed", pres);
     }
-    /// <summary>NHL 27 architectural card: sharp 4 px corners, flat matte carbon surface, crisp 1 px hairline.</summary>
+    /// <summary>NHL 27 frosted glass broadcast card: smooth 8 px corners, translucent slate-ice surface, crisp 1 px rim.</summary>
     internal static StyleBoxFlat Card(Color? fill = null, int pad = 14)
     {
-        var style = UiTheme.Flat(fill ?? new Color(Panel, .94f), UiTheme.Radius, pad, System.Math.Max(10, pad - 2));
-        style.BorderColor = new Color(1, 1, 1, .08f); style.SetBorderWidthAll(1);
+        var style = UiTheme.Flat(fill ?? new Color(Color.FromHtml("#0d1a2c"), .78f), 8, pad, System.Math.Max(10, pad - 2));
+        style.BorderColor = new Color(1, 1, 1, .11f); style.SetBorderWidthAll(1);
         return style;
     }
     private const string CardMeta = "hms_card";
@@ -194,12 +194,26 @@ internal static class PreviewUi
         var c = new ColorRect { Color = Bg, MouseFilter = Control.MouseFilterEnum.Ignore };
         c.Material = new ShaderMaterial { Shader = new Shader { Code = @"shader_type canvas_item;
 void fragment() {
- vec3 base = mix(vec3(0.024, 0.036, 0.062), vec3(0.015, 0.022, 0.038), UV.y);
- float iceWash = max(0.0, 1.0 - distance(UV * vec2(0.85, 1.35), vec2(0.18, -0.10)) / 0.85);
- float redGlow = max(0.0, 1.0 - distance(UV, vec2(1.04, 1.00)) / 0.65);
- float diag = smoothstep(0.0, 1.0, 1.0 - abs(UV.x * 0.65 + UV.y * 0.35 - 0.12) / 0.55) * 0.03;
- float vig = 1.0 - 0.22 * smoothstep(0.42, 0.98, distance(UV, vec2(0.5, 0.45)));
- vec3 col = base + vec3(0.0, 0.68, 0.98) * iceWash * iceWash * 0.13 + vec3(0.91, 0.12, 0.19) * redGlow * redGlow * 0.09 + vec3(1.0) * diag;
+ // Atmospheric NHL 27 arena navy-slate gradient + subtle frosted center-ice circle motif
+ vec3 topCol = vec3(0.042, 0.088, 0.148);
+ vec3 botCol = vec3(0.020, 0.036, 0.068);
+ vec3 base = mix(topCol, botCol, smoothstep(0.0, 1.0, UV.y));
+ float iceGlow = max(0.0, 1.0 - distance(UV * vec2(0.85, 1.25), vec2(0.28, -0.06)) / 0.90);
+ float rightGlow = max(0.0, 1.0 - distance(UV * vec2(0.95, 1.15), vec2(0.92, 0.35)) / 0.85);
+ float warmRim = max(0.0, 1.0 - distance(UV, vec2(1.02, 1.02)) / 0.60);
+ // Subtle center-ice rink ring etched into bottom backdrop (our signature touch)
+ vec2 rinkP = (UV - vec2(0.46, 0.96)) * vec2(1.75, 1.0);
+ float ringD = length(rinkP);
+ float circle = smoothstep(0.008, 0.002, abs(ringD - 0.34)) * 0.055;
+ float innerCircle = smoothstep(0.005, 0.001, abs(ringD - 0.08)) * 0.04;
+ float redLine = smoothstep(0.006, 0.001, abs(UV.x - 0.46)) * smoothstep(0.60, 0.95, UV.y) * 0.035;
+ float vig = 1.0 - 0.24 * smoothstep(0.42, 1.02, distance(UV, vec2(0.5, 0.45)));
+ vec3 col = base
+  + vec3(0.10, 0.56, 0.92) * iceGlow * iceGlow * 0.18
+  + vec3(0.06, 0.42, 0.72) * rightGlow * rightGlow * 0.10
+  + vec3(0.82, 0.14, 0.22) * warmRim * warmRim * 0.07
+  + vec3(0.45, 0.78, 1.0) * (circle + innerCircle)
+  + vec3(0.95, 0.30, 0.35) * redLine;
  COLOR = vec4(col * vig, 1.0);
 }" } };
         return c;
