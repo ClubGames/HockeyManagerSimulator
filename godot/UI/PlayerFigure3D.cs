@@ -210,61 +210,61 @@ internal sealed class PlayerFigure3D
         Model.AddChild(_helmet);
         if (official)
         {
-            // Sleek open-face referee helmet sitting cleanly on the skull with brow rim and ear loops
-            Part(_helmet, new SphereMesh { Radius = .126f, Height = .136f, IsHemisphere = true, RadialSegments = 20, Rings = 8 }, shellMat, new Vector3(0, .118f, -.008f), new Vector3(-8, 0, 0), new Vector3(1.0f, .96f, 1.11f));
-            Part(_helmet, new SphereMesh { Radius = .124f, Height = .12f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .105f, -.026f), new Vector3(-92, 0, 0), new Vector3(.96f, .78f, .95f));
-            Part(_helmet, new TorusMesh { InnerRadius = .118f, OuterRadius = .13f, Rings = 20, RingSegments = 8 }, darkTrimMat, new Vector3(0, .118f, -.006f), new Vector3(-8, 0, 0), new Vector3(1.0f, .42f, 1.10f));
+            // Open-face referee helmet fitted to measured Casual_Head bounds (crown Y=0.238, brow Y=0.130, nose Z=0.132)
+            Part(_helmet, new SphereMesh { Radius = .118f, Height = .126f, IsHemisphere = true, RadialSegments = 20, Rings = 8 }, shellMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, 1.0f, 1.18f));
+            Part(_helmet, new SphereMesh { Radius = .114f, Height = .134f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .122f, -.004f), new Vector3(-94, 0, 0), new Vector3(1.0f, 1.0f, .92f));
+            Part(_helmet, new TorusMesh { InnerRadius = .112f, OuterRadius = .123f, Rings = 22, RingSegments = 8 }, darkTrimMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, .42f, 1.18f));
             foreach (float sx in new[] { -1f, 1f })
-                Part(_helmet, new BoxMesh { Size = new Vector3(.014f, .07f, .052f) }, darkTrimMat, new Vector3(sx * .118f, .074f, -.016f), new Vector3(0, sx * -10, sx * -8));
+                Part(_helmet, new BoxMesh { Size = new Vector3(.014f, .072f, .054f) }, darkTrimMat, new Vector3(sx * .116f, .088f, -.004f), new Vector3(0, sx * -10, sx * -6));
         }
         else if (goalie)
         {
-            // Anatomical open-front goalie mask: dome shell, recessed dark face cavity, tapered chin guard, flush stripe & arched wire cage
-            Part(_helmet, new SphereMesh { Radius = .130f, Height = .144f, IsHemisphere = true, RadialSegments = 20, Rings = 9 }, shellMat, new Vector3(0, .122f, -.010f), new Vector3(-6, 0, 0), new Vector3(1.0f, .96f, 1.14f));
+            // Anatomical open-front goalie mask fitted strictly outside Casual_Head bounds (X=±0.107, Y=-0.088..0.238, Z=-0.105..0.132)
+            Part(_helmet, new SphereMesh { Radius = .124f, Height = .132f, IsHemisphere = true, RadialSegments = 20, Rings = 9 }, shellMat, new Vector3(0, .136f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, 1.0f, 1.19f));
             // Back occipital dome
-            Part(_helmet, new SphereMesh { Radius = .126f, Height = .135f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, shellMat, new Vector3(0, .10f, -.032f), new Vector3(-95, 0, 0), new Vector3(.96f, .82f, 1.0f));
-            // Subtle cheek/temple side shells framing the open face port
+            Part(_helmet, new SphereMesh { Radius = .120f, Height = .138f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, shellMat, new Vector3(0, .120f, -.006f), new Vector3(-95, 0, 0), new Vector3(1.0f, 1.0f, .96f));
+            // Cheek/temple side shells framing the open face port (outside ear width)
             foreach (float sx in new[] { -1f, 1f })
             {
-                Part(_helmet, new SphereMesh { Radius = .095f, Height = .15f, RadialSegments = 12, Rings = 6 }, shellMat, new Vector3(sx * .096f, .056f, .035f), new Vector3(14, sx * 18, sx * -8), new Vector3(.34f, .85f, .98f));
-                Part(_helmet, new BoxMesh { Size = new Vector3(.012f, .036f, .105f) }, padAccentMat, new Vector3(sx * .126f, .062f, .038f), new Vector3(-16, sx * 14, 0));
+                Part(_helmet, new SphereMesh { Radius = .092f, Height = .152f, RadialSegments = 12, Rings = 6 }, shellMat, new Vector3(sx * .112f, .076f, .042f), new Vector3(14, sx * 16, sx * -6), new Vector3(.34f, .86f, 1.02f));
+                Part(_helmet, new BoxMesh { Size = new Vector3(.012f, .036f, .105f) }, padAccentMat, new Vector3(sx * .134f, .080f, .045f), new Vector3(-16, sx * 14, 0));
             }
-            // Sculpted angled chin/jaw guard (half-shell, not a giant ball)
-            Part(_helmet, new SphereMesh { Radius = .098f, Height = .10f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .038f, .078f), new Vector3(148, 0, 0), new Vector3(.92f, .98f, 1.14f));
-            // Flush crown stripe hugging the dome curve (no floating brick mohawk)
-            Part(_helmet, new SphereMesh { Radius = .132f, Height = .146f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, padAccentMat, new Vector3(0, .122f, -.010f), new Vector3(-6, 0, 0), new Vector3(.26f, .975f, 1.15f));
-            Part(_helmet, new SphereMesh { Radius = .133f, Height = .147f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, padTrimMat, new Vector3(0, .122f, -.010f), new Vector3(-6, 0, 0), new Vector3(.09f, .98f, 1.155f));
-            // Dark recessed interior behind the cage so steel wires pop against depth, not solid plastic
-            Part(_helmet, GoalieFacePortMesh(), darkTrimMat, new Vector3(0, .078f, .008f));
+            // Sculpted angled chin/jaw guard wrapping cleanly outside Z=0.132 chin
+            Part(_helmet, new SphereMesh { Radius = .102f, Height = .098f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .062f, .056f), new Vector3(148, 0, 0), new Vector3(.96f, 1.0f, 1.15f));
+            // Flush crown stripe hugging the dome curve
+            Part(_helmet, new SphereMesh { Radius = .126f, Height = .134f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, padAccentMat, new Vector3(0, .136f, .008f), new Vector3(-4, 0, 0), new Vector3(.26f, 1.01f, 1.20f));
+            Part(_helmet, new SphereMesh { Radius = .127f, Height = .135f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, padTrimMat, new Vector3(0, .136f, .008f), new Vector3(-4, 0, 0), new Vector3(.09f, 1.015f, 1.205f));
+            // Dark recessed interior strictly in front of the face mesh (Z=0.142 > 0.132) so no skin pokes through
+            Part(_helmet, GoalieFacePortMesh(), darkTrimMat, new Vector3(0, .092f, .022f));
             // Low-profile rear backplate & elastic harness straps
-            Part(_helmet, new BoxMesh { Size = new Vector3(.15f, .14f, .022f) }, darkTrimMat, new Vector3(0, .092f, -.142f), new Vector3(-12, 0, 0));
-            foreach (float sy in new[] { .048f, .135f })
-                Part(_helmet, new TorusMesh { InnerRadius = .118f, OuterRadius = .126f, Rings = 16, RingSegments = 6 }, holderMat, new Vector3(0, sy, -.045f), new Vector3(0, 0, 0), new Vector3(.98f, .32f, .95f));
-            // Contoured curved wire cage hugging the opening
-            Part(_helmet, GoalieCageMesh(), steelMat, new Vector3(0, .080f, .016f));
+            Part(_helmet, new BoxMesh { Size = new Vector3(.156f, .142f, .022f) }, darkTrimMat, new Vector3(0, .106f, -.142f), new Vector3(-10, 0, 0));
+            foreach (float sy in new[] { .062f, .148f })
+                Part(_helmet, new TorusMesh { InnerRadius = .118f, OuterRadius = .126f, Rings = 16, RingSegments = 6 }, holderMat, new Vector3(0, sy, -.030f), Vector3.Zero, new Vector3(1.0f, .32f, 1.04f));
+            // Contoured curved wire cage well clear in front of the dark cavity (Z=0.158..0.172)
+            Part(_helmet, GoalieCageMesh(), steelMat, new Vector3(0, .094f, .026f));
         }
         else
         {
-            // Pro open-face skater helmet: anatomical crown dome, rear nape shell, flush brow rim, ear loops, chinstrap & curved half-visor
-            Part(_helmet, new SphereMesh { Radius = .126f, Height = .136f, IsHemisphere = true, RadialSegments = 20, Rings = 9 }, shellMat, new Vector3(0, .118f, -.008f), new Vector3(-8, 0, 0), new Vector3(1.0f, .96f, 1.11f));
-            Part(_helmet, new SphereMesh { Radius = .124f, Height = .12f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .105f, -.026f), new Vector3(-92, 0, 0), new Vector3(.96f, .78f, .95f));
-            // Subtle flush center seam ridge hugging the dome (replaces the boxy floating stripe)
-            Part(_helmet, new SphereMesh { Radius = .128f, Height = .138f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, padTrimMat, new Vector3(0, .118f, -.008f), new Vector3(-8, 0, 0), new Vector3(.14f, .975f, 1.12f));
-            // Flush dark rubber brow/shell rim
-            Part(_helmet, new TorusMesh { InnerRadius = .118f, OuterRadius = .13f, Rings = 22, RingSegments = 8 }, darkTrimMat, new Vector3(0, .118f, -.006f), new Vector3(-8, 0, 0), new Vector3(1.0f, .42f, 1.10f));
-            // Rear occipital pad & slim side vents
-            Part(_helmet, new BoxMesh { Size = new Vector3(.145f, .052f, .026f) }, darkTrimMat, new Vector3(0, .055f, -.126f), new Vector3(-20, 0, 0));
+            // Pro open-face skater helmet fitted to measured Casual_Head bounds (crown Y=0.238, brow Y=0.130, ears X=±0.107, nose Z=0.132)
+            Part(_helmet, new SphereMesh { Radius = .118f, Height = .126f, IsHemisphere = true, RadialSegments = 20, Rings = 9 }, shellMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, 1.0f, 1.18f));
+            Part(_helmet, new SphereMesh { Radius = .114f, Height = .134f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .122f, -.004f), new Vector3(-94, 0, 0), new Vector3(1.0f, 1.0f, .92f));
+            // Flush center seam ridge hugging the dome
+            Part(_helmet, new SphereMesh { Radius = .120f, Height = .128f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, padTrimMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(.14f, 1.01f, 1.19f));
+            // Flush dark rubber brow rim sitting cleanly above the eyebrows
+            Part(_helmet, new TorusMesh { InnerRadius = .112f, OuterRadius = .123f, Rings = 22, RingSegments = 8 }, darkTrimMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, .42f, 1.18f));
+            // Rear occipital pad
+            Part(_helmet, new BoxMesh { Size = new Vector3(.146f, .054f, .026f) }, darkTrimMat, new Vector3(0, .068f, -.122f), new Vector3(-18, 0, 0));
             foreach (float sx in new[] { -1f, 1f })
             {
-                // Sleek ear loop guard angled closely against the temple
-                Part(_helmet, new BoxMesh { Size = new Vector3(.014f, .072f, .050f) }, darkTrimMat, new Vector3(sx * .118f, .074f, -.016f), new Vector3(0, sx * -10, sx * -8));
+                // Sleek ear loop guard clearing ears (X=±0.116 > 0.107)
+                Part(_helmet, new BoxMesh { Size = new Vector3(.014f, .072f, .052f) }, darkTrimMat, new Vector3(sx * .116f, .088f, -.004f), new Vector3(0, sx * -10, sx * -6));
                 // Slim side crown vent recess
-                Part(_helmet, new BoxMesh { Size = new Vector3(.012f, .016f, .072f) }, darkTrimMat, new Vector3(sx * .096f, .168f, .028f), new Vector3(12, sx * 24, sx * -26));
-                // Chinstrap descending to jaw
-                Part(_helmet, new BoxMesh { Size = new Vector3(.009f, .078f, .016f) }, darkTrimMat, new Vector3(sx * .092f, .012f, .018f), new Vector3(16, 0, sx * 22));
+                Part(_helmet, new BoxMesh { Size = new Vector3(.012f, .016f, .074f) }, darkTrimMat, new Vector3(sx * .092f, .192f, .036f), new Vector3(10, sx * 22, sx * -26));
+                // Chinstrap descending cleanly outside the cheeks to the jaw
+                Part(_helmet, new BoxMesh { Size = new Vector3(.009f, .082f, .016f) }, darkTrimMat, new Vector3(sx * .096f, .024f, .024f), new Vector3(14, 0, sx * 20));
             }
-            // Curved tinted half-visor cleanly in front of the eyes
-            Part(_helmet, VisorMesh(), visorMat, new Vector3(0, .086f, .006f));
+            // Curved tinted half-visor cleanly in front of the eyes/brow (max skin r=0.112 vs visor r=0.128)
+            Part(_helmet, VisorMesh(), visorMat, new Vector3(0, .106f, .008f));
         }
 
         for (int s = 0; s < 2; s++)
@@ -454,11 +454,12 @@ internal sealed class PlayerFigure3D
     }
     private void Commit()
     {
-        // Only push posed bones (~18 vs ~45+ including fingers) and skip sub-epsilon changes to minimize C#->C++ bridge calls.
+        // Only push posed bones (~18 vs ~45+ including fingers); keep exact comparisons because CharacterArmature
+        // has scale=100 (so a 1e-6f squared position epsilon silently froze the body up to 10 cm behind the gear!).
         foreach (int i in _posedOrder)
         {
-            if (!_sent || Math.Abs(_sentRot[i].Dot(_rot[i])) < .9999985f) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
-            if (!_sent || _sentPos[i].DistanceSquaredTo(_pos[i]) > 1e-6f) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
+            if (!_sent || _sentRot[i] != _rot[i]) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
+            if (!_sent || _sentPos[i] != _pos[i]) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
         }
         _sent = true;
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)
@@ -1801,7 +1802,7 @@ internal sealed class PlayerFigure3D
     private static ArrayMesh VisorMesh()
     {
         if (_visorMesh != null) return _visorMesh;
-        const int seg = 14; const float r = .133f, halfH = .024f, span = 1.02f;
+        const int seg = 14; const float r = .128f, halfH = .022f, span = 1.00f;
         var verts = new List<Vector3>(); var norms = new List<Vector3>(); var idx = new List<int>();
         for (int i = 0; i <= seg; i++)
         {
@@ -1823,7 +1824,7 @@ internal sealed class PlayerFigure3D
     private static ArrayMesh GoalieFacePortMesh()
     {
         if (_goalieFacePortMesh != null) return _goalieFacePortMesh;
-        const int seg = 12; const float r = .112f, top = .048f, bot = -.046f, span = .86f;
+        const int seg = 12; const float r = .120f, top = .052f, bot = -.048f, span = .88f;
         var verts = new List<Vector3>(); var norms = new List<Vector3>(); var idx = new List<int>();
         for (int i = 0; i <= seg; i++)
         {
@@ -1876,7 +1877,7 @@ internal sealed class PlayerFigure3D
                 }
         }
         const int hSeg = 10;
-        foreach (var (hy, bulge, span) in new[] { (.042f, .130f, .86f), (.014f, .142f, .84f), (-.014f, .140f, .80f), (-.040f, .128f, .70f) })
+        foreach (var (hy, bulge, span) in new[] { (.046f, .134f, .86f), (.016f, .146f, .84f), (-.014f, .144f, .80f), (-.044f, .132f, .70f) })
         {
             var pts = new Vector3[hSeg + 1];
             for (int i = 0; i <= hSeg; i++)
@@ -1893,8 +1894,8 @@ internal sealed class PlayerFigure3D
             for (int i = 0; i <= vSeg; i++)
             {
                 float t = i / (float)vSeg;
-                float hy = Mathf.Lerp(-.042f, .044f, t);
-                float bulge = .128f + .018f * MathF.Sin(t * MathF.PI);
+                float hy = Mathf.Lerp(-.046f, .048f, t);
+                float bulge = .132f + .018f * MathF.Sin(t * MathF.PI);
                 pts[i] = new Vector3(MathF.Sin(a) * bulge * .92f, hy, MathF.Cos(a) * bulge);
             }
             AddWire(pts, .0034f);
