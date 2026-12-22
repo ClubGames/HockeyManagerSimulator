@@ -28,7 +28,8 @@ internal sealed partial class UpdateBanner : PanelContainer
     private HttpRequest? _http;
     private Update? _update;
     private bool _hidden;
-    private Label _text = null!, _how = null!;
+    private Label _title = null!, _text = null!, _how = null!;
+    private VBoxContainer _body = null!;
 
     internal UpdateBanner(Func<bool> menuIdle) { _menuIdle = menuIdle; Name = "UpdateBanner"; Visible = false; }
 
@@ -88,34 +89,71 @@ internal sealed partial class UpdateBanner : PanelContainer
         AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, UiTheme.RadiusSmall, 14, 12, new Color(Ice, .5f), 1));
         var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); AddChild(row);
         var icon = Label("i", 15, Ice, true); icon.AutowrapMode = TextServer.AutowrapMode.Off; icon.SizeFlagsVertical = SizeFlags.ShrinkBegin; row.AddChild(icon);
-        var v = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; v.AddThemeConstantOverride("separation", 4); row.AddChild(v);
-        v.AddChild(Label("ДОСТУПНА НОВАЯ ВЕРСИЯ", 14, Text, true));
-        _text = Label("", 12, Muted); _text.Name = "UpdateText"; v.AddChild(_text);
+        _body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _body.AddThemeConstantOverride("separation", 4); row.AddChild(_body);
+        _title = Label("ДОСТУПНА НОВАЯ ВЕРСИЯ", 14, Text, true); _body.AddChild(_title);
+        _text = Label("", 12, Muted); _text.Name = "UpdateText"; _body.AddChild(_text);
         _how = Label(OS.GetName() == "Android"
             ? "Скачается новый APK — откройте его и нажмите «Обновить». Карьеры сохранятся."
-            : "Скачается новая версия — распакуйте архив и запускайте новую папку. Карьеры сохранятся.", 12, new Color(Text, .8f)); v.AddChild(_how);
-        var buttons = new HBoxContainer(); buttons.AddThemeConstantOverride("separation", 8); v.AddChild(buttons);
+            : "Скачается новая версия — распакуйте архив и запускайте новую папку. Карьеры сохранятся.", 12, new Color(Text, .8f)); _body.AddChild(_how);
+        var buttons = new HBoxContainer(); buttons.AddThemeConstantOverride("separation", 8); _body.AddChild(buttons);
         var now = Button("Скачать обновление", true); now.Name = "UpdateNow"; now.Pressed += () => { if (_update is { } u) OS.ShellOpen(u.Url); }; buttons.AddChild(now);
         var later = Button("Позже", false); later.Name = "UpdateLater"; later.Pressed += Later; buttons.AddChild(later);
-        GetViewport().SizeChanged += Place; Place();
+        GrowVertical = GrowDirection.Begin;
+        GetViewport().SizeChanged += Place;
+        MinimumSizeChanged += QueuePlace;
+        Place();
         if (OS.GetCmdlineUserArgs().Length == 0 && Current() is { } cur) Check(cur);
     }
 
-    public override void _ExitTree() { if (IsInstanceValid(GetViewport())) GetViewport().SizeChanged -= Place; }
+    public override void _ExitTree()
+    {
+        MinimumSizeChanged -= QueuePlace;
+        if (IsInstanceValid(GetViewport())) GetViewport().SizeChanged -= Place;
+    }
 
     public override void _Process(double delta)
     {
         bool show = _update != null && !_hidden && _menuIdle();
-        if (Visible != show) { Visible = show; if (show) Place(); }
+        if (Visible != show)
+        {
+            Visible = show;
+            if (show) { Place(); CallDeferred(MethodName.Place); }
+        }
+    }
+
+    private bool _placeQueued;
+    private void QueuePlace()
+    {
+        if (_placeQueued || !IsInsideTree()) return;
+        _placeQueued = true;
+        CallDeferred(MethodName.RunQueuedPlace);
+    }
+
+    private void RunQueuedPlace()
+    {
+        _placeQueued = false;
+        if (IsInsideTree()) Place();
     }
 
     private void Place()
     {
         var size = GetViewportRect().Size;
+        if (size.X <= 0 || size.Y <= 0) return;
         float width = Mathf.Min(size.X * .92f, 480);
-        var min = GetCombinedMinimumSize();
-        Size = new Vector2(width, min.Y);
-        Position = new Vector2((size.X - width) / 2, size.Y - min.Y - 16);
+        // Reserve panel padding (14*2) + icon + gap so wrapped labels measure at the final width even before first layout.
+        float inner = Mathf.Max(160, width - 56);
+        if (_body != null) _body.CustomMinimumSize = new Vector2(inner, 0);
+        if (_title != null) _title.CustomMinimumSize = new Vector2(inner, 0);
+        if (_text != null) _text.CustomMinimumSize = new Vector2(inner, 0);
+        if (_how != null) _how.CustomMinimumSize = new Vector2(inner, 0);
+        var targetMin = new Vector2(width, 0);
+        if ((CustomMinimumSize - targetMin).LengthSquared() > 0.25f) CustomMinimumSize = targetMin;
+        float maxH = Mathf.Max(120, size.Y - 32);
+        float h = Mathf.Clamp(GetCombinedMinimumSize().Y, 0, maxH);
+        var targetSize = new Vector2(width, h);
+        var targetPos = new Vector2((size.X - width) / 2, size.Y - h - 16);
+        if ((Size - targetSize).LengthSquared() > 0.25f) Size = targetSize;
+        if ((Position - targetPos).LengthSquared() > 0.25f) Position = targetPos;
     }
 
     private void Check(Stamp current)
@@ -136,6 +174,7 @@ internal sealed partial class UpdateBanner : PanelContainer
         _hidden = Dismissed(u.Latest.Build);
         _text.Text = $"У вас {BuildLabel(current)}, актуальная — {BuildLabel(u.Latest)}.";
         Place();
+        CallDeferred(MethodName.Place);
     }
 
     private void Later()
