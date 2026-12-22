@@ -1004,7 +1004,7 @@ internal partial class Rink3DView : Control
                 _crewFigs[i]!.Node.Name = "Official" + i; _world.AddChild(_crewFigs[i]!.Node);
             }
             var fig = _crewFigs[i]!; var at = new Vector3(o.X, 0, o.Z);
-            fig.Node.Visible = true; fig.Place(at, new Vector2(Mathf.Cos(o.Heading), -Mathf.Sin(o.Heading)), 0, false, false);
+            fig.Node.Visible = true; fig.Place(at, new Vector2(Mathf.Cos(o.Heading), -Mathf.Sin(o.Heading)), 0, false, false, snap: true);
             Vector3? aim = o.Aim is { } am ? PlayerFigure3D.ToCharSpace(new Vector3(am.X, 1.2f, am.Z) - at, fig.Heading) : null;
             // at the dot: the hand with the puck comes up for the windup before the throw
             float windup = o.Gesture == "ready" && _faceoff ? Math.Clamp((_puckWorld.Y - 1.1f) / .22f, 0, 1) : 0;
