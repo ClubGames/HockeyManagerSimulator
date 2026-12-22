@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Game/LegacySaveEnvelope.cs" Link="LegacySaveEnvelope.cs" />
+    <Compile Include="../../Game/LegacySaveImporter.cs" Link="LegacySaveImporter.cs" />
+    <Compile Include="../../Game/CareerSaveRepository.cs" Link="CareerSaveRepository.cs" />
+    <Compile Include="../../Game/MedicalRules.cs" Link="MedicalRules.cs" />
+    <Compile Include="../../Game/CoachingManagement.cs" Link="CoachingManagement.cs" />
+    <Compile Include="../../Game/BoardGoals.cs" Link="BoardGoals.cs" />
+    <Compile Include="../../Game/ContractBonuses.cs" Link="ContractBonuses.cs" />
+    <Compile Include="../../Game/Ratings.cs" Link="Ratings.cs" />
+    <Compile Include="../../Game/SeasonSchedule.cs" Link="SeasonSchedule.cs" />
+    <Compile Include="../../Game/CalendarFiles.cs" Link="CalendarFiles.cs" />
+    <Compile Include="../../Game/TeamTactics.cs" Link="TeamTactics.cs" />
+    <Compile Include="../../Game/NationalityRules.cs" Link="NationalityRules.cs" />
+  </ItemGroup>
+</Project>

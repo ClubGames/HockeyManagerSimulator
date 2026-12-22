@@ -66,6 +66,8 @@ public partial class LegacyStandingsPreview : Control
     public event Action? Closed;
     /// <summary>«Сохранения» in «Все разделы»; the league screen owns the slots and opens the sheet.</summary>
     public event Action? SavesRequested;
+    /// <summary>External read-only legacy preview: promote this save into a playable Godot career slot.</summary>
+    public event Action? ImportRequested;
 
     private static string Str(JsonElement obj, string key, string fallback = "") => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
     private static int Num(JsonElement obj, string key)
@@ -105,6 +107,12 @@ public partial class LegacyStandingsPreview : Control
         header.AddThemeConstantOverride("separation", 10); var back = IconButton("back", "Назад"); back.SizeFlagsVertical = SizeFlags.ShrinkCenter; _backButton = back; back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         head.AddChild(Label(_careerSlot ? "КАРЬЕРА" : "СОХРАНЕНИЕ ВЕБ-ВЕРСИИ", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
+        if (!_careerSlot)
+        {
+            var importBtn = PrimaryButton("Импортировать в карьеру", Accent); importBtn.Name = "ImportLegacyToCareer"; importBtn.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            importBtn.Pressed += () => ImportRequested?.Invoke();
+            header.AddChild(importBtn);
+        }
         if (_careerSlot)
         {
             header.Visible = false; head.RemoveChild(_title); page.AddChild(_title); _title.AddThemeFontSizeOverride("font_size", 20);

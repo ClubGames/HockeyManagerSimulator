@@ -288,6 +288,22 @@ ipcMain.handle('khl:save-file', async (event, { name, data, kind }) => {
   return filePath;
 });
 
+ipcMain.handle('khl:auto-export-save', async (_event, { name, json }) => {
+  try {
+    const safeName = path.basename(String(name || '')).replace(/[^a-zA-Z0-9._-]/g, '_');
+    if (!safeName.endsWith('.json') || typeof json !== 'string' || json.length < 20 || json.length > 32 * 1024 * 1024) return null;
+    const dir = path.join(app.getPath('documents'), 'Hockey Simulator Manager', 'saves');
+    await fs.mkdir(dir, { recursive: true });
+    const target = path.join(dir, safeName);
+    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmp, json, 'utf8');
+    await fs.rename(tmp, target);
+    return target;
+  } catch {
+    return null;
+  }
+});
+
 /**
  * CI check of the packaged app (`"Hockey Simulator Manager.exe" --smoke-test=result.json`): the game starts from app://
  * (the main menu, then «Играть» → «Карьера»: the career screen with the mod list — the game ships without a league), a mod installed from a .zip is listed and its

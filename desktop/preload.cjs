@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('khlDesktop', {
   platform: 'windows',
   info: () => ipcRenderer.invoke('khl:info'),
   saveFile: ({ name, data, kind }) => ipcRenderer.invoke('khl:save-file', { name, data, kind }),
+  // Silent bridge for automatic Godot migration (Documents/Hockey Simulator Manager/saves/auto-*.json).
+  autoExportSave: ({ name, json }) => ipcRenderer.invoke('khl:auto-export-save', { name, json }),
   // The «mods» folder next to the game («Hockey Simulator Manager.exe») in Explorer; resolves to its path or null.
   openModsFolder: () => ipcRenderer.invoke('khl:open-mods'),
   // «Установить мод»: unpack a .zip into the mods folder. `file` = { name, data: Uint8Array } of a dropped archive,

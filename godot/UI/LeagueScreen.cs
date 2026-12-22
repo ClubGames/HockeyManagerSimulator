@@ -56,7 +56,8 @@ public partial class LeagueScreen : Control
     private ConfirmationDialog _createCareerConfirm = null!, _deleteCareerConfirm = null!, _restoreCareerConfirm = null!;
     private CareerSaveRepository.Slot? _selectedCareer;
     private VBoxContainer _copyList = null!;
-    private bool _copyImport;
+    private int _saveDialogMode; // 0 = inspect, 1 = save preview copy, 2 = import playable career
+    private Button? _importSave;
     private ConfirmationDialog _deleteCopy = null!;
     private AcceptDialog _renameCopy = null!;
     private LineEdit _renameText = null!;
@@ -184,16 +185,19 @@ public partial class LeagueScreen : Control
         _restoreCareerConfirm = new ConfirmationDialog { Title = "Восстановить резервную копию?", DialogText = "Будет восстановлена предыдущая версия слота. Изменения после неё могут быть потеряны." }; AddChild(_restoreCareerConfirm); _restoreCareerConfirm.Confirmed += RestoreCareer;
         _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Начать новую карьеру за выбранный клуб?" }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
         RefreshCareers();
-        var saves = PanelBox(content, "Сохранение веб-версии");
-        saves.AddChild(Label("Сохранение из веб-версии игры можно открыть для просмотра; сам файл не меняется.", 13, Muted));
-        _inspectSave = Button("Просмотреть карьеру из файла…"); _inspectSave.Name = "InspectSave"; saves.AddChild(_inspectSave);
+        var saves = PanelBox(content, "Перенос сохранений из старой версии");
+        saves.AddChild(Label("Сохранения из старой версии (Android/Windows/браузер) можно перенести в игровую карьеру Godot. Файлы из общей папки Documents/Hockey Simulator Manager/saves подхватываются автоматически.", 13, Muted));
+        var saveButtons = new HFlowContainer(); saves.AddChild(saveButtons);
+        _importSave = PrimaryButton("Импортировать в карьеру…", Accent); _importSave.Name = "ImportSave"; saveButtons.AddChild(_importSave);
+        _inspectSave = Button("Просмотреть файл…"); _inspectSave.Name = "InspectSave"; saveButtons.AddChild(_inspectSave);
+        var copyButton = Button("Сохранить копию…"); copyButton.Name = "CopyImport"; saveButtons.AddChild(copyButton);
         _saveStatus = Label("", 12, Muted); _saveStatus.Name = "SaveStatus"; saves.AddChild(_saveStatus);
-        _saveDialog = new FileDialog { Title = "Экспортированная карьера · только просмотр", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem };
+        _saveDialog = new FileDialog { Title = "Экспортированное сохранение (.json)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = OS.HasFeature("mobile") };
         _saveDialog.AddFilter("*.json", "JSON"); AddChild(_saveDialog);
-        _inspectSave.Pressed += () => { _copyImport = false; _saveDialog.PopupCenteredRatio(.85f); };
-        var copyButton = Button("Сохранить копию в игре…"); copyButton.Name = "CopyImport"; saves.AddChild(copyButton);
-        copyButton.Pressed += () => { _copyImport = true; _saveDialog.PopupCenteredRatio(.85f); };
-        _saveDialog.FileSelected += path => { if (_copyImport) CopyFile(path); else InspectFile(path); };
+        _inspectSave.Pressed += () => { _saveDialogMode = 0; _saveDialog.Title = "Экспортированная карьера · только просмотр"; _saveDialog.PopupCenteredRatio(.85f); };
+        copyButton.Pressed += () => { _saveDialogMode = 1; _saveDialog.Title = "Сохранить копию для просмотра"; _saveDialog.PopupCenteredRatio(.85f); };
+        _importSave.Pressed += () => { _saveDialogMode = 2; _saveDialog.Title = "Импортировать карьеру из старой версии (.json)"; _saveDialog.PopupCenteredRatio(.85f); };
+        _saveDialog.FileSelected += path => { if (_saveDialogMode == 2) ImportFileToCareer(path); else if (_saveDialogMode == 1) CopyFile(path); else InspectFile(path); };
         _copies = new PreviewCopyRepository(ProjectSettings.GlobalizePath("user://career-preview-copies"));
         _copyList = new VBoxContainer { Name = "CareerCopies", SizeFlagsHorizontal = SizeFlags.ExpandFill }; saves.AddChild(_copyList);
         _deleteCopy = new ConfirmationDialog { Title = "Удалить копию?", DialogText = "Копия будет удалена из хранилища Godot. Исходный файл не изменится." }; AddChild(_deleteCopy);
@@ -201,6 +205,7 @@ public partial class LeagueScreen : Control
         _renameCopy = new AcceptDialog { Title = "Переименовать копию" }; _renameText = new LineEdit { MaxLength = 48, CustomMinimumSize = new Vector2(240, 32) }; _renameCopy.AddChild(_renameText); AddChild(_renameCopy);
         _renameCopy.Confirmed += RenameSelectedCopy;
         RefreshCopies();
+        RunAutoImportLegacySaves();
         content.AddChild(Label("НОВАЯ КАРЬЕРА", 22, Text, true));
         var mod = PanelBox(content, "Мод (лига)");
         BuildLeaguePicker(mod);
@@ -589,6 +594,8 @@ public partial class LeagueScreen : Control
                 open.Pressed += () => OpenCopy(entry.Id);
                 if (!entry.Damaged)
                 {
+                    var promote = PrimaryButton("В карьеру", Accent); promote.Name = "CopyToCareer_" + entry.Id; row.AddChild(promote);
+                    promote.Pressed += () => PromoteCopyToCareer(entry.Id, entry.Name);
                     var rename = Button("Переименовать"); rename.Name = "CopyRename_" + entry.Id; row.AddChild(rename);
                     rename.Pressed += () => { _selectedCopy = entry.Id; _renameText.Text = entry.Name; _renameCopy.PopupCentered(); };
                 }
@@ -603,6 +610,67 @@ public partial class LeagueScreen : Control
         try { InspectText(_copies.Read(id)); }
         catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось открыть копию: " + e.Message; RefreshCopies(); }
     }
+    private CoachingManagement.Resources? TryLoadCoachResources()
+    {
+        try
+        {
+            string raw = Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json");
+            return string.IsNullOrEmpty(raw) ? null : new CoachingManagement.Resources(JsonNode.Parse(raw)!.AsObject());
+        }
+        catch { return null; }
+    }
+    private void RunAutoImportLegacySaves()
+    {
+        try
+        {
+            string? docs = null, downloads = null;
+            try { docs = OS.GetSystemDir(OS.SystemDir.Documents); } catch { }
+            try { downloads = OS.GetSystemDir(OS.SystemDir.Downloads); } catch { }
+            var dirs = LegacySaveImporter.DefaultHandoffDirectories(docs, downloads);
+            string indexPath = ProjectSettings.GlobalizePath("user://legacy-auto-import.json");
+            var report = LegacySaveImporter.ScanAndImport(_careers, dirs, indexPath, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), TryLoadCoachResources());
+            if (report.Imported > 0)
+            {
+                RefreshCareers();
+                _saveStatus.Text = $"Автоматически перенесено сохранений из старой версии: {report.Imported} ({string.Join(", ", report.Names.Take(3))}{(report.Names.Count > 3 ? "…" : "")}).";
+            }
+        }
+        catch
+        {
+            // Scoped storage or missing folders must never block the career screen.
+        }
+    }
+    private void ImportFileToCareer(string path)
+    {
+        using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
+        if (file == null) { _saveStatus.Text = "Не удалось открыть файл. Оригинал не изменён."; return; }
+        if (file.GetLength() > LegacySaveImporter.MaxBytes) { _saveStatus.Text = "Файл слишком велик (максимум 32 МБ)."; return; }
+        string name = Path.GetFileNameWithoutExtension(path).Trim();
+        ImportTextToCareer(file.GetAsText(), name.Length > 0 ? name : null, openAfter: true);
+    }
+    private void PromoteCopyToCareer(string id, string name)
+    {
+        try { ImportTextToCareer(_copies.Read(id), name, openAfter: true); }
+        catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось перенести копию: " + e.Message; RefreshCopies(); }
+    }
+    private void ImportTextToCareer(string text, string? preferredName = null, bool openAfter = false)
+    {
+        try
+        {
+            var loaded = LegacySaveImporter.ImportText(_careers, text, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), TryLoadCoachResources(), preferredName);
+            RefreshCareers();
+            _saveStatus.Text = "Сохранение импортировано в игровой слот. Исходный файл не изменён.";
+            if (openAfter)
+            {
+                if (_saveView != null) CloseSaveView();
+                OpenCareer(loaded.Id);
+            }
+        }
+        catch (Exception e) when (CopyError(e))
+        {
+            _saveStatus.Text = "Не удалось импортировать карьеру: " + e.Message;
+        }
+    }
     private void CopyFile(string path)
     {
         using var file = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
@@ -614,7 +682,7 @@ public partial class LeagueScreen : Control
             if (name.Length > 48) name = name[..48];
             if (name.Length == 0) name = "Копия карьеры";
             _copies.Add(file.GetAsText(), name);
-            _saveStatus.Text = "Копия сохранена отдельно для просмотра. Продолжение игры ещё не реализовано."; RefreshCopies();
+            _saveStatus.Text = "Копия сохранена. Нажмите «В карьеру», чтобы перенести её в игровой слот."; RefreshCopies();
         }
         catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось создать копию: " + e.Message; }
     }
@@ -648,11 +716,14 @@ public partial class LeagueScreen : Control
         try { view = new LegacyStandingsPreview(save, slot != null); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         { _saveStatus.Text = "Не удалось прочитать таблицу: " + e.Message; return false; }
-        _saveStatus.Text = "Сохранение открыто только для просмотра; импорт и продолжение пока недоступны.";
+        _saveStatus.Text = slot == null
+            ? "Сохранение открыто для просмотра. Нажмите «Импортировать в карьеру», чтобы продолжить игру."
+            : "";
         _saveView = view; _scroll.Hide(); AddChild(view);
         view.Closed += CloseSaveView;
         if (slot != null) view.CareerAction += (action, args) => RunCareerStep(slot, view, action, args);
         if (slot != null) view.SavesRequested += () => OpenSavesSheet(slot.Id);
+        if (slot == null) view.ImportRequested += () => ImportTextToCareer(text, openAfter: true);
         return true;
     }
     private void OpenGeneratedSchedule()
