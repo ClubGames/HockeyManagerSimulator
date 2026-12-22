@@ -969,10 +969,10 @@ internal partial class Rink3DView : Control
             return new Vector3(puck.X + vel.X / sp * along, Math.Max(0, puck.Y), puck.Z + vel.Y / sp * along);
         }
         /// <summary>A goalie turned to `h` (eased by k of the way; laid out: k = 1 keeps the frame's).</summary>
-        internal void FaceGoalie(float h, float k) { _aimH = float.IsNaN(_aimH) || k >= 1 ? h : _aimH + Mathf.Wrap(h - _aimH, -Mathf.Pi, Mathf.Pi) * k; Heading = _aimH; }
+        internal void FaceGoalie(float h, float k) { _aimH = float.IsNaN(_aimH) || k >= 1 ? h : _aimH + Mathf.Wrap(h - _aimH, -Mathf.Pi, Mathf.Pi) * k; Heading = _aimH; _targetHeading = _aimH; }
         private float _aimH = float.NaN;
         /// <summary>Turned to face a point on the ice (world).</summary>
-        internal void FaceToward(Vector3 at) { var d = at - World; if (d.X * d.X + d.Z * d.Z > 1e-4f) Heading = Mathf.Atan2(-d.Z, d.X); }
+        internal void FaceToward(Vector3 at) { var d = at - World; if (d.X * d.X + d.Z * d.Z > 1e-4f) { Heading = Mathf.Atan2(-d.Z, d.X); _targetHeading = Heading; } }
     }
 
     /// <summary>
