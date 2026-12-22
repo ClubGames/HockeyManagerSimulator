@@ -35,7 +35,8 @@ internal partial class Rink3DView : Control
     private readonly Dictionary<string, string> _numbers = new();
     private Kit3D[] _kits3d = { Kit3D.From(null, RinkPainter.DefaultHome), Kit3D.From(null, RinkPainter.DefaultAway) };
     private readonly Dictionary<string, char> _hands = new();
-    private string? _carrier; private Vector3 _puckWorld, _puckPrev; private Vector2 _puckVel; private double _puckSpeed; private ulong _puckAt; private bool _faceoff;
+    private string? _carrier; private Vector3 _puckWorld, _puckPrev, _puckTarget; private Vector2 _puckVel; private double _puckSpeed; private ulong _puckAt; private bool _faceoff, _puckHasPos;
+    private float _shake; private double _shakeT;
     private string? _released; private int _releaseFrames;
     // the last goal: the side that scored, how long ago (s of drawn time), the man who last had the puck for them
     private int _goalSide = -1; private double _goalT; private string? _lastCarrier, _scorer;
@@ -47,6 +48,7 @@ internal partial class Rink3DView : Control
     {
         _goalSide = side; _goalT = 0;
         _goalLightNet = _puckWorld.X >= 0 ? 1 : 0;
+        _shake = Math.Max(_shake, .22f);
         _calls.Add(new OfficialCrew.Call("goal", "", _puckWorld.X, _puckWorld.Z)); // (the puck in the net: that end's referee points at it)
         _scorer = _lastCarrier != null && _figures.TryGetValue(_lastCarrier, out var f) && f.Side == side ? _lastCarrier : null;
     }
@@ -106,11 +108,11 @@ internal partial class Rink3DView : Control
         var puckMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#0f1014"), Roughness = .32f, Metallic = .16f, ClearcoatEnabled = true, Clearcoat = .25f, ClearcoatRoughness = .28f };
         _puck.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .038f, RadialSegments = 24 }, MaterialOverride = puckMat, Position = new Vector3(0, .019f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         _puck.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = .048f, OuterRadius = .058f, Rings = 24, RingSegments = 8 }, MaterialOverride = puckMat, Position = new Vector3(0, .034f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        // its trail when it flies (the last ~0.17 s of it, LiveScene3D's), its shadow on the ice when it is in the air
+        // its trail when it flies: tapered glowing ribbon fading smoothly behind the puck
         _trail = new MeshInstance3D { Name = "PuckTrail", Mesh = _trailMesh, Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(Color.FromHtml("#efad3d"), .7f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha } };
+            MaterialOverride = new StandardMaterial3D { VertexColorUseAsAlbedo = true, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled, NoDepthTest = false } };
         _world.AddChild(_trail);
-        _puckShadow = Mesh(new CylinderMesh { TopRadius = .062f, BottomRadius = .062f, Height = .002f, RadialSegments = 16 }, new Color(0, 0, 0, .38f), Vector3.Zero, unshaded: true);
+        _puckShadow = Mesh(new CylinderMesh { TopRadius = .068f, BottomRadius = .068f, Height = .002f, RadialSegments = 16 }, new Color(0, 0, 0, .34f), Vector3.Zero, unshaded: true);
         _puckShadow.Visible = false; _world.AddChild(_puckShadow);
         _aim = new Node3D { Name = "AimMark", Visible = false }; _world.AddChild(_aim);
         _aim.AddChild(Mesh(new TorusMesh { InnerRadius = .32f, OuterRadius = .42f, Rings = 28, RingSegments = 8 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true));
@@ -204,6 +206,16 @@ internal partial class Rink3DView : Control
         using var _prof = PerfMeter.Scope("анимация"); 
         if (dt <= 0) return;
         double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
+        if (_shake > 0) { _shake = Math.Max(0, _shake - (float)dt * 1.15f); _shakeT += dt * 46; }
+        if (_puck.Visible && _puckHasPos && !Driven)
+        {
+            // Sub-frame puck smoothing: snappy on hard shots, silky on passes/carries, zero teleport pops
+            float pk = (float)(1 - Math.Exp(-dt * (_puckSpeed > 18 ? 42 : 28)));
+            _puckWorld = _puckWorld.Lerp(_puckTarget, pk);
+            _puck.Position = _puckWorld;
+            UpdatePuckShadow();
+            UpdatePuckTrail(Now());
+        }
         if (_goalSide >= 0 && (_goalT += dt) > 6) { _goalSide = -1; _goalLightNet = -1; }
         for (int n = 0; n < 2; n++)
             if (_goalLightMats[n] is StandardMaterial3D gm)
@@ -366,14 +378,14 @@ internal partial class Rink3DView : Control
                 if (inBox)
                 {
                     // in the penalty box: sat on its bench where the match put him (career-play.js boxSeat), facing the ice
-                    fig.Seated = true; fig.Place(new Vector3((float)w.X, BenchFloor, (float)Math.Max(w.Z, W / 2 + 1.3f)), new Vector2(0, -1), 0, false, false);
+                    fig.Seated = true; fig.Place(new Vector3((float)w.X, BenchFloor, (float)Math.Max(w.Z, W / 2 + 1.3f)), new Vector2(0, -1), 0, false, false, snap: true);
                     fig.Act = new PlayerFigure3D.Action { Sit = true };
                     continue;
                 }
                 fig.Seated = false; _onIce.Add(id);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
-                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive");
+                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive", Driven);
                 fig.Act = ActionOf(o, fig.Heading);
                 fig.FightWin = o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
             }
@@ -395,43 +407,59 @@ internal partial class Rink3DView : Control
                 _benchSlot[id] = slot;
             }
             fig.Node.Visible = true; fig.Seated = true;
-            fig.Place(BenchSeat(fig.Side, slot), new Vector2(0, 1), 0, false, false);
+            fig.Place(BenchSeat(fig.Side, slot), new Vector2(0, 1), 0, false, false, snap: true);
             fig.Act = new PlayerFigure3D.Action { Sit = true };
         }
-        bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true; _faceoff = faceoff;
+        bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true;
+        bool faceoffStart = faceoff && !_faceoff; _faceoff = faceoff;
         if (_frame?["puck"] is JsonObject puck)
         {
             var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));
-            _puck.Visible = true; _puck.Position = new Vector3((float)pw.X, (float)pw.Y, (float)pw.Z);
-            // the puck's speed over the last frames: a carrier losing it fast has shot (hard) or passed
-            ulong now = Now(); double gap = _puckAt == 0 ? 0 : (now - _puckAt) / 1e6;
-            _puckPrev = _puckWorld; _puckWorld = _puck.Position;
-            if (gap > 1e-4 && gap < .5)
+            var tp = new Vector3((float)pw.X, (float)pw.Y, (float)pw.Z);
+            ulong now = Now();
+            bool snap = !_puckHasPos || Driven || faceoffStart || tp.DistanceTo(_puckTarget) > 5.0f;
+            _puck.Visible = true;
+            if (snap)
             {
-                var vel = new Vector2(_puckWorld.X - _puckPrev.X, _puckWorld.Z - _puckPrev.Z) / (float)gap; _puckSpeed = vel.Length();
-                // a loose fast puck turned sharply by a skater's blade: a deflection — he tips it (not the goalie's save)
-                if (carrier == null && _released == null && IsDeflection(_puckVel, vel) && _puckWorld.Y < 1.2f && TipperNear(_puckWorld) is Figure tipper) tipper.Rig?.Tip();
-                _puckVel = vel;
+                _puckTarget = _puckWorld = _puckPrev = tp;
+                _puck.Position = tp;
+                _puckVel = Vector2.Zero; _puckSpeed = 0;
+                _trailPts.Clear();
+                _puckHasPos = true;
+            }
+            else
+            {
+                double gap = _puckAt == 0 ? 0 : Math.Clamp((now - _puckAt) / 1e6, 0.008, 0.25);
+                if (gap > 0)
+                {
+                    var vel = new Vector2(tp.X - _puckTarget.X, tp.Z - _puckTarget.Z) / (float)gap;
+                    float inst = vel.Length();
+                    _puckSpeed = _puckSpeed + (inst - _puckSpeed) * .55;
+                    // a loose fast puck turned sharply by a skater's blade: a deflection — he tips it (not the goalie's save)
+                    if (carrier == null && _released == null && IsDeflection(_puckVel, vel) && tp.Y < 1.2f && TipperNear(tp) is Figure tipper)
+                    {
+                        tipper.Rig?.Tip();
+                        _shake = Math.Max(_shake, .04f);
+                    }
+                    _puckVel = vel;
+                }
+                _puckPrev = _puckTarget;
+                _puckTarget = tp;
             }
             _puckAt = now;
-            _trailPts.Enqueue((now, _puckWorld)); while (_trailPts.Count > 0 && now - _trailPts.Peek().T > 170_000) _trailPts.Dequeue();
-            _trailMesh.ClearSurfaces();
-            bool trail = _puckSpeed > 14 && _trailPts.Count > 1;
-            if (trail)
-            {
-                _trailMesh.SurfaceBegin(Godot.Mesh.PrimitiveType.LineStrip);
-                foreach (var (_, tp) in _trailPts) _trailMesh.SurfaceAddVertex(tp + new Vector3(0, .02f, 0));
-                _trailMesh.SurfaceEnd();
-            }
-            _trail.Visible = trail;
-            _puckShadow.Visible = _puckWorld.Y > .05f; _puckShadow.Position = new Vector3(_puckWorld.X, .004f, _puckWorld.Z);
+            UpdatePuckShadow();
+            UpdatePuckTrail(now);
             if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
             {
-                if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter)) shooter.Rig?.Release((float)_puckSpeed, _puckWorld.Y);
+                if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter))
+                {
+                    shooter.Rig?.Release((float)_puckSpeed, _puckTarget.Y);
+                    if (_puckSpeed > 26) _shake = Math.Max(_shake, .07f);
+                }
                 _released = null;
             }
         }
-        else { _puck.Visible = false; _trail.Visible = false; _puckShadow.Visible = false; _trailPts.Clear(); }
+        else { _puck.Visible = false; _trail.Visible = false; _puckShadow.Visible = false; _trailPts.Clear(); _puckHasPos = false; _puckSpeed = 0; }
         if (_puck.Visible) AimGoalies();
         SyncCrew();
         if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
@@ -440,6 +468,50 @@ internal partial class Rink3DView : Control
             _aim.Visible = true; _aim.Position = new Vector3((float)aw.X, 0, (float)aw.Z); _aim.Scale = Vector3.One * (float)(1 + charge * .6);
         }
         else _aim.Visible = false;
+    }
+
+    private Vector3 _lastTrailPt;
+    private void UpdatePuckShadow()
+    {
+        if (!_puck.Visible) { _puckShadow.Visible = false; return; }
+        _puckShadow.Visible = true;
+        _puckShadow.Position = new Vector3(_puckWorld.X, .004f, _puckWorld.Z);
+        float s = 1f + Mathf.Clamp(_puckWorld.Y * .65f, 0f, 1.2f);
+        _puckShadow.Scale = new Vector3(s, 1f, s);
+    }
+
+    private void UpdatePuckTrail(ulong now)
+    {
+        if (_trailPts.Count > 0 && _puckWorld.DistanceTo(_lastTrailPt) > 3.5f) _trailPts.Clear();
+        if (_trailPts.Count == 0 || _puckWorld.DistanceTo(_lastTrailPt) > .04f)
+        {
+            _trailPts.Enqueue((now, _puckWorld));
+            _lastTrailPt = _puckWorld;
+        }
+        while (_trailPts.Count > 0 && now - _trailPts.Peek().T > 165_000) _trailPts.Dequeue();
+        _trailMesh.ClearSurfaces();
+        bool show = _puckSpeed > 12 && _trailPts.Count > 1;
+        if (show)
+        {
+            // Warm gold ribbon on hard shots, crisp ice-blue on fast passes
+            var baseColor = _puckSpeed > 22 ? Color.FromHtml("#ffc84a") : Color.FromHtml("#8ce0ff");
+            var pts = _trailPts.ToArray();
+            _trailMesh.SurfaceBegin(Godot.Mesh.PrimitiveType.TriangleStrip);
+            for (int i = 0; i < pts.Length; i++)
+            {
+                float t = pts.Length <= 1 ? 1f : i / (float)(pts.Length - 1);
+                var p = pts[i].P + new Vector3(0, .022f, 0);
+                var dir = i == 0 ? (pts[1].P - pts[0].P) : (pts[i].P - pts[i - 1].P);
+                var side = new Vector3(-dir.Z, 0, dir.X);
+                if (side.LengthSquared() < 1e-6f) side = Vector3.Right; else side = side.Normalized();
+                float halfW = Mathf.Lerp(.008f, _puckSpeed > 22 ? .068f : .048f, t);
+                var col = new Color(baseColor, t * t * (_puckSpeed > 22 ? .72f : .48f));
+                _trailMesh.SurfaceSetColor(col); _trailMesh.SurfaceAddVertex(p + side * halfW);
+                _trailMesh.SurfaceSetColor(col); _trailMesh.SurfaceAddVertex(p - side * halfW);
+            }
+            _trailMesh.SurfaceEnd();
+        }
+        _trail.Visible = show;
     }
 
     /// <summary>The camera follows the smoothed puck like the original's live picture; the dynamic one also reads its speed.</summary>
@@ -451,13 +523,21 @@ internal partial class Rink3DView : Control
         if (dt > 0)
         {
             double sp = (target - _lastPuck).Length() / dt; _lastPuck = target;
-            _speed += (Math.Min(sp, 40) - _speed) * Math.Min(1, dt * 2.5);
-            _focus += (target - _focus) * (float)Math.Min(1, dt * 3.5);
+            _speed += (Math.Min(sp, 40) - _speed) * Math.Min(1, dt * 2.8);
+            double follow = 3.8 + Math.Min(2.4, _speed * .08);
+            _focus += (target - _focus) * (float)Math.Min(1, dt * follow);
         }
         var size = _viewport.Size; double aspect = size.Y > 0 ? (double)size.X / size.Y : 16.0 / 9;
         var pose = PoseOverride?.Invoke(aspect) ?? CelebrationPose(dt, snap) ?? LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed); LastPose = pose;
-        _camera.Fov = (float)pose.Fov;
+        float fovBoost = !Driven && PoseOverride == null ? (float)Math.Clamp((_speed - 10) * .12, 0, 3.2) : 0f;
+        _camera.Fov = (float)pose.Fov + fovBoost;
         var pos = new Vector3((float)pose.Pos.X, (float)pose.Pos.Y, (float)pose.Pos.Z); var look = new Vector3((float)pose.Look.X, (float)pose.Look.Y, (float)pose.Look.Z);
+        if (_shake > .001f && !Driven && PoseOverride == null)
+        {
+            float amp = _shake * _shake * .6f;
+            var offset = new Vector3(Mathf.Sin((float)_shakeT * 1.7f) * amp, Mathf.Cos((float)_shakeT * 2.3f) * amp * .7f, Mathf.Sin((float)_shakeT * 2.9f) * amp * .5f);
+            pos += offset; look += offset * .35f;
+        }
         // Straight down (overhead) would make «up» undefined: the original tilts it a touch; keep +x as a fallback up.
         var up = Math.Abs((look - pos).Normalized().Dot(Vector3.Up)) > .999f ? Vector3.Right : Vector3.Up;
         if (_camera.IsInsideTree()) _camera.LookAtFromPosition(pos, look, up);
@@ -792,7 +872,7 @@ internal partial class Rink3DView : Control
                 var arm = Mesh(new CapsuleMesh { Radius = .07f, Height = .55f, RadialSegments = 8, Rings = 2 }, kit.Jersey, new Vector3(.12f, 1.25f, side * (torso + .06f))); arm.RotationDegrees = new Vector3(0, 0, -35); _body.AddChild(arm);
             }
             _body.AddChild(Mesh(new SphereMesh { Radius = .13f, Height = .26f, RadialSegments = 12, Rings = 6 }, Color.FromHtml("#e0b48c"), new Vector3(0, 1.66f, 0)));
-            if (!official) _body.AddChild(Mesh(new SphereMesh { Radius = .145f, Height = .2f, RadialSegments = 12, Rings = 6, IsHemisphere = true }, goalie ? Colors.White : kit.Trim.Darkened(.1f), new Vector3(0, 1.69f, 0)));
+            if (!official) _body.AddChild(Mesh(new SphereMesh { Radius = .13f, Height = .135f, RadialSegments = 14, Rings = 7, IsHemisphere = true }, goalie ? Colors.White : kit.Trim.Darkened(.1f), new Vector3(0, 1.695f, 0)));
             if (official) return;
             var stick = new Node3D { Position = new Vector3(.25f, 1.0f, goalie ? -.1f : -.18f) }; _body.AddChild(stick);
             float reach = goalie ? .75f : 1.15f; var dirStick = new Vector3(reach, -.97f, goalie ? 0 : -.12f); float len = dirStick.Length();
@@ -806,15 +886,26 @@ internal partial class Rink3DView : Control
         /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide + to his left).</param>
         /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide +1 onto his right).</param>
         /// <param name="dive">Laid out on purpose to block a shot (the move "dive"), not a fall.</param>
-        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1, bool dive = false)
+        internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1, bool dive = false, bool snap = false)
         {
-            Node.Position = at; World = at; Controlled = controlled;
-            if (heading is Vector2 h && h.LengthSquared() > .01f) Heading = Mathf.Atan2(-h.Y, h.X);
+            float targetH = heading is Vector2 h && h.LengthSquared() > .01f ? Mathf.Atan2(-h.Y, h.X) : _targetHeading;
+            if (!_hasTarget || snap || at.DistanceTo(_targetPos) > 3.5f)
+            {
+                Node.Position = at; World = at; _targetPos = at;
+                Heading = targetH; _targetHeading = targetH;
+                _hasTarget = true;
+            }
+            else
+            {
+                _targetPos = at; _targetHeading = targetH;
+            }
+            Controlled = controlled;
             _fall = (float)Math.Clamp(fall, 0, 1); _fallKind = fallKind ?? "back"; _fallSide = fallSide < 0 ? -1 : 1; _dive = dive && fallKind == "front";
             Down = fall > .05; _ring.Visible = controlled;
             _ = carrier;
             Tilt(0);
         }
+        private Vector3 _targetPos; private float _targetHeading; private bool _hasTarget;
         private float _fall; private string _fallKind = "back"; private int _fallSide = 1; private bool _dive;
         private readonly FallTrack _track = new();
         private double _clock;
@@ -837,6 +928,12 @@ internal partial class Rink3DView : Control
         }
         internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default)
         {
+            if (_hasTarget && !Seated && dt > 0)
+            {
+                float k = (float)(1 - Math.Exp(-dt * 26));
+                World = World.Lerp(_targetPos, k); Node.Position = World;
+                Heading = Mathf.LerpAngle(Heading, _targetHeading, (float)(1 - Math.Exp(-dt * 22)));
+            }
             Tilt(dt);
             if (Rig == null) return;
             Vector3? puck = null;
