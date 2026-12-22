@@ -12,6 +12,7 @@
     <Compile Include="../../Game/CoachingManagement.cs" Link="CoachingManagement.cs" />
     <Compile Include="../../Game/BoardGoals.cs" Link="BoardGoals.cs" />
     <Compile Include="../../Game/ContractBonuses.cs" Link="ContractBonuses.cs" />
+    <Compile Include="../../Game/CareerStatistics.cs" Link="CareerStatistics.cs" />
     <Compile Include="../../Game/Ratings.cs" Link="Ratings.cs" />
     <Compile Include="../../Game/SeasonSchedule.cs" Link="SeasonSchedule.cs" />
     <Compile Include="../../Game/CalendarFiles.cs" Link="CalendarFiles.cs" />
