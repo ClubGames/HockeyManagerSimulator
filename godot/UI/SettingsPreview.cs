@@ -388,9 +388,9 @@ public partial class SettingsPreview : Control
         store.Reset();
         _settings = original;
         if (store.Get("playDifficulty") != "pro" || store.Get("showFps") != "false") throw new Exception("Incorrect defaults");
-        store.Set("showFps", "true"); store.Set("playDifficulty", "star"); store.Set("touchLefty", "true"); store.Set("touchShiftX", "42");
+        store.Set("showFps", "true"); store.Set("playDifficulty", "star"); store.Set("broadcastStyle", "nhl"); store.Set("touchLefty", "true"); store.Set("touchShiftX", "42");
         var loaded = new PreviewSettingsStore(testPath, false);
-        if (loaded.Get("showFps") != "true" || loaded.Get("playDifficulty") != "star" || loaded.Get("touchLefty") != "true" || loaded.Get("touchShiftX") != "42") throw new Exception("Settings persistence failed");
+        if (loaded.Get("showFps") != "true" || loaded.Get("playDifficulty") != "star" || loaded.Get("broadcastStyle") != "nhl" || loaded.Get("touchLefty") != "true" || loaded.Get("touchShiftX") != "42") throw new Exception("Settings persistence failed");
         loaded.Reset(); if (loaded.Get("showFps") != "false") throw new Exception("Settings reset failed");
         DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(testPath));
     }

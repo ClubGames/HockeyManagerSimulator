@@ -43,6 +43,8 @@ public partial class MainMenu : Control
         GcMark("menu _Ready entered");
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
         _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
+        // Finger drag-scroll with momentum for every ScrollContainer in the app on mobile.
+        AddChild(new TouchScrollHelper { Name = "TouchScrollHelper" });
         // Sound (synthesized; follows the sound settings) and the FPS counter (showFps), both for the whole session.
         _audio = new GameAudio { Name = "GameAudio" }; AddChild(_audio);
         GcMark("gamepad + audio nodes");

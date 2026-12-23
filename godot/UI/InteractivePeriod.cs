@@ -61,7 +61,10 @@ internal partial class InteractivePeriod : Control
         if (hudMargin == null || rink == null) return;
         bool on = cleanScreen && !paused && !Break && !Ended && !failed && !simBusy && report == null && liveGoalReplay == null;
         var sc = state["score"] as JsonArray;
-        rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text);
+        var shotsArr = state["shots"] as JsonArray;
+        bool pulled = state["bench"]?["pulled"]?.GetValue<bool>() == true;
+        int sh0 = shotsArr?[0]?.GetValue<int>() ?? -1, sh1 = shotsArr?[1]?.GetValue<int>() ?? -1;
+        rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text, sh0, sh1, pulled);
         touch.SetPauseShown(on && touch.Visible);
         if (on == cleanOn) return;
         cleanOn = on;
@@ -530,15 +533,18 @@ internal partial class InteractivePeriod : Control
         int side=metadata["userSide"]?.GetValue<int>()??0;bool flip=state["flip"] is JsonValue fv&&fv.TryGetValue<bool>(out bool f)&&f;
         rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
     }
+    private string _lastTitle="",_lastScore="",_lastPeriod="",_lastClock="",_lastStatus="",_lastDetail="",_lastTotals="",_lastBoardKey="",_lastPlayerId="",_lastPlayerLabel="",_lastMen="";
+    private int _lastMen0=-1,_lastMen1=-1;
+    private static void SetText(Label l,ref string cache,string value){if(cache==value)return;cache=value;l.Text=value;}
     private void UpdateState()
     {
         using var _prof = PerfMeter.Scope("табло"); 
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);if(view3d)PushFrame3D();
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
-        string dim=view3d?"3D":"2D";title.Text=shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}";
+        string dim=view3d?"3D":"2D";SetText(title,ref _lastTitle,shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}");
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
-        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;if(Break)next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
@@ -549,32 +555,51 @@ internal partial class InteractivePeriod : Control
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
         var so=state["shootout"]?["so"] as JsonArray;
-        score.Text=$"{home}:{away}";
-        periodLabel.Text=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
-        clockLabel.Text=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
-        rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{periodLabel.Text} · {clockLabel.Text}");
+        string pStr=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
+        string cStr=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
+        SetText(score,ref _lastScore,$"{home}:{away}");
+        SetText(periodLabel,ref _lastPeriod,pStr);
+        SetText(clockLabel,ref _lastClock,cStr);
+        string bKey=shootout?$"so|{home}|{away}":$"{home}|{away}|{pStr}|{cStr}";
+        if(bKey!=_lastBoardKey){_lastBoardKey=bKey;rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{pStr} · {cStr}");}
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
         {var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
          controls.Situation(context.Length>0?context:null,Str(hud?["labels"]?["shoot"]),Str(hud?["labels"]?["pass"]),Str(hud?["labels"]?["deke"]),hud?["faceoff"]?.GetValue<bool>()==true,
              !shootout&&bench is JsonObject,bench?["pulled"]?.GetValue<bool>()==true,bench?["timeouts"]?[me]?.GetValue<bool>()==true&&bench?["timeout"]==null);}
-        string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
-        if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
-            action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
-        status.Text=Ended?(career?(careerSaving?"Матч завершён · сохранение в карьеру…":"Матч завершён · "+(careerMessage.Length>0?careerMessage:"результат передан в карьеру")):match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
-        if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
-            status.Text=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
-        else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)status.Text=paused?"Пауза · "+goalie:goalie;
+        var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
+        {
+            int userSide=metadata["userSide"]?.GetValue<int>()??0;
+            if(id!=_lastPlayerId)
+            {
+                _lastPlayerId=id;
+                string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
+                _lastPlayerLabel=id.Length>0?number+Player(id):"";
+            }
+            int m0=men?[0]?.GetValue<int>()??-1,m1=men?[1]?.GetValue<int>()??-1;
+            if(m0!=_lastMen0||m1!=_lastMen1){_lastMen0=m0;_lastMen1=m1;_lastMen=men!=null?$"{m0}×{m1}":"";}
+            double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;
+            rink.SetHud(id.Length>0&&!shootout&&!Ended?_lastPlayerLabel:"",userSide,energy,power,!shootout&&!Ended?_lastMen:"");
+        }
+        // In clean full-screen play the bar labels below are hidden — skip string formatting and relayout unless visible.
+        if(!cleanOn||paused||Break||Ended||failed||simBusy)
+        {
+            string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
+            if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
+                action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
+            string nextStatus=Ended?(career?(careerSaving?"Матч завершён · сохранение в карьеру…":"Матч завершён · "+(careerMessage.Length>0?careerMessage:"результат передан в карьеру")):match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
+            if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
+                nextStatus=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
+            else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)nextStatus=paused?"Пауза · "+goalie:goalie;
+            SetText(status,ref _lastStatus,nextStatus);
+            string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
+            SetText(detail,ref _lastDetail,move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:HintNow);
+            var shots=state["shots"] as JsonArray;
+            if(shootout){var attempts=state["attempts"] as JsonArray;
+                string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
+                SetText(totals,ref _lastTotals,$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":""));
+            } else SetText(totals,ref _lastTotals,$"Броски {shots?[0]}:{shots?[1]} · на льду {_lastMen}"+(power>.01?$" · замах {Math.Round(power*100):0}%":""));
+        }
         if(Break){ClearInput();next.GrabFocus();}
-        string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
-        detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:HintNow;
-        var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
-        {int userSide=metadata["userSide"]?.GetValue<int>()??0;string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
-         double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;
-         rink.SetHud(id.Length>0&&!shootout&&!Ended?number+Player(id):"",userSide,energy,power,!shootout&&!Ended&&men!=null?$"{men[0]}×{men[1]}":"");}
-        if(shootout){var attempts=state["attempts"] as JsonArray;
-            string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
-            totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
-        } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         OnlineDecorate();
         ApplyClean();
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();

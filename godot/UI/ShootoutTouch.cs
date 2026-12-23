@@ -249,14 +249,18 @@ internal partial class ShootoutTouch : Control
         _ => (Color.FromHtml("#38bdf8"), Color.FromHtml("#7dd3fc"), false),
     };
 
+    private static StyleBoxFlat? _iconBar, _hintPill;
     private void DrawActionIcon(int action, Vector2 c, float s, Color col)
     {
         float w = Math.Max(1.6f, s * .24f);
+        _iconBar ??= UiTheme.Flat(col, 2, 0, 0);
         switch (action)
         {
             case InteractiveInput.Shoot: // bold flying puck silhouette with tapered speed bars
-                DrawStyleBox(UiTheme.Flat(new Color(col, .55f), 2, 0, 0), new Rect2(c + new Vector2(-s * 1.02f, -s * .44f), new Vector2(s * .68f, w * .9f)));
-                DrawStyleBox(UiTheme.Flat(new Color(col, .8f), 2, 0, 0), new Rect2(c + new Vector2(-s * .85f, s * .02f), new Vector2(s * .55f, w * .9f)));
+                _iconBar.BgColor = new Color(col, .55f);
+                DrawStyleBox(_iconBar, new Rect2(c + new Vector2(-s * 1.02f, -s * .44f), new Vector2(s * .68f, w * .9f)));
+                _iconBar.BgColor = new Color(col, .8f);
+                DrawStyleBox(_iconBar, new Rect2(c + new Vector2(-s * .85f, s * .02f), new Vector2(s * .55f, w * .9f)));
                 DrawCircle(c + new Vector2(s * .35f, -s * .02f), s * .48f, col);
                 DrawCircle(c + new Vector2(s * .35f, -s * .02f), s * .22f, new Color(0, 0, 0, .28f));
                 break;
@@ -296,7 +300,8 @@ internal partial class ShootoutTouch : Control
                 DrawColoredPolygon(new[] { c + new Vector2(s * .08f, -s * .56f), c + new Vector2(s * .62f, -s * .62f), c + new Vector2(s * .56f, -s * .08f) }, col);
                 break;
             case InteractiveInput.Pin: // thick wall + solid impact wedge
-                DrawStyleBox(UiTheme.Flat(col, 2, 0, 0), new Rect2(c + new Vector2(s * .42f, -s * .66f), new Vector2(w * 1.1f, s * 1.32f)));
+                _iconBar.BgColor = col;
+                DrawStyleBox(_iconBar, new Rect2(c + new Vector2(s * .42f, -s * .66f), new Vector2(w * 1.1f, s * 1.32f)));
                 DrawLine(c + new Vector2(-s * .70f, 0), c + new Vector2(s * .06f, 0), col, w, true);
                 DrawColoredPolygon(new[] { c + new Vector2(-s * .08f, -s * .40f), c + new Vector2(s * .32f, 0), c + new Vector2(-s * .08f, s * .40f) }, col);
                 break;
@@ -391,7 +396,8 @@ internal partial class ShootoutTouch : Control
                 if(explain)
                 {
                     var pill=new Rect2(c.X-58,c.Y-26,116,52);
-                    DrawStyleBox(UiTheme.Flat(new Color(.02f,.05f,.11f,.78f),12,0,0,new Color(UiTheme.Primary,.35f),1),pill);
+                    _hintPill ??= UiTheme.Flat(new Color(.02f,.05f,.11f,.78f),12,0,0,new Color(UiTheme.Primary,.35f),1);
+                    DrawStyleBox(_hintPill,pill);
                     CleanText(font,c+new Vector2(0,-15),"КЛЮШКА",9,Color.FromHtml("#7dd3fc"),108);
                     CleanText(semi,c+new Vector2(0,-2),"назад-вперёд · щелчок",8,new Color(1,1,1,.88f),108);
                     CleanText(semi,c+new Vector2(0,9),"вперёд · кистевой",8,new Color(1,1,1,.88f),108);

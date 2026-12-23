@@ -75,7 +75,7 @@ internal partial class FpsOverlay : CanvasLayer
         if (match && _showPerf && PerfMeter.Fresh)
         {
             _perf.Visible = true;
-            _perf.Position = new Vector2(8, 88);
+            _perf.Position = new Vector2(8, 114);
             _perf.Text = FormatPerf(PerfMeter.Line);
         }
         else _perf.Visible = false;

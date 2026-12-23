@@ -454,12 +454,13 @@ internal sealed class PlayerFigure3D
     }
     private void Commit()
     {
-        // Only push posed bones (~18 vs ~45+ including fingers); keep exact comparisons because CharacterArmature
-        // has scale=100 (so a 1e-6f squared position epsilon silently froze the body up to 10 cm behind the gear!).
+        // Only push posed bones (~18 vs ~45+ including fingers) using world-calibrated thresholds:
+        // CharacterArmature has scale=100 (1 m = 0.01 bone units), so 1e-10f sq dist = 1 mm world accuracy
+        // (100× tighter than the old 1e-6f = 10 cm bug), and 0.99999985f dot ≈ 0.03° angular accuracy.
         foreach (int i in _posedOrder)
         {
-            if (!_sent || _sentRot[i] != _rot[i]) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
-            if (!_sent || _sentPos[i] != _pos[i]) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
+            if (!_sent || Math.Abs(_sentRot[i].Dot(_rot[i])) < .99999985f) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
+            if (!_sent || _sentPos[i].DistanceSquaredTo(_pos[i]) > 1e-10f) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
         }
         _sent = true;
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)
