@@ -857,7 +857,14 @@ public partial class LeagueScreen : Control
     }
     /* ---- leagues: the built-in one and the user's mods (user://mods) ---- */
     private VBoxContainer? _leagueBox; private Label? _leagueSummary, _leagueStatus; private OptionButton? _conferenceChoice;
-    private FileDialog? _modDialog; private ConfirmationDialog? _removeModConfirm; private string _leagueMessage = "";
+    private FileDialog? _modDialog; private ConfirmationDialog? _removeModConfirm; private AcceptDialog? _modAlert; private string _leagueMessage = "";
+    private bool _modAlertEnabled => OS.GetCmdlineUserArgs().Length == 0;
+    private void ShowModAlert(string title, string text)
+    {
+        if (!_modAlertEnabled || _modAlert == null || !IsInsideTree()) return;
+        _modAlert.Title = title; _modAlert.DialogText = text;
+        _modAlert.PopupCentered(new Vector2I(460, 230));
+    }
     private List<string> Conferences() => _teams.Select(t => t.Conference).Where(c => c.Length > 0).Distinct().ToList();
     private void RebuildConferences()
     {
@@ -880,12 +887,21 @@ public partial class LeagueScreen : Control
     private void BuildLeaguePicker(VBoxContainer parent)
     {
         _leagueBox = new VBoxContainer { Name = "LeaguePicker", SizeFlagsHorizontal = SizeFlags.ExpandFill }; _leagueBox.AddThemeConstantOverride("separation", 4); parent.AddChild(_leagueBox);
+        _modAlert = new AcceptDialog { Title = "Мод", OkButtonText = "Понятно" };
+        AddChild(_modAlert);
         _modDialog = new FileDialog { Title = "Мод игры (.zip)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = OS.HasFeature("mobile") };
         // On Android, native ACTION_OPEN_DOCUMENT maps "*.zip" poorly on some OEM pickers (e.g. OriginOS) and greys out ZIP files;
         // let mobile users see all files and validate the ZIP header in InstallModArchive().
         if (!OS.HasFeature("mobile")) _modDialog.AddFilter("*.zip", "Мод (ZIP)");
         else _modDialog.AddFilter("*.*", "Архив мода (.zip)");
-        AddChild(_modDialog); _modDialog.FileSelected += InstallModArchive;
+        AddChild(_modDialog);
+        _modDialog.FileSelected += InstallModArchive;
+        _modDialog.Canceled += () =>
+        {
+            _leagueMessage = "Выбор файла мода отменён. На телефоне можно также положить .zip в папку Загрузки (Download/HockeyManagerMods) и нажать «Из Загрузок».";
+            RefreshLeaguePicker();
+            if (OS.HasFeature("mobile")) ShowModAlert("Файл не выбран", _leagueMessage);
+        };
         _removeModConfirm = new ConfirmationDialog { Title = "Удалить мод?", DialogText = "Файлы мода будут удалены из памяти приложения. Карьеры, начатые в нём, останутся, но без его эмблем.", OkButtonText = "Удалить", CancelButtonText = "Отмена" };
         AddChild(_removeModConfirm); _removeModConfirm.Confirmed += RemoveCurrentMod;
         RefreshLeaguePicker();
@@ -961,6 +977,7 @@ public partial class LeagueScreen : Control
         {
             _leagueMessage = "Архивы .zip не найдены. Положите мод в папку Загрузки (Download) или Download/HockeyManagerMods и нажмите «Из Загрузок».";
             RefreshLeaguePicker();
+            ShowModAlert("Моды не найдены", _leagueMessage);
             return;
         }
         if (found.Count == 1) { InstallModArchive(found[0]); return; }
@@ -979,26 +996,32 @@ public partial class LeagueScreen : Control
     private void InstallModArchive(string path)
     {
         string temp = ProjectSettings.GlobalizePath("user://mods-incoming.zip");
+        string fileLabel = string.IsNullOrEmpty(path) ? "(пустой путь)" : path;
+        bool ok = false;
         try
         {
+            if (string.IsNullOrWhiteSpace(path))
+                throw new System.IO.IOException("системный выбор файла вернул пустой путь.");
             // Godot reads the picked file (also an Android document URI); fall back to System.IO for plain paths.
             var bytes = Godot.FileAccess.GetFileAsBytes(path);
+            var openErr = Godot.FileAccess.GetOpenError();
             if ((bytes == null || bytes.Length == 0) && !path.StartsWith("content://", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(path))
                 bytes = System.IO.File.ReadAllBytes(path);
             if (bytes == null || bytes.Length == 0)
-                throw new System.IO.IOException($"не удалось прочитать файл ({Godot.FileAccess.GetOpenError()}). На телефоне попробуйте кнопку «Из Загрузок».");
+                throw new System.IO.IOException($"не удалось прочитать файл (код: {openErr}, байт: 0, путь: {fileLabel}). На телефоне положите .zip в Загрузки (Download/HockeyManagerMods) и нажмите «Из Загрузок».");
             if (bytes.Length < 4 || bytes[0] != (byte)'P' || bytes[1] != (byte)'K')
-                throw new InvalidDataException("выбранный файл не является архивом ZIP.");
+                throw new InvalidDataException($"выбранный файл не является архивом ZIP (размер: {bytes.Length} байт, первые байты: {BitConverter.ToString(bytes, 0, Math.Min(4, bytes.Length))}).");
             System.IO.File.WriteAllBytes(temp, bytes);
             var result = LeagueCatalog.Library.InstallZip(temp, System.IO.Path.GetFileName(path));
             LeagueCatalog.Invalidate();
             var parts = result.Installed.Select(m => $"«{m.Name}»{(m.Replaced ? " (обновлён)" : "")}").ToList();
             _leagueMessage = (parts.Count > 0 ? "Установлено: " + string.Join(", ", parts) : "Ничего не установлено") + (result.Errors.Count > 0 ? ". Ошибки: " + string.Join("; ", result.Errors) : "");
-            if (result.Installed.Count > 0) LeagueCatalog.Select(result.Installed[0].Id);
+            if (result.Installed.Count > 0) { LeagueCatalog.Select(result.Installed[0].Id); ok = true; }
         }
-        catch (Exception e) when (ModError(e)) { _leagueMessage = "Мод не установлен: " + e.Message; }
+        catch (Exception e) { _leagueMessage = $"Мод не установлен ({fileLabel}): {e.Message}"; }
         finally { if (System.IO.File.Exists(temp)) System.IO.File.Delete(temp); }
         ReloadLeague();
+        ShowModAlert(ok ? "Мод установлен" : "Мод не установлен", _leagueMessage);
     }
     private void RemoveCurrentMod()
     {

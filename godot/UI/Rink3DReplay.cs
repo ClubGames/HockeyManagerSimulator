@@ -28,12 +28,13 @@ internal partial class Rink3DView
     internal Camera3D? CameraNode => _camera;
 
     /// <summary>The kits and numbers without a match's metadata (career and quick-match replays).</summary>
-    internal void SetKits(RinkPainter.Kit[] kits, Func<string, string?>? number)
+    internal void SetKits(RinkPainter.Kit[] kits, Func<string, string?>? number, string? homeShort = null, string? awayShort = null, Color? homeColor = null, Color? awayColor = null)
     {
         if (kits.Length != 2) return;
         _kits = kits; _numbers.Clear(); _hands.Clear(); _numberOf = number;
         _kits3d = new[] { Kit3D.From(null, kits[0]), Kit3D.From(null, kits[1]) };
-        var homeClub = Arena3D.DefaultHome with { Primary = kits[0].Jersey }; var awayClub = Arena3D.DefaultAway with { Primary = kits[1].Jersey };
+        var homeClub = Arena3D.DefaultHome with { Name = homeShort ?? Arena3D.DefaultHome.Name, Short = homeShort ?? Arena3D.DefaultHome.Short, Primary = homeColor ?? kits[0].Jersey, Secondary = kits[0].Trim };
+        var awayClub = Arena3D.DefaultAway with { Name = awayShort ?? Arena3D.DefaultAway.Name, Short = awayShort ?? Arena3D.DefaultAway.Short, Primary = awayColor ?? kits[1].Jersey, Secondary = kits[1].Trim };
         if (homeClub != _homeClub || awayClub != _awayClub) { _homeClub = homeClub; _awayClub = awayClub; _arena?.Dress(_homeClub, _awayClub); }
         ClearFigures();
     }

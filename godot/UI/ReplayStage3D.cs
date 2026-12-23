@@ -230,7 +230,9 @@ internal partial class ReplayStage3D : Control
     public override void _Ready()
     {
         View = new Rink3DView { Driven = true, Visible = true }; AddChild(View); View.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        if (_metadata != null) View.SetMetadata(_metadata); else if (_kits != null) View.SetKits(_kits, _number); else View.SetKits(new[] { RinkPainter.DefaultHome, RinkPainter.DefaultAway }, _number);
+        if (_metadata != null) View.SetMetadata(_metadata);
+        else if (_kits != null) View.SetKits(_kits, _number, _broadcast?.Home, _broadcast?.Away, _broadcast?.HomeColor, _broadcast?.AwayColor);
+        else View.SetKits(new[] { RinkPainter.DefaultHome, RinkPainter.DefaultAway }, _number, _broadcast?.Home, _broadcast?.Away, _broadcast?.HomeColor, _broadcast?.AwayColor);
         View.PoseOverride = aspect => ReplayCameras.Pose(Clip, Math.Max(0, Time), ReplayCameras.ViewFor(Camera, Clip, Math.Max(0, Time)), Zoom, aspect);
         View.CelebrationOf = (id, side) =>
         {
@@ -257,7 +259,7 @@ internal partial class ReplayStage3D : Control
     {
         if (View.Picture is not SubViewport vp) return;
         string q = quality == "auto" ? (OS.HasFeature("mobile") ? "standard" : "high") : quality;
-        vp.Msaa3D = q == "ultra" ? Viewport.Msaa.Msaa8X : q == "high" ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Msaa2X;
+        vp.Msaa3D = q == "ultra" ? Viewport.Msaa.Msaa8X : q == "high" ? Viewport.Msaa.Msaa4X : OS.HasFeature("mobile") ? Viewport.Msaa.Disabled : Viewport.Msaa.Msaa2X;
         vp.Scaling3DScale = q == "ultra" ? 1.5f : 1f;
     }
 
@@ -265,10 +267,14 @@ internal partial class ReplayStage3D : Control
     internal JsonObject FrameAt(double t)
     {
         var skaters = new JsonArray();
-        double look = Math.Min(.15 / Math.Max(.5, Clip.Duration), .05);
-        string? carrier = _info?.HasTouches == true ? _info.CarrierAt(t) : null;
+        double dur = Math.Max(.5, Clip.Duration);
+        bool synthetic = _info?.HasTouches != true;
+        double look = Math.Min((synthetic ? .22 : .15) / dur, .07);
+        string? carrier = !synthetic ? _info!.CarrierAt(t) : null;
         var puck = ReplayPaths.Sample(Clip.Puck, t);
-        double best = 1.3;
+        double best = synthetic ? 2.4 : 1.3;
+        double releaseWindow = 0.35 / dur;
+        double goalTime = Clip.Goal;
         foreach (var tr in Clip.Tracks)
         {
             var p = ReplayCameras.SampleSmooth(tr.Keys, t);
@@ -276,14 +282,41 @@ internal partial class ReplayStage3D : Control
             var o = new JsonObject { ["id"] = tr.Id, ["side"] = tr.Side, ["pos"] = new JsonObject { ["x"] = p.X, ["y"] = p.Y } };
             if (tr.Goalie) o["goalie"] = true;
             double dx = (b.X - a.X) * .6, dy = (b.Y - a.Y) * .3;
+            // Goalies in simulated reconstructions always track the puck instead of staring sideways when stationary.
+            if (tr.Goalie)
+            {
+                double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
+                if (pdx * pdx + pdy * pdy > .01) { dx = pdx; dy = pdy; }
+            }
             if (dx * dx + dy * dy > .0004) _heading[tr.Id] = new Vector2((float)dx, (float)dy);
-            if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
+            if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new Vector2(h.X, h.Y) is var hv ? new JsonObject { ["x"] = hv.X, ["y"] = hv.Y } : null;
+            if (synthetic)
+            {
+                if (tr.Goalie && tr.Side != Clip.Attacking && t >= Clip.Release && t <= goalTime + .45 / dur)
+                {
+                    // Defending goalie drops into butterfly/save as the shot arrives instead of standing upright.
+                    double span = Math.Max(.05, goalTime - Clip.Release);
+                    o["move"] = "butterfly";
+                    o["moveT"] = Math.Clamp((t - Clip.Release) / span, 0, 1);
+                }
+                else if (Clip.Scorer != null && tr.Id == Clip.Scorer && t < Clip.Release + .15 / dur)
+                {
+                    // Scorer drives hard with stickhandling before releasing the shot.
+                    double relDx = (puck.X - p.X) * .6, relDy = (puck.Y - p.Y) * .3;
+                    if (relDx * relDx + relDy * relDy > .01 && t >= Clip.Release - releaseWindow)
+                        o["dir"] = new JsonObject { ["x"] = relDx, ["y"] = relDy };
+                    o["stance"] = "hustle";
+                    o["stanceT"] = Math.Clamp(t / Math.Max(.05, Clip.Release), 0, 1);
+                    if (t < Clip.Release) o["handle"] = 0.65;
+                }
+            }
             skaters.Add(o);
-            // an old reconstruction without recorded possession: the skater on the puck before the shot has it
-            if (_info?.HasTouches != true && !tr.Goalie && t < Clip.Release && puck.H < .4)
+            // an old reconstruction without recorded possession: the closest skater (preferring the scorer) holds the puck before release
+            if (synthetic && !tr.Goalie && t < Clip.Release && puck.H < .45)
             {
                 double d = Math.Sqrt(Math.Pow((p.X - puck.X) * .6, 2) + Math.Pow((p.Y - puck.Y) * .3, 2));
-                if (d < best) { best = d; carrier = tr.Id; }
+                if (Clip.Scorer != null && tr.Id == Clip.Scorer && d < 3.6) { best = -1; carrier = tr.Id; }
+                else if (d < best) { best = d; carrier = tr.Id; }
             }
         }
         var frame = new JsonObject { ["skaters"] = skaters, ["puck"] = new JsonObject { ["x"] = puck.X, ["y"] = puck.Y, ["h"] = Math.Max(0, puck.H) } };

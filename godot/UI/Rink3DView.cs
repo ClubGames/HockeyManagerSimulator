@@ -20,7 +20,8 @@ internal partial class Rink3DView : Control
     private Camera3D _camera = null!;
     private Node3D _world = null!, _puck = null!, _aim = null!, _puckShadow = null!;
     private MeshInstance3D _trail = null!; private readonly ImmediateMesh _trailMesh = new();
-    private readonly Queue<(ulong T, Vector3 P)> _trailPts = new();
+    private readonly List<(ulong T, Vector3 P)> _trailPts = new();
+    private readonly HashSet<string> _seen = new();
     /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
     private OfficialCrew _crew = new();
     private Arena3D? _arena; private Arena3D.Club _homeClub = Arena3D.DefaultHome, _awayClub = Arena3D.DefaultAway;
@@ -233,7 +234,8 @@ internal partial class Rink3DView : Control
         // (the camera's frustum, for the men out of the picture: posed every 8th frame; bench 12th/24th; far skaters every 2nd)
         bool lod = CelebrationOf == null && !Driven && _camera.IsInsideTree();
         Vector3 camPos = lod ? _camera.GlobalPosition : Vector3.Zero;
-        if (lod) { var planes = _camera.GetFrustum(); for (int i = 0; i < 6 && i < planes.Count; i++) _frustum[i] = planes[i]; }
+        if (lod && (_animFrame == 1 || !OS.HasFeature("mobile") || (_animFrame & 1) == 0))
+        { var planes = _camera.GetFrustum(); for (int i = 0; i < 6 && i < planes.Count; i++) _frustum[i] = planes[i]; }
         foreach (var (id, fig) in _figures)
         {
             if (!fig.Node.Visible) { fig.SeatDt = -1; continue; }
@@ -256,13 +258,15 @@ internal partial class Rink3DView : Control
                 if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 12 : 24) : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            // (on the ice: every frame near camera/puck or carrier/goalie/controlled/fight; distant skaters every 2nd; out of view every 8th)
+            // (on the ice: every frame near camera/puck or carrier/goalie/controlled/fight; distant skaters every 2nd/3rd; out of view every 8th)
             bool important = carrier || fig.Controlled || fig.Goalie || fig.Act.Move == "fight" || _faceoff;
             int every = 1;
             if (lod && !important)
             {
+                float d2 = fig.World.DistanceSquaredTo(camPos);
                 if (!InView(fig.World) && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = 8;
-                else if (fig.World.DistanceSquaredTo(camPos) > 484f) every = 2; // >22 m away
+                else if (d2 > 676f) every = 3; // >26 m away
+                else if (d2 > 324f) every = 2; // >18 m away
             }
             if (Skip(fig, every, nth, false, dt)) continue;
             fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
@@ -364,8 +368,8 @@ internal partial class Rink3DView : Control
 
     private void Sync()
     {
-        using var _prof = PerfMeter.Scope("3D-кадр"); 
-        var seen = new HashSet<string>();
+        using var _prof = PerfMeter.Scope("3D-кадр");
+        _seen.Clear();
         string? carrier = _frame?["carrier"]?.GetValue<string>();
         // the puck left his stick: a shot or a pass shows in its speed over the next frames
         if (_carrier != null && carrier == null) { _released = _carrier; _releaseFrames = 4; }
@@ -382,7 +386,7 @@ internal partial class Rink3DView : Control
                     fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, NumberOf(id), _hands.GetValueOrDefault(id, 'L')); fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
                     _world.AddChild(fig.Node); _figures[id] = fig;
                 }
-                seen.Add(id); fig.Side = side;
+                _seen.Add(id); fig.Side = side;
                 bool inBox = o["box"]?.GetValue<bool>() == true;
                 fig.Node.Visible = true; _benchSlot.Remove(id);
                 var w = LiveCameras.ToWorld(D(p["x"], 50), D(p["y"], 50), 0);
@@ -395,8 +399,9 @@ internal partial class Rink3DView : Control
                 }
                 fig.Seated = false; _onIce.Add(id);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
+                bool diving = o["move"] is JsonValue mv && mv.TryGetValue<string>(out var mvS) && mvS == "dive";
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
-                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), o["move"]?.ToString() == "dive", Driven);
+                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), diving, Driven);
                 fig.Act = ActionOf(o, fig.Heading);
                 fig.FightWin = o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
             }
@@ -404,7 +409,7 @@ internal partial class Rink3DView : Control
         // the men who have been on the ice and are not now: on their team's bench (seated from its middle out)
         foreach (var (id, fig) in _figures)
         {
-            if (seen.Contains(id)) continue;
+            if (_seen.Contains(id)) continue;
             if (_frame == null || !_onIce.Contains(id)) { fig.Node.Visible = false; continue; }
             if (!_benchSlot.TryGetValue(id, out int slot))
             {
@@ -412,7 +417,10 @@ internal partial class Rink3DView : Control
                 for (int k = 0; k < BenchSlots && slot < 0; k++)
                 {
                     int cand = BenchSlotOrder[k];
-                    if (!_benchSlot.Any(e => e.Value == cand && _figures.TryGetValue(e.Key, out var other) && other.Side == fig.Side)) slot = cand;
+                    bool taken = false;
+                    foreach (var e in _benchSlot)
+                        if (e.Value == cand && _figures.TryGetValue(e.Key, out var other) && other.Side == fig.Side) { taken = true; break; }
+                    if (!taken) slot = cand;
                 }
                 if (slot < 0) { fig.Node.Visible = false; continue; }
                 _benchSlot[id] = slot;
@@ -496,23 +504,25 @@ internal partial class Rink3DView : Control
         if (_trailPts.Count > 0 && _puckWorld.DistanceTo(_lastTrailPt) > 3.5f) _trailPts.Clear();
         if (_trailPts.Count == 0 || _puckWorld.DistanceTo(_lastTrailPt) > .04f)
         {
-            _trailPts.Enqueue((now, _puckWorld));
+            _trailPts.Add((now, _puckWorld));
             _lastTrailPt = _puckWorld;
         }
-        while (_trailPts.Count > 0 && now - _trailPts.Peek().T > 165_000) _trailPts.Dequeue();
+        int drop = 0;
+        while (drop < _trailPts.Count && now - _trailPts[drop].T > 165_000) drop++;
+        if (drop > 0) _trailPts.RemoveRange(0, drop);
         _trailMesh.ClearSurfaces();
-        bool show = _puckSpeed > 12 && _trailPts.Count > 1;
+        int count = _trailPts.Count;
+        bool show = _puckSpeed > 12 && count > 1;
         if (show)
         {
             // Warm gold ribbon on hard shots, crisp ice-blue on fast passes
             var baseColor = _puckSpeed > 22 ? Color.FromHtml("#ffc84a") : Color.FromHtml("#8ce0ff");
-            var pts = _trailPts.ToArray();
             _trailMesh.SurfaceBegin(Godot.Mesh.PrimitiveType.TriangleStrip);
-            for (int i = 0; i < pts.Length; i++)
+            for (int i = 0; i < count; i++)
             {
-                float t = pts.Length <= 1 ? 1f : i / (float)(pts.Length - 1);
-                var p = pts[i].P + new Vector3(0, .022f, 0);
-                var dir = i == 0 ? (pts[1].P - pts[0].P) : (pts[i].P - pts[i - 1].P);
+                float t = count <= 1 ? 1f : i / (float)(count - 1);
+                var p = _trailPts[i].P + new Vector3(0, .022f, 0);
+                var dir = i == 0 ? (_trailPts[1].P - _trailPts[0].P) : (_trailPts[i].P - _trailPts[i - 1].P);
                 var side = new Vector3(-dir.Z, 0, dir.X);
                 if (side.LengthSquared() < 1e-6f) side = Vector3.Right; else side = side.Normalized();
                 float halfW = Mathf.Lerp(.008f, _puckSpeed > 22 ? .068f : .048f, t);
