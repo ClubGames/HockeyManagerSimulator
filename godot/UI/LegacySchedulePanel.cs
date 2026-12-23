@@ -90,7 +90,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
     {
         Name = "ScheduleView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
         AddChild(Label("КАЛЕНДАРЬ", 20, Text, true));
-        AddChild(Label(_generated ? "Предварительный календарь · только просмотр. Матчи пока не запускаются." : "Календарь и сохранённые результаты. Протокол содержит только данные, оставшиеся в слоте.", 12, Ice));
+        AddChild(Label(_generated ? "Предварительный календарь · только просмотр (создайте карьеру, чтобы играть матчи)." : "Календарь и сохранённые результаты. Протокол содержит только данные, оставшиеся в слоте.", 12, Ice));
         _body = new VBoxContainer { Name = "CalendarBody", SizeFlagsHorizontal = SizeFlags.ExpandFill }; AddChild(_body); Refresh();
     }
     private void Refresh()

@@ -1793,7 +1793,7 @@ internal sealed class PlayerFigure3D
         var mat = new StandardMaterial3D
         {
             AlbedoColor = c, Roughness = rough, Metallic = metallic,
-            ClearcoatEnabled = clearcoat > 0, Clearcoat = clearcoat, ClearcoatRoughness = Math.Max(.08f, rough * .65f),
+            ClearcoatEnabled = clearcoat > 0 && !OS.HasFeature("mobile"), Clearcoat = clearcoat, ClearcoatRoughness = Math.Max(.08f, rough * .65f),
             Transparency = transparent || c.A < 1 ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
             CullMode = transparent ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
         };

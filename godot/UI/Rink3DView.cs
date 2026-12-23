@@ -106,7 +106,7 @@ internal partial class Rink3DView : Control
         _tracks = new SkateTracks(); _world.AddChild(_tracks); _spray = new IceSpray(); _world.AddChild(_spray);
         _puck = new Node3D { Name = "Puck" }; _world.AddChild(_puck);
         // Pro vulcanized rubber puck (drawn ~1.5x real size so it reads crisply from broadcast cameras) with glossy bevel rim
-        var puckMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#0f1014"), Roughness = .32f, Metallic = .16f, ClearcoatEnabled = true, Clearcoat = .25f, ClearcoatRoughness = .28f };
+        var puckMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#0f1014"), Roughness = .32f, Metallic = .16f, ClearcoatEnabled = !mobile, Clearcoat = .25f, ClearcoatRoughness = .28f };
         _puck.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .057f, BottomRadius = .057f, Height = .038f, RadialSegments = 24 }, MaterialOverride = puckMat, Position = new Vector3(0, .019f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         _puck.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = .048f, OuterRadius = .058f, Rings = 24, RingSegments = 8 }, MaterialOverride = puckMat, Position = new Vector3(0, .034f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         // its trail when it flies: tapered glowing ribbon fading smoothly behind the puck
@@ -169,7 +169,10 @@ internal partial class Rink3DView : Control
     {
         var phys = size * Math.Max(1, dpr);
         double s = budget > 0 ? Math.Sqrt(budget / Math.Max(1, phys.X * phys.Y)) : 1;
-        s = Math.Clamp(s, 1 / Math.Max(1, dpr), 1); // (never coarser than one pixel a unit, never finer than the screen)
+        // Never go finer than the screen; allow downscaling below 1 px/unit when a screen reports dpr=1 at high resolution
+        // (e.g. 2800×1260 phones in CanvasItems mode) so the pixel budget actually caps GPU load instead of clamping to 1.0.
+        double minScale = phys.X > 640 ? Math.Max(.35, 640.0 / phys.X) : 1 / Math.Max(1, dpr);
+        s = Math.Clamp(s, minScale, 1);
         return new Vector2I(Math.Max(2, (int)Math.Round(phys.X * s)), Math.Max(2, (int)Math.Round(phys.Y * s)));
     }
     private void OnSettings() { _fitted = default; FitViewport(); }
@@ -572,9 +575,16 @@ internal partial class Rink3DView : Control
     private void BuildArena()
     {
         const float L = (float)RinkGeometry.Length, W = (float)RinkGeometry.Width;
-        // Ice with the IIHF markings baked into one texture and glossy broadcast sheen.
+        bool mobile = OS.HasFeature("mobile");
+        // Ice with the IIHF markings baked into one texture and glossy broadcast sheen (skip double-BRDF clearcoat and 16x aniso on mobile).
         var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-        ice.MaterialOverride = new StandardMaterial3D { AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#e2eaf2"), Roughness = .18f, Metallic = .06f, MetallicSpecular = .55f, ClearcoatEnabled = true, Clearcoat = .35f, ClearcoatRoughness = .20f, Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic };
+        ice.MaterialOverride = new StandardMaterial3D
+        {
+            AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#e2eaf2"), Roughness = .18f, Metallic = .06f, MetallicSpecular = .55f,
+            ClearcoatEnabled = !mobile, Clearcoat = .35f, ClearcoatRoughness = .20f,
+            Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f,
+            TextureFilter = mobile ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+        };
         _world.AddChild(ice);
         // The floor under everything; the bowl (stands, roof, scoreboard, board ads) is Arena3D, dressed per match.
         _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0)));
@@ -665,14 +675,14 @@ internal partial class Rink3DView : Control
         // the timekeepers' desk between the boxes
         Block(new Vector3(2.2f, .9f, .6f), new Vector3(0, .45f, W / 2 + 1.0f), wallMat);
         // Pro IIHF/NHL Nets: glossy enamel red tubular posts/crossbar, curved D-frame base & top bars, center spine, white skirting, diamond twine netting & goal light lamp.
-        var postMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#d91c2b"), Roughness = .24f, Metallic = .34f, ClearcoatEnabled = true, Clearcoat = .5f, ClearcoatRoughness = .22f };
+        var postMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#d91c2b"), Roughness = .24f, Metallic = .34f, ClearcoatEnabled = !mobile, Clearcoat = .5f, ClearcoatRoughness = .22f };
         var skirtMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#eef2f6"), Roughness = .6f };
         var netTex = NettingTexture();
         var netMat = new StandardMaterial3D
         {
             AlbedoTexture = netTex, AlbedoColor = new Color(1, 1, 1, .9f), Roughness = .85f,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-            TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+            TextureFilter = mobile ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
             Uv1Scale = new Vector3(4.5f, 3.2f, 1),
         };
         var sideNetMat = (StandardMaterial3D)netMat.Duplicate();

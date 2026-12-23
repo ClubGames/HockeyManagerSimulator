@@ -228,10 +228,10 @@ public partial class LeagueScreen : Control
             if (_grid.FindChild("Team_" + _mine.Id, true, false) is Control card) Callable.From(() => _scroll.EnsureControlVisible(card)).CallDeferred();
         };
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
-        _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
-        _generateSchedule.Pressed += OpenGeneratedSchedule;
         _createCareer = Button("Создать карьеру"); _createCareer.Name = "StartCareer"; MakePrimary(_createCareer, Accent); _createCareer.CustomMinimumSize = new Vector2(0, 44); _createCareer.Disabled = true; BuildStartBar(_createCareer);
         _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
+        _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
+        _generateSchedule.Pressed += OpenGeneratedSchedule;
         var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
         _details = PanelBox(content, "Клуб");
         // The web-version save viewer is a side tool: after the club list, not between «continue» and «new career».
@@ -807,9 +807,25 @@ public partial class LeagueScreen : Control
             who.AddChild(whoNote);
         }
         _selection = new VBoxContainer(); content.AddChild(_selection);
-        var picker = PanelBox(content, "Выберите клуб");
-        BuildLeaguePicker(picker);
-        BuildGrid(picker);
+        _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
+        var playActions = new VBoxContainer { Name = "QuickActions" }; playActions.AddThemeConstantOverride("separation", 6); content.AddChild(playActions);
+        var playPrimaryRow = new HFlowContainer(); playPrimaryRow.AddThemeConstantOverride("h_separation", 8); playPrimaryRow.AddThemeConstantOverride("v_separation", 8); playActions.AddChild(playPrimaryRow);
+        if (_kind == ScreenKind.Friendly)
+        {
+            _matchStart = Button("Играть матч"); _matchStart.Name = "StartPlayedMatch"; MakePrimary(_matchStart, Accent); _matchStart.CustomMinimumSize = new Vector2(180, 46); _matchStart.SizeFlagsHorizontal = SizeFlags.ExpandFill; _matchStart.Disabled = true; playPrimaryRow.AddChild(_matchStart);
+            _matchStart.Pressed += () => { if (!_quickBusy) _quickTask = RunPeriod(_periodFixture, true); };
+        }
+        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов" : "Играть один период"); start.Name = "StartMatch"; MakePrimary(start); start.CustomMinimumSize = new Vector2(180, 46); start.SizeFlagsHorizontal = SizeFlags.ExpandFill; start.Disabled = true; playPrimaryRow.AddChild(start);
+        _interactiveStart = start;
+        start.Pressed += () => { if (!_quickBusy) _quickTask = _kind == ScreenKind.Shootout ? RunInteractive() : RunPeriod(_periodFixture); };
+        var playSimRow = new HFlowContainer(); playSimRow.AddThemeConstantOverride("h_separation", 8); playSimRow.AddThemeConstantOverride("v_separation", 8); playActions.AddChild(playSimRow);
+        _quickSimulate = Button(_kind == ScreenKind.Shootout ? "Симулировать серию буллитов" : "Быстро симулировать матч"); _quickSimulate.Name = "QuickSimulate"; _quickSimulate.SizeFlagsHorizontal = SizeFlags.ExpandFill; _quickSimulate.Disabled = true; playSimRow.AddChild(_quickSimulate);
+        _quickSimulate.Pressed += () => { if (!_quickBusy) _quickTask = RunQuick(false); };
+        _quickWatch = Button("Симулировать и смотреть"); _quickWatch.Name = "QuickWatch"; _quickWatch.SizeFlagsHorizontal = SizeFlags.ExpandFill; _quickWatch.Disabled = true; playSimRow.AddChild(_quickWatch);
+        _quickWatch.Pressed += () => { if (!_quickBusy) _quickTask = RunQuick(true); };
+        playActions.AddChild(Label(_kind == ScreenKind.Shootout
+            ? "Серия не сохраняется и не влияет на карьеру."
+            : "Длина периода, сложность и автосмена — в настройках. Результат не сохраняется.", 11, Muted));
         var sides = new HBoxContainer(); content.AddChild(sides);
         var home = Button(_kind == ScreenKind.Shootout ? "Вы бьёте первыми" : "Вы дома", true);
         var away = Button(_kind == ScreenKind.Shootout ? "Первым бьёт соперник" : "Вы в гостях");
@@ -819,14 +835,9 @@ public partial class LeagueScreen : Control
         sides.AddChild(home); sides.AddChild(away);
         _kits = new VBoxContainer { Name = "UniformPicker" }; content.AddChild(_kits);
         _shooterBox = new VBoxContainer { Name = "ShooterPicker" }; content.AddChild(_shooterBox);
-        _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
-        var start = Button(_kind == ScreenKind.Shootout ? "Играть серию буллитов" : "Играть один период"); start.Name = "StartMatch"; MakePrimary(start); start.CustomMinimumSize = new Vector2(0, 46); start.Disabled = true; content.AddChild(start);
-        _interactiveStart=start;
-        start.Pressed+=()=>{if(!_quickBusy)_quickTask=_kind==ScreenKind.Shootout?RunInteractive():RunPeriod(_periodFixture);};
-        if(_kind==ScreenKind.Friendly){_matchStart=Button("Играть матч");_matchStart.Name="StartPlayedMatch";MakePrimary(_matchStart,Accent);_matchStart.CustomMinimumSize=new Vector2(0,46);_matchStart.Disabled=true;content.AddChild(_matchStart);_matchStart.Pressed+=()=>{if(!_quickBusy)_quickTask=RunPeriod(_periodFixture,true);};}
-        content.AddChild(Label(_kind==ScreenKind.Shootout?"Серия не сохраняется и не влияет на карьеру.":"Длина периода, сложность и автосмена — в настройках. Результат не сохраняется.", 12, Muted));
-        _quickSimulate=Button(_kind==ScreenKind.Shootout?"Симулировать серию буллитов":"Быстро симулировать матч");_quickSimulate.Name="QuickSimulate";_quickSimulate.Disabled=true;content.AddChild(_quickSimulate);
-        _quickSimulate.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(false);};
+        var picker = PanelBox(content, "Выберите клуб");
+        BuildLeaguePicker(picker);
+        BuildGrid(picker);
         applyWho = () =>
         {
             foreach (bool watch in new[] { false, true })
@@ -842,8 +853,6 @@ public partial class LeagueScreen : Control
             if (_matchStart != null) _matchStart.Text = _spectator ? "Смотреть матч (боты против ботов)" : "Играть матч";
             RefreshSelection();
         };
-        _quickWatch=Button("Симулировать и смотреть");_quickWatch.Name="QuickWatch";_quickWatch.Disabled=true;content.AddChild(_quickWatch);_quickWatch.Pressed+=()=>{if(!_quickBusy)_quickTask=RunQuick(true);};
-        content.AddChild(Label("Без управления: компьютер сыграет матч за обе команды.",11,Muted));
         RefreshGrid(); RefreshSelection();
     }
     /* ---- leagues: the built-in one and the user's mods (user://mods) ---- */
@@ -872,7 +881,11 @@ public partial class LeagueScreen : Control
     {
         _leagueBox = new VBoxContainer { Name = "LeaguePicker", SizeFlagsHorizontal = SizeFlags.ExpandFill }; _leagueBox.AddThemeConstantOverride("separation", 4); parent.AddChild(_leagueBox);
         _modDialog = new FileDialog { Title = "Мод игры (.zip)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = OS.HasFeature("mobile") };
-        _modDialog.AddFilter("*.zip", "Мод (ZIP)"); AddChild(_modDialog); _modDialog.FileSelected += InstallModArchive;
+        // On Android, native ACTION_OPEN_DOCUMENT maps "*.zip" poorly on some OEM pickers (e.g. OriginOS) and greys out ZIP files;
+        // let mobile users see all files and validate the ZIP header in InstallModArchive().
+        if (!OS.HasFeature("mobile")) _modDialog.AddFilter("*.zip", "Мод (ZIP)");
+        else _modDialog.AddFilter("*.*", "Архив мода (.zip)");
+        AddChild(_modDialog); _modDialog.FileSelected += InstallModArchive;
         _removeModConfirm = new ConfirmationDialog { Title = "Удалить мод?", DialogText = "Файлы мода будут удалены из памяти приложения. Карьеры, начатые в нём, останутся, но без его эмблем.", OkButtonText = "Удалить", CancelButtonText = "Отмена" };
         AddChild(_removeModConfirm); _removeModConfirm.Confirmed += RemoveCurrentMod;
         RefreshLeaguePicker();
@@ -888,6 +901,10 @@ public partial class LeagueScreen : Control
         option.ItemSelected += i => { if (i < 0 || i >= choices.Count || choices[(int)i].Id == LeagueCatalog.CurrentId) return; LeagueCatalog.Select(choices[(int)i].Id); _leagueMessage = ""; ReloadLeague(); };
         row.AddChild(option);
         var install = Button("Установить мод…"); install.Name = "InstallMod"; row.AddChild(install); install.Pressed += () => _modDialog?.PopupCenteredRatio(.85f);
+        if (OS.HasFeature("mobile"))
+        {
+            var scan = Button("Из Загрузок"); scan.Name = "ScanMods"; row.AddChild(scan); scan.Pressed += ScanDeviceMods;
+        }
         var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; remove.Visible = !LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => _removeModConfirm?.PopupCentered();
         var choice = choices.FirstOrDefault(c => c.Id == current);
         if (choice != null)
@@ -918,14 +935,60 @@ public partial class LeagueScreen : Control
         RebuildConferences(); RefreshLeaguePicker(); if (_leagueSummary != null) _leagueSummary.Text = LeagueSummary();
         RefreshGrid(); RefreshSelection();
     }
+    private void ScanDeviceMods()
+    {
+        var dirs = new List<string>();
+        try { string d = OS.GetSystemDir(OS.SystemDir.Downloads); if (!string.IsNullOrEmpty(d)) { dirs.Add(Path.Combine(d, "HockeyManagerMods")); dirs.Add(d); } } catch { }
+        try { string doc = OS.GetSystemDir(OS.SystemDir.Documents); if (!string.IsNullOrEmpty(doc)) dirs.Add(Path.Combine(doc, "Hockey Simulator Manager", "mods")); } catch { }
+        if (OS.HasFeature("android"))
+        {
+            dirs.Add("/storage/emulated/0/Download/HockeyManagerMods");
+            dirs.Add("/storage/emulated/0/Download");
+            dirs.Add("/storage/emulated/0/Documents/Hockey Simulator Manager/mods");
+        }
+        var found = new List<string>();
+        foreach (var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.GetFiles(dir, "*.zip").OrderByDescending(System.IO.File.GetLastWriteTimeUtc).Take(12))
+                    if (!found.Contains(file, StringComparer.OrdinalIgnoreCase)) found.Add(file);
+            }
+            catch { }
+        }
+        if (found.Count == 0)
+        {
+            _leagueMessage = "Архивы .zip не найдены. Положите мод в папку Загрузки (Download) или Download/HockeyManagerMods и нажмите «Из Загрузок».";
+            RefreshLeaguePicker();
+            return;
+        }
+        if (found.Count == 1) { InstallModArchive(found[0]); return; }
+        var dlg = new AcceptDialog { Title = "Выберите мод (.zip)", OkButtonText = "Закрыть" };
+        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 6); dlg.AddChild(box);
+        foreach (var file in found)
+        {
+            string full = file;
+            var btn = Button(Path.GetFileName(full));
+            btn.Pressed += () => { dlg.QueueFree(); InstallModArchive(full); };
+            box.AddChild(btn);
+        }
+        AddChild(dlg); dlg.Confirmed += () => dlg.QueueFree(); dlg.Canceled += () => dlg.QueueFree();
+        dlg.PopupCentered(new Vector2I(420, Math.Min(460, 120 + found.Count * 46)));
+    }
     private void InstallModArchive(string path)
     {
         string temp = ProjectSettings.GlobalizePath("user://mods-incoming.zip");
         try
         {
-            // Godot reads the picked file (also an Android document); the library unpacks a plain copy.
+            // Godot reads the picked file (also an Android document URI); fall back to System.IO for plain paths.
             var bytes = Godot.FileAccess.GetFileAsBytes(path);
-            if (bytes.Length == 0) throw new System.IO.IOException(Godot.FileAccess.GetOpenError().ToString());
+            if ((bytes == null || bytes.Length == 0) && !path.StartsWith("content://", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(path))
+                bytes = System.IO.File.ReadAllBytes(path);
+            if (bytes == null || bytes.Length == 0)
+                throw new System.IO.IOException($"не удалось прочитать файл ({Godot.FileAccess.GetOpenError()}). На телефоне попробуйте кнопку «Из Загрузок».");
+            if (bytes.Length < 4 || bytes[0] != (byte)'P' || bytes[1] != (byte)'K')
+                throw new InvalidDataException("выбранный файл не является архивом ZIP.");
             System.IO.File.WriteAllBytes(temp, bytes);
             var result = LeagueCatalog.Library.InstallZip(temp, System.IO.Path.GetFileName(path));
             LeagueCatalog.Invalidate();

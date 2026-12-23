@@ -105,7 +105,7 @@ internal partial class Arena3D : Node3D
         AlbedoColor = c, AlbedoTexture = tex, Roughness = roughness, CullMode = BaseMaterial3D.CullModeEnum.Disabled,
         ShadingMode = unshaded ? BaseMaterial3D.ShadingModeEnum.Unshaded : BaseMaterial3D.ShadingModeEnum.PerPixel,
         Transparency = transparent || c.A < 1 ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
-        TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic, TextureRepeat = true,
+        TextureFilter = OS.HasFeature("mobile") ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic, TextureRepeat = true,
     };
     private MeshInstance3D Add(Mesh mesh, Material mat, string name = "")
     {
