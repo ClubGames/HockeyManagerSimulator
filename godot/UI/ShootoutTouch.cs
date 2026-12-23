@@ -227,8 +227,8 @@ internal partial class ShootoutTouch : Control
     internal Vector2 SkillDirection(Vector2 global,Vector2 origin)=>StickVector(LocalPoint(global)-origin,SkillRadius);
     /// <summary>playInput.ts stickVector: the thumb's offset as a vector of length ≤ 1, a 12 % dead zone.</summary>
     internal static Vector2 StickVector(Vector2 d,float radius){float len=d.Length();if(len<radius*.12f)return Vector2.Zero;return d*(Math.Min(1,len/radius)/len);}
-    internal void SetStick(Vector2 value){stick=value;active.Add(Move);QueueRedraw();}
-    internal void SetSkill(Vector2 origin,Vector2 value){skillOrigin=origin;skill=value;active.Add(Skill);skillUsed=true;QueueRedraw();}
+    internal void SetStick(Vector2 value){if(active.Contains(Move)&&stick.DistanceSquaredTo(value)<.0009f)return;stick=value;active.Add(Move);QueueRedraw();}
+    internal void SetSkill(Vector2 origin,Vector2 value){if(active.Contains(Skill)&&skillOrigin.DistanceSquaredTo(origin)<.25f&&skill.DistanceSquaredTo(value)<.0009f)return;skillOrigin=origin;skill=value;active.Add(Skill);skillUsed=true;QueueRedraw();}
     internal void SetActive(int region,bool value){if(value)active.Add(region);else active.Remove(region);if(region==Move&&!value){stick=Vector2.Zero;stickOrigin=null;}if(region==Skill&&!value)skill=Vector2.Zero;if(region==Skill&&value)skillUsed=true;QueueRedraw();}
     internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;stickOrigin=null;active.Clear();skill=Vector2.Zero;QueueRedraw();}
     public override void _Process(double delta)
@@ -250,6 +250,18 @@ internal partial class ShootoutTouch : Control
     };
 
     private static StyleBoxFlat? _iconBar, _hintPill;
+    private static readonly bool MobileDraw = OS.HasFeature("mobile");
+    private static StyleBoxFlat? _swipePill, _faceoffBg, _callActive;
+    private (int Region, Rect2 Box, string Label, bool Enabled)[] _callCache = Array.Empty<(int, Rect2, string, bool)>();
+    private (bool Shown, bool Pulled, bool To, bool Lefty, float W, float H) _callCacheKey;
+    private (int Region, Rect2 Box, string Label, bool Enabled)[] CachedCallRects()
+    {
+        var key = (CallsShown, pulled, timeoutAvailable, lefty, Size.X, Size.Y);
+        if (key == _callCacheKey) return _callCache;
+        _callCacheKey = key;
+        _callCache = CallRects().ToArray();
+        return _callCache;
+    }
     private void DrawActionIcon(int action, Vector2 c, float s, Color col)
     {
         float w = Math.Max(1.6f, s * .24f);
@@ -421,29 +433,25 @@ internal partial class ShootoutTouch : Control
 
             if(isHero)
             {
-                // Hero CTA button: soft crimson outer glow, rich crimson body, crisp white double sheen
-                DrawCircle(c+new Vector2(0,3),rad+4,new Color(0,0,0,.38f*a));
-                DrawCircle(c,rad+3,new Color(accent,(on?.45f:.24f)*a));
+                // Hero CTA button: crisp crimson body with subtle glow (skip feathered multi-ring overdraw on mobile)
+                DrawCircle(c+new Vector2(0,2.5f),rad+2,new Color(0,0,0,.34f*a));
+                if(!MobileDraw)DrawCircle(c,rad+3,new Color(accent,(on?.45f:.22f)*a));
                 DrawCircle(c,rad,new Color(on?glow:accent,(on?.96f:.90f)*a));
-                // darker lower lip for sculpted 3D tactile depth
-                DrawArc(c,rad-1.2f,Mathf.Pi*.10f,Mathf.Pi*.90f,20,new Color(0,0,0,.22f*a),Math.Max(2f,rad*.08f),true);
-                // crisp top specular gleam
-                DrawArc(c,rad-1.8f,-Mathf.Pi*.82f,-Mathf.Pi*.18f,18,new Color(1,1,1,.42f*a),Math.Max(1.4f,rad*.06f),true);
-                DrawArc(c,rad,0,Mathf.Tau,36,new Color(1,1,1,(on?.95f:.55f)*a),1.5f,true);
+                DrawArc(c,rad-1.8f,-Mathf.Pi*.82f,-Mathf.Pi*.18f,12,new Color(1,1,1,.40f*a),Math.Max(1.4f,rad*.06f),!MobileDraw);
+                DrawArc(c,rad,0,Mathf.Tau,22,new Color(1,1,1,(on?.95f:.55f)*a),1.5f,!MobileDraw);
             }
             else
             {
                 // Modern matte-obsidian disc: rich solid dark surface (high contrast on ice!) + colored accent rim
                 float alpha=(extra?.82f:.86f)*a;
-                DrawCircle(c+new Vector2(0,on?1:2.5f),rad+1,new Color(0,0,0,(on?.24f:.42f)*a));
+                DrawCircle(c+new Vector2(0,on?1:2f),rad+1,new Color(0,0,0,(on?.24f:.38f)*a));
                 DrawCircle(c,rad,on?new Color(accent,.88f*a):new Color(.035f,.068f,.13f,alpha));
-                if(!on)
+                if(!on&&!MobileDraw)
                 {
-                    // subtle inner colour wash so category reads in peripheral vision
                     DrawCircle(c,rad-1,new Color(accent,extra?.08f:.12f));
-                    DrawArc(c,rad-1.6f,-Mathf.Pi*.80f,-Mathf.Pi*.20f,14,new Color(1,1,1,.14f*a),1.2f,true);
+                    DrawArc(c,rad-1.6f,-Mathf.Pi*.80f,-Mathf.Pi*.20f,10,new Color(1,1,1,.14f*a),1.2f,true);
                 }
-                DrawArc(c,rad,0,Mathf.Tau,28,on?Colors.White:new Color(glow,(extra?.58f:.78f)*a),extra?1.3f:1.7f,true);
+                DrawArc(c,rad,0,Mathf.Tau,18,on?Colors.White:new Color(glow,(extra?.58f:.78f)*a),extra?1.3f:1.7f,!MobileDraw);
             }
 
             bool showIcon=rad>=17;
@@ -466,7 +474,8 @@ internal partial class ShootoutTouch : Control
                 if(swipeFlash!=null)
                 {
                     var tw=semi.GetStringSize(swipeFlash,fontSize:10).X+16;var box=new Rect2(c.X-tw/2,r.Position.Y-26,tw,20);
-                    DrawStyleBox(UiTheme.Flat(new Color(.03f,.06f,.12f,.92f),99,0,0,new Color(UiTheme.Primary,.7f),1),box);
+                    _swipePill??=UiTheme.Flat(new Color(.03f,.06f,.12f,.92f),99,0,0,new Color(UiTheme.Primary,.7f),1);
+                    DrawStyleBox(_swipePill,box);
                     CleanText(font,box.GetCenter(),swipeFlash,10,UiTheme.Primary,tw);
                 }
             }
@@ -475,27 +484,31 @@ internal partial class ShootoutTouch : Control
         if(faceoff&&passEnabled)
         {
             var r=FaceoffRect(f);bool on=active.Contains(ButtonBase+InteractiveInput.Faceoff);
-            var sb=UiTheme.Flat(on?UiTheme.Primary:new Color(.04f,.10f,.20f,.90f*a),99,0,0,new Color(UiTheme.Primary,.92f*a),2);
-            sb.ShadowColor=new Color(0,0,0,.42f);sb.ShadowSize=10;
-            DrawStyleBox(sb,r);
+            _faceoffBg??=UiTheme.Flat(new Color(.04f,.10f,.20f,.90f),99,0,0,UiTheme.Primary,2);
+            _faceoffBg.BgColor=on?UiTheme.Primary:new Color(.04f,.10f,.20f,.90f*a);
+            _faceoffBg.BorderColor=new Color(UiTheme.Primary,.92f*a);
+            _faceoffBg.ShadowSize=MobileDraw?0:8;_faceoffBg.ShadowColor=new Color(0,0,0,.38f);
+            DrawStyleBox(_faceoffBg,r);
             CleanText(font,r.GetCenter(),"ВБРАСЫВАНИЕ",(int)Math.Clamp(r.Size.Y*.20f,10,12),on?UiTheme.OnPrimary:Colors.White,r.Size.X-10);
         }
         // the bench's calls: ONE cohesive floating dark-glass tactical dock pill at the top right!
-        var calls=CallRects().ToArray();
+        var calls=CachedCallRects();
         if(calls.Length>0)
         {
-            float left=calls.Min(x=>x.Box.Position.X),right=calls.Max(x=>x.Box.End.X),top=calls[0].Box.Position.Y,h=calls[0].Box.Size.Y;
+            float left=calls[^1].Box.Position.X,right=calls[0].Box.End.X,top=calls[0].Box.Position.Y,h=calls[0].Box.Size.Y;
+            if(left>right){float tmp=left;left=right;right=tmp;foreach(var cc in calls){if(cc.Box.Position.X<left)left=cc.Box.Position.X;if(cc.Box.End.X>right)right=cc.Box.End.X;}}
             var dock=new Rect2(left-4,top-2,right-left+8,h+4);
             _dockBg??=UiTheme.Flat(new Color(.03f,.055f,.11f,.84f),99,0,0,new Color(1,1,1,.14f),1);
             _dockBg.BgColor=new Color(.03f,.055f,.11f,.86f*a);
-            _dockBg.ShadowColor=new Color(0,0,0,.38f*a);_dockBg.ShadowSize=10;_dockBg.ShadowOffset=new Vector2(0,3);
+            _dockBg.ShadowSize=MobileDraw?0:8;_dockBg.ShadowColor=new Color(0,0,0,.34f*a);_dockBg.ShadowOffset=new Vector2(0,3);
             DrawStyleBox(_dockBg,dock);
+            _callActive??=UiTheme.Flat(new Color(1,1,1,.25f),99,0,0,Colors.White,1);
             for(int i=0;i<calls.Length;i++)
             {
                 var (region,box,label,enabled)=calls[i];
                 bool on=active.Contains(region);float k=enabled?1:.42f;int idx=region-CallBase;
                 Color dot=idx==0?UiTheme.Primary:idx==1?(pulled?UiTheme.Accent:UiTheme.Good):UiTheme.Gold;
-                if(on)DrawStyleBox(UiTheme.Flat(new Color(dot,.35f),99,0,0,dot,1),box);
+                if(on){_callActive.BgColor=new Color(dot,.35f);_callActive.BorderColor=dot;DrawStyleBox(_callActive,box);}
                 DrawCircle(new Vector2(box.Position.X+10,box.GetCenter().Y),2.8f,new Color(dot,k));
                 CleanText(semi,box.GetCenter()+new Vector2(4,0),label,11,new Color(1,1,1,.94f*k),box.Size.X-16);
                 if(i+1<calls.Length)DrawRect(new Rect2(box.Position.X-3.5f,box.Position.Y+6,1,box.Size.Y-12),new Color(1,1,1,.14f));

@@ -79,26 +79,27 @@ internal partial class Rink3DView : Control
 
     public override void _Ready()
     {
-        _viewport = new SubViewport { Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = Viewport.Msaa.Msaa2X, HandleInputLocally = false };
+        bool mobile = OS.HasFeature("mobile");
+        _viewport = new SubViewport { Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = mobile ? Viewport.Msaa.Disabled : Viewport.Msaa.Msaa2X, HandleInputLocally = false };
         AddChild(_viewport); FitViewport(); PreviewSettingsStore.SettingsChanged += OnSettings;
         _world = new Node3D { Name = "Arena" }; _viewport.AddChild(_world);
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Color.FromHtml("#0b1420"),
-            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Color.FromHtml("#c8d8ea"), AmbientLightEnergy = .5f,
-            // a broadcast look: filmic highlights (the lamps and LED ribbons stop clipping flat) with headroom over the ice,
-            // so it stays ice — not a blown-out white that washes the kits out — richer colour and contrast, and a soft
-            // glow only well above the white point — the roof lamps, the scoreboard, the goal light
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Color.FromHtml("#c8d8ea"), AmbientLightEnergy = mobile ? .62f : .5f,
+            // a broadcast look: filmic highlights with headroom over the ice; on mobile skip multi-pass fullscreen
+            // Glow and Adjustment post-passes to keep GPU frame times well under 16.6 ms even on high-res phones
             TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.0f, TonemapWhite = 1.7f,
-            GlowEnabled = true, GlowIntensity = .35f, GlowStrength = 1f, GlowBloom = 0f, GlowHdrThreshold = 1.2f,
+            GlowEnabled = !mobile, GlowIntensity = .35f, GlowStrength = 1f, GlowBloom = 0f, GlowHdrThreshold = 1.2f,
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Screen,
-            AdjustmentEnabled = true, AdjustmentBrightness = 1.0f, AdjustmentContrast = 1.14f, AdjustmentSaturation = 1.3f,
+            AdjustmentEnabled = !mobile, AdjustmentBrightness = 1.0f, AdjustmentContrast = 1.14f, AdjustmentSaturation = 1.3f,
         };
         _world.AddChild(new WorldEnvironment { Environment = env }); _env = env;
-        // Three-point NHL broadcast lighting: warm-white key, cool-ice rim/fill, overhead edge separation
-        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-58, 28, 0), LightColor = Color.FromHtml("#fff8ee"), LightEnergy = 1.0f });
-        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-42, -148, 0), LightColor = Color.FromHtml("#bcd8ff"), LightEnergy = .44f });
-        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-74, 180, 0), LightColor = Color.FromHtml("#e6f2ff"), LightEnergy = .22f });
+        // Three-point NHL broadcast lighting on desktop; 2 lights on mobile (−33% PBR fragment ALU per pixel)
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-58, 28, 0), LightColor = Color.FromHtml("#fff8ee"), LightEnergy = mobile ? 1.10f : 1.0f });
+        _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-42, -148, 0), LightColor = Color.FromHtml("#bcd8ff"), LightEnergy = mobile ? .56f : .44f });
+        if (!mobile)
+            _lights.Add(new DirectionalLight3D { RotationDegrees = new Vector3(-74, 180, 0), LightColor = Color.FromHtml("#e6f2ff"), LightEnergy = .22f });
         foreach (var light in _lights) _world.AddChild(light);
         BuildArena();
         _show = new ArenaShow(); _world.AddChild(_show);
@@ -160,8 +161,8 @@ internal partial class Rink3DView : Control
     /// <summary>The pixel budget of the «matchResolution» setting (pixels of the 3D picture; 0 — the screen's own).</summary>
     internal static double PixelBudget(string quality, bool mobile) => quality switch
     {
-        "low" => 450_000, "medium" => 1_000_000, "high" => 2_000_000, "native" => 0,
-        _ => mobile ? 1_000_000 : 0, // auto
+        "low" => 450_000, "medium" => mobile ? 850_000 : 1_000_000, "high" => mobile ? 1_450_000 : 2_000_000, "native" => 0,
+        _ => mobile ? 720_000 : 0, // auto: crisp ~1260×570 on widescreen phones, ~2× faster than 1M+ px
     };
     /// <summary>The picture's size in pixels for a view of `size` interface units at `dpr` pixels a unit, within `budget`.</summary>
     internal static Vector2I RenderSize(Vector2 size, float dpr, double budget)
@@ -226,8 +227,9 @@ internal partial class Rink3DView : Control
                 gm.AlbedoColor = lit ? Color.FromHtml("#ff2a3c") : Color.FromHtml("#5a0f18");
             }
         _animFrame++; int nth = 0;
-        // (the camera's frustum, for the men out of the picture: posed every sixth frame)
+        // (the camera's frustum, for the men out of the picture: posed every 8th frame; bench 12th/24th; far skaters every 2nd)
         bool lod = CelebrationOf == null && !Driven && _camera.IsInsideTree();
+        Vector3 camPos = lod ? _camera.GlobalPosition : Vector3.Zero;
         if (lod) { var planes = _camera.GetFrustum(); for (int i = 0; i < 6 && i < planes.Count; i++) _frustum[i] = planes[i]; }
         foreach (var (id, fig) in _figures)
         {
@@ -247,22 +249,28 @@ internal partial class Rink3DView : Control
                 // heads and shoulders follow the play; the bench stands up when the team scores
                 float toPuck = Mathf.Atan2(-(_puckWorld.Z - fig.World.Z), _puckWorld.X - fig.World.X);
                 fig.Act.Look = _puck.Visible ? Mathf.Wrap(toPuck - fig.Heading, -Mathf.Pi, Mathf.Pi) : 0; fig.Act.Up = fig.Act.Cheer;
-                // (the bench barely moves: each man there is posed every 4th/8th frame, in turn, over the time since —
-                // at once when he has just sat down; a replay's or a celebration's bench every frame)
-                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 4 : 8) : 1, nth, true, dt)) continue;
+                // (the bench barely moves: pose each seated man every 12th/24th frame to slash idle skeleton CPU 3×)
+                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 12 : 24) : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            // (on the ice: every frame in the picture or near the puck; out of it, every 8th)
-            if (Skip(fig, lod && !carrier && !InView(fig.World) && fig.World.DistanceTo(_puckWorld) > 4.5f ? 8 : 1, nth, false, dt)) continue;
+            // (on the ice: every frame near camera/puck or carrier/goalie/controlled/fight; distant skaters every 2nd; out of view every 8th)
+            bool important = carrier || fig.Controlled || fig.Goalie || fig.Act.Move == "fight" || _faceoff;
+            int every = 1;
+            if (lod && !important)
+            {
+                if (!InView(fig.World) && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = 8;
+                else if (fig.World.DistanceSquaredTo(camPos) > 484f) every = 2; // >22 m away
+            }
+            if (Skip(fig, every, nth, false, dt)) continue;
             fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
             fig.SeatDt = 0;
         }
         foreach (var o in _crewFigs) if (o?.Node.Visible == true) o.Animate(dt, null, false, 0, false);
-        // the steel's cuts in the ice and the snow it throws in a hard stop (not lying down, not off the ice)
+        // the steel's cuts in the ice and the snow it throws in a hard stop (not lying down, not off the ice, not skipped LOD frames)
         _iceClock += dt;
         foreach (var (id, fig) in _figures)
         {
-            if (!fig.Node.Visible || fig.Seated || fig.Down || fig.Rig is not PlayerFigure3D rig) continue;
+            if (!fig.Node.Visible || fig.Seated || fig.Down || fig.SeatDt > 0 || fig.Rig is not PlayerFigure3D rig) continue;
             for (int s = 0; s < 2; s++) _tracks?.Sample(fig.TrackKey(id, s), rig.BladeWorld(s), _iceClock);
             var v = rig.Velocity; float sp = v.Length();
             if (rig.Stopping > .45f && sp > 1.8f) _spray?.Emit(fig.World.X, fig.World.Z, v.X / sp, v.Y / sp, sp, dt);

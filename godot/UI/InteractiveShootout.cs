@@ -677,7 +677,14 @@ internal partial class LiveShootoutRink : Control
 {
     private JsonObject? frame, aim;
     internal bool HasAim => PositionForAim(aim) != null;
-    internal void SetFrame(JsonObject? value,JsonObject? marker=null){frame=value;aim=marker;QueueRedraw();}
+    private int _overlayTick;
+    internal void SetFrame(JsonObject? value,JsonObject? marker=null)
+    {
+        frame=value;aim=marker;
+        // In 3D mode this layer only draws the corner minimap + HUD: skip every other frame unless a banner is animating.
+        if(overlay3D&&flashLeft<=0&&toastLeft<=0&&(++_overlayTick&1)!=0)return;
+        QueueRedraw();
+    }
     // AimMark is in centred world metres (x and z); LiveFrame is in rink percentages.
     // Height is intentionally not shown by the top view.
     internal static Vector2? PositionForAim(JsonObject? marker)
