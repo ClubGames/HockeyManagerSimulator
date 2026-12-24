@@ -748,19 +748,29 @@ internal partial class LiveShootoutRink : Control
             return _bugStyle;
         }
     }
-    /// <summary>The clean match screen: a TV scorebug in the top left corner (clubs in their colours, the score, the period
-    /// and clock, shots on goal, power play / empty net strip) in the selected style (КХЛ / НХЛ / Классика); null hides it.</summary>
+    /// <summary>The clean match screen: a TV scorebug in the top left corner (clubs stacked vertically with shots tucked
+    /// between name and score, period and clock tower, live power-play countdown, and animated faceoff stat drawer to the right).</summary>
     internal void SetScorebug(string? home,string? away,int homeScore,int awayScore,string period,string clock,int homeShots=-1,int awayShots=-1,bool pulled=false)
     {
         var next=home==null||away==null?((string,string,int,int,string,string,int,int,bool)?)null:(home,away,homeScore,awayScore,period,clock,homeShots,awayShots,pulled);
         if(next==bug)return;bug=next;QueueRedraw();
     }
+    private int ppSide=-1; private double ppLeft; private bool faceoffBanner; private string faceoffTitle="",faceoffLine1="",faceoffLine2="";
+    private float drawerAnim; private ulong drawerTick;
+    /// <summary>Live extra metadata for the broadcast scorebug: active power-play countdown and faceoff slide-out stat drawer.</summary>
+    internal void SetScorebugExtra(int advantageSide,double secondsLeft,bool showDrawer,string title,string line1,string line2)
+    {
+        bool changed=ppSide!=advantageSide||Math.Abs(ppLeft-secondsLeft)>=.5||faceoffBanner!=showDrawer||faceoffTitle!=title||faceoffLine1!=line1||faceoffLine2!=line2;
+        ppSide=advantageSide;ppLeft=secondsLeft;faceoffBanner=showDrawer;faceoffTitle=title;faceoffLine1=line1;faceoffLine2=line2;
+        if(changed)QueueRedraw();
+    }
     internal bool ScorebugShown=>bug!=null;
     private static StyleBoxFlat? _bugBack,_hudCard,_hudStripe,_barBg,_barFill,_powFill,_menCardNorm,_menCardPp;
-    private static StyleBoxFlat? _khlBack,_khlScoreBox,_khlSub,_khlPp,_nhlBack,_nhlTower,_nhlRowTint,_nhlPp;
+    private static StyleBoxFlat? _khlBack,_khlScoreBox,_khlSub,_khlPp,_nhlBack,_nhlTower,_nhlRowTint,_nhlPp,_drawerBox;
     private static readonly StyleBoxFlat[] _cellBoxes=new StyleBoxFlat[6];
     private static string ShortAbbr(string name){var w=name.Split(' ',StringSplitOptions.RemoveEmptyEntries);var t=w.Length>0?w[^1]:name;return (t.Length<=4?t:t[..3]).ToUpperInvariant();}
     private static string ShortPeriod(string p)=>p.Replace(" ПЕРИОД","П").Replace("БУЛЛИТЫ","Б").Replace("ПЕРЕРЫВ","ПЕР");
+    private static string FmtPp(double sec){int s=Math.Max(0,(int)Math.Ceiling(sec));return $"{s/60}:{s%60:00}";}
     private bool ParseUneven(out int m0,out int m1)
     {
         m0=m1=5;
@@ -774,10 +784,116 @@ internal partial class LiveShootoutRink : Control
         if(bug is not { } b||Size.X<200)return 0;
         // Inter (the app face): it has the digits and Cyrillic both, unlike the Oswald subsets
         font=UiTheme.Semibold??font;var bold=UiTheme.Bold??font;
-        string style=BugStyle;
-        if(style=="khl")return DrawKhlScorebug(b,font,bold);
-        if(style=="nhl")return DrawNhlScorebug(b,font,bold);
-        return DrawClassicScorebug(b,font,bold);
+        // Smooth ease-out slide animation for the faceoff stat drawer to the right of the scorebug.
+        ulong now=Time.GetTicksMsec();
+        float dt=drawerTick==0?0.016f:Math.Clamp((now-drawerTick)/1000f,0f,0.1f);drawerTick=now;
+        float target=faceoffBanner&&faceoffTitle.Length>0?1f:0f;
+        if(Math.Abs(drawerAnim-target)>0.004f)
+        {
+            float speed=target>drawerAnim?3.6f:4.8f;
+            drawerAnim=target>drawerAnim?Math.Min(1f,drawerAnim+dt*speed):Math.Max(0f,drawerAnim-dt*speed);
+            QueueRedraw();
+        }
+        else drawerAnim=target;
+        return DrawStackedBroadcastBug(b,font,bold);
+    }
+    private float DrawStackedBroadcastBug((string Home,string Away,int HomeScore,int AwayScore,string Period,string Clock,int HomeShots,int AwayShots,bool Pulled) b,Font font,Font bold)
+    {
+        // 2026 TV Broadcast Vertical-Stack Scorebug:
+        // [Home row: color | SHORT NAME | SHOTS | SCORE]
+        // [Away row: color | SHORT NAME | SHOTS | SCORE]  | [Period / Clock / Live PP timer]  [Animated Faceoff Stat Drawer ->]
+        const float rowH=22f,totalH=rowH*2+1f,x0=8f,y0=8f,barW=5f,scoreW=26f;
+        float room=minimapTop&&Size.X>Size.Y*1.3f?MinimapRect.Position.X-x0-10:Size.X-x0-56;
+        bool uneven=ParseUneven(out int m0,out int m1);
+        bool hasShots=b.HomeShots>=0&&b.AwayShots>=0;
+        string hName=ShortAbbr(b.Home),aName=ShortAbbr(b.Away);
+        string pText=ShortPeriod(b.Period);
+        float nameW=Math.Max(46f,Math.Max(bold.GetStringSize(hName,HorizontalAlignment.Left,-1,12).X,bold.GetStringSize(aName,HorizontalAlignment.Left,-1,12).X)+14f);
+        float shotW=hasShots?22f:0f;
+        float clockW=Math.Max(52f,Math.Max(bold.GetStringSize(pText,HorizontalAlignment.Left,-1,10).X,bold.GetStringSize(b.Clock,HorizontalAlignment.Left,-1,13).X)+14f);
+        float mainW=barW+nameW+shotW+scoreW+1f+clockW;
+        if(mainW>room){nameW=Math.Max(34f,nameW-(mainW-room));mainW=barW+nameW+shotW+scoreW+1f+clockW;}
+
+        _khlBack??=new StyleBoxFlat{BgColor=new Color(0.03f,0.055f,0.105f,0.94f),BorderColor=new Color(0.45f,0.74f,1f,0.22f),ShadowColor=new Color(0,0,0,0.55f),ShadowSize=14,ShadowOffset=new Vector2(0,4),AntiAliasing=true};
+        _khlBack.SetCornerRadiusAll(6);_khlBack.SetBorderWidthAll(1);
+        DrawStyleBox(_khlBack,new Rect2(x0,y0,mainW,totalH));
+        // Subtle electric ice-blue top broadcast hairline
+        DrawRect(new Rect2(x0+6,y0,Math.Max(0,mainW-12),2),Color.FromHtml("#38bdf8"));
+
+        _khlScoreBox??=new StyleBoxFlat{BgColor=Color.FromHtml("#edf3fa"),AntiAliasing=true};
+        _khlScoreBox.SetCornerRadiusAll(3);
+        void TeamRow(int side,string name,int shots,int score,float ry)
+        {
+            Color accent=ClubAccent(side);
+            // Club color bar + faint club tint wash behind the team name
+            DrawRect(new Rect2(x0+1,ry,barW,rowH),accent);
+            DrawRect(new Rect2(x0+1+barW,ry,nameW+shotW,rowH),new Color(accent.R,accent.G,accent.B,0.12f));
+            DrawString(bold,new Vector2(x0+1+barW+6,ry+rowH/2+4.5f),name,HorizontalAlignment.Left,nameW-8,12,Colors.White);
+            // Shots tucked cleanly between club name and score
+            if(hasShots)
+                DrawString(font,new Vector2(x0+1+barW+nameW,ry+rowH/2+4f),shots.ToString(),HorizontalAlignment.Center,shotW,10,new Color(0.68f,0.79f,0.92f));
+            // Bold high-contrast score cell
+            DrawStyleBox(_khlScoreBox,new Rect2(x0+1+barW+nameW+shotW,ry+2,scoreW-2,rowH-4));
+            DrawString(bold,new Vector2(x0+1+barW+nameW+shotW,ry+rowH/2+5.5f),score.ToString(),HorizontalAlignment.Center,scoreW-2,15,Color.FromHtml("#08111e"));
+        }
+        TeamRow(0,hName,b.HomeShots,b.HomeScore,y0+1);
+        DrawRect(new Rect2(x0+2,y0+rowH+0.5f,barW+nameW+shotW+scoreW-2,1),new Color(1,1,1,0.12f));
+        TeamRow(1,aName,b.AwayShots,b.AwayScore,y0+rowH+1);
+
+        // Right column: Period + Clock + thin separator
+        float cx=x0+barW+nameW+shotW+scoreW+1;
+        DrawRect(new Rect2(cx-1,y0+5,1,totalH-10),new Color(1,1,1,0.16f));
+        DrawString(font,new Vector2(cx,y0+15),pText,HorizontalAlignment.Center,clockW,10,new Color(0.75f,0.84f,0.95f));
+        DrawString(bold,new Vector2(cx,y0+34),b.Clock,HorizontalAlignment.Center,clockW,13,Color.FromHtml("#7ce8ff"));
+
+        float bottom=y0+totalH;
+        // Live power-play / empty-net drop strip right beneath the scorebug with exact countdown remaining!
+        if(uneven||b.Pulled||ppLeft>0.2)
+        {
+            const float stripH=16f;
+            float sy=bottom+2;
+            string stripText; Color stripColor;
+            if(uneven||ppLeft>0.2)
+            {
+                int adv=ppSide is 0 or 1?ppSide:(m0>m1?0:1);
+                string who=ShortAbbr(adv==0?b.Home:b.Away);
+                string timer=ppLeft>0.2?" · "+FmtPp(ppLeft):"";
+                stripText=$"БОЛ {who} {Math.Max(m0,m1)}×{Math.Min(m0,m1)}{timer}";
+                stripColor=new Color(0.92f,0.44f,0.08f,0.95f);
+            }
+            else
+            {
+                stripText="ПУСТЫЕ ВОРОТА";
+                stripColor=new Color(0.82f,0.16f,0.22f,0.95f);
+            }
+            _khlPp??=new StyleBoxFlat{AntiAliasing=true};
+            _khlPp.BgColor=stripColor;_khlPp.SetCornerRadiusAll(4);
+            DrawStyleBox(_khlPp,new Rect2(x0,sy,mainW,stripH));
+            DrawString(bold,new Vector2(x0,sy+12),stripText,HorizontalAlignment.Center,mainW,9,Colors.White);
+            bottom=sy+stripH;
+        }
+
+        // Animated slide-out stat drawer to the RIGHT of the scorebug (before & during faceoffs!)
+        if(drawerAnim>0.01f&&faceoffTitle.Length>0)
+        {
+            float ease=1f-MathF.Pow(1f-drawerAnim,3f);
+            float avail=room-mainW-8f;
+            float dw=Math.Min(164f,avail);
+            if(dw>=92f)
+            {
+                float dx=x0+mainW+5f-(1f-ease)*14f;
+                _drawerBox??=new StyleBoxFlat{BgColor=new Color(0.035f,0.065f,0.12f,0.92f),BorderColor=new Color(0.35f,0.74f,1f,0.35f),AntiAliasing=true};
+                _drawerBox.SetCornerRadiusAll(6);_drawerBox.SetBorderWidthAll(1);_drawerBox.BorderWidthLeft=3;
+                _drawerBox.BgColor=new Color(0.035f,0.065f,0.12f,0.92f*ease);
+                _drawerBox.BorderColor=new Color(ppLeft>0.2?0.98f:0.35f,ppLeft>0.2?0.58f:0.74f,ppLeft>0.2?0.15f:1f,0.45f*ease);
+                DrawStyleBox(_drawerBox,new Rect2(dx,y0,dw,totalH));
+                DrawString(bold,new Vector2(dx+8,y0+13),faceoffTitle,HorizontalAlignment.Left,dw-14,9,new Color(ppLeft>0.2?1f:0.49f,ppLeft>0.2?0.78f:0.91f,ppLeft>0.2?0.35f:1f,ease));
+                if(faceoffLine1.Length>0)DrawString(bold,new Vector2(dx+8,y0+26),faceoffLine1,HorizontalAlignment.Left,dw-14,10,new Color(1f,1f,1f,ease));
+                if(faceoffLine2.Length>0)DrawString(font,new Vector2(dx+8,y0+38),faceoffLine2,HorizontalAlignment.Left,dw-14,9.5f,new Color(0.74f,0.84f,0.94f,ease));
+            }
+        }
+        LastScorebug=new Rect2(x0,y0,mainW,bottom-y0);
+        return bottom+6;
     }
     private float DrawKhlScorebug((string Home,string Away,int HomeScore,int AwayScore,string Period,string Clock,int HomeShots,int AwayShots,bool Pulled) b,Font font,Font bold)
     {

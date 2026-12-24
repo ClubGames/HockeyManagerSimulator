@@ -35,28 +35,116 @@ internal partial class PlayedMatchReport : Control
         int seconds=(int)Math.Ceiling(Math.Clamp(value,0,100000));
         return $"{seconds/60:00}:{seconds%60:00}";
     }
-    private void Section(VBoxContainer body,string title,string contents,string name)
+    private static StyleBoxFlat CardBox(Color bg, Color border, int r = 12, int px = 14, int py = 11, int leftBar = 1)
     {
-        var section=PanelBox(body,title);var label=Label(contents,13,Text);label.Name=name;section.AddChild(label);
+        var sb = new StyleBoxFlat
+        {
+            BgColor = bg, BorderColor = border,
+            ContentMarginLeft = px, ContentMarginRight = px, ContentMarginTop = py, ContentMarginBottom = py,
+            ShadowColor = new Color(0, 0, 0, 0.35f), ShadowSize = 10, ShadowOffset = new Vector2(0, 3),
+        };
+        sb.SetCornerRadiusAll(r); sb.SetBorderWidthAll(1); sb.BorderWidthLeft = leftBar;
+        return sb;
+    }
+    private static VBoxContainer GlassCard(VBoxContainer body, string title, string? badge = null, Color? accent = null)
+    {
+        var c = accent ?? Ice;
+        var panel = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        panel.AddThemeStyleboxOverride("panel", CardBox(new Color(0.05f, 0.085f, 0.145f, 0.94f), new Color(1, 1, 1, 0.10f)));
+        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; col.AddThemeConstantOverride("separation", 6);
+        panel.AddChild(col);
+        var hdr = new HBoxContainer(); hdr.AddThemeConstantOverride("separation", 8); col.AddChild(hdr);
+        hdr.AddChild(new ColorRect { Color = c, CustomMinimumSize = new Vector2(3, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter });
+        hdr.AddChild(Label(title.ToUpperInvariant(), 11, c, true));
+        if (!string.IsNullOrEmpty(badge))
+        {
+            var pill = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            var ps = new StyleBoxFlat { BgColor = new Color(c, 0.16f), BorderColor = new Color(c, 0.35f), ContentMarginLeft = 7, ContentMarginRight = 7, ContentMarginTop = 1, ContentMarginBottom = 1 };
+            ps.SetCornerRadiusAll(999); ps.SetBorderWidthAll(1); pill.AddThemeStyleboxOverride("panel", ps);
+            pill.AddChild(Label(badge, 10, Colors.White, true)); hdr.AddChild(pill);
+        }
+        body.AddChild(panel);
+        return col;
+    }
+    private void Section(VBoxContainer body, string title, string contents, string name, Color? accent = null, string? badge = null)
+    {
+        var section = GlassCard(body, title, badge, accent);
+        var label = Label(contents, 12, Text); label.Name = name; section.AddChild(label);
+    }
+    private static void StatBarRow(VBoxContainer parent, string labelText, int hVal, int aVal, string hText, string aText, Color hCol, Color aCol)
+    {
+        var row = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; row.AddThemeConstantOverride("separation", 2); parent.AddChild(row);
+        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; row.AddChild(top);
+        var hl = Label(hText, 12, Colors.White, true); hl.AutowrapMode = TextServer.AutowrapMode.Off; top.AddChild(hl);
+        var mid = Label(labelText, 11, Muted); mid.HorizontalAlignment = HorizontalAlignment.Center; mid.SizeFlagsHorizontal = SizeFlags.ExpandFill; top.AddChild(mid);
+        var al = Label(aText, 12, Colors.White, true); al.AutowrapMode = TextServer.AutowrapMode.Off; top.AddChild(al);
+        float sum = Math.Max(1, hVal + aVal);
+        var bar = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 5) }; bar.AddThemeConstantOverride("separation", 3); row.AddChild(bar);
+        var hBox = new ColorRect { Color = hCol, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = Math.Max(0.06f, hVal / sum) };
+        var aBox = new ColorRect { Color = aCol, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = Math.Max(0.06f, aVal / sum) };
+        bar.AddChild(hBox); bar.AddChild(aBox);
     }
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         scroll=new ScrollContainer{Name="PlayedReportScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        scroll.OffsetLeft=12;scroll.OffsetTop=8;scroll.OffsetRight=-12;scroll.OffsetBottom=-8;
-        var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",8);scroll.AddChild(body);
-        back=Button("← Назад к матчу",true);back.Name="PlayedReportBack";body.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        scroll.OffsetLeft=14;scroll.OffsetTop=10;scroll.OffsetRight=-14;scroll.OffsetBottom=-10;
+        var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",10);scroll.AddChild(body);
+        // Header row: back button + phase badge
+        var topRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};topRow.AddThemeConstantOverride("separation",10);body.AddChild(topRow);
+        back=Button("← Назад к матчу",true);back.Name="PlayedReportBack";topRow.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
         bool done=Str(data["phase"])=="done",live=Str(data["phase"])=="playing";
-        body.AddChild(Label(done?"ИТОГ УПРАВЛЯЕМОГО МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",20,Ice,true));
+        var phasePill=new PanelContainer{SizeFlagsVertical=SizeFlags.ShrinkCenter};
+        Color phaseCol=done?Color.FromHtml("#34d399"):live?Color.FromHtml("#fbbf24"):Ice;
+        var ppSb=new StyleBoxFlat{BgColor=new Color(phaseCol,0.16f),BorderColor=new Color(phaseCol,0.45f),ContentMarginLeft=10,ContentMarginRight=10,ContentMarginTop=3,ContentMarginBottom=3};
+        ppSb.SetCornerRadiusAll(999);ppSb.SetBorderWidthAll(1);phasePill.AddThemeStyleboxOverride("panel",ppSb);
+        phasePill.AddChild(Label(done?"ИТОГ МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",10,phaseCol,true));
+        topRow.AddChild(phasePill);
+
+        // Hero Match Center Scoreboard Card
+        var kits=RinkPainter.KitsFrom(metadata);
+        Color hAccent=kits.Length>0?(kits[0].Jersey.Luminance>0.82f?kits[0].Trim:kits[0].Jersey):Color.FromHtml("#38bdf8");
+        Color aAccent=kits.Length>1?(kits[1].Jersey.Luminance>0.82f?kits[1].Trim:kits[1].Jersey):Color.FromHtml("#f43f5e");
         var score=data["score"] as JsonArray;string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
-        var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",20,Text,true);scoreLabel.Name="PlayedReportScore";body.AddChild(scoreLabel);
-        body.AddChild(Label("Только сыгранные события; время — до конца периода. Результат не сохраняется и не влияет на карьеру.",12,Muted));
+        var hero=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        hero.AddThemeStyleboxOverride("panel",CardBox(new Color(0.04f,0.075f,0.135f,0.96f),new Color(0.49f,0.91f,1f,0.20f),14,16,12));
+        var heroCol=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroCol.AddThemeConstantOverride("separation",8);hero.AddChild(heroCol);
+        var heroRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroRow.AddThemeConstantOverride("separation",10);heroCol.AddChild(heroRow);
+        heroRow.AddChild(new ColorRect{Color=hAccent,CustomMinimumSize=new Vector2(5,36),SizeFlagsVertical=SizeFlags.ShrinkCenter});
+        var hLbl=Label(home,16,Colors.White,true);hLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroRow.AddChild(hLbl);
+        var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",26,Colors.White,true);scoreLabel.Name="PlayedReportScore";scoreLabel.Visible=false;heroCol.AddChild(scoreLabel);
+        var bigScore=Label($"{Int(score?[0])} : {Int(score?[1])}",30,Ice,true);bigScore.AutowrapMode=TextServer.AutowrapMode.Off;bigScore.HorizontalAlignment=HorizontalAlignment.Center;heroRow.AddChild(bigScore);
+        var aLbl=Label(away,16,Colors.White,true);aLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;aLbl.HorizontalAlignment=HorizontalAlignment.Right;heroRow.AddChild(aLbl);
+        heroRow.AddChild(new ColorRect{Color=aAccent,CustomMinimumSize=new Vector2(5,36),SizeFlagsVertical=SizeFlags.ShrinkCenter});
+
         var periods=data["periodScores"] as JsonArray;bool shootout=data["shootout"] is JsonArray;
-        if(periods!=null){var parts=periods.Select((p,i)=>$"{(shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ")} {Int(p?[0])}:{Int(p?[1])}");
-            var line=Label("По отрезкам: "+string.Join(" · ",parts)+(live?" · текущий отрезок не завершён":""),13,Ice);line.Name="PlayedReportPeriods";body.AddChild(line);}
-        if(shootout){var so=(JsonArray)data["shootout"]!;body.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])}. В итоговый счёт победителю добавлена одна шайба.",12,Muted));}
+        if(periods!=null)
+        {
+            var pills=new HFlowContainer();pills.AddThemeConstantOverride("h_separation",6);pills.AddThemeConstantOverride("v_separation",4);heroCol.AddChild(pills);
+            var parts=periods.Select((p,i)=>$"{(shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ")} {Int(p?[0])}:{Int(p?[1])}").ToArray();
+            foreach(var part in parts)
+            {
+                var pChip=new PanelContainer();
+                var pSb=new StyleBoxFlat{BgColor=new Color(1,1,1,0.07f),BorderColor=new Color(1,1,1,0.14f),ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=2,ContentMarginBottom=2};
+                pSb.SetCornerRadiusAll(999);pSb.SetBorderWidthAll(1);pChip.AddThemeStyleboxOverride("panel",pSb);
+                pChip.AddChild(Label(part,11,new Color(0.86f,0.92f,0.98f),true));pills.AddChild(pChip);
+            }
+            var line=Label("По отрезкам: "+string.Join(" · ",parts)+(live?" · текущий отрезок не завершён":""),11,Muted);line.Name="PlayedReportPeriods";heroCol.AddChild(line);
+        }
+        if(shootout){var so=(JsonArray)data["shootout"]!;heroCol.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])} · победителю добавлена одна шайба.",11,Muted));}
+        heroCol.AddChild(Label("Только сыгранные события · время до конца периода · вне карьеры.",10,Muted));
+        body.AddChild(hero);
+
+        // Dual-color visual team comparison card
         var stats=data["stats"] as JsonArray;var h=stats?[0];var a=stats?[1];
-        Section(body,"Статистика",$"Броски в створ: {Int(h?["shots"])} : {Int(a?["shots"])}\nСиловые приёмы: {Int(h?["hits"])} : {Int(a?["hits"])}\nШтрафные минуты: {Int(h?["pim"])} : {Int(a?["pim"])}\nБольшинство: {Int(h?["ppGoals"])} / {Int(h?["ppChances"])} : {Int(a?["ppGoals"])} / {Int(a?["ppChances"])}","PlayedReportStats");
+        var statCard=GlassCard(body,"Статистика матча",accent:Ice);
+        StatBarRow(statCard,"Броски в створ",Int(h?["shots"]),Int(a?["shots"]),$"{Int(h?["shots"])}",$"{Int(a?["shots"])}",hAccent,aAccent);
+        StatBarRow(statCard,"Силовые приёмы",Int(h?["hits"]),Int(a?["hits"]),$"{Int(h?["hits"])}",$"{Int(a?["hits"])}",hAccent,aAccent);
+        StatBarRow(statCard,"Штрафные минуты",Int(h?["pim"]),Int(a?["pim"]),$"{Int(h?["pim"])}",$"{Int(a?["pim"])}",hAccent,aAccent);
+        StatBarRow(statCard,"Большинство (голы/попытки)",Int(h?["ppGoals"]),Int(a?["ppGoals"]),$"{Int(h?["ppGoals"])}/{Int(h?["ppChances"])}",$"{Int(a?["ppGoals"])}/{Int(a?["ppChances"])}",hAccent,aAccent);
+        var statsSummary=Label($"Броски в створ: {Int(h?["shots"])} : {Int(a?["shots"])}  ·  Силовые: {Int(h?["hits"])} : {Int(a?["hits"])}  ·  Штраф: {Int(h?["pim"])} : {Int(a?["pim"])}  ·  Большинство: {Int(h?["ppGoals"])}/{Int(h?["ppChances"])} : {Int(a?["ppGoals"])}/{Int(a?["ppChances"])}",10,Muted);
+        statsSummary.Name="PlayedReportStats";statCard.AddChild(statsSummary);
+
         if(data["shotMap"] is JsonArray shots)
         {
             var mapToggle=Button("Карта бросков · xG");mapToggle.Name="PlayedShotMapToggle";body.AddChild(mapToggle);
@@ -70,21 +158,23 @@ internal partial class PlayedMatchReport : Control
         var events=data["events"] as JsonArray;
         var goals=events?.Where(e=>Str(e?["type"])=="goal").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
         var penalties=events?.Where(e=>Str(e?["type"])=="penalty").Select(e=>$"{Period(Int(e?["period"]))} · {Str(e?["time"])} · {Team(e?["team"])} · {Str(e?["text"])}").ToArray()??Array.Empty<string>();
-        Section(body,"Голы",goals.Length==0?(done?"Голов с игры не было.":"Голов с игры пока нет."):string.Join("\n",goals),"PlayedReportGoals");
-        if(live&&goals.Length>0)body.AddChild(Label("Для записей голов закройте протокол и нажмите «Повтор».",12,Muted));
+        Section(body,"Голы",goals.Length==0?(done?"Голов с игры не было.":"Голов с игры пока нет."):string.Join("\n",goals),"PlayedReportGoals",Color.FromHtml("#34d399"),goals.Length.ToString(CultureInfo.InvariantCulture));
+        if(live&&goals.Length>0)body.AddChild(Label("Для записей голов закройте протокол и нажмите «Повтор».",11,Muted));
         if(!live&&goals.Length>0)
         {
-            var section=PanelBox(body,"Записи голов");
-            section.AddChild(Label("Позиции из сыгранного матча. Не сохраняются; доступны последние 20 голов. Серия буллитов сюда не входит.",12,Muted));
+            var section=GlassCard(body,"Записи голов",goals.Length.ToString(CultureInfo.InvariantCulture),Color.FromHtml("#38bdf8"));
+            section.AddChild(Label("Позиции из сыгранного матча · последние 20 голов (без буллитов).",11,Muted));
             var info=replayInfo["goals"] as JsonArray;
             var host=new VBoxContainer{Name="PlayedGoalReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
             for(int i=0;i<goals.Length;i++)
             {
                 int index=i;var entry=info!=null&&i<info.Count?info[i]:null;
                 bool available=entry?["available"]?.GetValue<bool>()==true;
-                var row=new VBoxContainer{Name=$"PlayedGoalReplayRow_{i}",SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("separation",3);section.AddChild(row);
+                var rowCard=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+                rowCard.AddThemeStyleboxOverride("panel",CardBox(new Color(0.08f,0.125f,0.20f,0.72f),new Color(1,1,1,0.08f),9,10,7,3));
+                var row=new VBoxContainer{Name=$"PlayedGoalReplayRow_{i}",SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("separation",4);rowCard.AddChild(row);section.AddChild(rowCard);
                 var summary=Label($"Гол {i+1} · {goals[i]}",12,Text);summary.Name=$"PlayedGoalReplaySummary_{i}";row.AddChild(summary);
-                var open=Button(available?"Смотреть запись":"Нет записи");open.Name=$"PlayedGoalReplay_{i}";open.Disabled=!available;row.AddChild(open);
+                var open=Button(available?"▶ Смотреть запись":"Нет записи");open.Name=$"PlayedGoalReplay_{i}";open.Disabled=!available;row.AddChild(open);
                 string note=Str(entry?["reason"])=="limit"?"Запись удалена из памяти: лимит 20 голов.":"Запись недоступна.";
                 if(available)
                 {
@@ -96,8 +186,8 @@ internal partial class PlayedMatchReport : Control
                             var result=loadReplay(index);if(result["clip"] is not JsonObject clip)throw new FormatException("Запись недоступна.");
                             using var doc=JsonDocument.Parse(clip.ToJsonString());
                             if(note.Length>0)host.AddChild(Label(note,12,Ice));
-                            var hint=Label("Когда выбрана кнопка воспроизведения: пробел/A — пауза, стрелки влево/вправо или LB/RB — перемотка на 2 секунды. Крестовина перемещает фокус между кнопками.",12,Muted);hint.Name="PlayedGoalReplayHint";host.AddChild(hint);
-                            var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true,kits:RinkPainter.KitsFrom(metadata),number:ShirtNumber){Metadata=metadata,Broadcast=ReplayBroadcast.FromRecorded(metadata,entry)};host.AddChild(playback);activeReplay=playback;
+                            var hint=Label("Когда выбрана кнопка воспроизведения: пробел/A — пауза, стрелки влево/вправо или LB/RB — перемотка на 2 секунды.",11,Muted);hint.Name="PlayedGoalReplayHint";host.AddChild(hint);
+                            var playback=new CareerGoalReplay(doc.RootElement.Clone(),goals[index],recorded:true,kits:kits,number:ShirtNumber){Metadata=metadata,Broadcast=ReplayBroadcast.FromRecorded(metadata,entry)};host.AddChild(playback);activeReplay=playback;
                             if(playback.FindChild("ReplayPlay",true,false) is Button play)play.GrabFocus();
                         } catch(Exception ex) {var error=Label("Не удалось открыть запись: "+ex.Message,12,Muted);error.Name="PlayedGoalReplayError";host.AddChild(error);}
                         var close=Button("Закрыть запись");close.Name="PlayedGoalReplayClose";host.AddChild(close);
@@ -110,7 +200,7 @@ internal partial class PlayedMatchReport : Control
             }
             section.AddChild(host);
         }
-        Section(body,"Удаления",penalties.Length==0?(done?"Удалений не было.":"Удалений пока нет."):string.Join("\n",penalties),"PlayedReportPenalties");
+        Section(body,"Удаления",penalties.Length==0?(done?"Удалений не было.":"Удалений пока нет."):string.Join("\n",penalties),"PlayedReportPenalties",Color.FromHtml("#f59e0b"),penalties.Length.ToString(CultureInfo.InvariantCulture));
         if(live&&data["boxed"] is JsonArray boxed)
         {
             var lines=new System.Collections.Generic.List<string>();
@@ -118,7 +208,7 @@ internal partial class PlayedMatchReport : Control
                 string name=Player(Str(entry?["id"]));double left=entry?["left"]?.GetValue<double>()??0;
                 lines.Add($"{(side==0?"Х":"Г")} · {(side==0?home:away)} · {name} · {Clock(left)} игрового времени");
             }
-            Section(body,"Игроки в боксе · меньшинство",(lines.Count==0?"Нет игроков в боксе, уменьшающих состав.":string.Join("\n",lines))+"\nВзаимные и дисциплинарные удаления без меньшинства здесь не показаны.","PlayedReportLiveBox");
+            Section(body,"Игроки в боксе · меньшинство",(lines.Count==0?"Нет игроков в боксе, уменьшающих состав.":string.Join("\n",lines))+"\nВзаимные и дисциплинарные удаления без меньшинства здесь не показаны.","PlayedReportLiveBox",Color.FromHtml("#ef4444"));
         }
         if(!done&&data["carry"] is JsonArray carry)
         {
@@ -129,12 +219,12 @@ internal partial class PlayedMatchReport : Control
                 double left=entry?["left"]?.GetValue<double>()??0;
                 lines.Add($"{(side==0?"Х":"Г")} · {(side==0?home:away)} · {name} · {(ejected?"до конца матча":"до окончания: "+Clock(left)+" игрового времени")}{(full&&!ejected?" · без уменьшения состава":"")}");
             }
-            Section(body,"Перенос удалений",lines.Count==0?"Незаконченных удалений нет.":string.Join("\n",lines),"PlayedReportCarry");
+            Section(body,"Перенос удалений",lines.Count==0?"Незаконченных удалений нет.":string.Join("\n",lines),"PlayedReportCarry",Color.FromHtml("#f59e0b"));
         }
         if(data["attempts"] is JsonArray attempts&&attempts.Count>0)
         {
             var lines=attempts.Select(x=>$"Раунд {Int(x?["round"])} · {(Int(x?["side"])==0?"Х":"Г")} · {(Int(x?["side"])==0?home:away)} · {Player(Str(x?["shooter"]))} — {(x?["goal"]?.GetValue<bool>()==true?"гол":"не забит")}");
-            Section(body,"Буллиты",string.Join("\n",lines),"PlayedReportAttempts");
+            Section(body,"Буллиты",string.Join("\n",lines),"PlayedReportAttempts",Color.FromHtml("#38bdf8"),attempts.Count.ToString(CultureInfo.InvariantCulture));
         }
         back.GrabFocus();
     }

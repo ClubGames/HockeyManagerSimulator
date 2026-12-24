@@ -64,7 +64,53 @@ internal partial class InteractivePeriod : Control
         var shotsArr = state["shots"] as JsonArray;
         bool pulled = state["bench"]?["pulled"]?.GetValue<bool>() == true;
         int sh0 = shotsArr?[0]?.GetValue<int>() ?? -1, sh1 = shotsArr?[1]?.GetValue<int>() ?? -1;
+        // Real live power-play timer from state["boxed"] (sides[0] = home boxed, sides[1] = away boxed).
+        int advSide = -1; double ppLeft = 0;
+        if (state["boxed"] is JsonArray bx && bx.Count >= 2)
+        {
+            var b0 = bx[0] as JsonArray; var b1 = bx[1] as JsonArray;
+            int n0 = b0?.Count ?? 0, n1 = b1?.Count ?? 0;
+            if (n0 > n1 && b0 != null && b0.Count > 0) { advSide = 1; ppLeft = Math.Max(0, b0[0]?["left"]?.GetValue<double>() ?? 0); }
+            else if (n1 > n0 && b1 != null && b1.Count > 0) { advSide = 0; ppLeft = Math.Max(0, b1[0]?["left"]?.GetValue<double>() ?? 0); }
+        }
+        bool isFaceoff = state["hud"]?["faceoff"]?.GetValue<bool>() == true;
+        string dTitle = "", dLine1 = "", dLine2 = "";
+        if (on && (isFaceoff || ppLeft > 0.2))
+        {
+            var evs = state["events"] as JsonArray;
+            int[] pim = new int[2], ppG = new int[2], ppC = new int[2], hits = new int[2];
+            if (evs != null)
+            {
+                foreach (var ev in evs)
+                {
+                    if (ev == null) continue;
+                    string t = Str(ev["type"]); int sd = ev["side"]?.GetValue<int>() ?? -1;
+                    if (sd is not (0 or 1)) continue;
+                    if (t == "penalty") { pim[sd] += ev["minutes"]?.GetValue<int>() ?? 2; ppC[1 - sd]++; }
+                    else if (t == "goal" && ev["pp"]?.GetValue<bool>() == true) ppG[sd]++;
+                    else if (t == "hit") hits[sd]++;
+                }
+            }
+            string aH = ShortTeam(homeName.Text), aA = ShortTeam(awayName.Text);
+            if (advSide is 0 or 1 && (isFaceoff || ppLeft > 0.2))
+            {
+                int def = 1 - advSide;
+                int pct = ppC[advSide] > 0 ? (int)Math.Round(100.0 * ppG[advSide] / ppC[advSide]) : 0;
+                int pkPct = ppC[advSide] > 0 ? 100 - pct : 100;
+                int sec = Math.Max(0, (int)Math.Ceiling(ppLeft));
+                dTitle = $"СПЕЦБРИГАДЫ · {sec / 60}:{sec % 60:00}";
+                dLine1 = $"БОЛ {(advSide == 0 ? aH : aA)}: {ppG[advSide]}/{ppC[advSide]} ({pct}%)";
+                dLine2 = $"МЕН {(def == 0 ? aH : aA)}: {pkPct}%";
+            }
+            else
+            {
+                dTitle = "ВБРАСЫВАНИЕ · СТАТИСТИКА";
+                dLine1 = $"Броски: {Math.Max(0, sh0)} — {Math.Max(0, sh1)}";
+                dLine2 = $"Штраф: {pim[0]} — {pim[1]} мин";
+            }
+        }
         rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text, sh0, sh1, pulled);
+        rink.SetScorebugExtra(advSide, ppLeft, on && (isFaceoff || ppLeft > 0.2), dTitle, dLine1, dLine2);
         touch.SetPauseShown(on && touch.Visible);
         UpdatePauseOverlay();
         if (on == cleanOn) return;
@@ -323,6 +369,12 @@ internal partial class InteractivePeriod : Control
     private bool Break => match && Str(state["phase"])=="break";
     private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
     private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
+    private static string ShortTeam(string name)
+    {
+        var w = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var t = w.Length > 0 ? w[^1] : name;
+        return (t.Length <= 4 ? t : t[..3]).ToUpperInvariant();
+    }
     private static string PenaltySummary(JsonNode? box)
     {
         if(box is not JsonArray sides||sides.Count<2)return "";

@@ -213,6 +213,12 @@ internal partial class InteractivePeriod
         bool due = double.IsNaN(clock) || clock - lastMomentClock >= LiveShow.MomentGap || clock < lastMomentClock;
         if (!due) return;
         var m = LiveShow.Pick(showPlays, stopSeen - 9, stopSeen + .3);
+        if (m == null)
+        {
+            // Also offer slow-motion TV replays of penalties when no bigger chance occurred right before the whistle.
+            var pen = showPlays.LastOrDefault(p => p.Tau > stopSeen - 9 && p.Tau <= stopSeen + .3 && p.Kind == "penalty");
+            if (pen != null) m = new LiveShow.Moment(pen, "penalty", 2.0);
+        }
         if (m == null || ShowFrameAt(m.Play.Tau - 3.8) == null || showFrames[0].Tau > m.Play.Tau - 2) return;
         var pk = WorldOf(ShowFrameAt(m.Play.Tau)?["puck"]);
         tv = new Tv { Kind = "moment", Spec = LiveShow.MomentReplay(m, (pk.X >= 0 ? 1 : -1) * LiveShow.NetX, stopSeen + .8) };
@@ -227,29 +233,33 @@ internal partial class InteractivePeriod
         showOverlay.SetAnchorsPreset(LayoutPreset.FullRect);
         rinkArea.AddChild(showOverlay);
         var top = new MarginContainer { Name = "ShowTop", MouseFilter = MouseFilterEnum.Ignore };
-        top.SetAnchorsPreset(LayoutPreset.TopWide);
+        top.SetAnchorsPreset(LayoutPreset.TopRight); top.GrowHorizontal = GrowDirection.Begin;
         foreach (var side in new[] { "left", "right", "top" }) top.AddThemeConstantOverride("margin_" + side, 12);
         showOverlay.AddChild(top);
-        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; top.AddChild(row);
-        var chip = new PanelContainer { Name = "ShowChipPanel", MouseFilter = MouseFilterEnum.Ignore };
-        chip.AddThemeStyleboxOverride("panel", Box(new Color(.72f, .11f, .11f, .9f), new Color(1, 1, 1, .12f), 4));
-        showChip = Label("", 13, Colors.White, true); showChip.Name = "ShowChip"; showChip.AutowrapMode = TextServer.AutowrapMode.Off; showChip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        chip.AddChild(showChip); row.AddChild(chip);
-        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
         showSkip = Button("Пропустить ▸"); showSkip.Name = "ShowSkip"; showSkip.FocusMode = FocusModeEnum.None; showSkip.Pressed += SkipShow;
-        row.AddChild(showSkip);
+        top.AddChild(showSkip);
+        // Place the replay pill cleanly at bottom-left right above the lower-third card so it NEVER overlaps the scorebug!
         var bottom = new MarginContainer { Name = "ShowBottom", MouseFilter = MouseFilterEnum.Ignore };
         bottom.SetAnchorsPreset(LayoutPreset.BottomLeft); bottom.GrowVertical = GrowDirection.Begin;
         foreach (var side in new[] { "left", "bottom" }) bottom.AddThemeConstantOverride("margin_" + side, 14);
         showOverlay.AddChild(bottom);
+        var stack = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; stack.AddThemeConstantOverride("separation", 6);
+        bottom.AddChild(stack);
+        var chip = new PanelContainer { Name = "ShowChipPanel", MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        var chipStyle = new StyleBoxFlat { BgColor = new Color(0.76f, 0.12f, 0.16f, 0.94f), BorderColor = new Color(1, 1, 1, 0.25f), ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 3, ContentMarginBottom = 3 };
+        chipStyle.SetCornerRadiusAll(999); chipStyle.SetBorderWidthAll(1);
+        chip.AddThemeStyleboxOverride("panel", chipStyle);
+        showChip = Label("", 11, Colors.White, true); showChip.Name = "ShowChip"; showChip.AutowrapMode = TextServer.AutowrapMode.Off; showChip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        chip.AddChild(showChip); stack.AddChild(chip);
         showCard = new PanelContainer { Name = "ShowCard", MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(220, 0) };
-        showCardStyle = Box(new Color(.03f, .06f, .1f, .82f), new Color(1, 1, 1, .1f), 10); showCardStyle.BorderWidthLeft = 5;
+        showCardStyle = new StyleBoxFlat { BgColor = new Color(0.03f, 0.06f, 0.11f, 0.92f), BorderColor = new Color(1, 1, 1, 0.12f), ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 8, ContentMarginBottom = 8, ShadowColor = new Color(0, 0, 0, 0.5f), ShadowSize = 14 };
+        showCardStyle.SetCornerRadiusAll(10); showCardStyle.SetBorderWidthAll(1); showCardStyle.BorderWidthLeft = 4;
         showCard.AddThemeStyleboxOverride("panel", showCardStyle);
         var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; col.AddThemeConstantOverride("separation", 2); showCard.AddChild(col);
-        showName = Label("", 20, Text, true); showName.Name = "ShowName"; showName.AutowrapMode = TextServer.AutowrapMode.Off;
-        showSub = Label("", 12, Muted); showSub.Name = "ShowSub"; showSub.AutowrapMode = TextServer.AutowrapMode.Off;
+        showName = Label("", 17, Text, true); showName.Name = "ShowName"; showName.AutowrapMode = TextServer.AutowrapMode.Off;
+        showSub = Label("", 11, Muted); showSub.Name = "ShowSub"; showSub.AutowrapMode = TextServer.AutowrapMode.Off;
         col.AddChild(showName); col.AddChild(showSub);
-        bottom.AddChild(showCard);
+        stack.AddChild(showCard);
     }
     private void UpdateShowOverlay()
     {

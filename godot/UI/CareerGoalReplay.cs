@@ -59,10 +59,21 @@ internal partial class CareerGoalReplay : VBoxContainer
     private Label title=null!,legendLabel=null!;
     public override void _Ready()
     {
-        AddThemeConstantOverride("separation",8);title=Label("",16,Ice,true);title.Name="ReplayTitle";AddChild(title);
-        var descriptionLabel=Label(description+" · "+GetText(clip,"label"),12,Text);descriptionLabel.Name="ReplayDescription";AddChild(descriptionLabel);
+        AddThemeConstantOverride("separation",8);
+        // Clean 2026 broadcast header card so title, description, and physics badge never look loose or misaligned.
+        var headCard=new PanelContainer{Name="ReplayHeaderCard",SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        var headSb=new StyleBoxFlat{BgColor=new Color(0.04f,0.075f,0.135f,0.92f),BorderColor=new Color(0.49f,0.91f,1f,0.22f),ContentMarginLeft=14,ContentMarginRight=14,ContentMarginTop=9,ContentMarginBottom=9};
+        headSb.SetCornerRadiusAll(10);headSb.SetBorderWidthAll(1);headSb.BorderWidthLeft=3;
+        headCard.AddThemeStyleboxOverride("panel",headSb);
+        var headCol=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};headCol.AddThemeConstantOverride("separation",3);
+        headCard.AddChild(headCol);
+        var headTop=new HFlowContainer();headTop.AddThemeConstantOverride("h_separation",10);headTop.AddThemeConstantOverride("v_separation",2);headCol.AddChild(headTop);
+        title=Label("",14,Ice,true);title.Name="ReplayTitle";title.AutowrapMode=TextServer.AutowrapMode.Off;headTop.AddChild(title);
+        var descriptionLabel=Label(description+" · "+GetText(clip,"label"),12,Text,true);descriptionLabel.Name="ReplayDescription";descriptionLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;headTop.AddChild(descriptionLabel);
         bool microPhys=!recorded&&clip.TryGetProperty("bodies",out var mb)&&mb.ValueKind==JsonValueKind.True;
-        var disclaimer=Label(recorded?"Записанные позиции сыгранного матча, с интерполяцией между кадрами. Показаны игроки на льду в момент гола; вне записанного для игрока пути его крайняя позиция повторяется. В 3D движения клюшки, броска и празднования достраиваются по записи; в 2D высота шайбы показана подъёмом диска над кольцом на льду.":microPhys?"Физическая микро-симуляция эпизода (боты против ботов) на движке матча: реальное катание, передача, бросок и реакция вратаря по событиям гола.":shootout?"Условная реконструкция: в событии нет записи траектории. Путь шайбы не воспроизводит указанную в тексте причину незабитого броска — сейв, промах или штангу.":"Реконструкция по событию матча: движение игроков не является записью реального матча.",11,Muted);disclaimer.Name="ReplayDisclaimer";AddChild(disclaimer);
+        var disclaimer=Label(recorded?"Записанные позиции сыгранного матча с интерполяцией. Движения клюшки и празднования достраиваются в 3D.":microPhys?"Физическая микро-симуляция эпизода на движке матча (катание, пас, бросок и реакция вратаря).":shootout?"Условная реконструкция буллита по событию матча.":"Реконструкция по событию матча.",11,Muted);
+        disclaimer.Name="ReplayDisclaimer";disclaimer.SizeFlagsHorizontal=SizeFlags.ExpandFill;headCol.AddChild(disclaimer);
+        AddChild(headCard);
         duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
         recordedInfo=(recorded||(clip.TryGetProperty("bodies",out var bodiesVal)&&bodiesVal.ValueKind==JsonValueKind.True))?RecordedReplayAnnotations.Read(clip):null;
         // the picture: the 3D stage or the 2D rink, the camera caption and the zoom over it, the export progress

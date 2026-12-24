@@ -551,7 +551,31 @@ internal partial class Rink3DView : Control
             _focus += (target - _focus) * (float)Math.Min(1, dt * follow);
         }
         var size = _viewport.Size; double aspect = size.Y > 0 ? (double)size.X / size.Y : 16.0 / 9;
-        var pose = PoseOverride?.Invoke(aspect) ?? CelebrationPose(dt, snap) ?? LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed); LastPose = pose;
+        var pose = PoseOverride?.Invoke(aspect) ?? CelebrationPose(dt, snap) ?? LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed);
+        // Improve near-board framing on live cameras (especially "vertical") without touching LiveCameras parity math.
+        if (!Driven && PoseOverride == null && CelebrationOf == null)
+        {
+            double pz = _focus.Y, az = Math.Abs(pz);
+            if (CameraMode == "vertical")
+            {
+                // Track closer to the side wall and dip/tilt slightly so puck battles along either board stay centred.
+                double sideShift = pz * 0.72;
+                double boardLift = az > 8 ? (az - 8) * 0.35 : 0;
+                pose = new LiveCameras.Pose(
+                    new(pose.Pos.X, pose.Pos.Y + boardLift, Math.Clamp(sideShift, -10.5, 10.5)),
+                    new(pose.Look.X, 0.15, Math.Clamp(pz * 0.92, -13.6, 13.6)),
+                    pose.Fov);
+            }
+            else if (az > 6.5 && CameraMode is "broadcast" or "dynamic" or "high" or "zone")
+            {
+                double extra = (az - 6.5) * 0.55 * Math.Sign(pz);
+                pose = new LiveCameras.Pose(
+                    pose.Pos,
+                    new(pose.Look.X, pose.Look.Y, Math.Clamp(pose.Look.Z + extra, -12.5, 12.5)),
+                    pose.Fov);
+            }
+        }
+        LastPose = pose;
         float fovBoost = !Driven && PoseOverride == null ? (float)Math.Clamp((_speed - 10) * .12, 0, 3.2) : 0f;
         _camera.Fov = (float)pose.Fov + fovBoost;
         var pos = new Vector3((float)pose.Pos.X, (float)pose.Pos.Y, (float)pose.Pos.Z); var look = new Vector3((float)pose.Look.X, (float)pose.Look.Y, (float)pose.Look.Z);
