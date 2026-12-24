@@ -272,9 +272,9 @@ jobs:
             $arguments = if ($mode -eq 'headless-menu') { '--headless -- --menu-smoke' } else { '-- --startup-smoke' }
             $expected = if ($mode -eq 'headless-menu') { 'Main menu smoke passed' } else { 'Exported startup smoke passed' }
             $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-            # The headless flow now includes complete played matches and the
-            # post-overtime shooter picker; Jint is slower on Windows runners.
-            if (!$p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
+            # The headless flow now includes complete played matches, micro-episode
+            # replays and the post-overtime shooter picker; Jint is slower on Windows runners.
+            if (!$p.WaitForExit(420000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
             $p.Refresh()
             $stdout = Get-Content $out -Raw -ErrorAction SilentlyContinue
             $stderr = Get-Content $err -Raw -ErrorAction SilentlyContinue

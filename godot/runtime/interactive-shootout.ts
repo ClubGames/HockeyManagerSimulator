@@ -543,7 +543,7 @@ export function simulateGoalReplay(stateText: string, eventText: string, homeId:
   const netWorld = { x: (side === 0 ? 56 : 4), y: 15 };
   const goalPos = { x: side === 0 ? 4 : 56, y: 15 };
 
-  const MAX_TOTAL_TICKS = 540;
+  const MAX_TOTAL_TICKS = 360;
   let totalTicks = 0;
   const baseSeed = ((seed >>> 0) || 1);
   const celebKinds = ['cel1', 'cel2', 'cel3', 'cel4', 'celPump', 'celKnee', 'celStick'] as const;
@@ -661,14 +661,14 @@ export function simulateGoalReplay(stateText: string, eventText: string, homeId:
     r.record();
 
     // Run real PlayRink physics: short skate -> crisp pass (if assist) -> drive -> real shot -> celebration
-    const passAt = useHelper ? 28 : -1;
+    const passAt = useHelper ? 18 : -1;
     let passed = passAt < 0;
     let shotFired = false;
     let goalAtTick = -1;
-    const shootDelay = passed ? 36 : 26;
+    const shootDelay = passed ? 22 : 16;
     let carrierTick = -1;
 
-    const maxTicksThis = Math.min(260, MAX_TOTAL_TICKS - totalTicks);
+    const maxTicksThis = Math.min(200, MAX_TOTAL_TICKS - totalTicks);
     for (let t = 1; t <= maxTicksThis; t++) {
       totalTicks++;
       // Keep scorer driving smoothly toward the slot until release (with full PlayRink strides/physics)
@@ -738,7 +738,7 @@ export function simulateGoalReplay(stateText: string, eventText: string, homeId:
         goalAtTick = t;
         r.celeb = { id: scorer.id, kind: celebKinds[(baseSeed + attempt) % celebKinds.length], t0: r.tau };
       }
-      if (goalAtTick >= 0 && t - goalAtTick >= 132) break;
+      if (goalAtTick >= 0 && t - goalAtTick >= 84) break;
       if (shotFired && goalAtTick < 0 && r.puck.shot === null && r.puck.inNet === null && t > (carrierTick > 0 ? carrierTick + shootDelay + 42 : 95)) {
         break; // saved/blocked/missed — try next micro-setup
       }

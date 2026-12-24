@@ -9728,7 +9728,7 @@ var HockeyInteractiveShootout = (() => {
     const toWorld = (pctX2, pctY2) => ({ x: (side === 0 ? pctX2 : 100 - pctX2) * 0.6, y: (side === 0 ? pctY2 : 100 - pctY2) * 0.3 });
     const netWorld = { x: side === 0 ? 56 : 4, y: 15 };
     const goalPos = { x: side === 0 ? 4 : 56, y: 15 };
-    const MAX_TOTAL_TICKS = 540;
+    const MAX_TOTAL_TICKS = 360;
     let totalTicks = 0;
     const baseSeed = seed >>> 0 || 1;
     const celebKinds = ["cel1", "cel2", "cel3", "cel4", "celPump", "celKnee", "celStick"];
@@ -9882,13 +9882,13 @@ var HockeyInteractiveShootout = (() => {
       r.releases.length = 0;
       r.goalsFor.length = 0;
       r.record();
-      const passAt = useHelper ? 28 : -1;
+      const passAt = useHelper ? 18 : -1;
       let passed = passAt < 0;
       let shotFired = false;
       let goalAtTick = -1;
-      const shootDelay = passed ? 36 : 26;
+      const shootDelay = passed ? 22 : 16;
       let carrierTick = -1;
-      const maxTicksThis = Math.min(260, MAX_TOTAL_TICKS - totalTicks);
+      const maxTicksThis = Math.min(200, MAX_TOTAL_TICKS - totalTicks);
       for (let t = 1; t <= maxTicksThis; t++) {
         totalTicks++;
         if (!shotFired && r.puck.carrier === scorer) {
@@ -9960,7 +9960,7 @@ var HockeyInteractiveShootout = (() => {
           goalAtTick = t;
           r.celeb = { id: scorer.id, kind: celebKinds[(baseSeed + attempt) % celebKinds.length], t0: r.tau };
         }
-        if (goalAtTick >= 0 && t - goalAtTick >= 132) break;
+        if (goalAtTick >= 0 && t - goalAtTick >= 84) break;
         if (shotFired && goalAtTick < 0 && r.puck.shot === null && r.puck.inNet === null && t > (carrierTick > 0 ? carrierTick + shootDelay + 42 : 95)) {
           break;
         }
