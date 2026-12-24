@@ -257,18 +257,17 @@ internal partial class InteractivePeriod : Control
         benchButton=IconButton("bench","Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка и тактика",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
         benchDialog.VisibilityChanged+=UpdatePauseOverlay;
-        var benchBody=new VBoxContainer{CustomMinimumSize=new Vector2(240,0)};benchBody.AddThemeConstantOverride("separation",4);benchDialog.AddChild(benchBody);
+        var benchScroll=new ScrollContainer{Name="BenchScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(240,120)};benchDialog.AddChild(benchScroll);
+        var benchBody=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddThemeConstantOverride("separation",4);benchScroll.AddChild(benchBody);
         benchStatus=Label("",14,Text,true);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
-        benchEnergyBar=new ProgressBar{MinValue=0,MaxValue=100,Value=100,ShowPercentage=false,CustomMinimumSize=new Vector2(0,8),SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddChild(benchEnergyBar);
+        benchEnergyBar=new ProgressBar{MinValue=0,MaxValue=100,Value=100,ShowPercentage=false,CustomMinimumSize=new Vector2(0,6),SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddChild(benchEnergyBar);
         benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
         benchMessage=Label("Пауза. Закройте окно и продолжите игру.",11,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
-        benchBody.AddChild(Label("СОСТАВ И СМЕНЫ",10,Muted,true));
         var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";changeAll.CustomMinimumSize=new Vector2(0,36);MakePrimary(changeAll);benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
         HBoxContainer BenchRow(){var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);benchBody.AddChild(row);return row;}
-        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.CustomMinimumSize=new Vector2(0,36);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
+        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.CustomMinimumSize=new Vector2(0,34);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
-        benchBody.AddChild(Label("ТАКТИКА",10,Muted,true));
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
         rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
