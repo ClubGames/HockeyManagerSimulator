@@ -60,7 +60,8 @@ internal sealed class PlayerFigure3D
     private readonly Skeleton3D _sk;
     private readonly Transform3D _k, _kInv; // skeleton space ↔ character space
     private readonly Basis _kRot, _kRotInv;
-    private readonly int[] _parent, _order; private readonly Transform3D[] _rest, _restG; private readonly Vector3[] _restScale;
+    private readonly int[] _parent, _order; private readonly Transform3D[] _rest, _restG; private readonly Vector3[] _restScale, _restPos;
+    private readonly Quaternion[] _restRot;
     private readonly Basis[] _restScaleBasis, _restBasisOrthoInv;
     private readonly Quaternion[] _rot; private readonly Vector3[] _pos; private readonly Transform3D[] _g;
     private readonly int _hips, _abdomen, _torso, _chest, _neck, _head;
@@ -128,11 +129,13 @@ internal sealed class PlayerFigure3D
 
         int count = _sk.GetBoneCount();
         _parent = new int[count]; _rest = new Transform3D[count]; _restG = new Transform3D[count]; _restScale = new Vector3[count];
+        _restPos = new Vector3[count]; _restRot = new Quaternion[count];
         _restScaleBasis = new Basis[count]; _restBasisOrthoInv = new Basis[count];
         _rot = new Quaternion[count]; _pos = new Vector3[count]; _g = new Transform3D[count];
         for (int i = 0; i < count; i++)
         {
             _parent[i] = _sk.GetBoneParent(i); _rest[i] = _sk.GetBoneRest(i); _restScale[i] = _rest[i].Basis.Scale;
+            _restRot[i] = _rest[i].Basis.GetRotationQuaternion(); _restPos[i] = _rest[i].Origin;
             _restScaleBasis[i] = Basis.FromScale(_restScale[i]);
         }
         _order = Order(_parent);
@@ -145,7 +148,7 @@ internal sealed class PlayerFigure3D
         }
         ResetPose(); Solve();
         Array.Copy(_g, _restG, count);
-        for (int i = 0; i < count; i++) _restBasisOrthoInv[i] = _restG[i].Basis.Orthonormalized().Inverse();
+        for (int i = 0; i < count; i++) _restBasisOrthoInv[i] = _restG[i].Basis.Orthonormalized().Inverse() * _kRotInv;
         // the bones the motion turns (the named ones and what they hang from); the fingers stay as they rest and are
         // left out of the solves; each posed bone's own subtree, so turning it re-solves only what hangs from it
         var posed = new bool[count];
@@ -372,7 +375,11 @@ internal sealed class PlayerFigure3D
 
     /* ---------------- the skeleton ---------------- */
 
-    private void ResetPose() { for (int i = 0; i < _rest.Length; i++) { _rot[i] = _rest[i].Basis.GetRotationQuaternion(); _pos[i] = _rest[i].Origin; } }
+    private void ResetPose()
+    {
+        Array.Copy(_restRot, _rot, _rot.Length);
+        Array.Copy(_restPos, _pos, _pos.Length);
+    }
     private void Solve() => Solve(_order);
     private void Solve(int[] bones)
     {
@@ -1498,7 +1505,7 @@ internal sealed class PlayerFigure3D
 
     private void PlaceGear()
     {
-        Transform3D CharOf(int bone) { var g = _g[bone]; return new Transform3D(_kRot * g.Basis.Orthonormalized() * _restBasisOrthoInv[bone] * _kRotInv, ToChar(g.Origin)); }
+        Transform3D CharOf(int bone) { var g = _g[bone]; return new Transform3D(_kRot * g.Basis.Orthonormalized() * _restBasisOrthoInv[bone], ToChar(g.Origin)); }
         // gear is modelled in character space at rest: placed by the bone's rotation away from its rest orientation
         _helmet.Transform = CharOf(_head);
         for (int s = 0; s < 2; s++)
