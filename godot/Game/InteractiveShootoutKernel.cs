@@ -10,6 +10,9 @@ namespace HockeyManagerSimulator.Game;
 public sealed class InteractiveShootoutKernel
 {
     private readonly Engine _engine;
+    private readonly Jint.Native.JsValue _session;
+    private readonly Jint.Native.JsValue _tickFn;
+    private readonly Jint.Native.JsValue[] _tickArgs = new Jint.Native.JsValue[1];
     // Jint runs on this session's own big-stack thread (see JsThread): on Android the default stacks are too
     // small for building a rink session, and a stack overflow kills the process.
     private readonly JsThread.Worker _js;
@@ -20,19 +23,26 @@ public sealed class InteractiveShootoutKernel
         _js = new JsThread.Worker("Jint rink");
         try
         {
-            _engine = _js.Invoke(() =>
+            (_engine, _session, _tickFn) = _js.Invoke(() =>
             {
-                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                // Built-in trusted match engine: skip per-statement TimeoutInterval checks in the 60 Hz simulation loop.
+                var engine = new Engine();
                 V8Math.Install(engine); // bit-identical Math with Node/V8, see V8Math
                 engine.Execute(source);
                 engine.SetValue("__roster", roster); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
                 engine.Execute(match ? "var __rinkSession = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);" : period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
-                return engine;
+                var sess = engine.GetValue("__rinkSession");
+                var fn = sess.Get("tick");
+                return (engine, sess, fn);
             });
         }
         catch { _js.Dispose(); throw; }
     }
-    private InteractiveShootoutKernel(Engine engine, JsThread.Worker js) { _engine = engine; _js = js; }
+    private InteractiveShootoutKernel(Engine engine, JsThread.Worker js)
+    {
+        _engine = engine; _js = js;
+        (_session, _tickFn) = js.Invoke(() => { var s = engine.GetValue("__rinkSession"); return (s, s.Get("tick")); });
+    }
     ~InteractiveShootoutKernel() { _js.Dispose(); }
     /// <summary>
     /// A career match played on the ice (career-play.js). Same session API as the friendly match;
@@ -47,7 +57,7 @@ public sealed class InteractiveShootoutKernel
         {
             var engine = js.Invoke(() =>
             {
-                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                var engine = new Engine();
                 V8Math.Install(engine);
                 engine.Execute(source);
                 engine.SetValue("__careerState", state); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
@@ -206,14 +216,13 @@ public sealed class InteractiveShootoutKernel
     private JsonObject TickOnWorker(string padJson)
     {
         long t0 = Stopwatch.GetTimestamp();
-        _engine.SetValue("__pad", padJson);
-        string json = _engine.Evaluate(TickScript).AsString();
+        _tickArgs[0] = padJson;
+        string json = _engine.Call(_tickFn, _session, _tickArgs).AsString();
         long t1 = Stopwatch.GetTimestamp();
         var state = JsonNode.Parse(json) as JsonObject ?? throw new FormatException("Некорректное состояние серии.");
         Stats.AddTick(Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1).TotalMilliseconds);
         return state;
     }
-    private static readonly Jint.Prepared<Acornima.Ast.Script> TickScript = Engine.PrepareScript("__rinkSession.tick(__pad)");
 
     /// <summary>Where a played match's time goes (the FPS overlay, the session trail, the device smoke).</summary>
     public static class Stats

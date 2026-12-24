@@ -857,13 +857,59 @@ public partial class LeagueScreen : Control
     }
     /* ---- leagues: the built-in one and the user's mods (user://mods) ---- */
     private VBoxContainer? _leagueBox; private Label? _leagueSummary, _leagueStatus; private OptionButton? _conferenceChoice;
-    private FileDialog? _modDialog; private ConfirmationDialog? _removeModConfirm; private AcceptDialog? _modAlert; private string _leagueMessage = "";
+    private FileDialog? _modDialog, _modFallbackDialog; private ConfirmationDialog? _removeModConfirm; private AcceptDialog? _modAlert; private string _leagueMessage = "";
     private bool _modAlertEnabled => OS.GetCmdlineUserArgs().Length == 0;
     private void ShowModAlert(string title, string text)
     {
         if (!_modAlertEnabled || _modAlert == null || !IsInsideTree()) return;
         _modAlert.Title = title; _modAlert.DialogText = text;
-        _modAlert.PopupCentered(new Vector2I(460, 230));
+        if (_modAlert.GetLabel() is Label lbl)
+        {
+            lbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            lbl.CustomMinimumSize = new Vector2((float)Math.Min(480, Math.Max(240, Size.X - 72)), 0);
+        }
+        _modAlert.PopupCentered(new Vector2I((int)Math.Min(540, Math.Max(300, Size.X - 32)), (int)Math.Min(300, Math.Max(200, Size.Y - 32))));
+    }
+    private void OpenModPicker()
+    {
+        if (OS.HasFeature("mobile") && DisplayServer.HasFeature(DisplayServer.Feature.NativeDialogFile))
+        {
+            // Pass an empty filter array on Android: "*.*" or "*.zip" can produce an invalid MIME filter
+            // in Godot 4.4's ACTION_OPEN_DOCUMENT bridge and cause OEM pickers (e.g. OriginOS) to cancel on pick.
+            var err = DisplayServer.FileDialogShow(
+                "Мод игры (.zip)",
+                "",
+                "",
+                false,
+                DisplayServer.FileDialogMode.OpenFile,
+                Array.Empty<string>(),
+                Callable.From<bool, string[], int>((status, paths, filter) =>
+                {
+                    CallDeferred(MethodName.OnNativeModPicked, status, paths, filter);
+                }));
+            if (err == Error.Ok) return;
+            _leagueMessage = $"Системный выбор файла недоступен ({err}). Открыт встроенный обзор.";
+        }
+        _modDialog?.PopupCenteredRatio(.85f);
+    }
+    private void OnNativeModPicked(bool status, string[] paths, int filter)
+    {
+        if (!status || paths == null || paths.Length == 0)
+        {
+            string info = $"status={status}, файлов={paths?.Length ?? 0}, фильтр={filter}";
+            _leagueMessage = $"Системный выбор не передал файл ({info}). Попробуйте кнопку «Встроенный выбор» или положите .zip в Download/HockeyManagerMods и нажмите «Из Загрузок».";
+            RefreshLeaguePicker();
+            ShowModAlert("Файл не выбран", _leagueMessage);
+            return;
+        }
+        InstallModArchive(paths[0]);
+    }
+    private void OpenFallbackModBrowser()
+    {
+        if (_modFallbackDialog == null) return;
+        if (OS.HasFeature("android") && Directory.Exists("/storage/emulated/0/Download"))
+            _modFallbackDialog.CurrentDir = "/storage/emulated/0/Download";
+        _modFallbackDialog.PopupCenteredRatio(.88f);
     }
     private List<string> Conferences() => _teams.Select(t => t.Conference).Where(c => c.Length > 0).Distinct().ToList();
     private void RebuildConferences()
@@ -888,20 +934,23 @@ public partial class LeagueScreen : Control
     {
         _leagueBox = new VBoxContainer { Name = "LeaguePicker", SizeFlagsHorizontal = SizeFlags.ExpandFill }; _leagueBox.AddThemeConstantOverride("separation", 4); parent.AddChild(_leagueBox);
         _modAlert = new AcceptDialog { Title = "Мод", OkButtonText = "Понятно" };
+        if (_modAlert.GetLabel() is Label modLbl) modLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        if (OS.HasFeature("mobile"))
+        {
+            var scanAction = _modAlert.AddButton("Из Загрузок", true, "scan");
+            scanAction.Pressed += () => { _modAlert.Hide(); ScanDeviceMods(); };
+            var browseAction = _modAlert.AddButton("Встроенный выбор", false, "browse");
+            browseAction.Pressed += () => { _modAlert.Hide(); OpenFallbackModBrowser(); };
+        }
         AddChild(_modAlert);
-        _modDialog = new FileDialog { Title = "Мод игры (.zip)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = OS.HasFeature("mobile") };
-        // On Android, native ACTION_OPEN_DOCUMENT maps "*.zip" poorly on some OEM pickers (e.g. OriginOS) and greys out ZIP files;
-        // let mobile users see all files and validate the ZIP header in InstallModArchive().
-        if (!OS.HasFeature("mobile")) _modDialog.AddFilter("*.zip", "Мод (ZIP)");
-        else _modDialog.AddFilter("*.*", "Архив мода (.zip)");
+        _modDialog = new FileDialog { Title = "Мод игры (.zip)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false };
+        _modDialog.AddFilter("*.zip", "Мод (ZIP)");
         AddChild(_modDialog);
         _modDialog.FileSelected += InstallModArchive;
-        _modDialog.Canceled += () =>
-        {
-            _leagueMessage = "Выбор файла мода отменён. На телефоне можно также положить .zip в папку Загрузки (Download/HockeyManagerMods) и нажать «Из Загрузок».";
-            RefreshLeaguePicker();
-            if (OS.HasFeature("mobile")) ShowModAlert("Файл не выбран", _leagueMessage);
-        };
+        _modFallbackDialog = new FileDialog { Title = "Выберите мод (.zip)", FileMode = FileDialog.FileModeEnum.OpenFile, Access = FileDialog.AccessEnum.Filesystem, UseNativeDialog = false };
+        _modFallbackDialog.AddFilter("*.zip,*.ZIP", "Мод (ZIP)");
+        AddChild(_modFallbackDialog);
+        _modFallbackDialog.FileSelected += InstallModArchive;
         _removeModConfirm = new ConfirmationDialog { Title = "Удалить мод?", DialogText = "Файлы мода будут удалены из памяти приложения. Карьеры, начатые в нём, останутся, но без его эмблем.", OkButtonText = "Удалить", CancelButtonText = "Отмена" };
         AddChild(_removeModConfirm); _removeModConfirm.Confirmed += RemoveCurrentMod;
         RefreshLeaguePicker();
@@ -916,10 +965,11 @@ public partial class LeagueScreen : Control
         for (int i = 0; i < choices.Count; i++) { option.AddItem(choices[i].BuiltIn ? choices[i].Name + " · встроенная" : choices[i].Name); if (choices[i].Id == current) option.Select(i); }
         option.ItemSelected += i => { if (i < 0 || i >= choices.Count || choices[(int)i].Id == LeagueCatalog.CurrentId) return; LeagueCatalog.Select(choices[(int)i].Id); _leagueMessage = ""; ReloadLeague(); };
         row.AddChild(option);
-        var install = Button("Установить мод…"); install.Name = "InstallMod"; row.AddChild(install); install.Pressed += () => _modDialog?.PopupCenteredRatio(.85f);
+        var install = Button("Установить мод…"); install.Name = "InstallMod"; row.AddChild(install); install.Pressed += OpenModPicker;
         if (OS.HasFeature("mobile"))
         {
             var scan = Button("Из Загрузок"); scan.Name = "ScanMods"; row.AddChild(scan); scan.Pressed += ScanDeviceMods;
+            var browse = Button("Обзор"); browse.Name = "BrowseMods"; row.AddChild(browse); browse.Pressed += OpenFallbackModBrowser;
         }
         var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; remove.Visible = !LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => _removeModConfirm?.PopupCentered();
         var choice = choices.FirstOrDefault(c => c.Id == current);
