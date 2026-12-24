@@ -75,59 +75,200 @@ internal partial class InteractivePeriod : Control
         hudBody.AddThemeConstantOverride("separation", on ? 0 : 6);
     }
     private Control? pauseOverlay;
-    private Label pauseScore = null!, pauseSub = null!;
-    private Button pauseBench = null!, pauseReplay = null!, pauseReport = null!, pauseSimRest = null!, pauseView = null!;
+    private Label pauseHome = null!, pauseAway = null!, pauseScoreH = null!, pauseScoreA = null!, pauseSub = null!, pauseStats = null!;
+    private ColorRect pauseStripeH = null!, pauseStripeA = null!;
+    private Button pauseBench = null!, pauseSettings = null!, pauseReplay = null!, pauseReport = null!, pauseSimRest = null!, pauseView = null!;
     private ProgressBar benchEnergyBar = null!;
+    private bool settingsOpen;
+    private static StyleBoxFlat GlassTileBox(Color bg, Color border, int bw = 1, int r = 10, int px = 12, int py = 8)
+    {
+        var sb = new StyleBoxFlat
+        {
+            BgColor = bg, BorderColor = border,
+            CornerRadiusTopLeft = r, CornerRadiusTopRight = r, CornerRadiusBottomLeft = r, CornerRadiusBottomRight = r,
+            ContentMarginLeft = px, ContentMarginRight = px, ContentMarginTop = py, ContentMarginBottom = py,
+        };
+        sb.SetBorderWidthAll(bw); return sb;
+    }
+    private static void StyleGlassTile(Button b, Color accent, bool danger = false)
+    {
+        var baseBg = danger ? new Color(0.22f, 0.06f, 0.09f, 0.65f) : new Color(0.08f, 0.135f, 0.22f, 0.88f);
+        var hoverBg = danger ? new Color(0.32f, 0.09f, 0.12f, 0.88f) : new Color(0.12f, 0.20f, 0.33f, 0.96f);
+        var pressBg = danger ? new Color(0.40f, 0.11f, 0.14f, 0.98f) : new Color(accent, 0.28f);
+        var border = danger ? new Color(0.95f, 0.34f, 0.42f, 0.45f) : new Color(accent, 0.26f);
+        var hiBorder = danger ? new Color(1f, 0.46f, 0.52f, 0.85f) : new Color(accent, 0.78f);
+        b.AddThemeStyleboxOverride("normal", GlassTileBox(baseBg, border));
+        b.AddThemeStyleboxOverride("hover", GlassTileBox(hoverBg, hiBorder));
+        b.AddThemeStyleboxOverride("focus", GlassTileBox(hoverBg, hiBorder, 2));
+        b.AddThemeStyleboxOverride("pressed", GlassTileBox(pressBg, hiBorder));
+        b.AddThemeStyleboxOverride("hover_pressed", GlassTileBox(pressBg, Colors.White));
+        b.AddThemeStyleboxOverride("disabled", GlassTileBox(new Color(0.05f, 0.08f, 0.13f, 0.45f), new Color(1, 1, 1, 0.06f)));
+        var fg = danger ? new Color(1f, 0.74f, 0.78f) : new Color(0.93f, 0.96f, 1f);
+        b.AddThemeColorOverride("font_color", fg);
+        b.AddThemeColorOverride("font_hover_color", Colors.White);
+        b.AddThemeColorOverride("font_pressed_color", Colors.White);
+        b.AddThemeColorOverride("font_focus_color", Colors.White);
+        b.AddThemeColorOverride("font_disabled_color", new Color(0.55f, 0.62f, 0.72f, 0.55f));
+        b.AddThemeColorOverride("icon_normal_color", danger ? new Color(1f, 0.60f, 0.66f) : accent);
+        b.AddThemeColorOverride("icon_hover_color", Colors.White);
+        b.AddThemeColorOverride("icon_pressed_color", Colors.White);
+        b.AddThemeColorOverride("icon_focus_color", Colors.White);
+        b.AddThemeColorOverride("icon_disabled_color", new Color(0.5f, 0.58f, 0.68f, 0.35f));
+        b.AddThemeConstantOverride("icon_max_width", 18);
+        b.AddThemeConstantOverride("h_separation", 8);
+        if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
+        b.AddThemeFontSizeOverride("font_size", 12);
+    }
+    private static Color ClubColor(JsonNode? team, Color fallback)
+    {
+        string html = team?["primaryColor"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+        return html.Length > 0 && Color.HtmlIsValid(html) ? Color.FromHtml(html) : fallback;
+    }
+    private void OpenMatchSettings()
+    {
+        var root = GetTree()?.Root;
+        if (root == null || root.GetNodeOrNull("PeriodSettingsSheet") != null) return;
+        settingsOpen = true;
+        UpdatePauseOverlay();
+        var sheet = new SettingsPreview { Name = "PeriodSettingsSheet" };
+        root.AddChild(sheet);
+        sheet.Closed += () =>
+        {
+            settingsOpen = false;
+            if (GodotObject.IsInstanceValid(sheet)) { sheet.GetParent()?.RemoveChild(sheet); sheet.QueueFree(); }
+            try
+            {
+                var s = PreviewSettingsStore.Open();
+                ApplyViewSettings(s);
+                touch.SetSkillEnabled(s.Get("touchSkill") == "true");
+                touch.SetLefty(s.Get("touchLefty") == "true");
+                touch.ApplySettings(s, 110);
+                if (!Spectator) SetTouchVisible(s.Get("playTouch") == "on" || (s.Get("playTouch") == "auto" && OS.HasFeature("mobile")));
+            }
+            catch (Exception) { }
+            UpdatePauseOverlay();
+            if (GodotObject.IsInstanceValid(pauseSettings) && pauseSettings.IsVisibleInTree()) pauseSettings.GrabFocus();
+        };
+    }
     private void BuildPauseOverlay(Control host)
     {
-        var dim = new ColorRect { Name = "PeriodPauseOverlay", Color = new Color(0.02f, 0.05f, 0.09f, 0.68f), Visible = false, MouseFilter = MouseFilterEnum.Stop };
+        var dim = new ColorRect { Name = "PeriodPauseOverlay", Color = new Color(0.015f, 0.032f, 0.062f, 0.78f), Visible = false, MouseFilter = MouseFilterEnum.Stop };
         dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var center = new CenterContainer { MouseFilter = MouseFilterEnum.Pass };
         center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         dim.AddChild(center);
-        var card = new PanelContainer { CustomMinimumSize = new Vector2(340, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
-        var style = new StyleBoxFlat
+
+        var shell = new PanelContainer { CustomMinimumSize = new Vector2(360, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        var shellStyle = new StyleBoxFlat
         {
-            BgColor = new Color(0.055f, 0.09f, 0.145f, 0.96f),
-            BorderColor = new Color(0.32f, 0.64f, 0.95f, 0.35f),
-            CornerRadiusTopLeft = 14, CornerRadiusTopRight = 14, CornerRadiusBottomLeft = 14, CornerRadiusBottomRight = 14,
-            ContentMarginLeft = 18, ContentMarginRight = 18, ContentMarginTop = 14, ContentMarginBottom = 14,
-            ShadowColor = new Color(0, 0, 0, 0.45f), ShadowSize = 18,
+            BgColor = new Color(0.042f, 0.068f, 0.118f, 0.97f),
+            BorderColor = new Color(0.45f, 0.74f, 1.0f, 0.28f),
+            CornerRadiusTopLeft = 16, CornerRadiusTopRight = 16, CornerRadiusBottomLeft = 16, CornerRadiusBottomRight = 16,
+            ContentMarginLeft = 0, ContentMarginRight = 0, ContentMarginTop = 0, ContentMarginBottom = 0,
+            ShadowColor = new Color(0, 0, 0, 0.62f), ShadowSize = 26, ShadowOffset = new Vector2(0, 10),
         };
-        style.SetBorderWidthAll(1);
-        card.AddThemeStyleboxOverride("panel", style);
-        center.AddChild(card);
+        shellStyle.SetBorderWidthAll(1);
+        shell.AddThemeStyleboxOverride("panel", shellStyle);
+        shell.ClipChildren = CanvasItem.ClipChildrenMode.AndDraw;
+        center.AddChild(shell);
+
+        var outer = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        outer.AddThemeConstantOverride("separation", 0);
+        shell.AddChild(outer);
+
+        // Sleek 4 px broadcast club-colour top accent strip (home | ice | away).
+        var stripeRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 4), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        stripeRow.AddThemeConstantOverride("separation", 0);
+        pauseStripeH = new ColorRect { SizeFlagsHorizontal = SizeFlags.ExpandFill, Color = ClubColor(metadata["home"], new Color("1f4e8c")) };
+        var stripeMid = new ColorRect { CustomMinimumSize = new Vector2(56, 0), Color = Ice };
+        pauseStripeA = new ColorRect { SizeFlagsHorizontal = SizeFlags.ExpandFill, Color = ClubColor(metadata["away"], new Color("c8323f")) };
+        stripeRow.AddChild(pauseStripeH); stripeRow.AddChild(stripeMid); stripeRow.AddChild(pauseStripeA);
+        outer.AddChild(stripeRow);
+
+        var pad = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (string k in new[] { "margin_left", "margin_right" }) pad.AddThemeConstantOverride(k, 16);
+        pad.AddThemeConstantOverride("margin_top", 12); pad.AddThemeConstantOverride("margin_bottom", 14);
+        outer.AddChild(pad);
 
         var v = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        v.AddThemeConstantOverride("separation", 6);
-        card.AddChild(v);
+        v.AddThemeConstantOverride("separation", 10);
+        pad.AddChild(v);
 
-        var head = Label("ПАУЗА", 12, Ice, true); head.HorizontalAlignment = HorizontalAlignment.Center; v.AddChild(head);
-        pauseScore = Label("", 22, Text, true); pauseScore.HorizontalAlignment = HorizontalAlignment.Center; v.AddChild(pauseScore);
-        pauseSub = Label("", 11, Muted); pauseSub.HorizontalAlignment = HorizontalAlignment.Center; pauseSub.AutowrapMode = TextServer.AutowrapMode.Off; pauseSub.ClipText = true; v.AddChild(pauseSub);
+        // Broadcast scoreboard header inside the pause card.
+        var hero = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        hero.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(0.065f, 0.11f, 0.185f, 0.92f), new Color(1, 1, 1, 0.08f), 1, 12, 12, 8));
+        v.AddChild(hero);
+        var heroV = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        heroV.AddThemeConstantOverride("separation", 3);
+        hero.AddChild(heroV);
 
-        var resumeBtn = Button("▶ Продолжить матч"); resumeBtn.Name = "PauseResume"; resumeBtn.CustomMinimumSize = new Vector2(0, 42); MakePrimary(resumeBtn); resumeBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var boardRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center };
+        boardRow.AddThemeConstantOverride("separation", 8);
+        heroV.AddChild(boardRow);
+
+        pauseHome = Label("", 13, Text, true); pauseHome.SizeFlagsHorizontal = SizeFlags.ExpandFill; pauseHome.HorizontalAlignment = HorizontalAlignment.Left; pauseHome.AutowrapMode = TextServer.AutowrapMode.Off; pauseHome.ClipText = true;
+        pauseScoreH = Label("0", 26, Colors.White, true);
+        var midCol = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, Alignment = BoxContainer.AlignmentMode.Center };
+        midCol.AddThemeConstantOverride("separation", 1);
+        var pill = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        pill.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(Ice, 0.16f), new Color(Ice, 0.55f), 1, 999, 10, 2));
+        var pillLbl = Label("ПАУЗА", 10, Ice, true); pill.AddChild(pillLbl);
+        midCol.AddChild(pill);
+        pauseSub = Label("", 10, Muted); pauseSub.HorizontalAlignment = HorizontalAlignment.Center; pauseSub.AutowrapMode = TextServer.AutowrapMode.Off;
+        midCol.AddChild(pauseSub);
+        pauseScoreA = Label("0", 26, Colors.White, true);
+        pauseAway = Label("", 13, Text, true); pauseAway.SizeFlagsHorizontal = SizeFlags.ExpandFill; pauseAway.HorizontalAlignment = HorizontalAlignment.Right; pauseAway.AutowrapMode = TextServer.AutowrapMode.Off; pauseAway.ClipText = true;
+        boardRow.AddChild(pauseHome); boardRow.AddChild(pauseScoreH); boardRow.AddChild(midCol); boardRow.AddChild(pauseScoreA); boardRow.AddChild(pauseAway);
+
+        pauseStats = Label("", 10, new Color(0.68f, 0.78f, 0.90f));
+        pauseStats.HorizontalAlignment = HorizontalAlignment.Center; pauseStats.AutowrapMode = TextServer.AutowrapMode.Off; pauseStats.ClipText = true;
+        heroV.AddChild(pauseStats);
+
+        // Hero resume button.
+        var resumeBtn = Button("ПРОДОЛЖИТЬ МАТЧ"); resumeBtn.Name = "PauseResume";
+        resumeBtn.Icon = PreviewUi.Icon("resume"); resumeBtn.CustomMinimumSize = new Vector2(0, 44);
+        MakePrimary(resumeBtn, Ice);
+        var rNorm = GlassTileBox(new Color("1e88e5"), new Color("64b5f6"), 1, 10, 14, 8); rNorm.BorderWidthBottom = 2; rNorm.BorderColor = new Color("0d47a1");
+        var rHov = GlassTileBox(new Color("29a0ff"), Colors.White, 1, 10, 14, 8); rHov.BorderWidthBottom = 2; rHov.BorderColor = new Color("1565c0");
+        var rPre = GlassTileBox(new Color("1565c0"), Ice, 1, 10, 14, 8);
+        resumeBtn.AddThemeStyleboxOverride("normal", rNorm); resumeBtn.AddThemeStyleboxOverride("hover", rHov); resumeBtn.AddThemeStyleboxOverride("pressed", rPre); resumeBtn.AddThemeStyleboxOverride("focus", rHov);
+        resumeBtn.AddThemeConstantOverride("icon_max_width", 18); resumeBtn.AddThemeConstantOverride("h_separation", 8);
+        resumeBtn.AddThemeColorOverride("icon_normal_color", Colors.White); resumeBtn.AddThemeColorOverride("icon_hover_color", Colors.White);
+        resumeBtn.AddThemeColorOverride("font_color", Colors.White); resumeBtn.AddThemeColorOverride("font_hover_color", Colors.White);
+        resumeBtn.AddThemeFontSizeOverride("font_size", 13);
+        resumeBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         resumeBtn.Pressed += () => { if (paused) TogglePause(); };
         v.AddChild(resumeBtn);
 
-        var grid = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        // 3×2 modern icon action deck (with Настройки right inside Pause!).
+        var grid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 6);
         v.AddChild(grid);
-        Button GridBtn(string text, string name, Action click)
+        Button GridBtn(string text, string name, string icon, Color accent, Action click)
         {
-            var b = Button(text); b.Name = name; b.CustomMinimumSize = new Vector2(148, 36); b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            b.ClipText = true; b.Pressed += click; grid.AddChild(b); return b;
+            var b = Button(text); b.Name = name; b.Icon = PreviewUi.Icon(icon);
+            b.CustomMinimumSize = new Vector2(106, 38); b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            b.ClipText = true; b.Alignment = HorizontalAlignment.Left;
+            StyleGlassTile(b, accent);
+            b.Pressed += click; grid.AddChild(b); return b;
         }
-        pauseBench = GridBtn("Скамейка и тактика", "PauseBench", OpenBench);
-        pauseReplay = GridBtn("Повтор гола", "PauseReplay", OpenLiveGoalReplay);
-        pauseReport = GridBtn("Статистика / протокол", "PauseReport", OpenReport);
-        pauseSimRest = GridBtn("Досимулировать", "PauseSimRest", () => { if (match && !Ended && !failed && !simBusy && !ModalOpen) simRestConfirm.PopupCentered(); });
-        pauseView = GridBtn("Вид: 3D / 2D", "PauseViewToggle", () => { ToggleView(); UpdatePauseOverlay(); });
-        GridBtn("Управление", "PauseHelp", OpenHelp);
+        pauseBench = GridBtn("Скамейка", "PauseBench", "bench", new Color("4fc3f7"), OpenBench);
+        pauseSettings = GridBtn("Настройки", "PauseSettings", "settings", new Color("90caf9"), OpenMatchSettings);
+        pauseReplay = GridBtn("Повтор гола", "PauseReplay", "replay", new Color("ffd54f"), OpenLiveGoalReplay);
+        pauseReport = GridBtn("Статистика", "PauseReport", "nav-chart", new Color("81c784"), OpenReport);
+        pauseView = GridBtn("Вид: 3D", "PauseViewToggle", "cube", new Color("b39ddb"), () => { ToggleView(); UpdatePauseOverlay(); });
+        pauseSimRest = GridBtn("Досимулир.", "PauseSimRest", "forward", new Color("ffb74d"), () => { if (match && !Ended && !failed && !simBusy && !ModalOpen) simRestConfirm.PopupCentered(); });
 
-        var quitBtn = Button("Выйти из матча"); quitBtn.Name = "PauseExit"; quitBtn.CustomMinimumSize = new Vector2(0, 34); quitBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        quitBtn.Pressed += RequestExit;
-        v.AddChild(quitBtn);
+        // Clean subtle footer row: Управление + Выйти из матча.
+        var foot = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foot.AddThemeConstantOverride("separation", 6);
+        v.AddChild(foot);
+        var helpBtn = Button("Управление"); helpBtn.Name = "PauseHelp"; helpBtn.Icon = PreviewUi.Icon("help");
+        helpBtn.CustomMinimumSize = new Vector2(0, 34); helpBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        StyleGlassTile(helpBtn, new Color("90a4ae")); helpBtn.Pressed += OpenHelp; foot.AddChild(helpBtn);
+        var quitBtn = Button("Выйти из матча"); quitBtn.Name = "PauseExit"; quitBtn.Icon = PreviewUi.Icon("back");
+        quitBtn.CustomMinimumSize = new Vector2(0, 34); quitBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        StyleGlassTile(quitBtn, new Color("ef5350"), danger: true); quitBtn.Pressed += RequestExit; foot.AddChild(quitBtn);
 
         host.AddChild(dim);
         pauseOverlay = dim;
@@ -135,18 +276,26 @@ internal partial class InteractivePeriod : Control
     private void UpdatePauseOverlay()
     {
         if (pauseOverlay == null) return;
-        bool show = paused && !Break && !Ended && !failed && !simBusy && !ModalOpen && report == null && liveGoalReplay == null;
+        bool show = paused && !settingsOpen && !Break && !Ended && !failed && !simBusy && !ModalOpen && report == null && liveGoalReplay == null;
         pauseOverlay.Visible = show;
         if (!show) return;
         var sc = state["score"] as JsonArray;
+        var sh = state["shots"] as JsonArray;
+        var men = state["men"] as JsonArray;
         int s0 = sc?[0]?.GetValue<int>() ?? 0, s1 = sc?[1]?.GetValue<int>() ?? 0;
-        pauseScore.Text = $"{homeName.Text}  {s0} : {s1}  {awayName.Text}";
-        pauseSub.Text = $"{periodLabel.Text} · {clockLabel.Text}" + (Online ? " · онлайн-пауза" : "");
+        pauseHome.Text = homeName.Text; pauseAway.Text = awayName.Text;
+        pauseScoreH.Text = s0.ToString(); pauseScoreA.Text = s1.ToString();
+        pauseSub.Text = $"{periodLabel.Text} · {clockLabel.Text}" + (Online ? " · онлайн" : "");
+        string shotsTxt = sh != null ? $"Броски {sh[0]} : {sh[1]}" : "";
+        string menTxt = men != null ? $"{men[0]}×{men[1]}" : "";
+        pauseStats.Text = string.Join("   ·   ", new[] { shotsTxt, menTxt }.Where(x => x.Length > 0));
+        pauseStripeH.Color = ClubColor(metadata["home"], new Color("1f4e8c"));
+        pauseStripeA.Color = ClubColor(metadata["away"], new Color("c8323f"));
         pauseBench.Visible = !Spectator; pauseBench.Disabled = benchButton.Disabled;
         pauseReplay.Disabled = replayButton.Disabled;
         pauseReport.Visible = match;
         pauseSimRest.Visible = match && !Online; pauseSimRest.Disabled = simBusy;
-        pauseView.Text = rink3d?.Visible == true ? "Вид: 3D → 2D" : "Вид: 2D → 3D";
+        pauseView.Text = rink3d?.Visible == true ? "Вид: 3D" : "Вид: 2D";
     }
     private HBoxContainer topBar = null!, actionBar = null!; private VBoxContainer infoBox = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud;
     private AcceptDialog help = null!;
@@ -257,16 +406,20 @@ internal partial class InteractivePeriod : Control
         benchButton=IconButton("bench","Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка и тактика",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
         benchDialog.VisibilityChanged+=UpdatePauseOverlay;
+        benchDialog.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(0.045f, 0.075f, 0.13f, 0.98f), new Color(0.45f, 0.74f, 1.0f, 0.35f), 1, 14, 14, 12));
         var benchScroll=new ScrollContainer{Name="BenchScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(240,120)};benchDialog.AddChild(benchScroll);
-        var benchBody=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddThemeConstantOverride("separation",4);benchScroll.AddChild(benchBody);
+        var benchBody=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddThemeConstantOverride("separation",5);benchScroll.AddChild(benchBody);
         benchStatus=Label("",14,Text,true);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
-        benchEnergyBar=new ProgressBar{MinValue=0,MaxValue=100,Value=100,ShowPercentage=false,CustomMinimumSize=new Vector2(0,6),SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddChild(benchEnergyBar);
+        benchEnergyBar=new ProgressBar{MinValue=0,MaxValue=100,Value=100,ShowPercentage=false,CustomMinimumSize=new Vector2(0,8),SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        benchEnergyBar.AddThemeStyleboxOverride("background",GlassTileBox(new Color(0.08f,0.12f,0.20f),new Color(1,1,1,0.08f),1,4,0,0));
+        benchEnergyBar.AddThemeStyleboxOverride("fill",GlassTileBox(new Color("43a047"),new Color("81c784"),0,4,0,0));
+        benchBody.AddChild(benchEnergyBar);
         benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
         benchMessage=Label("Пауза. Закройте окно и продолжите игру.",11,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
-        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";changeAll.CustomMinimumSize=new Vector2(0,36);MakePrimary(changeAll);benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
+        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";changeAll.Icon=PreviewUi.Icon("bench");changeAll.CustomMinimumSize=new Vector2(0,38);MakePrimary(changeAll);benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
         HBoxContainer BenchRow(){var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);benchBody.AddChild(row);return row;}
-        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.CustomMinimumSize=new Vector2(0,34);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
+        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.CustomMinimumSize=new Vector2(0,34);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;StyleGlassTile(b,new Color("64b5f6"));row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
@@ -342,7 +495,7 @@ internal partial class InteractivePeriod : Control
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}
     private void Disconnect()=>controls.Disconnect();
     private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();if(Online)try{game.Pause(paused);}catch(Exception){}RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
-    private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
+    private bool ModalOpen=>settingsOpen||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
     private void HandleHelpGamepad(InputEvent e)
     {
         if(e is not InputEventJoypadButton nav||!nav.Pressed)return;
@@ -553,8 +706,14 @@ internal partial class InteractivePeriod : Control
         string ongoing=timeout==null?"":$" · идёт {(timeout["side"]?.GetValue<int>()==side?"ваш":"соперника")} {Math.Ceiling(timeout["left"]?.GetValue<double>()??0):0} с";
         benchStatus.Text=$"На льду: {Str(data?["line"],"—")}";
         double energy=Math.Clamp(data?["energy"]?.GetValue<double>()??0,0,1);
-        benchEnergy.Text=$"Энергия полевых: {Math.Round(energy*100):0}%";
-        if(benchEnergyBar!=null)benchEnergyBar.Value=Math.Round(energy*100);
+        int pct=(int)Math.Round(energy*100);
+        benchEnergy.Text=$"Энергия полевых: {pct}%";
+        if(benchEnergyBar!=null)
+        {
+            benchEnergyBar.Value=pct;
+            var eColor=pct>=65?new Color("43a047"):pct>=35?new Color("fb8c00"):new Color("e53935");
+            benchEnergyBar.AddThemeStyleboxOverride("fill",GlassTileBox(eColor,eColor.Lightened(0.25f),0,4,0,0));
+        }
         benchClock.Text=$"Тайм-аут: {(left?"есть":"нет")}{ongoing}";
         benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить ТО";
         benchPull.Text=data?["pulled"]?.GetValue<bool>()==true?"Вернуть вратаря":"Снять вратаря";

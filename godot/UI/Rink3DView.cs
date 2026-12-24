@@ -25,6 +25,8 @@ internal partial class Rink3DView : Control
     /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
     private OfficialCrew _crew = new();
     private Arena3D? _arena; private Arena3D.Club _homeClub = Arena3D.DefaultHome, _awayClub = Arena3D.DefaultAway;
+    private readonly List<Node3D> _boardsNear = new(), _boardsFar = new(), _boardsLeft = new(), _boardsRight = new();
+    private MeshInstance3D? _curbNear, _curbFar;
     internal Arena3D? Arena => _arena;
     /// <summary>The live score and clock on the scoreboard over centre ice.</summary>
     internal void SetScoreboard(int home, int away, string clock) => _arena?.SetScore(home, away, clock);
@@ -599,6 +601,29 @@ internal partial class Rink3DView : Control
         // The floor under everything; the bowl (stands, roof, scoreboard, board ads) is Arena3D, dressed per match.
         _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0)));
         _arena = new Arena3D { Name = "Bowl" }; _world.AddChild(_arena); _arena.Dress(_homeClub, _awayClub);
+        _arena.WallCutawayChanged += (near, far, left, right) =>
+        {
+            foreach (var n in _boardsNear) n.Visible = !near;
+            foreach (var n in _boardsFar) n.Visible = !far;
+            foreach (var n in _boardsLeft) n.Visible = !left;
+            foreach (var n in _boardsRight) n.Visible = !right;
+            if (_curbNear != null) _curbNear.Visible = near;
+            if (_curbFar != null) _curbFar.Visible = far;
+        };
+        // Low translucent ice-edge guide curbs shown only when the solid near/far wall is cut away for the camera.
+        var curbMat = Mat(new Color(.55f, .82f, 1f, .24f), transparent: true);
+        float straightLen = L - (float)RinkGeometry.Corner * 2 + 2.0f;
+        _curbNear = new MeshInstance3D { Name = "BoardCurbNear", Mesh = new BoxMesh { Size = new Vector3(straightLen, .14f, .08f) }, MaterialOverride = curbMat, Position = new Vector3(0, .07f, W / 2), Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _curbFar = new MeshInstance3D { Name = "BoardCurbFar", Mesh = new BoxMesh { Size = new Vector3(straightLen, .14f, .08f) }, MaterialOverride = curbMat, Position = new Vector3(0, .07f, -W / 2), Visible = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _world.AddChild(_curbNear); _world.AddChild(_curbFar);
+        void TagWall(Node3D node, float x, float z)
+        {
+            float c = (float)RinkGeometry.Corner;
+            if (z > W / 2 - 2.2f && Math.Abs(x) < L / 2 - c + 1.0f) _boardsNear.Add(node);
+            else if (z < -(W / 2 - 2.2f) && Math.Abs(x) < L / 2 - c + 1.0f) _boardsFar.Add(node);
+            else if (x < -(L / 2 - 2.5f) && Math.Abs(z) < W / 2 - c + 2.0f) _boardsLeft.Add(node);
+            else if (x > L / 2 - 2.5f && Math.Abs(z) < W / 2 - c + 2.0f) _boardsRight.Add(node);
+        }
         // Boards (white with the yellow kick plate) and glass along the rounded outline.
         var boardMat = Mat(Color.FromHtml("#eef2f5")); var kickMat = Mat(Color.FromHtml("#f2c230")); var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), transparent: true);
         var outline = Outline();
@@ -619,7 +644,7 @@ internal partial class Rink3DView : Control
                 var hinge = new Node3D { Name = "Door_" + (zs < 0 ? "Bench" : "Officials") + "_" + g.X.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture), Position = new Vector3(g.X - DoorHalf, 0, a0.Y) };
                 hinge.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(DoorHalf * 2 - .02f, (float)RinkGeometry.BoardsHeight, .1f) }, MaterialOverride = boardMat, Position = new Vector3(DoorHalf, (float)RinkGeometry.BoardsHeight / 2, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
                 hinge.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(DoorHalf * 2 - .02f, .2f, .105f) }, MaterialOverride = kickMat, Position = new Vector3(DoorHalf, .1f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-                _world.AddChild(hinge); _doors.Add((hinge, zs, g.X));
+                _world.AddChild(hinge); _doors.Add((hinge, zs, g.X)); TagWall(hinge, g.X, a0.Y);
             }
             segs.Add((new Vector2(from, a0.Y), new Vector2(hi, a0.Y)));
         }
@@ -628,12 +653,15 @@ internal partial class Rink3DView : Control
             var mid = (a + b) / 2; float len = a.DistanceTo(b) + .02f; if (len < .05f) continue;
             float yaw = Mathf.Atan2(-(b.Y - a.Y), b.X - a.X);
             var board = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, (float)RinkGeometry.BoardsHeight, .12f) }, MaterialOverride = boardMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            _world.AddChild(board);
+            _world.AddChild(board); TagWall(board, mid.X, mid.Y);
             var kick = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, .2f, .125f) }, MaterialOverride = kickMat, Position = new Vector3(mid.X, .1f, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            _world.AddChild(kick);
+            _world.AddChild(kick); TagWall(kick, mid.X, mid.Y);
             float top = (float)RinkGeometry.GlassTop(mid.X, mid.Y), glassH = top - (float)RinkGeometry.BoardsHeight;
             if (glassH > .05f)
-                _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, glassH, .03f) }, MaterialOverride = glassMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight + glassH / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            {
+                var glass = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, glassH, .03f) }, MaterialOverride = glassMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight + glassH / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                _world.AddChild(glass); TagWall(glass, mid.X, mid.Y);
+            }
         }
         // The players' benches on the −z side, the penalty boxes opposite them across the ice (arenaBenches.ts): a rubber
         // floor behind the boards, the bench (seat .48 m over the floor) along a back wall; the boxes walled at the ends.
@@ -673,7 +701,10 @@ internal partial class Rink3DView : Control
             Block(new Vector3(blenB - .2f, PlayerFigure3D.SeatHeight, .44f), new Vector3(bx, BenchFloor + PlayerFigure3D.SeatHeight / 2, W / 2 + 1.62f), seatMat);
             Block(new Vector3(blenB, 1.25f, .1f), new Vector3(bx, BenchFloor + .62f, W / 2 + 1.95f), wallMat);
             foreach (float end in new[] { -1f, 1f })
-                _world.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.04f, 1.1f, 1.9f) }, MaterialOverride = glassMat, Position = new Vector3(bx + end * blenB / 2, (float)RinkGeometry.BoardsHeight + .55f, wb + .95f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            {
+                var pGlass = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.04f, 1.1f, 1.9f) }, MaterialOverride = glassMat, Position = new Vector3(bx + end * blenB / 2, (float)RinkGeometry.BoardsHeight + .55f, wb + .95f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                _world.AddChild(pGlass); _boardsNear.Add(pGlass);
+            }
         }
         // the officials' corridor: from their door back under the stands (a dark passage between low walls)
         {

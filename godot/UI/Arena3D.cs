@@ -26,6 +26,10 @@ internal partial class Arena3D : Node3D
     private readonly List<Node3D> _scoreboard = new();
     // the roof and the lighting rigs face down only in the original: from the cameras above them they are not drawn
     private readonly List<Node3D> _roof = new(), _rigs = new();
+    // Dynamic near-wall cutaway lists so low/broadcast cameras always see the puck & battles along the near boards.
+    private readonly List<Node3D> _wallNear = new(), _wallFar = new(), _wallLeft = new(), _wallRight = new();
+    private bool _cutNear, _cutFar, _cutLeft, _cutRight;
+    internal event Action<bool, bool, bool, bool>? WallCutawayChanged;
     private MeshInstance3D Rig(MeshInstance3D m) { _rigs.Add(m); return m; }
     private static readonly Aabb BoardBox = new(new Vector3(-3.35f, 12.2f, -2.35f), new Vector3(6.7f, 10.1f, 4.7f));
     internal int BoardAdCount { get; private set; }
@@ -47,7 +51,10 @@ internal partial class Arena3D : Node3D
     {
         foreach (var child in GetChildren()) { RemoveChild(child); child.QueueFree(); }
         _scoreHome.Clear(); _scoreAway.Clear(); _clock.Clear();
-        _scoreboard.Clear(); _roof.Clear(); _rigs.Clear(); _ribbon = _led = null; BoardAdCount = 0; CrowdTiers = 0;
+        _scoreboard.Clear(); _roof.Clear(); _rigs.Clear();
+        _wallNear.Clear(); _wallFar.Clear(); _wallLeft.Clear(); _wallRight.Clear();
+        _cutNear = _cutFar = _cutLeft = _cutRight = false;
+        _ribbon = _led = null; BoardAdCount = 0; CrowdTiers = 0;
         Build(home, away);
     }
 
@@ -77,7 +84,8 @@ internal partial class Arena3D : Node3D
     }
 
     /// <summary>Sweeps profile segments round the rink into one mesh; u = metres along the outline / uMetres.</summary>
-    private static ArrayMesh Sweep(IEnumerable<(P A, P B)> segments, float uMetres, int seg = 14)
+    private static ArrayMesh Sweep(IEnumerable<(P A, P B)> segments, float uMetres, int seg = 14) => SweepFiltered(segments, uMetres, seg, null);
+    private static ArrayMesh SweepFiltered(IEnumerable<(P A, P B)> segments, float uMetres, int seg, Func<float, float, bool>? acceptMid)
     {
         var verts = new List<Vector3>(); var normals = new List<Vector3>(); var uvs = new List<Vector2>(); var index = new List<int>();
         foreach (var (a, b) in segments)
@@ -86,12 +94,19 @@ internal partial class Arena3D : Node3D
             for (int i = 0; i < ra.Count; i++)
             {
                 var p = ra[i]; var q = rb[i]; float ya = a.Y(p.X, p.Z), yb = b.Y(q.X, q.Z);
-                // the profile's normal (perpendicular to a→b in the offset/height plane), turned round the rink
                 float dO = b.O - a.O, dY = yb - ya, len = Mathf.Max(1e-5f, Mathf.Sqrt(dO * dO + dY * dY)), no = -dY / len, ny = dO / len;
                 var n = new Vector3(p.Nx * no, ny, p.Nz * no);
                 verts.Add(new Vector3(p.X, ya, p.Z)); verts.Add(new Vector3(q.X, yb, q.Z)); normals.Add(n); normals.Add(n);
                 uvs.Add(new Vector2(p.U / uMetres, a.V)); uvs.Add(new Vector2(p.U / uMetres, b.V));
-                if (i > 0) { int k = start + i * 2; index.AddRange(new[] { k - 2, k - 1, k, k - 1, k + 1, k }); }
+                if (i > 0)
+                {
+                    if (acceptMid != null)
+                    {
+                        float mx = (ra[i - 1].X + p.X) * 0.5f, mz = (ra[i - 1].Z + p.Z) * 0.5f;
+                        if (!acceptMid(mx, mz)) continue;
+                    }
+                    int k = start + i * 2; index.AddRange(new[] { k - 2, k - 1, k, k - 1, k + 1, k });
+                }
             }
         }
         var arrays = new Godot.Collections.Array(); arrays.Resize((int)Mesh.ArrayType.Max);
@@ -276,29 +291,65 @@ internal partial class Arena3D : Node3D
         float GlassTop(float x, float z) => (float)RinkGeometry.GlassTop(x, z);
         // the rubber floor ring between the boards and the stands
         Add(Sweep(new[] { (new P(.2f, -.02f, 0), new P(5, -.02f, 1)) }, 10), Mat(Color.FromHtml("#2a3542")), "ArenaFloor");
-        // advertising on the inner face of the boards, above the kick plate (the boards themselves stay white boxes)
+        // Zone predicates for dynamic near-wall cutaway (keep corners/far wall solid so broadcast views stay rich).
+        static bool IsNear(float x, float z) => z > HalfW - 2.2f && Math.Abs(x) < HalfL - CornerR + 1.0f;
+        static bool IsFar(float x, float z) => z < -(HalfW - 2.2f) && Math.Abs(x) < HalfL - CornerR + 1.0f;
+        static bool IsLeft(float x, float z) => x < -(HalfL - 2.5f) && Math.Abs(z) < HalfW - CornerR + 2.0f;
+        static bool IsRight(float x, float z) => x > HalfL - 2.5f && Math.Abs(z) < HalfW - CornerR + 2.0f;
+        static bool IsOtherWall(float x, float z) => !IsNear(x, z) && !IsFar(x, z) && !IsLeft(x, z) && !IsRight(x, z);
+        // advertising on the inner face of the boards, split by wall side so near boards cleanly cut away from low cameras
         var boardTex = Boards(home, away).Texture();
-        Add(Sweep(new[] { (new P(-.004f, .0f, 1), new P(-.004f, 1.07f, 0)) }, 12, 10), Mat(Colors.White, boardTex, roughness: .5f), "ArenaBoardAds");
+        var adMat = Mat(Colors.White, boardTex, roughness: .5f);
+        var adSegs = new[] { (new P(-.004f, .0f, 1), new P(-.004f, 1.07f, 0)) };
+        _wallNear.Add(Add(SweepFiltered(adSegs, 12, 10, IsNear), adMat, "ArenaBoardAdsNear"));
+        _wallFar.Add(Add(SweepFiltered(adSegs, 12, 10, IsFar), adMat, "ArenaBoardAdsFar"));
+        _wallLeft.Add(Add(SweepFiltered(adSegs, 12, 10, IsLeft), adMat, "ArenaBoardAdsLeft"));
+        _wallRight.Add(Add(SweepFiltered(adSegs, 12, 10, IsRight), adMat, "ArenaBoardAdsRight"));
+        Add(SweepFiltered(adSegs, 12, 10, IsOtherWall), adMat, "ArenaBoardAds");
         BoardLabels(home, away);
-        // the aluminium rail along the glass top and the stanchions every ~2.4 m (none where the benches step over the boards)
-        Add(Sweep(new[] { (new P(.07f, GlassTop, 0), new P(.13f, GlassTop, 1)) }, 10, 20), Mat(Color.FromHtml("#c3ced6"), roughness: .35f), "GlassRail");
-        var posts = new List<Transform3D>(); var ring = Outline(.1f, 20); float acc = 0;
+        // the aluminium rail along the glass top and the stanchions every ~2.4 m (split by side for cutaway)
+        var railMat = Mat(Color.FromHtml("#c3ced6"), roughness: .35f);
+        var railSegs = new[] { (new P(.07f, GlassTop, 0), new P(.13f, GlassTop, 1)) };
+        _wallNear.Add(Add(SweepFiltered(railSegs, 10, 20, IsNear), railMat, "GlassRailNear"));
+        _wallFar.Add(Add(SweepFiltered(railSegs, 10, 20, IsFar), railMat, "GlassRailFar"));
+        _wallLeft.Add(Add(SweepFiltered(railSegs, 10, 20, IsLeft), railMat, "GlassRailLeft"));
+        _wallRight.Add(Add(SweepFiltered(railSegs, 10, 20, IsRight), railMat, "GlassRailRight"));
+        Add(SweepFiltered(railSegs, 10, 20, IsOtherWall), railMat, "GlassRail");
+        var postsNear = new List<Transform3D>(); var postsFar = new List<Transform3D>(); var postsLeft = new List<Transform3D>(); var postsRight = new List<Transform3D>(); var postsOther = new List<Transform3D>();
+        var ring = Outline(.1f, 20); float acc = 0;
         for (int i = 1; i < ring.Count; i++)
         {
             acc += ring[i].U - ring[i - 1].U; if (acc <= 2.4f) continue; acc = 0;
             if (RinkGeometry.InBenchFront(ring[i].X, ring[i].Z)) continue;
             float top = GlassTop(ring[i].X, ring[i].Z), hgt = top - 1.07f; if (hgt < .05f) continue;
-            posts.Add(new Transform3D(Basis.Identity.Scaled(new Vector3(1, hgt, 1)), new Vector3(ring[i].X, 1.07f + hgt / 2, ring[i].Z)));
+            var xf = new Transform3D(Basis.Identity.Scaled(new Vector3(1, hgt, 1)), new Vector3(ring[i].X, 1.07f + hgt / 2, ring[i].Z));
+            if (IsNear(ring[i].X, ring[i].Z)) postsNear.Add(xf);
+            else if (IsFar(ring[i].X, ring[i].Z)) postsFar.Add(xf);
+            else if (IsLeft(ring[i].X, ring[i].Z)) postsLeft.Add(xf);
+            else if (IsRight(ring[i].X, ring[i].Z)) postsRight.Add(xf);
+            else postsOther.Add(xf);
         }
-        var multi = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new Vector3(.05f, 1, .05f) }, InstanceCount = posts.Count };
-        for (int i = 0; i < posts.Count; i++) multi.SetInstanceTransform(i, posts[i]);
-        AddChild(new MultiMeshInstance3D { Name = "GlassStanchions", Multimesh = multi, MaterialOverride = Mat(Color.FromHtml("#b7c4cc"), roughness: .4f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        // protective netting above the end glass: a fine dark mesh fading out round the corners
+        var postMat = Mat(Color.FromHtml("#b7c4cc"), roughness: .4f);
+        MultiMeshInstance3D BuildPosts(string name, List<Transform3D> list)
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new Vector3(.05f, 1, .05f) }, InstanceCount = list.Count };
+            for (int i = 0; i < list.Count; i++) mm.SetInstanceTransform(i, list[i]);
+            var inst = new MultiMeshInstance3D { Name = name, Multimesh = mm, MaterialOverride = postMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            AddChild(inst); return inst;
+        }
+        _wallNear.Add(BuildPosts("GlassStanchionsNear", postsNear));
+        _wallFar.Add(BuildPosts("GlassStanchionsFar", postsFar));
+        _wallLeft.Add(BuildPosts("GlassStanchionsLeft", postsLeft));
+        _wallRight.Add(BuildPosts("GlassStanchionsRight", postsRight));
+        BuildPosts("GlassStanchions", postsOther);
+        // protective netting above the end glass: split left/right so behind-the-net cameras stay clean
         var netC = new Canvas(64, 64, new Color(0, 0, 0, 0));
         for (int i = 0; i < 64; i += 8) { netC.Rect(i, 0, 2, 64, new Color(.08f, .09f, .12f, .55f)); netC.Rect(0, i, 64, 2, new Color(.08f, .09f, .12f, .55f)); }
         float NetTop(float x, float z) => GlassTop(x, z) + 4.9f * Mathf.SmoothStep(HalfL - CornerR * 1.2f, HalfL - CornerR * .5f, Math.Abs(x));
         var netMat = Mat(new Color(1, 1, 1, .5f), netC.Texture(), unshaded: true, transparent: true); netMat.Uv1Scale = new Vector3(1, 22, 1);
-        Add(Sweep(new[] { (new P(.1f, GlassTop, 0), new P(.1f, NetTop, 1)) }, 10 / 160f, 20), netMat, "EndNetting");
+        var netSegs = new[] { (new P(.1f, GlassTop, 0), new P(.1f, NetTop, 1)) };
+        _wallLeft.Add(Add(SweepFiltered(netSegs, 10 / 160f, 20, (x, _) => x < 0), netMat, "EndNettingLeft"));
+        _wallRight.Add(Add(SweepFiltered(netSegs, 10 / 160f, 20, (x, _) => x >= 0), netMat, "EndNettingRight"));
         // the stands: wall, LED ribbon, lower crowd, rail, VIP boxes, ledge, upper crowd, back wall, roof
         Add(Sweep(new[] { (new P(5, -.02f, 0), new P(5, 1.4f, 1)) }, 20), Mat(Color.FromHtml("#0d1620")), "StandsWall");
         _ribbon = Mat(Colors.White, Ribbon(home, away).Texture(), unshaded: true);
@@ -348,6 +399,10 @@ internal partial class Arena3D : Node3D
             // a long name shrinks to fit the 2.4 m panel
             float est = text.Length * 72 * .62f * label.PixelSize; if (est > 2.1f) label.PixelSize *= 2.1f / est;
             AddChild(label); BoardAdCount++;
+            if (z > HalfW - 2.2f && Math.Abs(x) < HalfL - CornerR + 1.0f) _wallNear.Add(label);
+            else if (z < -(HalfW - 2.2f) && Math.Abs(x) < HalfL - CornerR + 1.0f) _wallFar.Add(label);
+            else if (x < -(HalfL - 2.5f) && Math.Abs(z) < HalfW - CornerR + 2.0f) _wallLeft.Add(label);
+            else if (x > HalfL - 2.5f && Math.Abs(z) < HalfW - CornerR + 2.0f) _wallRight.Add(label);
         }
     }
 
@@ -410,15 +465,32 @@ internal partial class Arena3D : Node3D
         if (_led != null) _led.Uv1Offset = new Vector3((float)(seconds * .06 % 1), 0, 0);
     }
 
-    /// <summary>view(): the scoreboard hides while it would stand between this camera and the play (scoreboardBlocks).</summary>
+    /// <summary>view(): hides roof/rigs/scoreboard and cuts away whichever boards/glass sit between the camera and the ice.</summary>
     internal void View(Camera3D camera)
     {
-        if (_scoreboard.Count == 0 || !camera.IsInsideTree()) return;
-        float y = camera.GlobalPosition.Y;
-        foreach (var n in _roof) n.Visible = y < 21.5f;
-        foreach (var n in _rigs) n.Visible = y < 19f;
-        bool show = y < 19f && !Blocks(camera);
-        foreach (var n in _scoreboard) n.Visible = show;
+        if (!camera.IsInsideTree()) return;
+        var pos = camera.GlobalPosition;
+        float y = pos.Y;
+        if (_scoreboard.Count > 0)
+        {
+            foreach (var n in _roof) n.Visible = y < 21.5f;
+            foreach (var n in _rigs) n.Visible = y < 19f;
+            bool show = y < 19f && !Blocks(camera);
+            foreach (var n in _scoreboard) n.Visible = show;
+        }
+        bool near = pos.Z > HalfW - 3.0f && y < 26f;
+        bool far = pos.Z < -(HalfW - 3.0f) && y < 26f;
+        bool left = pos.X < -(HalfL - 2.0f) && y < 20f;
+        bool right = pos.X > HalfL - 2.0f && y < 20f;
+        if (near != _cutNear || far != _cutFar || left != _cutLeft || right != _cutRight)
+        {
+            _cutNear = near; _cutFar = far; _cutLeft = left; _cutRight = right;
+            foreach (var n in _wallNear) n.Visible = !near;
+            foreach (var n in _wallFar) n.Visible = !far;
+            foreach (var n in _wallLeft) n.Visible = !left;
+            foreach (var n in _wallRight) n.Visible = !right;
+            WallCutawayChanged?.Invoke(near, far, left, right);
+        }
     }
     internal static bool Blocks(Camera3D camera)
     {
