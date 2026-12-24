@@ -13,6 +13,7 @@ import { resolveUniform } from '../../src/game/uniforms';
 import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayList, goalReplayWindow, keepGoalClips, type RecordedGoal } from './goal-replay-archive';
 import type { TeamPack } from '../../src/net/wire';
 import { outroSpecOf, type OutroInfo } from './outro-spec';
+import { buildReplayClip } from '../../src/game/rinkPlayback';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
 // network-only hash. matchTeam namespaces all ids, including when a club plays itself.
@@ -463,4 +464,294 @@ export function playedMatchSession(setup: PlayedSetup) {
       return state(events);
     },
   };
+}
+
+/**
+ * Generates a real PlayRink (bots-vs-bots physics) micro-episode replay for a simulated goal event.
+ * Keeps career state & RNG untouched; falls back to the deterministic box-score clip if the shot
+ * doesn't beat the goalie inside the tight tick budget (so mobile Jint stays responsive).
+ */
+export function simulateGoalReplay(stateText: string, eventText: string, homeId: string, awayId: string, seed = 1): string {
+  const state = JSON.parse(stateText), e = JSON.parse(eventText);
+  const homeRaw = state?.teams?.[homeId], awayRaw = state?.teams?.[awayId], playersRaw = state?.players;
+  if (!homeRaw || !awayRaw || !playersRaw || e?.type !== 'goal' || (e.team !== homeId && e.team !== awayId)) return 'null';
+  const scorerId: string = typeof e.player === 'string' ? e.player : '';
+  if (!scorerId || !playersRaw[scorerId]) return 'null';
+  const side: 0 | 1 = e.team === awayId ? 1 : 0, other: 0 | 1 = (1 - side) as 0 | 1;
+  const period = Number.isFinite(e.period) && e.period >= 1 ? Math.round(e.period) : 1;
+  const flip = endsSwitched(period);
+  const shotType = (['wrist', 'snap', 'slap', 'tip', 'rebound', 'backhand'].includes(e.shotType) ? e.shotType : 'wrist') as 'wrist' | 'snap' | 'slap' | 'tip' | 'rebound' | 'backhand';
+  const isEmptyNet = e.strength === 'EN' || e.goalie === null;
+  const isOT3 = period > 3;
+
+  // Build clean Player/Team copies (avoid mutating caller state)
+  const teamIds = [homeId, awayId];
+  const rawTeams = [homeRaw, awayRaw];
+  const P: Record<string, Player> = {};
+  const clonePlayer = (id: string): Player | null => {
+    const src = playersRaw[id]; if (!src) return null;
+    const p: Player = {
+      id, name: src.name ?? id, position: src.position ?? 'C', age: src.age ?? 25, height: src.height ?? 185, weight: src.weight ?? 88,
+      number: src.number ?? 10, country: src.country ?? 'Россия', hand: src.hand === 'L' ? 'L' : 'R',
+      overall: src.overall ?? 75, potential: src.potential ?? 75,
+      skills: { skating: 75, shooting: 75, passing: 75, puckControl: 75, checking: 75, defense: 75, ...(src.skills ?? {}) },
+      contract: { salary: 0, years: 1 }, injury: null, morale: 75, teamId: src.teamId ?? null,
+      stats: emptyStats(), history: [], inVhl: false,
+    };
+    P[id] = p; return p;
+  };
+  for (const rt of rawTeams) for (const id of rt.players ?? []) clonePlayer(id);
+  for (const id of [scorerId, ...(Array.isArray(e.players) ? e.players : []), e.goalie, ...(e.ice?.[0] ?? []), ...(e.ice?.[1] ?? [])]) {
+    if (typeof id === 'string' && !P[id]) clonePlayer(id);
+  }
+  const skValid = (id: unknown): id is string => typeof id === 'string' && !!P[id] && P[id].position !== 'G';
+  const helpers: string[] = Array.isArray(e.players) ? e.players.filter((id: string) => skValid(id) && id !== scorerId) : [];
+  const helperId: string | null = helpers[0] ?? null;
+
+  const makeLineup = (s: 0 | 1): Lineup => {
+    const rt = rawTeams[s];
+    const base = autoLineup((rt.players ?? []).filter((id: string) => !!P[id]), P);
+    const need = s === side ? [scorerId, ...(helperId ? [helperId] : []), ...((e.ice?.[s] ?? []) as string[])] : ((e.ice?.[s] ?? []) as string[]);
+    const skaters = [...new Set([...need, ...base.F.flat(), ...base.D.flat()])].filter(skValid);
+    const maxN = isOT3 ? 3 : 5;
+    const picked = skaters.slice(0, maxN);
+    const F = [picked.slice(0, Math.min(3, picked.length))];
+    const D = [picked.slice(3, 5)];
+    if (!D[0].length && picked.length >= 2) D[0] = [picked[picked.length - 1]];
+    const gPref = s === other && typeof e.goalie === 'string' && P[e.goalie]?.position === 'G' ? e.goalie : base.starterG;
+    const starterG = gPref && P[gPref] ? gPref : ((rt.players ?? []).find((id: string) => P[id]?.position === 'G') ?? base.starterG);
+    return { ...base, F: [...F, ...base.F.slice(1)], D: [...D, ...base.D.slice(1)], starterG, pp1: picked, pk1: picked.slice(0, 4) };
+  };
+  const lineups: [Lineup, Lineup] = [makeLineup(0), makeLineup(1)];
+  const mkTeam = (s: 0 | 1): Team => {
+    const rt = rawTeams[s];
+    return {
+      id: teamIds[s], name: rt.name ?? teamIds[s], short: rt.short ?? (rt.name ?? teamIds[s]).slice(0, 3).toUpperCase(),
+      city: rt.city ?? '', conference: rt.conference ?? '', division: rt.division ?? '', logo: rt.logo ?? '',
+      primaryColor: rt.primaryColor ?? '#2563eb', secondaryColor: rt.secondaryColor ?? '#ffffff',
+      budget: 0, players: Object.values(P).filter(p => p.teamId === teamIds[s]).map(p => p.id),
+      lineup: lineups[s], tactics: { forecheck: 'balanced', style: 'balanced', pullGoalie: 'never' }, coaches: [],
+    } as unknown as Team;
+  };
+  const homeTeam = mkTeam(0), awayTeam = mkTeam(1);
+
+  // Target shot location in PlayRink world meters (unflipped; side 0 attacks +x towards x=56, side 1 attacks -x towards x=4)
+  const rawPctX = typeof e.x === 'number' && Number.isFinite(e.x) ? Math.max(58, Math.min(92, side ? 100 - e.x : e.x)) : (e.zone === 'point' ? 68 : e.zone === 'crease' ? 88 : 80);
+  const rawPctY = typeof e.y === 'number' && Number.isFinite(e.y) ? Math.max(14, Math.min(86, e.y)) : (50 + ((seed & 1) ? 16 : -16));
+  const dir = side === 0 ? 1 : -1;
+  const toWorld = (pctX: number, pctY: number) => ({ x: (side === 0 ? pctX : 100 - pctX) * 0.6, y: (side === 0 ? pctY : 100 - pctY) * 0.3 });
+  const netWorld = { x: (side === 0 ? 56 : 4), y: 15 };
+  const goalPos = { x: side === 0 ? 4 : 56, y: 15 };
+
+  const MAX_TOTAL_TICKS = 540;
+  let totalTicks = 0;
+  const baseSeed = ((seed >>> 0) || 1);
+  const celebKinds = ['cel1', 'cel2', 'cel3', 'cel4', 'celPump', 'celKnee', 'celStick'] as const;
+
+  for (let attempt = 0; attempt < 3 && totalTicks < MAX_TOTAL_TICKS; attempt++) {
+    const rink = new PlayRink({
+      home: homeTeam, away: awayTeam, players: P, lineups,
+      userSide: null, kind: isOT3 ? 'ot3' : 'reg', period, periodMinutes: 20,
+      rules: { offside: false, icing: false, penalties: false },
+      flip, difficulty: 'pro', seed: (baseSeed + attempt * 7919) >>> 0,
+    });
+    const r = rink as any;
+    r.mode = 'play';
+    r.puck.dead = false;
+    r.puck.inNet = null;
+    r.puck.shot = null;
+    r.puck.passTo = null;
+    r.puck.passBy = null;
+    r.puck.icing = null;
+    if (isEmptyNet) {
+      r.pulled[other] = true;
+      const dg = r.goalieOf(other); if (dg) { dg.on = 'bench'; dg.leaving = false; }
+    }
+
+    // Place the exact attacking & defending units in an active offensive-zone rush/cycle
+    const atkAll = r.skaters(side, false) as any[];
+    const defAll = r.skaters(other, false) as any[];
+    const scorer = r.agents.get(scorerId) ?? atkAll[0];
+    if (!scorer) break;
+    scorer.on = 'ice'; scorer.leaving = false; scorer.stun = 0; scorer.fall = 0; scorer.act = null; scorer.energy = 0.95;
+    const helper = helperId ? (r.agents.get(helperId) as any) : null;
+    if (helper) { helper.on = 'ice'; helper.leaving = false; helper.stun = 0; helper.fall = 0; helper.act = null; helper.energy = 0.95; }
+
+    // Keep the shooter in a clean offensive-zone scoring pocket (slot / circle / point for slap/tip)
+    const shotPctX = isEmptyNet
+      ? Math.min(72, rawPctX)
+      : shotType === 'slap' ? Math.max(66, Math.min(76, rawPctX))
+      : shotType === 'rebound' || shotType === 'tip' ? Math.max(82, Math.min(89, rawPctX))
+      : Math.max(72, Math.min(86, rawPctX));
+    const shotPctY = Math.max(24, Math.min(76, rawPctY));
+    const sp = toWorld(shotPctX - (attempt === 0 ? 4 : 2), shotPctY);
+    scorer.x = sp.x; scorer.y = sp.y;
+    scorer.vx = dir * (isEmptyNet ? 4.2 : 4.8);
+    scorer.vy = (15 - scorer.y) * 0.28;
+    scorer.fa = Math.atan2(netWorld.y - scorer.y, netWorld.x - scorer.x);
+
+    const sideSign = scorer.y >= 15 ? -1 : 1;
+    // Attempt 0: full assist-pass -> drive -> shot micro-episode.
+    // Attempt 1+: if a defender broke up the pass, set up a clean solo rush/slot shot by the scorer.
+    const useHelper = helper && helper !== scorer && attempt < 2;
+    if (useHelper) {
+      // Wide offensive-zone lane so defenders don't instantly pick off the pass
+      const hx = Math.max(66, Math.min(86, shotPctX - 5));
+      const hy = Math.max(20, Math.min(80, 50 + sideSign * 22));
+      const hp = toWorld(hx, hy);
+      helper.x = hp.x; helper.y = hp.y;
+      helper.vx = dir * 3.4; helper.vy = (scorer.y - helper.y) * 0.08;
+      helper.fa = Math.atan2(scorer.y - helper.y, scorer.x - helper.x);
+    }
+
+    // Other attacking teammates: fill weak-side slot, crease screen, blue line
+    let ai = 0;
+    const atkSlots = [
+      [87, 50 + sideSign * 10],
+      [66, 50 - sideSign * 28],
+      [64, 50 + sideSign * 16],
+      [79, 50 + sideSign * 34],
+    ];
+    for (const a of atkAll) {
+      if (a === scorer || a === helper) continue;
+      const [sx, sy] = atkSlots[ai++ % atkSlots.length];
+      const w = toWorld(sx, sy);
+      a.x = w.x; a.y = w.y; a.vx = dir * 3.2; a.vy = 0;
+      a.fa = Math.atan2(netWorld.y - a.y, netWorld.x - a.x);
+      a.stun = 0; a.fall = 0; a.act = null; a.energy = 0.92;
+    }
+    // Defenders: trailing / flanking so the pass & shot travel cleanly through realistic hockey traffic
+    const defSlots = [
+      [89, 50 + sideSign * 18],
+      [73, 50 - sideSign * 30],
+      [90, 50 - sideSign * 16],
+      [68, 50 + sideSign * 26],
+      [81, 50 + sideSign * 36],
+    ];
+    let di = 0;
+    for (const d of defAll) {
+      const [dx, dy] = defSlots[di++ % defSlots.length];
+      const w = toWorld(dx, dy);
+      d.x = w.x; d.y = w.y; d.vx = dir * 1.4; d.vy = 0;
+      d.fa = Math.atan2(scorer.y - d.y, scorer.x - d.x);
+      d.stun = 0; d.fall = 0; d.act = null; d.energy = 0.9;
+    }
+    // Goalies positioned squarely in their creases
+    const dg = r.goalieOf(other);
+    if (dg) {
+      // Shift goalie slightly toward the pass/short side so the far corner / top shelf is realistically open
+      const shift = isEmptyNet ? 0 : sideSign * (attempt === 0 ? 0.36 : attempt === 1 ? -0.36 : 0.42);
+      dg.x = side === 0 ? 55.2 : 4.8; dg.y = 15 + shift;
+      dg.vx = 0; dg.vy = 0; dg.fa = side === 0 ? Math.PI : 0;
+    }
+    const og = r.goalieOf(side);
+    if (og) { og.x = goalPos.x + dir * 1.2; og.y = 15; og.vx = 0; og.vy = 0; og.fa = side === 0 ? 0 : Math.PI; }
+
+    // Hand the puck to the primary assistant (for a real pass play) or directly to the scorer
+    const initialCarrier = useHelper ? helper : scorer;
+    r.puck.carrier = initialCarrier;
+    r.puck.last = initialCarrier;
+    r.puck.x = initialCarrier.x + Math.cos(initialCarrier.fa) * 0.65;
+    r.puck.y = initialCarrier.y + Math.sin(initialCarrier.fa) * 0.65;
+    r.puck.vx = initialCarrier.vx; r.puck.vy = initialCarrier.vy; r.puck.h = 0; r.puck.vh = 0;
+    // Keep the AI from dumping/overriding our scripted scorer/helper before the micro-play fires
+    if (useHelper) { helper.decideAt = 9999; helper.cool = 9999; }
+    scorer.decideAt = 9999; scorer.cool = 9999;
+    r.frames.length = 0; r.clips.length = 0; r.touches.length = 0; r.releases.length = 0; r.goalsFor.length = 0;
+    r.record();
+
+    // Run real PlayRink physics: short skate -> crisp pass (if assist) -> drive -> real shot -> celebration
+    const passAt = useHelper ? 28 : -1;
+    let passed = passAt < 0;
+    let shotFired = false;
+    let goalAtTick = -1;
+    const shootDelay = passed ? 36 : 26;
+    let carrierTick = -1;
+
+    const maxTicksThis = Math.min(260, MAX_TOTAL_TICKS - totalTicks);
+    for (let t = 1; t <= maxTicksThis; t++) {
+      totalTicks++;
+      // Keep scorer driving smoothly toward the slot until release (with full PlayRink strides/physics)
+      if (!shotFired && r.puck.carrier === scorer) {
+        const gdx = netWorld.x - scorer.x, gdy = 15 - scorer.y;
+        scorer.tx = scorer.x + gdx * 0.35; scorer.ty = scorer.y + gdy * 0.25;
+        scorer.urg = 0.85; scorer.decideAt = 9999;
+      }
+      if (!passed && r.puck.carrier === helper && helper) {
+        helper.tx = helper.x + dir * 2.5; helper.ty = helper.y;
+        helper.urg = 0.7; helper.decideAt = 9999;
+      }
+      if (!passed && t === passAt && r.puck.carrier === helper) {
+        r.passTo(helper, scorer, false, 0.82);
+        if (r.puck.passTo === scorer) {
+          const pdx = scorer.x + scorer.vx * 0.22 - r.puck.x;
+          const pdy = scorer.y + scorer.vy * 0.22 - r.puck.y;
+          const pd = Math.max(0.1, Math.hypot(pdx, pdy));
+          const ps = Math.max(16, Math.min(24, pd * 2.4));
+          r.puck.vx = (pdx / pd) * ps; r.puck.vy = (pdy / pd) * ps;
+        }
+        passed = true;
+      }
+      if (!passed && t > passAt + 14 && r.puck.carrier !== scorer) {
+        passed = true;
+      }
+      if (passed && !shotFired && r.puck.carrier === scorer) {
+        if (carrierTick < 0) carrierTick = t;
+        const distToNet = Math.hypot(netWorld.x - scorer.x, netWorld.y - scorer.y);
+        if (t - carrierTick >= shootDelay || distToNet < 6.8) {
+          // Pick the genuinely open far corner around the goalie's body (or top shelf over pads)
+          const gY = dg ? dg.y : 15;
+          const openSign = gY >= 15 ? -1 : 1;
+          const cornerY = isEmptyNet ? 15 + openSign * 0.22 : 15 + openSign * 0.76;
+          const aim = { x: netWorld.x - scorer.x, y: cornerY - scorer.y };
+          const power = shotType === 'slap' ? 0.98 : shotType === 'snap' ? 0.92 : shotType === 'backhand' ? 0.86 : 0.9;
+          const held = shotType === 'slap' ? 0.72 : shotType === 'snap' ? 0.4 : 0.18;
+          scorer.cool = 0; scorer.decideAt = 0;
+          r.shoot(scorer, power, held, aim, shotType);
+          shotFired = true;
+          if (r.puck.shot) {
+            r.puck.shot.outcome = 'goal';
+            r.puck.shot.post = false;
+            r.puck.shot.by = scorer;
+            const sx = r.puck.x, sy = r.puck.y;
+            const sdx = netWorld.x - sx, sdy = cornerY - sy;
+            const sdist = Math.max(0.5, Math.hypot(sdx, sdy));
+            const speed = shotType === 'slap' ? 37 : shotType === 'snap' ? 33 : shotType === 'backhand' ? 27 : 31;
+            r.puck.vx = (sdx / sdist) * speed;
+            r.puck.vy = (sdy / sdist) * speed;
+            if (!isEmptyNet) {
+              // Ensure the shot sails cleanly above the goalie's pads or past his body into the open corner
+              const targetH = attempt >= 1 ? 0.98 : 0.92;
+              const flightT = Math.max(0.08, sdist / speed);
+              r.puck.vh = (targetH - r.puck.h) / flightT + 4.9 * flightT * 0.5;
+            }
+            scorer.fa = Math.atan2(sdy, sdx);
+          }
+        }
+      }
+      // If a pass missed or someone else picked it up, cut straight to the next setup instead of burning ticks
+      if (!shotFired && t === (helper && helper !== scorer ? 95 : 65) && r.puck.carrier !== scorer && r.goalsFor.length === 0) {
+        break;
+      }
+      rink.advance(1 / 60, NO_PAD);
+      if (goalAtTick < 0 && r.goalsFor.length > 0) {
+        goalAtTick = t;
+        r.celeb = { id: scorer.id, kind: celebKinds[(baseSeed + attempt) % celebKinds.length], t0: r.tau };
+      }
+      if (goalAtTick >= 0 && t - goalAtTick >= 132) break;
+      if (shotFired && goalAtTick < 0 && r.puck.shot === null && r.puck.inNet === null && t > (carrierTick > 0 ? carrierTick + shootDelay + 42 : 95)) {
+        break; // saved/blocked/missed — try next micro-setup
+      }
+    }
+    if (r.goalsFor.length > 0) {
+      const g = r.goalsFor[r.goalsFor.length - 1];
+      const clip = rink.goalClip(g.tau);
+      if (clip && clip.tracks.length >= 2 && clip.puck.length >= 6) {
+        return JSON.stringify(clip);
+      }
+    }
+  }
+  // Safe fallback: exact deterministic reconstruction if none of the 3 live micro-episodes beat the goalie in budget
+  const fallback = buildReplayClip(e, homeTeam, awayTeam, P);
+  return fallback ? JSON.stringify(fallback) : 'null';
 }

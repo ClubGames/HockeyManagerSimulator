@@ -27,10 +27,12 @@ internal partial class QuickPlayback : Control
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var scroll=new ScrollContainer{HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);scroll.OffsetLeft=16;scroll.OffsetTop=16;scroll.OffsetRight=-16;scroll.OffsetBottom=-16;
         body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",10);scroll.AddChild(body);
-        var back=Button("← К выбору команд");back.Name="QuickPlaybackBack";body.AddChild(back);back.Pressed+=()=>{request++;Closed?.Invoke();};back.GrabFocus();
-        body.AddChild(Label("ПРОСМОТР БЫСТРОЙ СИМУЛЯЦИИ",20,Ice,true));
-        body.AddChild(Label("Матч уже рассчитан. Площадка и движения — схематическая реконструкция событий, не интерактивная игра. Матч и позиция просмотра не сохраняются.",12,Muted));
-        var skip=Button("Пропустить до результата");skip.Name="QuickPlaybackSkip";body.AddChild(skip);
+        var header=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};header.AddThemeConstantOverride("separation",8);body.AddChild(header);
+        var back=Button("← К выбору команд");back.Name="QuickPlaybackBack";back.CustomMinimumSize=new Vector2(0,42);header.AddChild(back);back.Pressed+=()=>{request++;Closed?.Invoke();};back.GrabFocus();
+        var spacer=new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill,MouseFilter=MouseFilterEnum.Ignore};header.AddChild(spacer);
+        var skip=Button("Пропустить →");skip.Name="QuickPlaybackSkip";skip.CustomMinimumSize=new Vector2(0,42);header.AddChild(skip);
+        var titleCard=PanelBox(body,"ПРОСМОТР БЫСТРОЙ СИМУЛЯЦИИ");
+        titleCard.AddChild(Label("Матч уже рассчитан. Повторы голов генерируются как короткие физические 3D-эпизоды (боты × боты). Результат не сохраняется.",12,Muted));
         var confirm=new ConfirmationDialog{Name="QuickPlaybackSkipConfirm",Title="Пропустить просмотр?",DialogText="Все оставшиеся события и итог откроются сразу. Результат не изменится."};AddChild(confirm);skip.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>{request++;ResultRequested?.Invoke();};
         status=Label("",12,Muted);body.AddChild(status);host=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(host);pending=LoadBlock(0);
     }
@@ -53,11 +55,12 @@ internal partial class QuickPlayback : Control
     }
     private async Task<bool> OpenReplay(CareerPeriodPlayback playback,JsonElement goal)
     {
-        int token=++request;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
+        int token=++request;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),microScript=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
         var state=new JsonObject{["teams"]=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())},["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};
-        string stateText=state.ToJsonString(),eventText=goal.GetRawText();playback.ReplayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
+        string stateText=state.ToJsonString(),eventText=goal.GetRawText();playback.ReplayStatus.Text="Готовим физический 3D-повтор (боты × боты)…";JsonObject? clip=null;string? error=null;
         bool shootout=goal.TryGetProperty("type",out var type)&&type.GetString() is "so_goal" or "so_miss";
-        try{clip=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        uint microSeed=(uint)System.Random.Shared.Next(1,int.MaxValue);
+        try{clip=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.CreateOrMicro(microScript,script,stateText,eventText,homeId,awayId,microSeed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=token||!GodotObject.IsInstanceValid(playback)||!playback.IsInsideTree()){done.TrySetResult(false);return;}
             foreach(Node child in playback.ReplayHost.GetChildren()){playback.ReplayHost.RemoveChild(child);child.QueueFree();}

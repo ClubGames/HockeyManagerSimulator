@@ -74,79 +74,93 @@ internal partial class CareerPeriodPlayback : VBoxContainer
     public override void _Ready()
     {
         GameAudio.EnterMatch(this);
-        AddThemeConstantOverride("separation",8);scoreLabel=Label("",20,Ice,true);scoreLabel.Name="PeriodScore";AddChild(scoreLabel);
-        clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";AddChild(clockLabel);
-        AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":standalone?"Схематическая реконструкция по событиям; это не управление игроком и не запись матча.":"Схематическая реконструкция по событиям; для старого журнала решения доступны в перерыве.",11,Muted));
+        AddThemeConstantOverride("separation",8);
+        var scoreCard=PanelBox(this,"СЧЁТ И ВРЕМЯ");
+        var scoreTop=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};scoreTop.AddThemeConstantOverride("separation",10);scoreCard.AddChild(scoreTop);
+        scoreLabel=Label("",24,Ice,true);scoreLabel.Name="PeriodScore";scoreLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;scoreTop.AddChild(scoreLabel);
+        clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";clockLabel.SizeFlagsVertical=SizeFlags.ShrinkCenter;scoreTop.AddChild(clockLabel);
+        if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";scoreCard.AddChild(manpowerLabel);}
+        soLabel=Label(shootout?"Буллиты: 0 : 0":"",12,Ice);soLabel.Name="ShootoutTally";soLabel.Visible=shootout;scoreCard.AddChild(soLabel);
+        if(shootout){homeAttempts=Label("",12,Text);homeAttempts.Name="ShootoutHome";scoreCard.AddChild(homeAttempts);awayAttempts=Label("",12,Text);awayAttempts.Name="ShootoutAway";scoreCard.AddChild(awayAttempts);}
+        scoreCard.AddChild(Label(shootout?"Серия буллитов показывается по попыткам.":canCoach?"Схематическая реконструкция по событиям. Решение тренера пересчитывает непоказанную часть периода.":"Схематическая реконструкция по событиям; повторы голов генерируются в 3D/2D (боты × боты).",11,Muted));
         if(!shootout){rink=new PeriodRink();rink.Name="PeriodRink";rink.Number=ShirtNumber;if(RinkKits!=null)rink.Kits=RinkKits;rink.Visible=rinkShown;AddChild(rink);rinkNote=Label("Тёмная форма — хозяева, светлая — гости · номера на игроках · кольцо — точка шайбы на льду",11,Muted);rinkNote.Visible=rinkShown;AddChild(rinkNote);}
         advicePanel=new PanelContainer{Name="PeriodAdvice",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(advicePanel);
-        {var box=new VBoxContainer();advicePanel.AddChild(box);box.AddChild(Label("СОВЕТ ШТАБА · МАТЧ НА ПАУЗЕ",11,Accent,true));adviceTitle=Label("",17,Text,true);box.AddChild(adviceTitle);adviceText=Label("",12,Text);box.AddChild(adviceText);adviceActions=new HFlowContainer{Name="PeriodAdviceActions"};box.AddChild(adviceActions);adviceTimer=Label("",11,Muted);box.AddChild(adviceTimer);}
-        liveLabel=Label("",12,Text);liveLabel.Name="PeriodLiveStats";AddChild(liveLabel);
-        if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";AddChild(manpowerLabel);}
-        if(!shootout){liveGoalies=Label("",11,Muted);liveGoalies.Name="PeriodGoalieStats";AddChild(liveGoalies);}
-        periodsLabel=Label("",11,Muted);periodsLabel.Name="PeriodScores";AddChild(periodsLabel);
-        soLabel=Label(shootout?"Буллиты: 0 : 0":"",12,Ice);soLabel.Name="ShootoutTally";AddChild(soLabel);
-        if(shootout){homeAttempts=Label("",12,Text);homeAttempts.Name="ShootoutHome";AddChild(homeAttempts);awayAttempts=Label("",12,Text);awayAttempts.Name="ShootoutAway";AddChild(awayAttempts);}
+        {var box=new VBoxContainer();box.AddThemeConstantOverride("separation",6);advicePanel.AddChild(box);box.AddChild(Label("СОВЕТ ШТАБА · МАТЧ НА ПАУЗЕ",11,Accent,true));adviceTitle=Label("",17,Text,true);box.AddChild(adviceTitle);adviceText=Label("",12,Text);box.AddChild(adviceText);adviceActions=new HFlowContainer{Name="PeriodAdviceActions"};box.AddChild(adviceActions);adviceTimer=Label("",11,Muted);box.AddChild(adviceTimer);}
 
-        feed=Label("",12,Text);feed.Name="PeriodFeed";AddChild(feed);
-        eventLog=new CareerRevealedLog(shootout:shootout,homeId:homeId,awayId:awayId,home:home,away:away);AddChild(eventLog);
-        {
-            replayArea=new VBoxContainer{Name="PeriodReplayArea",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(replayArea);
-            replayArea.AddChild(Label(shootout?"ПОВТОРЫ ПОКАЗАННЫХ БУЛЛИТОВ":"ПОВТОРЫ ПОКАЗАННЫХ ГОЛОВ",13,Ice,true));
-            replayArea.AddChild(Label("Открытие повтора ставит просмотр на паузу. Следующие события не показываются.",11,Muted));
-            replayButtons=new VBoxContainer{Name="PeriodReplayButtons",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayArea.AddChild(replayButtons);
-            ReplayStatus=Label("",11,Muted);ReplayStatus.Name="PeriodReplayStatus";replayArea.AddChild(ReplayStatus);
-            ReplayHost=new VBoxContainer{Name="PeriodReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayArea.AddChild(ReplayHost);
-        }
+        var barCard=PanelBox(this,"УПРАВЛЕНИЕ ПРОСМОТРОМ");
+        var controls=new HFlowContainer();controls.AddThemeConstantOverride("h_separation",6);controls.AddThemeConstantOverride("v_separation",6);barCard.AddChild(controls);
+        play=Button(playing?"Пауза":"Продолжить просмотр");play.Name="PeriodPlay";play.CustomMinimumSize=new Vector2(0,44);MakePrimary(play);controls.AddChild(play);play.Pressed+=()=>{playing=!playing;if(playing)CloseAdvice();play.Text=playing?"Пауза":"Продолжить просмотр";};
+        if(rink!=null){var rinkToggle=Button(rinkShown?"Скрыть площадку":"Показать площадку");rinkToggle.Name="PeriodRinkToggle";rinkToggle.CustomMinimumSize=new Vector2(0,42);controls.AddChild(rinkToggle);rinkToggle.Pressed+=()=>{rinkShown=!rinkShown;rink.Visible=rinkShown;if(rinkNote!=null)rinkNote.Visible=rinkShown;rinkToggle.Text=rinkShown?"Скрыть площадку":"Показать площадку";};}
+        foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);b.CustomMinimumSize=new Vector2(48,42);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
+        if(!standalone){var save=Button("Сохранить позицию");save.Name="PeriodSave";save.CustomMinimumSize=new Vector2(0,42);controls.AddChild(save);save.Pressed+=()=>CheckpointRequested?.Invoke(shootout?soClock:Math.Max(0,clock-start));}
+        continueButton=Button("К перерыву / результату");continueButton.Name="PeriodContinue";continueButton.CustomMinimumSize=new Vector2(0,44);continueButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;continueButton.Disabled=true;barCard.AddChild(continueButton);continueButton.Pressed+=()=>Completed?.Invoke();
+
+        var statsCard=PanelBox(this,"СТАТИСТИКА И ЛЕНТА");
+        liveLabel=Label("",12,Text);liveLabel.Name="PeriodLiveStats";statsCard.AddChild(liveLabel);
+        if(!shootout){liveGoalies=Label("",11,Muted);liveGoalies.Name="PeriodGoalieStats";statsCard.AddChild(liveGoalies);}
+        periodsLabel=Label("",11,Muted);periodsLabel.Name="PeriodScores";statsCard.AddChild(periodsLabel);
+        feed=Label("",12,Text);feed.Name="PeriodFeed";statsCard.AddChild(feed);
+        eventLog=new CareerRevealedLog(shootout:shootout,homeId:homeId,awayId:awayId,home:home,away:away);statsCard.AddChild(eventLog);
         if(!shootout&&shotsAfter.ValueKind==JsonValueKind.Array)
         {
-            var toggle=Button("Карта показанных бросков · xG");toggle.Name="PeriodShotMapToggle";AddChild(toggle);
-            shotHost=new VBoxContainer{Name="PeriodShotMapHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(shotHost);
+            var toggle=Button("Карта показанных бросков · xG");toggle.Name="PeriodShotMapToggle";toggle.CustomMinimumSize=new Vector2(0,40);statsCard.AddChild(toggle);
+            shotHost=new VBoxContainer{Name="PeriodShotMapHost",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};statsCard.AddChild(shotHost);
             toggle.Pressed+=()=>{if(shotHost.Visible){shotHost.Visible=false;return;}shotHost.Visible=true;SyncShotMap();};
         }
-        var controls=new HFlowContainer();AddChild(controls);play=Button(playing?"Пауза":"Продолжить просмотр");play.Name="PeriodPlay";controls.AddChild(play);play.Pressed+=()=>{playing=!playing;if(playing)CloseAdvice();play.Text=playing?"Пауза":"Продолжить просмотр";};
-        if(rink!=null){var rinkToggle=Button(rinkShown?"Скрыть площадку":"Показать площадку");rinkToggle.Name="PeriodRinkToggle";controls.AddChild(rinkToggle);rinkToggle.Pressed+=()=>{rinkShown=!rinkShown;rink.Visible=rinkShown;if(rinkNote!=null)rinkNote.Visible=rinkShown;rinkToggle.Text=rinkShown?"Скрыть площадку":"Показать площадку";};}
-        foreach(var (value,title) in new[]{(1.0,"1×"),(2.0,"2×"),(4.0,"4×"),(8.0,"8×")}){var b=Button(title);b.Name="PeriodSpeed_"+value.ToString(System.Globalization.CultureInfo.InvariantCulture);controls.AddChild(b);b.Pressed+=()=>{speed=value;clockLabel.Text=ClockText();};}
+
+        {
+            replayArea=new VBoxContainer{Name="PeriodReplayArea",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};AddChild(replayArea);
+            var replayCard=PanelBox(replayArea,shootout?"ПОВТОРЫ ПОКАЗАННЫХ БУЛЛИТОВ":"ПОВТОРЫ ПОКАЗАННЫХ ГОЛОВ");
+            replayCard.AddChild(Label("Открытие повтора ставит просмотр на паузу. Следующие события не показываются.",11,Muted));
+            replayButtons=new VBoxContainer{Name="PeriodReplayButtons",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayCard.AddChild(replayButtons);
+            ReplayStatus=Label("",11,Muted);ReplayStatus.Name="PeriodReplayStatus";replayCard.AddChild(ReplayStatus);
+            ReplayHost=new VBoxContainer{Name="PeriodReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayCard.AddChild(ReplayHost);
+        }
+
         if(canCoach&&!shootout)
         {
-            AddChild(Label("Решения тренера · сохраняются сразу; после пересчёта остатка периода просмотр продолжится сам",11,Muted));var bench=new HFlowContainer();AddChild(bench);
+            var coachCard=PanelBox(this,"ТАКТИКА И СКАМЕЙКА");
+            coachCard.AddChild(Label("Решения сохраняются сразу; после пересчёта остатка периода просмотр продолжится сам.",11,Muted));
+            var bench=new HFlowContainer();bench.AddThemeConstantOverride("h_separation",6);bench.AddThemeConstantOverride("v_separation",6);coachCard.AddChild(bench);
             void Coach(string command)=>RequestCoach(command);
             foreach(var (command,title) in new[]{("press","Все вперёд"),("protect","Удержать счёт"),("timeout","Тайм-аут")})
             {
-                var b=Button(title);b.Name="PeriodCoach_"+command;b.Disabled=command=="timeout"&&timeoutUsed||command=="press"&&pressActive||command=="protect"&&protectActive;bench.AddChild(b);coachButtons.Add(b);if(command=="timeout")timeoutButton=b;else if(command=="press")pressButton=b;else protectButton=b;
+                var b=Button(title);b.Name="PeriodCoach_"+command;b.CustomMinimumSize=new Vector2(0,42);b.Disabled=command=="timeout"&&timeoutUsed||command=="press"&&pressActive||command=="protect"&&protectActive;bench.AddChild(b);coachButtons.Add(b);if(command=="timeout")timeoutButton=b;else if(command=="press")pressButton=b;else protectButton=b;
                 b.Pressed+=()=>Coach(command);
             }
             if(advanced)
             {
-                OptionButton Choice(string label,string name,string current,params (string key,string text)[] choices)
+                OptionButton Choice(Control parent,string label,string name,string current,params (string key,string text)[] choices)
                 {
-                    AddChild(Label(label,11,Muted));var choice=new OptionButton{Name=name,SizeFlagsHorizontal=SizeFlags.ExpandFill,FitToLongestItem=false,ClipText=true};AddChild(choice);coachButtons.Add(choice);
+                    parent.AddChild(Label(label,11,Muted));var choice=new OptionButton{Name=name,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,40),FitToLongestItem=false,ClipText=true};parent.AddChild(choice);coachButtons.Add(choice);
                     for(int i=0;i<choices.Length;i++){choice.AddItem(choices[i].text);choice.SetItemMetadata(i,choices[i].key);if(choices[i].key==current)choice.Select(i);}return choice;
                 }
-                var fore=foreChoice=Choice("Форчек", "PeriodCoachForecheck",activeFore,("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));
+                var fore=foreChoice=Choice(coachCard,"Форчек","PeriodCoachForecheck",activeFore,("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));
                 fore.ItemSelected+=i=>{string selected=fore.GetItemMetadata((int)i).AsString();if(selected!=activeFore)Coach("fore_"+selected);};
-                var style=styleChoice=Choice("Атака", "PeriodCoachStyle",activeStyle,("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
+                var style=styleChoice=Choice(coachCard,"Атака","PeriodCoachStyle",activeStyle,("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
                 style.ItemSelected+=i=>{string selected=style.GetItemMetadata((int)i).AsString();if(selected!=activeStyle)Coach("style_"+selected);};
-                var lineup=new HFlowContainer();AddChild(lineup);var shortButton=benchButton=Button(shortBench?"Вернуть четвёртое звено":"Играть в три звена");shortButton.Name="PeriodCoachBench";lineup.AddChild(shortButton);coachButtons.Add(shortButton);shortButton.Pressed+=()=>Coach(shortBench?"bench_full":"bench_short");
-                pullButton=Button("");pullButton.Name="PeriodCoachPull";lineup.AddChild(pullButton);coachButtons.Add(pullButton);pullButton.Pressed+=()=>Coach(manualEmpty?"return":"pull");
-                var goalie=goalieButton=Button(backupName.Length>0?"Сменить вратаря":"Нет запасного вратаря");goalie.Name="PeriodCoachGoalie";goalie.Disabled=backupName.Length==0;lineup.AddChild(goalie);coachButtons.Add(goalie);goalie.Pressed+=()=>Coach("goalie");
-                backupLabel=Label("",11,Muted);backupLabel.Name="PeriodBackup";AddChild(backupLabel);
-                goalieStatus=Label("",11,Ice);goalieStatus.Name="PeriodGoalieStatus";AddChild(goalieStatus);
+                var lineup=new HFlowContainer();lineup.AddThemeConstantOverride("h_separation",6);lineup.AddThemeConstantOverride("v_separation",6);coachCard.AddChild(lineup);
+                var shortButton=benchButton=Button(shortBench?"Вернуть четвёртое звено":"Играть в три звена");shortButton.Name="PeriodCoachBench";shortButton.CustomMinimumSize=new Vector2(0,42);lineup.AddChild(shortButton);coachButtons.Add(shortButton);shortButton.Pressed+=()=>Coach(shortBench?"bench_full":"bench_short");
+                pullButton=Button("");pullButton.Name="PeriodCoachPull";pullButton.CustomMinimumSize=new Vector2(0,42);lineup.AddChild(pullButton);coachButtons.Add(pullButton);pullButton.Pressed+=()=>Coach(manualEmpty?"return":"pull");
+                var goalie=goalieButton=Button(backupName.Length>0?"Сменить вратаря":"Нет запасного вратаря");goalie.Name="PeriodCoachGoalie";goalie.CustomMinimumSize=new Vector2(0,42);goalie.Disabled=backupName.Length==0;lineup.AddChild(goalie);coachButtons.Add(goalie);goalie.Pressed+=()=>Coach("goalie");
+                backupLabel=Label("",11,Muted);backupLabel.Name="PeriodBackup";coachCard.AddChild(backupLabel);
+                goalieStatus=Label("",11,Ice);goalieStatus.Name="PeriodGoalieStatus";coachCard.AddChild(goalieStatus);
                 if(canSwapLines&&activeLineup.ValueKind==JsonValueKind.Object)
                 {
+                    var linesToggle=Button("▾ Звенья на скамейке и смена сочетаний");linesToggle.CustomMinimumSize=new Vector2(0,40);coachCard.AddChild(linesToggle);
+                    var linesBox=new VBoxContainer{Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};linesBox.AddThemeConstantOverride("separation",4);coachCard.AddChild(linesBox);
+                    linesToggle.Pressed+=()=>{linesBox.Visible=!linesBox.Visible;linesToggle.Text=(linesBox.Visible?"▴ ":"▾ ")+"Звенья на скамейке и смена сочетаний";};
                     var forwards=activeLineup.GetProperty("F");var defence=activeLineup.GetProperty("D");
-                    AddChild(Label("Звенья на скамейке (состав на этот момент)",12,Ice));
-                    for(int n=0;n<forwards.GetArrayLength();n++){var line=Label("",11,Muted);line.Name="PeriodForward_"+n;AddChild(line);forwardLabels.Add(line);}
-                    for(int n=0;n<defence.GetArrayLength();n++){var line=Label("",11,Muted);line.Name="PeriodDefense_"+n;AddChild(line);defenceLabels.Add(line);}
-                    if(activeLineup.TryGetProperty("pp1",out var pp1)&&pp1.ValueKind==JsonValueKind.Array){ppFirstLabel=Label("",11,Muted);ppFirstLabel.Name="PeriodPP1";AddChild(ppFirstLabel);}
-                    if(activeLineup.TryGetProperty("pp2",out var pp2)&&pp2.ValueKind==JsonValueKind.Array){ppSecondLabel=Label("",11,Muted);ppSecondLabel.Name="PeriodPP2";AddChild(ppSecondLabel);}
-                    var lines=Choice("Поменять местами звенья", "PeriodCoachLines", "12", ("12","1 ↔ 2"),("13","1 ↔ 3"),("14","1 ↔ 4"),("23","2 ↔ 3"),("24","2 ↔ 4"),("34","3 ↔ 4"));
-                    var swap=Button("Поменять звенья");swap.Name="PeriodCoachSwap";AddChild(swap);coachButtons.Add(swap);swap.Pressed+=()=>Coach("swap_"+lines.GetItemMetadata(lines.Selected).AsString());
-                    AddChild(Label("Меняются тройки нападения и соответствующие пары защиты; для четвёртого звена используется первая пара, как в оригинале.",11,Muted));
+                    for(int n=0;n<forwards.GetArrayLength();n++){var line=Label("",11,Muted);line.Name="PeriodForward_"+n;linesBox.AddChild(line);forwardLabels.Add(line);}
+                    for(int n=0;n<defence.GetArrayLength();n++){var line=Label("",11,Muted);line.Name="PeriodDefense_"+n;linesBox.AddChild(line);defenceLabels.Add(line);}
+                    if(activeLineup.TryGetProperty("pp1",out var pp1)&&pp1.ValueKind==JsonValueKind.Array){ppFirstLabel=Label("",11,Muted);ppFirstLabel.Name="PeriodPP1";linesBox.AddChild(ppFirstLabel);}
+                    if(activeLineup.TryGetProperty("pp2",out var pp2)&&pp2.ValueKind==JsonValueKind.Array){ppSecondLabel=Label("",11,Muted);ppSecondLabel.Name="PeriodPP2";linesBox.AddChild(ppSecondLabel);}
+                    var lines=Choice(linesBox,"Поменять местами звенья","PeriodCoachLines","12",("12","1 ↔ 2"),("13","1 ↔ 3"),("14","1 ↔ 4"),("23","2 ↔ 3"),("24","2 ↔ 4"),("34","3 ↔ 4"));
+                    var swap=Button("Поменять звенья");swap.Name="PeriodCoachSwap";swap.CustomMinimumSize=new Vector2(0,42);linesBox.AddChild(swap);coachButtons.Add(swap);swap.Pressed+=()=>Coach("swap_"+lines.GetItemMetadata(lines.Selected).AsString());
+                    linesBox.AddChild(Label("Меняются тройки нападения и соответствующие пары защиты; для четвёртого звена используется первая пара, как в оригинале.",11,Muted));
                 }
             }
         }
-        if(!standalone){var save=Button("Сохранить позицию");save.Name="PeriodSave";controls.AddChild(save);save.Pressed+=()=>CheckpointRequested?.Invoke(shootout?soClock:Math.Max(0,clock-start));}
-        continueButton=Button("К перерыву / результату");continueButton.Name="PeriodContinue";continueButton.Disabled=true;AddChild(continueButton);continueButton.Pressed+=()=>Completed?.Invoke();
         Refresh();
     }
     private string ClockText()

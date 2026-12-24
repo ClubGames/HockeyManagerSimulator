@@ -50,8 +50,8 @@ internal partial class QuickSimulationResult : Control
         if(result.TryGetProperty("events",out var replayEvents)&&replayEvents.ValueKind==JsonValueKind.Array)
         {
             var entries=replayEvents.EnumerateArray().Where(e=>TextOf(e,"player").Length>0&&(TextOf(e,"type") is "goal" or "so_goal" or "so_miss")).ToArray();
-            if(entries.Length>0){var box=PanelBox(body,"Повторы голов и буллитов · 2D");box.AddChild(Label("Схематическая реконструкция события, а не запись движения игроков. Траектория незабитого буллита не повторяет причину из текста. Результат не сохраняется.",11,Muted));
-                int goals=0,attempts=0;foreach(var entry in entries){var e=entry.Clone();bool attempt=TextOf(e,"type") is "so_goal" or "so_miss";var button=Button("▶ "+TextOf(e,"time")+" · "+TextOf(e,"text"));button.Name=attempt?"QuickShootoutReplay_"+attempts++:"QuickGoalReplay_"+goals++;button.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(button);button.Pressed+=()=>{replayPending=OpenReplay(e,homeId,awayId);};}
+            if(entries.Length>0){var box=PanelBox(body,"Повторы голов и буллитов · 3D / 2D");box.AddChild(Label("Голы воспроизводятся как короткие физические микро-эпизоды (боты × боты) на движке матча. Траектория незабитого буллита условна. Результат не сохраняется.",11,Muted));
+                int goals=0,attempts=0;foreach(var entry in entries){var e=entry.Clone();bool attempt=TextOf(e,"type") is "so_goal" or "so_miss";var button=Button("▶ "+TextOf(e,"time")+" · "+TextOf(e,"text"));button.Name=attempt?"QuickShootoutReplay_"+attempts++:"QuickGoalReplay_"+goals++;button.CustomMinimumSize=new Vector2(0,42);button.Alignment=HorizontalAlignment.Left;button.AutowrapMode=TextServer.AutowrapMode.WordSmart;box.AddChild(button);button.Pressed+=()=>{replayPending=OpenReplay(e,homeId,awayId);};}
                 replayStatus=Label("",11,Muted);box.AddChild(replayStatus);replayHost=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(replayHost);}
         }
         var log=new CareerRevealedLog(wholeMatch:true,homeId:homeId,awayId:awayId,home:home,away:away);body.AddChild(log);
@@ -68,11 +68,12 @@ internal partial class QuickSimulationResult : Control
     }
     private async Task<bool> OpenReplay(JsonElement goal,string homeId,string awayId)
     {
-        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
+        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),microScript=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
         var teams=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())};
-        var state=new JsonObject{["teams"]=teams,["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};string stateText=state.ToJsonString(),eventText=goal.GetRawText();replayStatus.Text="Подготовка повтора…";JsonObject? clip=null;string? error=null;
+        var state=new JsonObject{["teams"]=teams,["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};string stateText=state.ToJsonString(),eventText=goal.GetRawText();replayStatus.Text="Готовим физический 3D-повтор (боты × боты)…";JsonObject? clip=null;string? error=null;
         bool shootout=TextOf(goal,"type") is "so_goal" or "so_miss";
-        try{clip=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        uint microSeed=(uint)System.Random.Shared.Next(1,int.MaxValue);
+        try{clip=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,data.GetProperty("players"),homeId,awayId):CareerReplayKernel.CreateOrMicro(microScript,script,stateText,eventText,homeId,awayId,microSeed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()||request!=replayRequest){done.TrySetResult(false);return;}
             try{foreach(Node child in replayHost.GetChildren()){replayHost.RemoveChild(child);child.QueueFree();}
