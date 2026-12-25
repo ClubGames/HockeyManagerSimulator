@@ -17,7 +17,8 @@ namespace HockeyManagerSimulator.UI;
 internal partial class Rink3DView : Control
 {
     private SubViewport? _viewport;
-    private bool _direct;
+    private bool _direct, _backdropsHidden;
+    private readonly List<Control> _hiddenBackdrops = new();
     internal Vector2I DirectRenderSize { get; private set; }
     internal bool IsDirect => _direct;
     private Camera3D _camera = null!;
@@ -96,6 +97,7 @@ internal partial class Rink3DView : Control
             GetViewport().AddChild(_world);
             PreviewSettingsStore.SettingsChanged += OnSettings;
             FitViewport();
+            if (IsVisibleInTree()) SyncDirectBackdrops(true);
         }
         else
         {
@@ -200,12 +202,37 @@ internal partial class Rink3DView : Control
         s = Math.Clamp(s, minScale, 1);
         return new Vector2I(Math.Max(2, (int)Math.Round(phys.X * s)), Math.Max(2, (int)Math.Round(phys.Y * s)));
     }
+    private void SyncDirectBackdrops(bool hide)
+    {
+        if (!hide)
+        {
+            foreach (var c in _hiddenBackdrops) if (GodotObject.IsInstanceValid(c)) c.Visible = true;
+            _hiddenBackdrops.Clear();
+            _backdropsHidden = false;
+            return;
+        }
+        if (_backdropsHidden || !IsInsideTree()) return;
+        _backdropsHidden = true;
+        var root = GetViewport();
+        for (Node? cur = this; cur != null && cur != root; cur = cur.GetParent())
+        {
+            var parent = cur.GetParent();
+            if (parent == null || parent == root) break;
+            int myIdx = cur.GetIndex();
+            foreach (Node ch in parent.GetChildren())
+            {
+                if (ch.GetIndex() >= myIdx) break;
+                if (ch is Control c && c.Visible) { c.Visible = false; _hiddenBackdrops.Add(c); }
+            }
+        }
+    }
     private void OnSettings() { _fitted = default; FitViewport(); }
     public override void _ExitTree()
     {
         PreviewSettingsStore.SettingsChanged -= OnSettings;
         if (_direct)
         {
+            SyncDirectBackdrops(false);
             if (GetViewport() is Viewport vp) vp.Scaling3DScale = 1f;
             if (_world != null && GodotObject.IsInstanceValid(_world)) _world.QueueFree();
         }
@@ -218,6 +245,7 @@ internal partial class Rink3DView : Control
             bool vis = IsVisibleInTree();
             _world.Visible = vis;
             if (_camera != null) _camera.Current = vis;
+            SyncDirectBackdrops(vis);
             if (GetViewport() is Viewport vp) vp.Scaling3DScale = vis && DirectRenderSize.X > 0 ? Math.Clamp((float)DirectRenderSize.X / Math.Max(1f, vp.GetVisibleRect().Size.X * Math.Max(1f, vp.GetFinalTransform().X.Length())), .35f, 1f) : 1f;
         }
     }
@@ -250,7 +278,7 @@ internal partial class Rink3DView : Control
     public override void _Process(double delta)
     {
         if (_world == null || !IsVisibleInTree()) return;
-        if (_direct && !_world.Visible) { _world.Visible = true; if (_camera != null) _camera.Current = true; }
+        if (_direct && (!_world.Visible || !_backdropsHidden)) { _world.Visible = true; if (_camera != null) _camera.Current = true; SyncDirectBackdrops(true); }
         FitViewport();
         using var _prof = PerfMeter.Scope("3D"); 
         if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
