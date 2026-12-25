@@ -818,20 +818,63 @@ internal partial class Rink3DView : Control
             }
             segs.Add((new Vector2(from, a0.Y), new Vector2(hi, a0.Y)));
         }
+        // Batch static boards/kickplates/glass per visibility bucket (near / far / ends) into 9 ArrayMeshes instead of ~144 MeshInstance3Ds.
+        int WallBucket(float x, float z)
+        {
+            float c = (float)RinkGeometry.Corner;
+            if (z > W / 2 - 2.2f && Math.Abs(x) < L / 2 - c + 1.0f) return 0;
+            if (z < -(W / 2 - 2.2f) && Math.Abs(x) < L / 2 - c + 1.0f) return 1;
+            return 2;
+        }
+        var boardSt = new SurfaceTool[3]; var kickSt = new SurfaceTool[3]; var glassSt = new SurfaceTool[3];
+        var boardHas = new bool[3]; var kickHas = new bool[3]; var glassHas = new bool[3];
+        for (int b = 0; b < 3; b++)
+        {
+            boardSt[b] = new SurfaceTool(); boardSt[b].Begin(Godot.Mesh.PrimitiveType.Triangles);
+            kickSt[b] = new SurfaceTool(); kickSt[b].Begin(Godot.Mesh.PrimitiveType.Triangles);
+            glassSt[b] = new SurfaceTool(); glassSt[b].Begin(Godot.Mesh.PrimitiveType.Triangles);
+        }
+        static void AppendBox(SurfaceTool st, Vector3 size, Vector3 pos, float yaw)
+        {
+            var arr = new BoxMesh { Size = size }.GetMeshArrays();
+            var verts = arr[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
+            var norms = arr[(int)Godot.Mesh.ArrayType.Normal].AsVector3Array();
+            var idx = arr[(int)Godot.Mesh.ArrayType.Index].AsInt32Array();
+            var basis = new Basis(Vector3.Up, yaw);
+            foreach (int k in idx)
+            {
+                st.SetNormal(basis * norms[k]);
+                st.AddVertex(pos + basis * verts[k]);
+            }
+        }
         foreach (var (a, b) in segs)
         {
             var mid = (a + b) / 2; float len = a.DistanceTo(b) + .02f; if (len < .05f) continue;
             float yaw = Mathf.Atan2(-(b.Y - a.Y), b.X - a.X);
-            var board = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, (float)RinkGeometry.BoardsHeight, .12f) }, MaterialOverride = boardMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            _world.AddChild(board); TagWall(board, mid.X, mid.Y);
-            var kick = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, .2f, .125f) }, MaterialOverride = kickMat, Position = new Vector3(mid.X, .1f, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-            _world.AddChild(kick); TagWall(kick, mid.X, mid.Y);
+            int bk = WallBucket(mid.X, mid.Y);
+            AppendBox(boardSt[bk], new Vector3(len, (float)RinkGeometry.BoardsHeight, .12f), new Vector3(mid.X, (float)RinkGeometry.BoardsHeight / 2, mid.Y), yaw);
+            boardHas[bk] = true;
+            AppendBox(kickSt[bk], new Vector3(len, .2f, .125f), new Vector3(mid.X, .1f, mid.Y), yaw);
+            kickHas[bk] = true;
             float top = (float)RinkGeometry.GlassTop(mid.X, mid.Y), glassH = top - (float)RinkGeometry.BoardsHeight;
             if (glassH > .05f)
             {
-                var glass = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(len, glassH, .03f) }, MaterialOverride = glassMat, Position = new Vector3(mid.X, (float)RinkGeometry.BoardsHeight + glassH / 2, mid.Y), Rotation = new Vector3(0, yaw, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
-                _world.AddChild(glass); TagWall(glass, mid.X, mid.Y);
+                AppendBox(glassSt[bk], new Vector3(len, glassH, .03f), new Vector3(mid.X, (float)RinkGeometry.BoardsHeight + glassH / 2, mid.Y), yaw);
+                glassHas[bk] = true;
             }
+        }
+        void AddWallBatch(int bk, SurfaceTool st, bool has, Material mat)
+        {
+            if (!has) return;
+            var mi = new MeshInstance3D { Mesh = st.Commit(), MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _world.AddChild(mi);
+            if (bk == 0) _boardsNear.Add(mi); else if (bk == 1) _boardsFar.Add(mi);
+        }
+        for (int bk = 0; bk < 3; bk++)
+        {
+            AddWallBatch(bk, boardSt[bk], boardHas[bk], boardMat);
+            AddWallBatch(bk, kickSt[bk], kickHas[bk], kickMat);
+            AddWallBatch(bk, glassSt[bk], glassHas[bk], glassMat);
         }
         // The players' benches on the −z side, the penalty boxes opposite them across the ice (arenaBenches.ts): a rubber
         // floor behind the boards, the bench (seat .48 m over the floor) along a back wall; the boxes walled at the ends.

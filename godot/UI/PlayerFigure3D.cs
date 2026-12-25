@@ -346,6 +346,8 @@ internal sealed class PlayerFigure3D
                 _stick.AddChild(_paddle);
             }
         }
+        MergeGroup(_helmet);
+        for (int s = 0; s < 2; s++) { MergeGroup(_gloves[s]); MergeGroup(_blades[s]); if (_pads[s] != null) MergeGroup(_pads[s]!); }
         _stick.Visible = !official; Model.AddChild(_stick);
         if (!official && number.Length > 0)
         {
@@ -1799,6 +1801,62 @@ internal sealed class PlayerFigure3D
     private static Shader? _kitShader;
     private static ArrayMesh? _visorMesh, _goalieFacePortMesh, _goalieCageMesh;
     private static readonly Dictionary<string, Material> _materials = new();
+    private static readonly StandardMaterial3D _mergedGearMat = new()
+    {
+        VertexColorUseAsAlbedo = true,
+        VertexColorIsSrgb = true,
+        Roughness = .48f,
+        Metallic = .08f,
+    };
+    /// <summary>
+    /// Collapses opaque matte/satin primitive child meshes under a rigid gear bone node into one vertex-colored
+    /// ArrayMesh (preserving transparent visors and shiny metallic steel blades/cages separately). Cuts ~600 draw calls/frame.
+    /// </summary>
+    private static void MergeGroup(Node3D group)
+    {
+        var batch = new List<(MeshInstance3D Mi, Color Col)>();
+        foreach (var child in group.GetChildren())
+        {
+            if (child is not MeshInstance3D mi || mi.Mesh == null || mi.Mesh.GetSurfaceCount() != 1) continue;
+            if (mi.MaterialOverride is not StandardMaterial3D std) continue;
+            if (std.Transparency != BaseMaterial3D.TransparencyEnum.Disabled || std.Metallic > .5f) continue;
+            batch.Add((mi, std.AlbedoColor));
+        }
+        if (batch.Count < 2) return;
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        bool any = false;
+        foreach (var (mi, col) in batch)
+        {
+            var arr = mi.Mesh.SurfaceGetArrays(0);
+            if (arr.Count <= (int)Mesh.ArrayType.Vertex || arr[(int)Mesh.ArrayType.Vertex].VariantType != Variant.Type.PackedVector3Array) continue;
+            var verts = arr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            if (verts.Length == 0) continue;
+            bool hasN = arr.Count > (int)Mesh.ArrayType.Normal && arr[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.PackedVector3Array;
+            var norms = hasN ? arr[(int)Mesh.ArrayType.Normal].AsVector3Array() : Array.Empty<Vector3>();
+            bool hasI = arr.Count > (int)Mesh.ArrayType.Index && arr[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.PackedInt32Array;
+            var idx = hasI ? arr[(int)Mesh.ArrayType.Index].AsInt32Array() : Array.Empty<int>();
+            var xf = mi.Transform;
+            var nBasis = xf.Basis.Inverse().Transposed();
+            st.SetColor(col);
+            void Emit(int k)
+            {
+                if (hasN && k < norms.Length)
+                {
+                    var n = nBasis * norms[k];
+                    if (n.LengthSquared() > 1e-8f) st.SetNormal(n.Normalized());
+                }
+                st.AddVertex(xf * verts[k]);
+            }
+            if (idx.Length > 0) foreach (int k in idx) Emit(k);
+            else for (int k = 0; k < verts.Length; k++) Emit(k);
+            any = true;
+        }
+        if (!any) return;
+        var merged = st.Commit();
+        foreach (var (mi, _) in batch) { group.RemoveChild(mi); mi.Free(); }
+        group.AddChild(new MeshInstance3D { Mesh = merged, MaterialOverride = _mergedGearMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+    }
     private static Material Glossy(Color c, float rough, float metallic = 0, float clearcoat = 0, bool transparent = false)
     {
         string key = $"g{c.ToHtml()}{rough:0.##}{metallic:0.##}{clearcoat:0.##}{(transparent ? 1 : 0)}";

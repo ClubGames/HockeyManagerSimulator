@@ -26,6 +26,7 @@ internal static class PerfMeter
     private static readonly Dictionary<string, double> Sections = new();
     private static int _gc0, _gc1, _gc2;
     private static long _alloc0, _mine0; private static double _procSum, _procMax, _gapMax; private static int _procN; private static ulong _frameUs;
+    private static WeakReference<Rink3DView>? _directView;
     internal readonly struct Section : IDisposable
     {
         private readonly string _name; private readonly long _t0;
@@ -65,9 +66,17 @@ internal static class PerfMeter
             var rid = sub.GetViewportRid(); RenderingServer.ViewportSetMeasureRenderTime(rid, true);
             view = FormattableString.Invariant($" · 3D {sub.Size.X}×{sub.Size.Y} ЦП {RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid):0.0} ГП {RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid):0.0} мс");
         }
-        else if (screen.FindChildren("*", "Control", true, false).OfType<Rink3DView>().FirstOrDefault(r => r.IsDirect && r.Visible) is Rink3DView dir)
+        else
         {
-            view = FormattableString.Invariant($" · 3D напрямую {dir.DirectRenderSize.X}×{dir.DirectRenderSize.Y}");
+            Rink3DView? dir = null;
+            if (_directView != null && _directView.TryGetTarget(out var cached) && GodotObject.IsInstanceValid(cached) && cached.IsInsideTree() && cached.IsDirect && cached.Visible)
+                dir = cached;
+            else
+            {
+                dir = screen.FindChildren("*", "Control", true, false).OfType<Rink3DView>().FirstOrDefault(r => r.IsDirect && r.Visible);
+                _directView = dir != null ? new WeakReference<Rink3DView>(dir) : null;
+            }
+            if (dir != null) view = FormattableString.Invariant($" · 3D напрямую {dir.DirectRenderSize.X}×{dir.DirectRenderSize.Y}");
         }
         Line = FormattableString.Invariant(
             $"{drawn / secs:0} к/с · худший кадр {_gapMax:0} мс · шаг {js:0.0}+{parse:0.0} мс ×{ticks / secs:0}/с · ожидание {wait / drawn:0.0} мс/кадр · процесс ср {_procSum / Math.Max(1, _procN):0.0} макс {_procMax:0.0} мс · экран ЦП {cpu:0.0} ГП {gpu:0.0} мс{view}");
