@@ -347,31 +347,34 @@ internal partial class Rink3DView : Control
                 // heads and shoulders follow the play; the bench stands up when the team scores
                 float toPuck = Mathf.Atan2(-(_puckWorld.Z - fig.World.Z), _puckWorld.X - fig.World.X);
                 fig.Act.Look = _puck.Visible ? Mathf.Wrap(toPuck - fig.Heading, -Mathf.Pi, Mathf.Pi) : 0; fig.Act.Up = fig.Act.Cheer;
-                // (the bench barely moves: pose each seated man every 16th/28th frame to slash idle skeleton CPU)
-                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 16 : 28) : 1, nth, true, dt)) continue;
+                // (the bench barely moves: pose each seated man every 24th/36th frame on mobile, 16th/28th desktop)
+                int benchEvery = isMobile ? (InView(fig.World) ? 24 : 36) : (InView(fig.World) ? 16 : 28);
+                if (Skip(fig, lod && _goalSide < 0 ? benchEvery : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            // (on the ice: full 60 Hz for carrier/controlled/goalie/fight/faceoff; smooth LOD for distant skaters)
-            bool important = carrier || fig.Controlled || fig.Goalie || fig.Act.Move == "fight" || _faceoff;
+            // Hero skaters (carrier, controlled, fighting, faceoff, nearby goalie) pose every frame (up to 120 Hz).
+            // Other skaters stagger at 60 Hz (every 2nd frame on mobile) — matches the 60 Hz physics simulation seamlessly.
+            bool nearGoalie = fig.Goalie && fig.World.DistanceSquaredTo(_puckWorld) < 144f;
+            bool important = carrier || fig.Controlled || nearGoalie || fig.Act.Move == "fight" || _faceoff;
             int every = 1;
             if (lod && !important)
             {
                 float d2 = fig.World.DistanceSquaredTo(camPos);
-                if (!InView(fig.World) && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = 8;
-                else if (d2 > (isMobile ? 529f : 676f)) every = 3; // >23 m on mobile / >26 m desktop
-                else if (d2 > (isMobile ? 196f : 324f)) every = 2; // >14 m on mobile / >18 m desktop
+                if (!InView(fig.World) && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = isMobile ? 10 : 8;
+                else if (d2 > (isMobile ? 324f : 676f)) every = 3; // >18 m on mobile / >26 m desktop
+                else if (isMobile || d2 > 324f) every = 2;         // all non-hero skaters stagger on mobile (~60 Hz)
             }
             if (Skip(fig, every, nth, false, dt)) continue;
             fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
             fig.SeatDt = 0;
         }
-        // Officials animate every 2nd frame on mobile during live play (indistinguishable, halves referee rig cost)
+        // Officials animate every 3rd frame on mobile during live play (indistinguishable, cuts referee rig CPU 66%)
         for (int oi = 0; oi < _crewFigs.Length; oi++)
         {
             var o = _crewFigs[oi];
             if (o?.Node.Visible != true) continue;
-            if (lod && isMobile && !_faceoff && ((_animFrame + oi) & 1) != 0) continue;
-            o.Animate(isMobile && lod && !_faceoff ? dt * 2 : dt, null, false, 0, false);
+            if (lod && isMobile && !_faceoff && ((_animFrame + oi) % 3) != 0) continue;
+            o.Animate(isMobile && lod && !_faceoff ? Math.Min(.1, dt * 3) : dt, null, false, 0, false);
         }
         // Ice cuts and spray: sample every other frame on mobile to halve blade matrix math
         _iceClock += dt;
@@ -408,17 +411,32 @@ internal partial class Rink3DView : Control
     private static PlayerFigure3D.Action ActionOf(JsonObject o, float heading)
     {
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
-        var a = new PlayerFigure3D.Action
+        var a = new PlayerFigure3D.Action { FallSide = 1 };
+        JsonObject? stagDir = null;
+        // Single linear pass over present keys (typically 4–5 keys) instead of 14 hash-map misses per skater per tick.
+        foreach (var (k, v) in o)
         {
-            Check = (float)D(o["check"]), Poke = (float)D(o["poke"]), Deke = (float)D(o["deke"]), Stagger = (float)D(o["stagger"]),
-            Stance = S(o["stance"]), StanceT = (float)D(o["stanceT"]), Move = S(o["move"]), MoveT = (float)D(o["moveT"]),
-            Fall = (float)D(o["fall"]), FallKind = S(o["fallKind"]), FallSide = D(o["fallSide"], 1) < 0 ? -1 : 1, Handle = (float)D(o["handle"]),
-        };
-        if (o["staggerDir"] is JsonObject j)
-        {
-            a.Jolt = PlayerFigure3D.ToCharSpace(new Vector3((float)D(j["x"]), 0, (float)D(j["y"])), heading);
-            a.JoltK = (float)D(o["staggerK"]);
+            if (v == null) continue;
+            switch (k)
+            {
+                case "check": a.Check = (float)D(v); break;
+                case "poke": a.Poke = (float)D(v); break;
+                case "deke": a.Deke = (float)D(v); break;
+                case "stagger": a.Stagger = (float)D(v); break;
+                case "stance": a.Stance = S(v); break;
+                case "stanceT": a.StanceT = (float)D(v); break;
+                case "move": a.Move = S(v); break;
+                case "moveT": a.MoveT = (float)D(v); break;
+                case "fall": a.Fall = (float)D(v); break;
+                case "fallKind": a.FallKind = S(v); break;
+                case "fallSide": a.FallSide = D(v, 1) < 0 ? -1 : 1; break;
+                case "handle": a.Handle = (float)D(v); break;
+                case "staggerDir": stagDir = v as JsonObject; break;
+                case "staggerK": a.JoltK = (float)D(v); break;
+            }
         }
+        if (stagDir != null)
+            a.Jolt = PlayerFigure3D.ToCharSpace(new Vector3((float)D(stagDir["x"]), 0, (float)D(stagDir["y"])), heading);
         return a;
     }
     /// <summary>Who has been on the ice this match (he sits on the bench when he is not); bench seats taken (id → slot).</summary>
@@ -506,11 +524,11 @@ internal partial class Rink3DView : Control
                 }
                 fig.Seated = false; _onIce.Add(id);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
-                bool diving = o["move"] is JsonValue mv && mv.TryGetValue<string>(out var mvS) && mvS == "dive";
-                fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, D(o["fall"]), o["ctrl"]?.GetValue<bool>() == true, carrier == id,
-                    o["fallKind"] is JsonValue fk && fk.TryGetValue<string>(out var kind) ? kind : null, D(o["fallSide"], 1), diving, Driven);
-                fig.Act = ActionOf(o, fig.Heading);
-                fig.FightWin = o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
+                var act = ActionOf(o, fig.Heading);
+                fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, act.Fall, o["ctrl"]?.GetValue<bool>() == true, carrier == id,
+                    act.FallKind, act.FallSide, act.Move == "dive", Driven);
+                fig.Act = act;
+                fig.FightWin = act.Move == "fight" && o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
             }
         PairFighters();
         // the men who have been on the ice and are not now: on their team's bench (seated from its middle out)

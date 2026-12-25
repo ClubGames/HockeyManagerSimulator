@@ -848,7 +848,9 @@ internal partial class InteractivePeriod : Control
         rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
     }
     private string _lastTitle="",_lastScore="",_lastPeriod="",_lastClock="",_lastStatus="",_lastDetail="",_lastTotals="",_lastBoardKey="",_lastPlayerId="",_lastPlayerLabel="",_lastMen="";
-    private int _lastMen0=-1,_lastMen1=-1;
+    private int _lastMen0=-1,_lastMen1=-1,_lastHome=-1,_lastAway=-1,_lastRemain=-1,_lastPeriodNum=-1;
+    private string _lastKind="",_lastDim="",_lastCtx="",_lastShL="",_lastPaL="",_lastDkL="";
+    private bool _lastBreak,_lastFo,_lastBenchOk,_lastPulled,_lastToOk;
     private static void SetText(Label l,ref string cache,string value){if(cache==value)return;cache=value;l.Text=value;}
     private void UpdateState()
     {
@@ -856,7 +858,12 @@ internal partial class InteractivePeriod : Control
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);if(view3d)PushFrame3D();
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
-        string dim=view3d?"3D":"2D";SetText(title,ref _lastTitle,shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}");
+        string dim=view3d?"3D":"2D";
+        if(period!=_lastPeriodNum||kind!=_lastKind||dim!=_lastDim)
+        {
+            _lastPeriodNum=period;_lastKind=kind;_lastDim=dim;
+            SetText(title,ref _lastTitle,shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}");
+        }
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
         benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;if(Break)next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
@@ -868,18 +875,30 @@ internal partial class InteractivePeriod : Control
         shownScore=(home,away);wasBreak=Break;if((Break||Ended||failed)&&tv!=null)EndShow();
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
-        var so=state["shootout"]?["so"] as JsonArray;
-        string pStr=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
-        string cStr=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
-        SetText(score,ref _lastScore,$"{home}:{away}");
-        SetText(periodLabel,ref _lastPeriod,pStr);
-        SetText(clockLabel,ref _lastClock,cStr);
-        string bKey=shootout?$"so|{home}|{away}":$"{home}|{away}|{pStr}|{cStr}";
-        if(bKey!=_lastBoardKey){_lastBoardKey=bKey;rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{pStr} · {cStr}");}
+        if(home!=_lastHome||away!=_lastAway||remaining!=_lastRemain||Break!=_lastBreak||shootout)
+        {
+            var so=shootout?state["shootout"]?["so"] as JsonArray:null;
+            string pStr=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?"ПЕРЕРЫВ":$"{period} ПЕРИОД";
+            string soKey=shootout?$"{so?[0]}:{so?[1]}":"";
+            string cStr=shootout?soKey:$"{remaining/60:00}:{remaining%60:00}";
+            if(home!=_lastHome||away!=_lastAway){_lastHome=home;_lastAway=away;SetText(score,ref _lastScore,$"{home}:{away}");}
+            SetText(periodLabel,ref _lastPeriod,pStr);
+            SetText(clockLabel,ref _lastClock,cStr);
+            _lastRemain=remaining;_lastBreak=Break;
+            string bKey=shootout?$"so|{home}|{away}":$"{home}|{away}|{pStr}|{cStr}";
+            if(bKey!=_lastBoardKey){_lastBoardKey=bKey;rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{pStr} · {cStr}");}
+        }
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
-        {var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
-         controls.Situation(context.Length>0?context:null,Str(hud?["labels"]?["shoot"]),Str(hud?["labels"]?["pass"]),Str(hud?["labels"]?["deke"]),hud?["faceoff"]?.GetValue<bool>()==true,
-             !shootout&&bench is JsonObject,bench?["pulled"]?.GetValue<bool>()==true,bench?["timeouts"]?[me]?.GetValue<bool>()==true&&bench?["timeout"]==null);}
+        {
+            var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
+            var lbls=hud?["labels"];string shL=Str(lbls?["shoot"]),paL=Str(lbls?["pass"]),dkL=Str(lbls?["deke"]);
+            bool fo=hud?["faceoff"]?.GetValue<bool>()==true,bOk=!shootout&&bench is JsonObject,pulled=bench?["pulled"]?.GetValue<bool>()==true,toOk=bench?["timeouts"]?[me]?.GetValue<bool>()==true&&bench?["timeout"]==null;
+            if(context!=_lastCtx||shL!=_lastShL||paL!=_lastPaL||dkL!=_lastDkL||fo!=_lastFo||bOk!=_lastBenchOk||pulled!=_lastPulled||toOk!=_lastToOk)
+            {
+                _lastCtx=context;_lastShL=shL;_lastPaL=paL;_lastDkL=dkL;_lastFo=fo;_lastBenchOk=bOk;_lastPulled=pulled;_lastToOk=toOk;
+                controls.Situation(context.Length>0?context:null,shL,paL,dkL,fo,bOk,pulled,toOk);
+            }
+        }
         var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
         {
             int userSide=metadata["userSide"]?.GetValue<int>()??0;
