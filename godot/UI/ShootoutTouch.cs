@@ -57,7 +57,7 @@ internal partial class ShootoutTouch : Control
     internal void ApplySettings(PreviewSettingsStore settings,float baseHeight)
     {
         scale=float.Parse(settings.Get("touchSize"),System.Globalization.CultureInfo.InvariantCulture);
-        string alpha=settings.Get("touchAlpha");opacity=alpha=="faint"?.45f:1f;solid=alpha=="solid";
+        string alpha=settings.Get("touchAlpha");opacity=alpha=="faint"?.45f:alpha=="solid"?1f:.82f;solid=alpha=="solid";
         floating=settings.Get("touchStick")!="fixed";
         shiftX=int.Parse(settings.Get("touchShiftX"));shiftY=Math.Min(int.Parse(settings.Get("touchShiftY")),140);
         CustomMinimumSize=Vector2.Zero;QueueRedraw();

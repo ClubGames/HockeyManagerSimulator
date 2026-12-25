@@ -164,8 +164,8 @@ internal partial class Rink3DView : Control
     /// <summary>The pixel budget of the «matchResolution» setting (pixels of the 3D picture; 0 — the screen's own).</summary>
     internal static double PixelBudget(string quality, bool mobile) => quality switch
     {
-        "low" => 420_000, "medium" => mobile ? 750_000 : 1_000_000, "high" => mobile ? 1_450_000 : 2_000_000, "native" => 0,
-        _ => mobile ? 560_000 : 0, // auto: crisp ~1120×500 on widescreen phones, ~22% lighter fragment load than 720k
+        "low" => 380_000, "medium" => mobile ? 700_000 : 1_000_000, "high" => mobile ? 1_200_000 : 2_000_000, "native" => 0,
+        _ => mobile ? 500_000 : 0, // auto: crisp ~1040×470 on widescreen phones, ~7× fewer px than 2800×1260
     };
     /// <summary>The picture's size in pixels for a view of `size` interface units at `dpr` pixels a unit, within `budget`.</summary>
     internal static Vector2I RenderSize(Vector2 size, float dpr, double budget)
@@ -476,7 +476,6 @@ internal partial class Rink3DView : Control
             }
             _puckAt = now;
             UpdatePuckShadow();
-            UpdatePuckTrail(now);
             if (_released != null && (_puckSpeed > 15 || --_releaseFrames <= 0))
             {
                 if (_puckSpeed > 6 && _figures.TryGetValue(_released, out var shooter))

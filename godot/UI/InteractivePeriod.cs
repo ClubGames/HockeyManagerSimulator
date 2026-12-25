@@ -56,6 +56,9 @@ internal partial class InteractivePeriod : Control
     /// </summary>
     internal bool CleanScreen { get => cleanScreen; set { cleanScreen = value; ApplyClean(); } }
     internal bool CleanActive => cleanOn;
+    private int _cleanEvCount = -1, _cleanAdv = -2, _cleanPpSec = -1, _cleanSh0 = -1, _cleanSh1 = -1;
+    private bool _cleanFaceoff, _cleanOnCache;
+    private string _cleanTitle = "", _cleanL1 = "", _cleanL2 = "";
     private void ApplyClean()
     {
         if (hudMargin == null || rink == null) return;
@@ -76,43 +79,49 @@ internal partial class InteractivePeriod : Control
             else if (n1 > n0 && b1 != null && b1.Count > 0) { advSide = 0; ppLeft = Math.Max(0, b1[0]?["left"]?.GetValue<double>() ?? 0); }
         }
         bool isFaceoff = state["hud"]?["faceoff"]?.GetValue<bool>() == true;
-        string dTitle = "", dLine1 = "", dLine2 = "";
-        if (on && (isFaceoff || ppLeft > 0.2))
+        int ppSec = ppLeft > 0.2 ? (int)Math.Ceiling(ppLeft) : 0;
+        var evs = state["events"] as JsonArray;
+        int evCount = evs?.Count ?? 0;
+        // Cache event scan & strings so ApplyClean() does ZERO heap allocations per frame during live play!
+        if (on != _cleanOnCache || evCount != _cleanEvCount || advSide != _cleanAdv || ppSec != _cleanPpSec || isFaceoff != _cleanFaceoff || sh0 != _cleanSh0 || sh1 != _cleanSh1)
         {
-            var evs = state["events"] as JsonArray;
-            int[] pim = new int[2], ppG = new int[2], ppC = new int[2], hits = new int[2];
-            if (evs != null)
+            _cleanOnCache = on; _cleanEvCount = evCount; _cleanAdv = advSide; _cleanPpSec = ppSec; _cleanFaceoff = isFaceoff; _cleanSh0 = sh0; _cleanSh1 = sh1;
+            _cleanTitle = ""; _cleanL1 = ""; _cleanL2 = "";
+            if (on && (isFaceoff || ppSec > 0))
             {
-                foreach (var ev in evs)
+                int pim0 = 0, pim1 = 0, ppG0 = 0, ppG1 = 0, ppC0 = 0, ppC1 = 0;
+                if (evs != null)
                 {
-                    if (ev == null) continue;
-                    string t = Str(ev["type"]); int sd = ev["side"]?.GetValue<int>() ?? -1;
-                    if (sd is not (0 or 1)) continue;
-                    if (t == "penalty") { pim[sd] += ev["minutes"]?.GetValue<int>() ?? 2; ppC[1 - sd]++; }
-                    else if (t == "goal" && ev["pp"]?.GetValue<bool>() == true) ppG[sd]++;
-                    else if (t == "hit") hits[sd]++;
+                    for (int i = 0; i < evs.Count; i++)
+                    {
+                        var ev = evs[i]; if (ev == null) continue;
+                        int sd = ev["side"]?.GetValue<int>() ?? -1; if (sd is not (0 or 1)) continue;
+                        string t = Str(ev["type"]);
+                        if (t == "penalty") { int m = ev["minutes"]?.GetValue<int>() ?? 2; if (sd == 0) { pim0 += m; ppC1++; } else { pim1 += m; ppC0++; } }
+                        else if (t == "goal" && ev["pp"]?.GetValue<bool>() == true) { if (sd == 0) ppG0++; else ppG1++; }
+                    }
                 }
-            }
-            string aH = ShortTeam(homeName.Text), aA = ShortTeam(awayName.Text);
-            if (advSide is 0 or 1 && (isFaceoff || ppLeft > 0.2))
-            {
-                int def = 1 - advSide;
-                int pct = ppC[advSide] > 0 ? (int)Math.Round(100.0 * ppG[advSide] / ppC[advSide]) : 0;
-                int pkPct = ppC[advSide] > 0 ? 100 - pct : 100;
-                int sec = Math.Max(0, (int)Math.Ceiling(ppLeft));
-                dTitle = $"СПЕЦБРИГАДЫ · {sec / 60}:{sec % 60:00}";
-                dLine1 = $"БОЛ {(advSide == 0 ? aH : aA)}: {ppG[advSide]}/{ppC[advSide]} ({pct}%)";
-                dLine2 = $"МЕН {(def == 0 ? aH : aA)}: {pkPct}%";
-            }
-            else
-            {
-                dTitle = "ВБРАСЫВАНИЕ · СТАТИСТИКА";
-                dLine1 = $"Броски: {Math.Max(0, sh0)} — {Math.Max(0, sh1)}";
-                dLine2 = $"Штраф: {pim[0]} — {pim[1]} мин";
+                string aH = ShortTeam(homeName.Text), aA = ShortTeam(awayName.Text);
+                if (advSide is 0 or 1)
+                {
+                    int def = 1 - advSide;
+                    int ag = advSide == 0 ? ppG0 : ppG1, ac = advSide == 0 ? ppC0 : ppC1;
+                    int pct = ac > 0 ? (int)Math.Round(100.0 * ag / ac) : 0;
+                    int pkPct = ac > 0 ? 100 - pct : 100;
+                    _cleanTitle = $"СПЕЦБРИГАДЫ · {ppSec / 60}:{ppSec % 60:00}";
+                    _cleanL1 = $"БОЛ {(advSide == 0 ? aH : aA)}: {ag}/{ac} ({pct}%)";
+                    _cleanL2 = $"МЕН {(def == 0 ? aH : aA)}: {pkPct}%";
+                }
+                else
+                {
+                    _cleanTitle = "ВБРАСЫВАНИЕ · СТАТИСТИКА";
+                    _cleanL1 = $"Броски: {Math.Max(0, sh0)} — {Math.Max(0, sh1)}";
+                    _cleanL2 = $"Штраф: {pim0} — {pim1} мин";
+                }
             }
         }
         rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text, sh0, sh1, pulled);
-        rink.SetScorebugExtra(advSide, ppLeft, on && (isFaceoff || ppLeft > 0.2), dTitle, dLine1, dLine2);
+        rink.SetScorebugExtra(advSide, ppLeft, on && (isFaceoff || ppSec > 0), _cleanTitle, _cleanL1, _cleanL2);
         touch.SetPauseShown(on && touch.Visible);
         UpdatePauseOverlay();
         topBar.Visible = !cleanLayout; board.Visible = !cleanLayout; actionBar.Visible = !cleanLayout; status.Visible = !cleanLayout; detail.Visible = !cleanLayout;

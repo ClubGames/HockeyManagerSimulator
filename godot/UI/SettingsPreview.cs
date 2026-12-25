@@ -108,7 +108,7 @@ public partial class SettingsPreview : Control
         tabLine.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .10f), 0, 0, 0)); tabWrap.AddChild(tabLine);
 
         // Scrollable rows
-        _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true };
+        _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, VerticalScrollMode = ScrollContainer.ScrollMode.ShowAlways, FollowFocus = true };
         content.AddChild(_scroll); _rows = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _rows.AddThemeConstantOverride("separation", 10); _scroll.AddChild(_rows);
 
         // Pinned action footer: Reset on left, primary Done on right (always visible, never buried in scroll)
@@ -196,6 +196,7 @@ public partial class SettingsPreview : Control
         }
         if (_tab == "controls" && _query.Length == 0 && _device == "touch") { AddTouchPreview(); count++; }
         if (count == 0) _rows.AddChild(TextLabel("Ничего не найдено", 13, Muted));
+        _rows.AddChild(new Control { CustomMinimumSize = new Vector2(0, 28), MouseFilter = MouseFilterEnum.Ignore });
         RebuildFooter();
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, scroll);
         _animateKey = "";
