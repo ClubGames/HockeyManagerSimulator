@@ -870,12 +870,18 @@ public partial class LeagueScreen : Control
         }
         _modAlert.PopupCentered(new Vector2I((int)Math.Min(540, Math.Max(300, Size.X - 32)), (int)Math.Min(300, Math.Max(200, Size.Y - 32))));
     }
+    private static void RequestStorageAccessIfAndroid()
+    {
+        if (!OS.HasFeature("android")) return;
+        try { OS.RequestPermissions(); } catch { }
+    }
+    private const string AndroidAppModsDir = "/storage/emulated/0/Android/data/com.clubgames.hockeymanager.godotpreview/files/mods";
     private void OpenModPicker()
     {
+        RequestStorageAccessIfAndroid();
         if (OS.HasFeature("mobile") && DisplayServer.HasFeature(DisplayServer.Feature.NativeDialogFile))
         {
-            // Pass an empty filter array on Android: "*.*" or "*.zip" can produce an invalid MIME filter
-            // in Godot 4.4's ACTION_OPEN_DOCUMENT bridge and cause OEM pickers (e.g. OriginOS) to cancel on pick.
+            // Keep empty filters on Android: OEM pickers (e.g. OriginOS / HyperOS) can cancel on "*.*"/"*.zip".
             var err = DisplayServer.FileDialogShow(
                 "Мод игры (.zip)",
                 "",
@@ -890,14 +896,27 @@ public partial class LeagueScreen : Control
             if (err == Error.Ok) return;
             _leagueMessage = $"Системный выбор файла недоступен ({err}). Открыт встроенный обзор.";
         }
-        _modDialog?.PopupCenteredRatio(.85f);
+        OpenFallbackModBrowser();
     }
     private void OnNativeModPicked(bool status, string[] paths, int filter)
     {
         if (!status || paths == null || paths.Length == 0)
         {
+            // Android OEM pickers sometimes return status=False / empty list even after picking a file.
+            // Auto-check common folders right away so the user can install with one tap instead of hitting a dead end.
+            var (found, denied) = FindDeviceMods();
+            if (found.Count > 0)
+            {
+                _leagueMessage = $"Системный выбор не передал файл, но найдено архивов в памяти: {found.Count}.";
+                RefreshLeaguePicker();
+                ShowFoundModsDialog(found);
+                return;
+            }
             string info = $"status={status}, файлов={paths?.Length ?? 0}, фильтр={filter}";
-            _leagueMessage = $"Системный выбор не передал файл ({info}). Попробуйте кнопку «Встроенный выбор» или положите .zip в Download/HockeyManagerMods и нажмите «Из Загрузок».";
+            string permHint = denied
+                ? "\n\nНа Android 11+ включите разрешение «Доступ ко всем файлам» (Настройки → Приложения → Hockey Manager → Разрешения), затем нажмите «Из Загрузок»."
+                : "\n\nПоложите .zip в Download/HockeyManagerMods, Download/Telegram или " + AndroidAppModsDir + " и нажмите «Из Загрузок», либо нажмите «Встроенный выбор».";
+            _leagueMessage = $"Системный выбор не передал файл ({info}).{permHint}";
             RefreshLeaguePicker();
             ShowModAlert("Файл не выбран", _leagueMessage);
             return;
@@ -906,9 +925,15 @@ public partial class LeagueScreen : Control
     }
     private void OpenFallbackModBrowser()
     {
+        RequestStorageAccessIfAndroid();
         if (_modFallbackDialog == null) return;
-        if (OS.HasFeature("android") && Directory.Exists("/storage/emulated/0/Download"))
-            _modFallbackDialog.CurrentDir = "/storage/emulated/0/Download";
+        if (OS.HasFeature("android"))
+        {
+            foreach (var start in new[] { "/storage/emulated/0/Download/HockeyManagerMods", "/storage/emulated/0/Download", AndroidAppModsDir, "/storage/emulated/0" })
+            {
+                try { if (Directory.Exists(start)) { _modFallbackDialog.CurrentDir = start; break; } } catch { }
+            }
+        }
         _modFallbackDialog.PopupCenteredRatio(.88f);
     }
     private List<string> Conferences() => _teams.Select(t => t.Conference).Where(c => c.Length > 0).Distinct().ToList();
@@ -1001,47 +1026,85 @@ public partial class LeagueScreen : Control
         RebuildConferences(); RefreshLeaguePicker(); if (_leagueSummary != null) _leagueSummary.Text = LeagueSummary();
         RefreshGrid(); RefreshSelection();
     }
-    private void ScanDeviceMods()
+    private (List<string> Found, bool AccessDenied) FindDeviceMods()
     {
         var dirs = new List<string>();
-        try { string d = OS.GetSystemDir(OS.SystemDir.Downloads); if (!string.IsNullOrEmpty(d)) { dirs.Add(Path.Combine(d, "HockeyManagerMods")); dirs.Add(d); } } catch { }
-        try { string doc = OS.GetSystemDir(OS.SystemDir.Documents); if (!string.IsNullOrEmpty(doc)) dirs.Add(Path.Combine(doc, "Hockey Simulator Manager", "mods")); } catch { }
+        bool denied = false;
+        try { string drop = ProjectSettings.GlobalizePath("user://mods-drop"); Directory.CreateDirectory(drop); dirs.Add(drop); } catch { }
+        try { string d = OS.GetSystemDir(OS.SystemDir.Downloads); if (!string.IsNullOrEmpty(d)) { dirs.Add(Path.Combine(d, "HockeyManagerMods")); dirs.Add(d); dirs.Add(Path.Combine(d, "Telegram")); dirs.Add(Path.Combine(d, "VK")); } } catch { }
+        try { string doc = OS.GetSystemDir(OS.SystemDir.Documents); if (!string.IsNullOrEmpty(doc)) { dirs.Add(Path.Combine(doc, "Hockey Simulator Manager", "mods")); dirs.Add(doc); } } catch { }
         if (OS.HasFeature("android"))
         {
+            try { Directory.CreateDirectory(AndroidAppModsDir); } catch { }
+            dirs.Add(AndroidAppModsDir);
             dirs.Add("/storage/emulated/0/Download/HockeyManagerMods");
             dirs.Add("/storage/emulated/0/Download");
+            dirs.Add("/storage/emulated/0/Download/Telegram");
+            dirs.Add("/storage/emulated/0/Download/VK");
+            dirs.Add("/storage/emulated/0/Downloads");
             dirs.Add("/storage/emulated/0/Documents/Hockey Simulator Manager/mods");
+            dirs.Add("/storage/emulated/0/Documents");
         }
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var found = new List<string>();
-        foreach (var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+        void ScanDir(string dir, int depth)
         {
             try
             {
-                if (!Directory.Exists(dir)) continue;
-                foreach (var file in Directory.GetFiles(dir, "*.zip").OrderByDescending(System.IO.File.GetLastWriteTimeUtc).Take(12))
-                    if (!found.Contains(file, StringComparer.OrdinalIgnoreCase)) found.Add(file);
+                if (!Directory.Exists(dir)) return;
+                foreach (var file in Directory.EnumerateFiles(dir))
+                {
+                    if (!file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (seen.Add(file)) found.Add(file);
+                }
+                if (depth > 0)
+                {
+                    foreach (var sub in Directory.EnumerateDirectories(dir).Take(24))
+                        ScanDir(sub, depth - 1);
+                }
             }
+            catch (UnauthorizedAccessException) { denied = true; }
             catch { }
         }
-        if (found.Count == 0)
+        foreach (var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            _leagueMessage = "Архивы .zip не найдены. Положите мод в папку Загрузки (Download) или Download/HockeyManagerMods и нажмите «Из Загрузок».";
-            RefreshLeaguePicker();
-            ShowModAlert("Моды не найдены", _leagueMessage);
-            return;
+            bool deep = dir.EndsWith("/Download", StringComparison.OrdinalIgnoreCase) || dir.EndsWith("/Downloads", StringComparison.OrdinalIgnoreCase);
+            ScanDir(dir, deep ? 1 : 0);
         }
-        if (found.Count == 1) { InstallModArchive(found[0]); return; }
+        found = found.OrderByDescending(f => { try { return System.IO.File.GetLastWriteTimeUtc(f); } catch { return DateTime.MinValue; } }).Take(20).ToList();
+        return (found, denied);
+    }
+    private void ShowFoundModsDialog(List<string> found)
+    {
         var dlg = new AcceptDialog { Title = "Выберите мод (.zip)", OkButtonText = "Закрыть" };
-        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 6); dlg.AddChild(box);
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(Math.Min(420, Math.Max(260, Size.X - 60)), Math.Min(360, Math.Max(120, found.Count * 46))) };
+        var box = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; box.AddThemeConstantOverride("separation", 6); scroll.AddChild(box); dlg.AddChild(scroll);
         foreach (var file in found)
         {
             string full = file;
-            var btn = Button(Path.GetFileName(full));
+            string parent = Path.GetFileName(Path.GetDirectoryName(full) ?? "") ?? "";
+            var btn = Button(string.IsNullOrEmpty(parent) ? Path.GetFileName(full) : $"{Path.GetFileName(full)}  ({parent})");
             btn.Pressed += () => { dlg.QueueFree(); InstallModArchive(full); };
             box.AddChild(btn);
         }
         AddChild(dlg); dlg.Confirmed += () => dlg.QueueFree(); dlg.Canceled += () => dlg.QueueFree();
-        dlg.PopupCentered(new Vector2I(420, Math.Min(460, 120 + found.Count * 46)));
+        dlg.PopupCentered(new Vector2I((int)Math.Min(460, Math.Max(300, Size.X - 32)), (int)Math.Min(480, Math.Max(200, 140 + found.Count * 46))));
+    }
+    private void ScanDeviceMods()
+    {
+        RequestStorageAccessIfAndroid();
+        var (found, denied) = FindDeviceMods();
+        if (found.Count == 0)
+        {
+            _leagueMessage = denied
+                ? "Нет доступа к папке Загрузки на Android 11+. Включите разрешение «Доступ ко всем файлам» (Настройки → Приложения → Hockey Manager → Разрешения) или положите .zip в " + AndroidAppModsDir + " и повторите."
+                : "Архивы .zip не найдены. Положите мод в Download, Download/HockeyManagerMods, Download/Telegram или " + AndroidAppModsDir + " и нажмите «Из Загрузок».";
+            RefreshLeaguePicker();
+            ShowModAlert(denied ? "Нужен доступ к файлам" : "Моды не найдены", _leagueMessage);
+            return;
+        }
+        if (found.Count == 1) { InstallModArchive(found[0]); return; }
+        ShowFoundModsDialog(found);
     }
     private void InstallModArchive(string path)
     {
