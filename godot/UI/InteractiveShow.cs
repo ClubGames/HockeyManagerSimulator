@@ -22,7 +22,8 @@ internal partial class InteractivePeriod
         ["goal"] = "Повтор гола", ["save"] = "Опасный момент", ["post"] = "Штанга!", ["hit"] = "Силовой приём", ["miss"] = "Опасный момент",
         ["penalty"] = "Нарушение", ["shootout"] = "Повтор буллита", ["pshot"] = "Штрафной бросок", // (RE_LABEL in full)
     };
-    private const double ShowKeep = 15, ShowStep = 1 / 30.0;
+    private const double ShowKeep = 15;
+    private static readonly double ShowStep = OS.HasFeature("mobile") ? 1 / 20.0 : 1 / 30.0;
     private readonly List<(double Tau, JsonObject Frame)> showFrames = new();
     private readonly List<LiveShow.Play> showPlays = new();
     private readonly HashSet<double> showGoalsSeen = new();

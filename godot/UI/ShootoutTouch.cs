@@ -227,8 +227,8 @@ internal partial class ShootoutTouch : Control
     internal Vector2 SkillDirection(Vector2 global,Vector2 origin)=>StickVector(LocalPoint(global)-origin,SkillRadius);
     /// <summary>playInput.ts stickVector: the thumb's offset as a vector of length ≤ 1, a 12 % dead zone.</summary>
     internal static Vector2 StickVector(Vector2 d,float radius){float len=d.Length();if(len<radius*.12f)return Vector2.Zero;return d*(Math.Min(1,len/radius)/len);}
-    internal void SetStick(Vector2 value){if(active.Contains(Move)&&stick.DistanceSquaredTo(value)<.0009f)return;stick=value;active.Add(Move);QueueRedraw();}
-    internal void SetSkill(Vector2 origin,Vector2 value){if(active.Contains(Skill)&&skillOrigin.DistanceSquaredTo(origin)<.25f&&skill.DistanceSquaredTo(value)<.0009f)return;skillOrigin=origin;skill=value;active.Add(Skill);skillUsed=true;QueueRedraw();}
+    internal void SetStick(Vector2 value){if(active.Contains(Move)&&stick.DistanceSquaredTo(value)<.0025f)return;stick=value;active.Add(Move);QueueRedraw();}
+    internal void SetSkill(Vector2 origin,Vector2 value){if(active.Contains(Skill)&&skillOrigin.DistanceSquaredTo(origin)<.25f&&skill.DistanceSquaredTo(value)<.0025f)return;skillOrigin=origin;skill=value;active.Add(Skill);skillUsed=true;QueueRedraw();}
     internal void SetActive(int region,bool value){if(value)active.Add(region);else active.Remove(region);if(region==Move&&!value){stick=Vector2.Zero;stickOrigin=null;}if(region==Skill&&!value)skill=Vector2.Zero;if(region==Skill&&value)skillUsed=true;QueueRedraw();}
     internal void SetState(Vector2 value,bool sprint,bool shoot,bool deke){stick=value;stickOrigin=null;active.Clear();skill=Vector2.Zero;QueueRedraw();}
     public override void _Process(double delta)

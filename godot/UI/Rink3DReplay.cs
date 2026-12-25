@@ -42,7 +42,7 @@ internal partial class Rink3DView
     /// <summary>One drawn frame of a driven picture: `dt` seconds of match time (0 while paused: the bodies hold).</summary>
     internal void Drive(double dt)
     {
-        if (_viewport == null) return;
+        if (_world == null) return;
         ApplyCamera(Math.Max(0, dt), true);
         if (_arena != null) _arena.View(_camera);
         Animate(Math.Clamp(dt, 0, .1));
