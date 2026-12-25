@@ -365,16 +365,17 @@ internal partial class Arena3D : Node3D
         _roof.Add(Add(Sweep(new[] { (new P(21, 22, 0), new P(-CornerR + .5f, 23.5f, 1)) }, 20, 20), roof, "Roof"));
         // two lighting rigs (catwalks and rows of lamps) and the glow round every lamp
         var rigMat = Mat(Color.FromHtml("#141b24"), unshaded: true); var lampMat = Mat(Color.FromHtml("#fff6e0"), unshaded: true);
-        var glowMat = new StandardMaterial3D { AlbedoTexture = Glow(), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        bool mobile = OS.HasFeature("mobile");
+        var glowMat = mobile ? null : new StandardMaterial3D { AlbedoTexture = Glow(), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             BlendMode = BaseMaterial3D.BlendModeEnum.Add, BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, NoDepthTest = false, AlbedoColor = new Color(1, 1, 1, .8f) };
-        var lampMesh = new BoxMesh { Size = new Vector3(.7f, .04f, .42f) }; var glowMesh = new QuadMesh { Size = new Vector2(3.2f, 3.2f) };
+        var lampMesh = new BoxMesh { Size = new Vector3(.7f, .04f, .42f) }; var glowMesh = mobile ? null : new QuadMesh { Size = new Vector2(3.2f, 3.2f) };
         foreach (float z in new[] { -7.5f, 7.5f })
         {
             Rig(Add(new BoxMesh { Size = new Vector3(HalfL * 1.8f, .06f, 1) }, rigMat)).Position = new Vector3(0, 19.2f, z);
             for (float x = -HalfL * .85f; x <= HalfL * .85f + .01f; x += HalfL * .85f / 5)
             {
                 foreach (float dz in new[] { -.26f, .26f }) Rig(Add(lampMesh, lampMat)).Position = new Vector3(x, 19.13f, z + dz);
-                Rig(Add(glowMesh, glowMat)).Position = new Vector3(x, 19.05f, z);
+                if (glowMesh != null && glowMat != null) Rig(Add(glowMesh, glowMat)).Position = new Vector3(x, 19.05f, z);
             }
         }
         foreach (float x in new[] { -HalfL * .55f, 0, HalfL * .55f }) Rig(Add(new BoxMesh { Size = new Vector3(.5f, .06f, 15.9f) }, rigMat)).Position = new Vector3(x, 19.25f, 0);

@@ -83,7 +83,12 @@ internal partial class Rink3DView : Control
     public override void _Ready()
     {
         bool mobile = OS.HasFeature("mobile");
-        _viewport = new SubViewport { Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = mobile ? Viewport.Msaa.Disabled : Viewport.Msaa.Msaa2X, HandleInputLocally = false };
+        _viewport = new SubViewport
+        {
+            Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = mobile ? Viewport.Msaa.Disabled : Viewport.Msaa.Msaa2X,
+            HandleInputLocally = false, GuiDisableInput = true, PhysicsObjectPicking = false,
+            AudioListenerEnable2D = false, AudioListenerEnable3D = false,
+        };
         AddChild(_viewport); FitViewport(); PreviewSettingsStore.SettingsChanged += OnSettings;
         _world = new Node3D { Name = "Arena" }; _viewport.AddChild(_world);
         var env = new Godot.Environment
@@ -655,12 +660,13 @@ internal partial class Rink3DView : Control
         {
             AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#e2eaf2"), Roughness = .18f, Metallic = .06f, MetallicSpecular = .55f,
             ClearcoatEnabled = !mobile, Clearcoat = .35f, ClearcoatRoughness = .20f,
-            Transparency = BaseMaterial3D.TransparencyEnum.AlphaScissor, AlphaScissorThreshold = .5f,
+            // Opaque (no AlphaScissor/discard): keeps hardware Early-Z / HSR active on mobile tile GPUs across the whole ice sheet.
             TextureFilter = mobile ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
         };
         _world.AddChild(ice);
         // The floor under everything; the bowl (stands, roof, scoreboard, board ads) is Arena3D, dressed per match.
-        _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0)));
+        // Unshaded: this 120×90 m plane is flat dark concrete outside the ice and never needs PerPixel PBR lighting.
+        _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0), unshaded: true));
         _arena = new Arena3D { Name = "Bowl" }; _world.AddChild(_arena); _arena.Dress(_homeClub, _awayClub);
         _arena.WallCutawayChanged += (near, far, left, right) =>
         {
@@ -897,7 +903,7 @@ internal partial class Rink3DView : Control
                 double x = (px + .5) / ppm, y = (py + .5) / ppm;
                 double qx = Math.Clamp(x, RinkGeometry.Corner, L - RinkGeometry.Corner), qy = Math.Clamp(y, RinkGeometry.Corner, Wd - RinkGeometry.Corner);
                 Color c;
-                if ((x - qx) * (x - qx) + (y - qy) * (y - qy) > RinkGeometry.Corner * RinkGeometry.Corner) c = new Color(0, 0, 0, 0);
+                if ((x - qx) * (x - qx) + (y - qy) * (y - qy) > RinkGeometry.Corner * RinkGeometry.Corner) c = Color.FromHtml("#0d1620");
                 else
                 {
                     c = ice; double lw = Math.Max(RinkGeometry.LineWidth, .08);

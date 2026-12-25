@@ -363,6 +363,7 @@ internal partial class InteractivePeriod : Control
     private Button simRestButton = null!; private ConfirmationDialog simRestConfirm = null!; private bool simBusy;
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
+    private readonly string[][] _padBufs = { new string[1], new string[2], new string[3], new string[4] };
     private const string TouchHint = "Сенсор: слева — стик, справа — бросок, пас, финт (свайп), рывок и кнопки по ситуации";
     private string HintNow => Spectator?"Боты против ботов: обе команды, смены и вратари под управлением ИИ · Пауза, камера и повторы доступны":touch!=null&&touch.Visible?TouchHint:Hint;
     private const string Hint = "WASD · Shift рывок · пробел/ЛКМ бросок · K/ПКМ пас · L финт · F вбрасывание · V смена · F1 справка";
@@ -609,7 +610,7 @@ internal partial class InteractivePeriod : Control
             while(accumulator>=1.0/60&&count<2){accumulator-=1.0/60;count++;}
             if(accumulator>=1.0/60)accumulator=1.0/60*.999;
             if(count==0)return;
-            var pads=new string[count];for(int i=0;i<count;i++)pads[i]=input.NextPad();
+            var pads=count<=_padBufs.Length?_padBufs[count-1]:new string[count];for(int i=0;i<count;i++)pads[i]=input.NextPad();
             try{game.BeginTicks(pads);}catch(Exception e){TickFailed(e);}
             return;
         }
