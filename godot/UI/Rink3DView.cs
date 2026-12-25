@@ -164,8 +164,8 @@ internal partial class Rink3DView : Control
     /// <summary>The pixel budget of the «matchResolution» setting (pixels of the 3D picture; 0 — the screen's own).</summary>
     internal static double PixelBudget(string quality, bool mobile) => quality switch
     {
-        "low" => 450_000, "medium" => mobile ? 850_000 : 1_000_000, "high" => mobile ? 1_450_000 : 2_000_000, "native" => 0,
-        _ => mobile ? 720_000 : 0, // auto: crisp ~1260×570 on widescreen phones, ~2× faster than 1M+ px
+        "low" => 420_000, "medium" => mobile ? 750_000 : 1_000_000, "high" => mobile ? 1_450_000 : 2_000_000, "native" => 0,
+        _ => mobile ? 560_000 : 0, // auto: crisp ~1120×500 on widescreen phones, ~22% lighter fragment load than 720k
     };
     /// <summary>The picture's size in pixels for a view of `size` interface units at `dpr` pixels a unit, within `budget`.</summary>
     internal static Vector2I RenderSize(Vector2 size, float dpr, double budget)
@@ -242,7 +242,7 @@ internal partial class Rink3DView : Control
         // (the camera's frustum, for the men out of the picture: posed every 8th frame; bench 12th/24th; far skaters every 2nd)
         bool lod = CelebrationOf == null && !Driven && _camera.IsInsideTree();
         Vector3 camPos = lod ? _camera.GlobalPosition : Vector3.Zero;
-        if (lod && (_animFrame == 1 || !OS.HasFeature("mobile") || (_animFrame & 1) == 0))
+        if (lod && (_animFrame == 1 || !OS.HasFeature("mobile") || (_animFrame & 3) == 0))
         { var planes = _camera.GetFrustum(); for (int i = 0; i < 6 && i < planes.Count; i++) _frustum[i] = planes[i]; }
         foreach (var (id, fig) in _figures)
         {
@@ -498,7 +498,7 @@ internal partial class Rink3DView : Control
         else _aim.Visible = false;
     }
 
-    private Vector3 _lastTrailPt;
+    private Vector3 _lastTrailPt; private bool _trailShown;
     private void UpdatePuckShadow()
     {
         if (!_puck.Visible) { _puckShadow.Visible = false; return; }
@@ -519,9 +519,16 @@ internal partial class Rink3DView : Control
         int drop = 0;
         while (drop < _trailPts.Count && now - _trailPts[drop].T > 165_000) drop++;
         if (drop > 0) _trailPts.RemoveRange(0, drop);
-        _trailMesh.ClearSurfaces();
         int count = _trailPts.Count;
         bool show = _puckSpeed > 12 && count > 1;
+        if (!show)
+        {
+            // Avoid calling ClearSurfaces() every frame when no trail is visible (huge mobile GPU stall avoidance).
+            if (_trailShown) { _trailMesh.ClearSurfaces(); _trail.Visible = false; _trailShown = false; }
+            return;
+        }
+        _trailMesh.ClearSurfaces();
+        _trailShown = true;
         if (show)
         {
             // Warm gold ribbon on hard shots, crisp ice-blue on fast passes

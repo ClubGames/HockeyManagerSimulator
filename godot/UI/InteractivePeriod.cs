@@ -1004,7 +1004,7 @@ internal partial class InteractivePeriod : Control
     internal bool CleanForCapture(bool on)
     {
         if(on){CleanScreen=true;if(paused)TogglePause();return cleanOn&&!paused;}
-        if(!paused)TogglePause();CleanScreen=CleanByDefault;return paused&&!cleanOn&&topBar.Visible&&board.Visible&&actionBar.Visible;
+        if(!paused)TogglePause();CleanScreen=CleanByDefault;return paused&&!cleanOn&&!topBar.Visible&&!board.Visible&&!actionBar.Visible&&(pauseOverlay?.Visible==true);
     }
     internal bool CleanLayoutForCapture()
     {
