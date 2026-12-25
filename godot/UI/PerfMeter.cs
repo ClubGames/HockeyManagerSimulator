@@ -65,6 +65,10 @@ internal static class PerfMeter
             var rid = sub.GetViewportRid(); RenderingServer.ViewportSetMeasureRenderTime(rid, true);
             view = FormattableString.Invariant($" · 3D {sub.Size.X}×{sub.Size.Y} ЦП {RenderingServer.ViewportGetMeasuredRenderTimeCpu(rid):0.0} ГП {RenderingServer.ViewportGetMeasuredRenderTimeGpu(rid):0.0} мс");
         }
+        else if (screen.FindChildren("*", "Control", true, false).OfType<Rink3DView>().FirstOrDefault(r => r.IsDirect && r.Visible) is Rink3DView dir)
+        {
+            view = FormattableString.Invariant($" · 3D напрямую {dir.DirectRenderSize.X}×{dir.DirectRenderSize.Y}");
+        }
         Line = FormattableString.Invariant(
             $"{drawn / secs:0} к/с · худший кадр {_gapMax:0} мс · шаг {js:0.0}+{parse:0.0} мс ×{ticks / secs:0}/с · ожидание {wait / drawn:0.0} мс/кадр · процесс ср {_procSum / Math.Max(1, _procN):0.0} макс {_procMax:0.0} мс · экран ЦП {cpu:0.0} ГП {gpu:0.0} мс{view}");
         SectionsLine = string.Join(" · ", Sections.OrderByDescending(e => e.Value).Take(8).Select(e => FormattableString.Invariant($"{e.Key} {e.Value / drawn:0.0}")));

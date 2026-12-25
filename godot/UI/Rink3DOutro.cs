@@ -36,7 +36,7 @@ internal partial class Rink3DView
     /// </summary>
     internal bool BeginOutro(JsonObject? spec, JsonObject? roster, bool flipped)
     {
-        if (_viewport == null || _frame == null || spec == null) return false;
+        if (_world == null || _frame == null || spec == null) return false;
         if (_intro != null) EndIntro();
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
         static int[]? Pair(JsonNode? n) => n is JsonArray a && a.Count == 2 ? new[] { (int)D(a[0]), (int)D(a[1]) } : null;

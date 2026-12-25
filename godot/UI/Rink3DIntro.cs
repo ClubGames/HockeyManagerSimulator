@@ -39,7 +39,7 @@ internal partial class Rink3DView
     /// </summary>
     internal bool BeginIntro(JsonObject? roster)
     {
-        if (_viewport == null || _frame == null || roster?["roster"] is not JsonArray list) return false;
+        if (_world == null || _frame == null || roster?["roster"] is not JsonArray list) return false;
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
         var starts = new Dictionary<string, (Vector3 W, int Side, bool Goalie)>();
         if (_frame["skaters"] is JsonArray frameSkaters)

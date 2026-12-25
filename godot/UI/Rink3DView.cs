@@ -16,7 +16,10 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 internal partial class Rink3DView : Control
 {
-    private SubViewport _viewport = null!;
+    private SubViewport? _viewport;
+    private bool _direct;
+    internal Vector2I DirectRenderSize { get; private set; }
+    internal bool IsDirect => _direct;
     private Camera3D _camera = null!;
     private Node3D _world = null!, _puck = null!, _aim = null!, _puckShadow = null!;
     private MeshInstance3D _trail = null!; private readonly ImmediateMesh _trailMesh = new();
@@ -84,14 +87,27 @@ internal partial class Rink3DView : Control
     public override void _Ready()
     {
         bool mobile = OS.HasFeature("mobile");
-        _viewport = new SubViewport
+        // On mobile live play, render 3D directly into the root Viewport (no SubViewport offscreen store + 2800×1260 blit!).
+        // Replays (Driven=true), video exports (AutoSize=false), and desktop keep the proven SubViewport path.
+        _direct = mobile && !Driven && _autoSize;
+        if (_direct)
         {
-            Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = mobile ? Viewport.Msaa.Disabled : Viewport.Msaa.Msaa2X,
-            HandleInputLocally = false, GuiDisableInput = true, PhysicsObjectPicking = false,
-            AudioListenerEnable2D = false, AudioListenerEnable3D = false,
-        };
-        AddChild(_viewport); FitViewport(); PreviewSettingsStore.SettingsChanged += OnSettings;
-        _world = new Node3D { Name = "Arena" }; _viewport.AddChild(_world);
+            _world = new Node3D { Name = "Arena", Visible = IsVisibleInTree() };
+            GetViewport().AddChild(_world);
+            PreviewSettingsStore.SettingsChanged += OnSettings;
+            FitViewport();
+        }
+        else
+        {
+            _viewport = new SubViewport
+            {
+                Name = "Rink3DViewport", OwnWorld3D = true, Msaa3D = mobile ? Viewport.Msaa.Disabled : Viewport.Msaa.Msaa2X,
+                HandleInputLocally = false, GuiDisableInput = true, PhysicsObjectPicking = false,
+                AudioListenerEnable2D = false, AudioListenerEnable3D = false,
+            };
+            AddChild(_viewport); FitViewport(); PreviewSettingsStore.SettingsChanged += OnSettings;
+            _world = new Node3D { Name = "Arena" }; _viewport.AddChild(_world);
+        }
         var env = new Godot.Environment
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = Color.FromHtml("#0b1420"),
@@ -127,7 +143,7 @@ internal partial class Rink3DView : Control
         _aim = new Node3D { Name = "AimMark", Visible = false }; _world.AddChild(_aim);
         _aim.AddChild(Mesh(new TorusMesh { InnerRadius = .32f, OuterRadius = .42f, Rings = 28, RingSegments = 8 }, Color.FromHtml("#ffd23f"), new Vector3(0, .02f, 0), unshaded: true));
         _aim.AddChild(Mesh(new CylinderMesh { TopRadius = .09f, BottomRadius = .09f, Height = .012f, RadialSegments = 16 }, new Color(1f, .86f, .28f, .85f), new Vector3(0, .022f, 0), unshaded: true));
-        _camera = new Camera3D { Name = "MatchCamera", Near = .05f, Far = 260, Current = true }; _world.AddChild(_camera);
+        _camera = new Camera3D { Name = "MatchCamera", Near = .05f, Far = 260, Current = !_direct || IsVisibleInTree() }; _world.AddChild(_camera);
         ApplyCamera(0, true);
     }
 
@@ -147,7 +163,7 @@ internal partial class Rink3DView : Control
         ClearFigures();
     }
     private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); _tracks?.Clear(); }
-    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _viewport != null && _intro == null && _outro == null) Sync(); }
+    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _world != null && _intro == null && _outro == null) Sync(); }
 
     /* ---- the picture's own resolution ----
        The picture used to be a SubViewportContainer's: the 3D drawn at the control's size in interface units — on a
@@ -185,24 +201,56 @@ internal partial class Rink3DView : Control
         return new Vector2I(Math.Max(2, (int)Math.Round(phys.X * s)), Math.Max(2, (int)Math.Round(phys.Y * s)));
     }
     private void OnSettings() { _fitted = default; FitViewport(); }
-    public override void _ExitTree() => PreviewSettingsStore.SettingsChanged -= OnSettings;
-    public override void _Notification(int what) { if (what == NotificationResized) FitViewport(); }
+    public override void _ExitTree()
+    {
+        PreviewSettingsStore.SettingsChanged -= OnSettings;
+        if (_direct)
+        {
+            if (GetViewport() is Viewport vp) vp.Scaling3DScale = 1f;
+            if (_world != null && GodotObject.IsInstanceValid(_world)) _world.QueueFree();
+        }
+    }
+    public override void _Notification(int what)
+    {
+        if (what == NotificationResized) FitViewport();
+        else if (what == NotificationVisibilityChanged && _direct && _world != null)
+        {
+            bool vis = IsVisibleInTree();
+            _world.Visible = vis;
+            if (_camera != null) _camera.Current = vis;
+            if (GetViewport() is Viewport vp) vp.Scaling3DScale = vis && DirectRenderSize.X > 0 ? Math.Clamp((float)DirectRenderSize.X / Math.Max(1f, vp.GetVisibleRect().Size.X * Math.Max(1f, vp.GetFinalTransform().X.Length())), .35f, 1f) : 1f;
+        }
+    }
     private void FitViewport()
     {
-        if (_viewport == null || !_autoSize || Size.X < 2 || Size.Y < 2) return;
+        if (_world == null || !_autoSize || Size.X < 2 || Size.Y < 2) return;
         float dpr = IsInsideTree() ? GetViewport().GetFinalTransform().X.Length() * GetGlobalTransformWithCanvas().X.Length() : 1;
         string q = PreviewSettingsStore.Open().Get("matchResolution");
         if (_fitted == (Size, dpr, q)) return;
         _fitted = (Size, dpr, q);
-        _viewport.Size = RenderSize(Size, dpr, PixelBudget(q, OS.HasFeature("mobile")));
+        var target = RenderSize(Size, dpr, PixelBudget(q, OS.HasFeature("mobile")));
+        if (_direct)
+        {
+            DirectRenderSize = target;
+            if (IsInsideTree() && GetViewport() is Viewport vp)
+            {
+                float physW = Math.Max(1f, Size.X * Math.Max(1f, dpr));
+                vp.Scaling3DScale = IsVisibleInTree() ? Math.Clamp(target.X / physW, .35f, 1f) : 1f;
+            }
+            QueueRedraw();
+            return;
+        }
+        if (_viewport == null) return;
+        _viewport.Size = target;
         _viewport.Size2DOverride = new Vector2I(Math.Max(2, (int)Math.Round(Size.X)), Math.Max(2, (int)Math.Round(Size.Y))); _viewport.Size2DOverrideStretch = true;
         QueueRedraw();
     }
-    public override void _Draw() { if (_viewport != null) DrawTextureRect(_viewport.GetTexture(), new Rect2(Vector2.Zero, Size), false); }
+    public override void _Draw() { if (!_direct && _viewport != null) DrawTextureRect(_viewport.GetTexture(), new Rect2(Vector2.Zero, Size), false); }
 
     public override void _Process(double delta)
     {
-        if (_viewport == null || !IsVisibleInTree()) return;
+        if (_world == null || !IsVisibleInTree()) return;
+        if (_direct && !_world.Visible) { _world.Visible = true; if (_camera != null) _camera.Current = true; }
         FitViewport();
         using var _prof = PerfMeter.Scope("3D"); 
         if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
@@ -586,7 +634,7 @@ internal partial class Rink3DView : Control
             double follow = 3.8 + Math.Min(2.4, _speed * .08);
             _focus += (target - _focus) * (float)Math.Min(1, dt * follow);
         }
-        var size = _viewport.Size; double aspect = size.Y > 0 ? (double)size.X / size.Y : 16.0 / 9;
+        var size = _direct ? DirectRenderSize : (_viewport?.Size ?? Vector2I.Zero); double aspect = size.Y > 0 ? (double)size.X / size.Y : Size.Y > 0 ? (double)Size.X / Size.Y : 16.0 / 9;
         var pose = PoseOverride?.Invoke(aspect) ?? CelebrationPose(dt, snap) ?? LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed);
         // Improve near-board framing on live cameras WITHOUT touching LiveCameras parity math.
         if (!Driven && PoseOverride == null && CelebrationOf == null)
@@ -1213,7 +1261,7 @@ internal partial class Rink3DView : Control
         if (_camera == null || !IsVisibleInTree() || !_camera.IsInsideTree()) return null;
         var local = GetGlobalTransformWithCanvas().AffineInverse() * global;
         if (local.X < 0 || local.Y < 0 || local.X > Size.X || local.Y > Size.Y) return null;
-        var p = local * new Vector2(_viewport.Size.X / Math.Max(1, Size.X), _viewport.Size.Y / Math.Max(1, Size.Y));
+        var p = _direct ? global : local * new Vector2((_viewport?.Size.X ?? Size.X) / Math.Max(1, Size.X), (_viewport?.Size.Y ?? Size.Y) / Math.Max(1, Size.Y));
         Vector3 from = _camera.ProjectRayOrigin(p), dir = _camera.ProjectRayNormal(p);
         if (dir.Y > -1e-4f) return null;
         var hit = from + dir * (-from.Y / dir.Y);

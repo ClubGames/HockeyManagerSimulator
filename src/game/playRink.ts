@@ -506,6 +506,7 @@ export class PlayRink {
   /** goalie pulled for an extra attacker (the manager's choice for his side, the AI's for the other) */
   readonly pulled: [boolean, boolean] = [false, false];
   private agents = new Map<string, Sk>();
+  private agentList: Sk[] = [];
   private rand: () => number;
   private puck: Puck = { x: 30, y: 15, h: 0, vx: 0, vy: 0, vh: 0, carrier: null, last: null, noTouch: null, noTouchUntil: 0, shot: null, passTo: null, passBy: null, icing: null, dead: true, inNet: null, leg: 0, saucer: false };
   private stopInfo: { reason: 'start' | 'goal' | 'freeze' | 'icing' | 'offside' | 'penalty' | 'out' | 'end' | 'so'; dot: V2; until: number; icingSide: Side | null } = { reason: 'start', dot: { x: 30, y: 15 }, until: 0.6, icingSide: null };
@@ -579,19 +580,29 @@ export class PlayRink {
   private get handleFast() { return this.z.handleFast; }
   private set handleFast(v: boolean) { this.z.handleFast = v; }
   /** The seats in play now (none: both benches are the AI's). */
+  private static readonly NO_SEATS: Seat[] = [];
+  private seatArr1: Seat[] = [];
   private seats(): Seat[] {
     if (this.opts.humans?.length) {
       if (!this.twin || this.twin.length !== this.opts.humans.length) { this.twin = this.opts.humans.map((side, i) => (i === 0 ? Object.assign(this.seat0, { side }) : newSeat(side))); }
       return this.twin;
     }
-    if (this.opts.userSide === null) return [];
+    if (this.opts.userSide === null) return PlayRink.NO_SEATS;
     this.seat0.side = this.opts.userSide;
-    return [this.seat0];
+    if (this.seatArr1.length === 0) this.seatArr1.push(this.seat0);
+    return this.seatArr1;
   }
   /** The human playing side s (undefined: the AI's bench). */
-  private seatFor(s: Side): Seat | undefined { return this.seats().find(z => z.side === s); }
+  private seatFor(s: Side): Seat | undefined {
+    if (!this.opts.humans?.length) { if (this.opts.userSide === s) { this.seat0.side = s; return this.seat0; } return undefined; }
+    const ss = this.seats(); for (let i = 0; i < ss.length; i++) if (ss[i].side === s) return ss[i]; return undefined;
+  }
   /** The human skating `a` right now. */
-  private seatOf(a: Sk | null | undefined): Seat | undefined { return a ? this.seats().find(z => z.ctl === a.id && z.side === a.side) : undefined; }
+  private seatOf(a: Sk | null | undefined): Seat | undefined {
+    if (!a) return undefined;
+    if (!this.opts.humans?.length) { if (this.opts.userSide === a.side && this.seat0.ctl === a.id) { this.seat0.side = a.side; return this.seat0; } return undefined; }
+    const ss = this.seats(); for (let i = 0; i < ss.length; i++) if (ss[i].ctl === a.id && ss[i].side === a.side) return ss[i]; return undefined;
+  }
   private human(s: Side): boolean { return !!this.seatFor(s); }
   /** Runs `f` with seat `z` current. */
   private as<T>(z: Seat, f: () => T): T { const o = this.z; this.z = z; try { return f(); } finally { this.z = o; } }
@@ -771,7 +782,16 @@ export class PlayRink {
   /** Men in the box per side with the time left on their penalties (period-clock seconds). */
   boxed(): [{ id: string; left: number }[], { id: string; left: number }[]] {
     if (this.mirror) return this.remote?.boxed ?? [[], []];
-    return [0, 1].map(s => [...this.agents.values()].filter(a => a.side === s && a.on === 'box' && !a.coin).map(a => ({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) })).sort((p, q) => p.left - q.left)) as [{ id: string; left: number }[], { id: string; left: number }[]];
+    const list = this.agentList;
+    const b0: { id: string; left: number }[] = [], b1: { id: string; left: number }[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (a.on !== 'box' || a.coin) continue;
+      (a.side === 0 ? b0 : b1).push({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) });
+    }
+    if (b0.length > 1) b0.sort((p, q) => p.left - q.left);
+    if (b1.length > 1) b1.sort((p, q) => p.left - q.left);
+    return [b0, b1];
   }
   /** A delayed penalty is signalled against this side (the referee's arm is up). */
   get delayed(): Side | null { if (this.mirror) return this.remote?.delayed ?? null; return this.pending.length ? this.pending[0].side : null; }
@@ -844,20 +864,33 @@ export class PlayRink {
   /** Presentation x (rink percent 0…100), mirrored when the teams have switched ends. */
   private px(x: number) { return (this.opts.flip ? L - x : x) / 0.6; }
   private liveFrame(a: Frame, b: Frame, u: number): LiveFrame {
-    const index = new Map(b.ids.map((id, i) => [id, i] as const));
-    const skaters: LiveFrame['skaters'] = a.sk.map(s => {
-      const j = index.get(s.id), t = j === undefined ? s : b.sk[j];
-      const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
-      const x = jump ? t.x : s.x + (t.x - s.x) * u, y = jump ? t.y : s.y + (t.y - s.y) * u;
-      const fa = s.fa + angDiff(s.fa, t.fa) * u;
-      return { id: s.id, side: s.side, goalie: s.goalie || undefined, box: s.box || undefined, pos: { x: this.px(x), y: y / 0.3, h: 0 }, dir: { x: this.opts.flip ? -Math.cos(fa) : Math.cos(fa), y: Math.sin(fa) }, ctrl: (t.ctrl && s.side === this.opts.userSide) || undefined, fall: t.fall || undefined, fallKind: t.fall ? t.fk : undefined, fallSide: t.fall && t.fk === 'side' ? t.fs : undefined, check: t.check || undefined, poke: t.poke && !t.mv ? t.poke : undefined, deke: t.deke || undefined, move: t.mv ?? undefined, moveT: t.mv ? s.mv === t.mv ? s.mt + (t.mt - s.mt) * u : t.mt : undefined, stagger: t.stag || undefined,
-        staggerDir: t.stag && t.jk ? { x: this.opts.flip ? -t.jx : t.jx, y: t.jy } : undefined, staggerK: t.stag && t.jk ? t.jk : undefined,
-        stance: t.st ?? undefined, stanceT: t.st ? (s.st === t.st ? s.stT + (t.stT - s.stT) * u : t.stT) : undefined, handle: t.hl ? s.hl + (t.hl - s.hl) * u : undefined,
-        hop: t.hop ? Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : undefined, gate: t.gate ? true : undefined, fightWin: t.mv === 'fight' && t.fw ? true : undefined };
-    });
-    const cap = [...this.plays].reverse().find(p => p.tau <= a.tau + 1e-9 && a.tau - p.tau < 2.6);
+    const flip = this.opts.flip, userSide = this.opts.userSide;
+    const same = a === b || u === 0;
+    const index = same ? null : new Map(b.ids.map((id, i) => [id, i] as const));
+    const skaters: LiveFrame['skaters'] = new Array(a.sk.length);
+    for (let i = 0; i < a.sk.length; i++) {
+      const s = a.sk[i];
+      let x = s.x, y = s.y, fa = s.fa, t = s;
+      if (!same) {
+        const j = index!.get(s.id);
+        t = j === undefined ? s : b.sk[j];
+        const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
+        x = jump ? t.x : s.x + (t.x - s.x) * u; y = jump ? t.y : s.y + (t.y - s.y) * u;
+        fa = s.fa + angDiff(s.fa, t.fa) * u;
+      }
+      const cf = Math.cos(fa);
+      skaters[i] = { id: s.id, side: s.side, goalie: s.goalie || undefined, box: s.box || undefined, pos: { x: this.px(x), y: y / 0.3, h: 0 }, dir: { x: flip ? -cf : cf, y: Math.sin(fa) }, ctrl: (t.ctrl && s.side === userSide) || undefined, fall: t.fall || undefined, fallKind: t.fall ? t.fk : undefined, fallSide: t.fall && t.fk === 'side' ? t.fs : undefined, check: t.check || undefined, poke: t.poke && !t.mv ? t.poke : undefined, deke: t.deke || undefined, move: t.mv ?? undefined, moveT: t.mv ? (same || s.mv !== t.mv ? t.mt : s.mt + (t.mt - s.mt) * u) : undefined, stagger: t.stag || undefined,
+        staggerDir: t.stag && t.jk ? { x: flip ? -t.jx : t.jx, y: t.jy } : undefined, staggerK: t.stag && t.jk ? t.jk : undefined,
+        stance: t.st ?? undefined, stanceT: t.st ? (same || s.st !== t.st ? t.stT : s.stT + (t.stT - s.stT) * u) : undefined, handle: t.hl ? (same ? t.hl : s.hl + (t.hl - s.hl) * u) : undefined,
+        hop: t.hop ? (same ? Math.max(0, t.hop) : Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u)) : undefined, gate: t.gate ? true : undefined, fightWin: t.mv === 'fight' && t.fw ? true : undefined };
+    }
+    let cap: (typeof this.plays)[number] | undefined;
+    for (let i = this.plays.length - 1; i >= 0; i--) {
+      const p = this.plays[i];
+      if (p.tau <= a.tau + 1e-9) { if (a.tau - p.tau < 2.6) cap = p; break; }
+    }
     return {
-      puck: { x: this.px(a.px + (b.px - a.px) * u), y: (a.py + (b.py - a.py) * u) / 0.3, h: a.ph + (b.ph - a.ph) * u },
+      puck: { x: this.px(same ? a.px : a.px + (b.px - a.px) * u), y: (same ? a.py : a.py + (b.py - a.py) * u) / 0.3, h: same ? a.ph : a.ph + (b.ph - a.ph) * u },
       skaters, faceoff: a.stop === 1 || undefined, stopped: a.stop > 0 || undefined,
       carrier: a.carrier >= 0 ? a.ids[a.carrier] : null, caption: cap?.text,
       official: a.stop ? { x: this.px(a.ox), y: a.oy / 0.3, h: 0 } : undefined,
@@ -995,15 +1028,36 @@ export class PlayRink {
       manual: false, wx: 0, wy: 0, sprint: false, tx: this.bench[side].x, ty: this.bench[side].y, urg: 0.6, back: false,
       decideAt: 0, carryT: null, lastPuck: -9, spot: -1, rolled: -1, oneTimer: false, dekeBeat: -9, dekeF: 1.6, dekeR: 6, stagger: 0,
     };
+    if (this.agents.has(id)) {
+      const prev = this.agents.get(id)!;
+      const idx = this.agentList.indexOf(prev);
+      if (idx >= 0) this.agentList[idx] = a; else this.agentList.push(a);
+    } else this.agentList.push(a);
     this.agents.set(id, a);
     return a;
   }
-  private onIce(side?: Side) { return [...this.agents.values()].filter(a => a.on === 'ice' && (side === undefined || a.side === side)); }
+  private onIce(side?: Side): Sk[] {
+    const out: Sk[] = [], list = this.agentList;
+    for (let i = 0; i < list.length; i++) { const a = list[i]; if (a.on === 'ice' && (side === undefined || a.side === side)) out.push(a); }
+    return out;
+  }
   /** Skaters of a side on the ice (not the goalie); `withLeaving` also counts men on their way to the bench. */
-  private skaters(side: Side, withLeaving = true) { return this.onIce(side).filter(a => !a.goalie && (withLeaving || !a.leaving)); }
-  private goalieOf(side: Side) { return this.onIce(side).find(a => a.goalie && !a.leaving) ?? null; }
+  private skaters(side: Side, withLeaving = true): Sk[] {
+    const out: Sk[] = [], list = this.agentList;
+    for (let i = 0; i < list.length; i++) { const a = list[i]; if (a.on === 'ice' && a.side === side && !a.goalie && (withLeaving || !a.leaving)) out.push(a); }
+    return out;
+  }
+  private goalieOf(side: Side): Sk | null {
+    const list = this.agentList;
+    for (let i = 0; i < list.length; i++) { const a = list[i]; if (a.on === 'ice' && a.side === side && a.goalie && !a.leaving) return a; }
+    return null;
+  }
   /** men serving penalties that leave the team short (a coincidental major — a fight — does not) */
-  private boxCount(side: Side) { return [...this.agents.values()].filter(a => a.side === side && a.on === 'box' && !a.coin).length; }
+  private boxCount(side: Side): number {
+    let n = 0; const list = this.agentList;
+    for (let i = 0; i < list.length; i++) { const a = list[i]; if (a.side === side && a.on === 'box' && !a.coin) n++; }
+    return n;
+  }
   /** How many skaters side s should have: five (three in the 3-on-3 overtime) less the men in the box. */
   /** Period-clock seconds per real second now: the special-teams clock while the sides are uneven (penalties). */
   clockRate(): number {
@@ -4774,14 +4828,15 @@ export class PlayRink {
   /** Offside (the puck enters the zone with a teammate already over the line) and zone tracking. */
   private zones() {
     const p = this.puck;
-    for (const s of [0, 1] as Side[]) {
+    for (let s: Side = 0; s < 2; s++) {
       const x = loc(s, p).x;
       if (!this.zoneIn[s] && x > OPP_BLUE + 0.15) {
         const by = p.carrier ?? p.last;
         if (this.rules.offside && by && by.side === s) {
-          const over = this.skaters(s).filter(m => m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving);
-          if (over.length) {
-            const who = over[0];
+          const sks = this.skaters(s);
+          let who: Sk | undefined;
+          for (let i = 0; i < sks.length; i++) { const m = sks[i]; if (m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving) { who = m; break; } }
+          if (who) {
             this.out.push({ type: 'offside', side: s });
             this.play('offside', s, `Офсайд: ${who.name}`, who);
             this.startStop('offside', neutralDot(s, p.y), 1.2);
@@ -4794,35 +4849,52 @@ export class PlayRink {
   }
 
   /* ---------------- frames ---------------- */
+  private static readonly NO_STANCE: { st: Stance | null; stT: number } = { st: null, stT: 0 };
   private snapshot(): Frame {
-    const list = [...this.agents.values()].filter(a => a.on === 'ice' || a.on === 'box');
-    const ids = list.map(a => a.id);
-    const st = this.mode === 'faceoff' ? 1 : this.mode === 'stop' || this.mode === 'end' || this.mode === 'timeout' ? 2 : 0;
+    const ids: string[] = [];
+    const sk: Frame['sk'] = [];
+    const carrierId = this.puck.carrier?.id;
+    let carrierIdx = -1;
+    const st = (this.mode === 'faceoff' ? 1 : this.mode === 'stop' || this.mode === 'end' || this.mode === 'timeout' ? 2 : 0) as 0 | 1 | 2;
     // during a stoppage the next faceoff's dot (the last faceoff's is still in `fo`)
     const dot = this.mode === 'faceoff' && this.fo ? this.fo.dot : this.stopInfo.dot;
-    return {
-      tau: this.tau, clock: this.clock, px: this.puck.x, py: this.puck.y, ph: this.puck.h,
-      carrier: this.puck.carrier ? ids.indexOf(this.puck.carrier.id) : -1, ids,
-      sk: list.map(a => ({
+    const tau = this.tau, agents = this.agentList;
+    for (let i = 0; i < agents.length; i++) {
+      const a = agents[i];
+      if (a.on !== 'ice' && a.on !== 'box') continue;
+      if (a.id === carrierId) carrierIdx = ids.length;
+      ids.push(a.id);
+      const act = a.act;
+      const mv = this.moveOf(a), stc = this.stanceOf(a);
+      const stag = a.stagger > tau ? clamp((a.stagger - tau) / 0.45, 0, 1) : 0;
+      const hop = a.hopTo !== undefined && tau < a.hopTo ? a.hopTo - tau : 0;
+      sk.push({
         id: a.id, side: a.side, goalie: a.goalie, box: a.on === 'box' && !a.boxGo, x: a.x, y: a.y, fa: a.fa, ctrl: !!this.seatOf(a),
         // going down takes a moment (the body tips over), getting up the last 0.35 s
-        fall: a.fall > 0 ? smooth01(Math.min(1, (this.tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0, fk: a.fallK, fs: a.fallS,
-        check: a.act?.k === 'check' && !a.foulMv ? Math.sin(Math.PI * clamp((this.tau - a.act.t0) / 0.42, 0, 1)) : 0,
-        poke: a.act?.k === 'poke' ? Math.sin(Math.PI * clamp((this.tau - a.act.t0) / 0.38, 0, 1)) : 0,
-        deke: a.act?.k === 'deke' && (a.act.kind === 'side' || a.act.kind === 'toe') ? a.act.s * Math.sin(Math.PI * clamp((this.tau - a.act.t0) / DEKE_DUR[a.act.kind], 0, 1)) * 0.55 : 0,
-        ...this.moveOf(a),
-        stag: a.stagger > this.tau ? clamp((a.stagger - this.tau) / 0.45, 0, 1) : 0,
-        jx: a.stagger > this.tau ? a.jx ?? 0 : 0, jy: a.stagger > this.tau ? a.jy ?? 0 : 0, jk: a.stagger > this.tau ? a.jk ?? 0 : 0,
-        ...this.stanceOf(a),
+        fall: a.fall > 0 ? smooth01(Math.min(1, (tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0, fk: a.fallK, fs: a.fallS,
+        check: act?.k === 'check' && !a.foulMv ? Math.sin(Math.PI * clamp((tau - act.t0) / 0.42, 0, 1)) : 0,
+        poke: act?.k === 'poke' ? Math.sin(Math.PI * clamp((tau - act.t0) / 0.38, 0, 1)) : 0,
+        deke: act?.k === 'deke' && (act.kind === 'side' || act.kind === 'toe') ? act.s * Math.sin(Math.PI * clamp((tau - act.t0) / DEKE_DUR[act.kind], 0, 1)) * 0.55 : 0,
+        mv: mv.mv, mt: mv.mt,
+        stag,
+        jx: stag ? a.jx ?? 0 : 0, jy: stag ? a.jy ?? 0 : 0, jk: stag ? a.jk ?? 0 : 0,
+        st: stc.st, stT: stc.stT,
         hl: a.manual && this.puck.carrier === a ? this.seatOf(a)?.handle?.lat ?? 0 : 0,
-        hop: a.hopTo !== undefined && this.tau < a.hopTo ? a.hopTo - this.tau : 0,
-        gate: (a.leaving ? (a.outGate ??= this.viaGate(a, this.mode !== 'play')) : a.hopTo !== undefined && this.tau < a.hopTo && a.inGate) ? 1 : 0,
+        hop,
+        gate: (a.leaving ? (a.outGate ??= this.viaGate(a, this.mode !== 'play')) : hop > 0 && a.inGate) ? 1 : 0,
         fw: this.fightOn?.win === a ? 1 : 0,
-      })),
-      stop: st as 0 | 1 | 2, ox: dot.x, oy: dot.y - OFFICIAL_AT, dx: dot.x, dy: dot.y,
-      // a penalty shot being got ready: the referee at the centre spot with the puck, then off to the side (away from the benches)
-      ...(this.prep && this.mode === 'stop' ? { pst: PST[this.prep.stage], ox: RED, oy: this.prep.stage === 'skate' || this.prep.stage === 'set' ? MID + PS_REF_OFF : MID - OFFICIAL_AT } : {}),
+      });
+    }
+    const frame: Frame = {
+      tau, clock: this.clock, px: this.puck.x, py: this.puck.y, ph: this.puck.h,
+      carrier: carrierIdx, ids, sk,
+      stop: st, ox: dot.x, oy: dot.y - OFFICIAL_AT, dx: dot.x, dy: dot.y,
     };
+    if (this.prep && this.mode === 'stop') {
+      frame.pst = PST[this.prep.stage]; frame.ox = RED;
+      frame.oy = this.prep.stage === 'skate' || this.prep.stage === 'set' ? MID + PS_REF_OFF : MID - OFFICIAL_AT;
+    }
+    return frame;
   }
   /**
    * The stance a skater shows (the manager's buttons, and the AI doing the same things): blocking — the manager's
@@ -4848,9 +4920,10 @@ export class PlayRink {
       else if (a.sprint && Math.hypot(a.vx, a.vy) > 5.5) k = 'hustle';
     }
     if (k !== (a.stK ?? null)) { a.stK = k; a.stAt = this.tau; }
-    return { st: k, stT: k ? smooth01((this.tau - (a.stAt ?? 0)) / 0.18) : 0 };
+    return k ? { st: k, stT: smooth01((this.tau - (a.stAt ?? 0)) / 0.18) } : PlayRink.NO_STANCE;
   }
   /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
+  private static readonly NO_MOVE: { mv: MoveKind | null; mt: number } = { mv: null, mt: 0 };
   private moveOf(a: Sk): { mv: MoveKind | null; mt: number } {
     const act = a.act;
     // the goalie's freeze; a fight; the scorer's celebration; a dive to block
@@ -4875,7 +4948,7 @@ export class PlayRink {
     if (act?.k === 'poke' && act.lift) return { mv: 'lift', mt: clamp((this.tau - act.t0) / 0.38, 0, 1) };
     if (act?.k === 'reach') return { mv: 'reach', mt: clamp((this.tau - act.t0) / REACH_DUR, 0, 1) };
     if (act?.k === 'kick') return { mv: 'kick', mt: clamp((this.tau - act.t0) / 0.4, 0, 1) };
-    return { mv: null, mt: 0 };
+    return PlayRink.NO_MOVE;
   }
   private record() { this.keep(this.snapshot()); }
   private keep(f: Frame) {

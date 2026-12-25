@@ -1652,7 +1652,7 @@ var HockeyOnlineMatch = (() => {
       rbFlick: false
     };
   }
-  var PlayRink = class _PlayRink {
+  var _PlayRink = class _PlayRink {
     constructor(opts) {
       __publicField(this, "plays", []);
       /** frames of the last seconds (the 2D and the 3D rink draw them; goal clips are cut from them) */
@@ -1685,6 +1685,7 @@ var HockeyOnlineMatch = (() => {
       /** goalie pulled for an extra attacker (the manager's choice for his side, the AI's for the other) */
       __publicField(this, "pulled", [false, false]);
       __publicField(this, "agents", /* @__PURE__ */ new Map());
+      __publicField(this, "agentList", []);
       __publicField(this, "rand");
       __publicField(this, "puck", { x: 30, y: 15, h: 0, vx: 0, vy: 0, vh: 0, carrier: null, last: null, noTouch: null, noTouchUntil: 0, shot: null, passTo: null, passBy: null, icing: null, dead: true, inNet: null, leg: 0, saucer: false });
       __publicField(this, "stopInfo", { reason: "start", dot: { x: 30, y: 15 }, until: 0.6, icingSide: null });
@@ -1723,6 +1724,7 @@ var HockeyOnlineMatch = (() => {
       __publicField(this, "twin", null);
       __publicField(this, "z", this.seat0);
       __publicField(this, "lineIdx", [0, 0]);
+      __publicField(this, "seatArr1", []);
       /** the team tactics the manager calls from the d-pad: forecheck (-1 passive 1-2-2, 0 balanced, 1 aggressive 2-1-2) and breakout (0 standard, 1 stretch, 2 safe) */
       __publicField(this, "forecheck", [0, 0]);
       __publicField(this, "breakout", [0, 0]);
@@ -1941,7 +1943,6 @@ var HockeyOnlineMatch = (() => {
     set handleFast(v) {
       this.z.handleFast = v;
     }
-    /** The seats in play now (none: both benches are the AI's). */
     seats() {
       if (this.opts.humans?.length) {
         if (!this.twin || this.twin.length !== this.opts.humans.length) {
@@ -1949,17 +1950,37 @@ var HockeyOnlineMatch = (() => {
         }
         return this.twin;
       }
-      if (this.opts.userSide === null) return [];
+      if (this.opts.userSide === null) return _PlayRink.NO_SEATS;
       this.seat0.side = this.opts.userSide;
-      return [this.seat0];
+      if (this.seatArr1.length === 0) this.seatArr1.push(this.seat0);
+      return this.seatArr1;
     }
     /** The human playing side s (undefined: the AI's bench). */
     seatFor(s) {
-      return this.seats().find((z) => z.side === s);
+      if (!this.opts.humans?.length) {
+        if (this.opts.userSide === s) {
+          this.seat0.side = s;
+          return this.seat0;
+        }
+        return void 0;
+      }
+      const ss = this.seats();
+      for (let i = 0; i < ss.length; i++) if (ss[i].side === s) return ss[i];
+      return void 0;
     }
     /** The human skating `a` right now. */
     seatOf(a) {
-      return a ? this.seats().find((z) => z.ctl === a.id && z.side === a.side) : void 0;
+      if (!a) return void 0;
+      if (!this.opts.humans?.length) {
+        if (this.opts.userSide === a.side && this.seat0.ctl === a.id) {
+          this.seat0.side = a.side;
+          return this.seat0;
+        }
+        return void 0;
+      }
+      const ss = this.seats();
+      for (let i = 0; i < ss.length; i++) if (ss[i].ctl === a.id && ss[i].side === a.side) return ss[i];
+      return void 0;
     }
     human(s) {
       return !!this.seatFor(s);
@@ -2142,7 +2163,16 @@ var HockeyOnlineMatch = (() => {
     /** Men in the box per side with the time left on their penalties (period-clock seconds). */
     boxed() {
       if (this.mirror) return this.remote?.boxed ?? [[], []];
-      return [0, 1].map((s) => [...this.agents.values()].filter((a) => a.side === s && a.on === "box" && !a.coin).map((a) => ({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) })).sort((p, q) => p.left - q.left));
+      const list = this.agentList;
+      const b0 = [], b1 = [];
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on !== "box" || a.coin) continue;
+        (a.side === 0 ? b0 : b1).push({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) });
+      }
+      if (b0.length > 1) b0.sort((p, q) => p.left - q.left);
+      if (b1.length > 1) b1.sort((p, q) => p.left - q.left);
+      return [b0, b1];
     }
     /** A delayed penalty is signalled against this side (the referee's arm is up). */
     get delayed() {
@@ -2238,20 +2268,30 @@ var HockeyOnlineMatch = (() => {
       return (this.opts.flip ? L - x : x) / 0.6;
     }
     liveFrame(a, b, u) {
-      const index = new Map(b.ids.map((id, i) => [id, i]));
-      const skaters = a.sk.map((s) => {
-        const j = index.get(s.id), t = j === void 0 ? s : b.sk[j];
-        const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
-        const x = jump ? t.x : s.x + (t.x - s.x) * u, y = jump ? t.y : s.y + (t.y - s.y) * u;
-        const fa = s.fa + angDiff(s.fa, t.fa) * u;
-        return {
+      const flip = this.opts.flip, userSide = this.opts.userSide;
+      const same = a === b || u === 0;
+      const index = same ? null : new Map(b.ids.map((id, i) => [id, i]));
+      const skaters = new Array(a.sk.length);
+      for (let i = 0; i < a.sk.length; i++) {
+        const s = a.sk[i];
+        let x = s.x, y = s.y, fa = s.fa, t = s;
+        if (!same) {
+          const j = index.get(s.id);
+          t = j === void 0 ? s : b.sk[j];
+          const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
+          x = jump ? t.x : s.x + (t.x - s.x) * u;
+          y = jump ? t.y : s.y + (t.y - s.y) * u;
+          fa = s.fa + angDiff(s.fa, t.fa) * u;
+        }
+        const cf = Math.cos(fa);
+        skaters[i] = {
           id: s.id,
           side: s.side,
           goalie: s.goalie || void 0,
           box: s.box || void 0,
           pos: { x: this.px(x), y: y / 0.3, h: 0 },
-          dir: { x: this.opts.flip ? -Math.cos(fa) : Math.cos(fa), y: Math.sin(fa) },
-          ctrl: t.ctrl && s.side === this.opts.userSide || void 0,
+          dir: { x: flip ? -cf : cf, y: Math.sin(fa) },
+          ctrl: t.ctrl && s.side === userSide || void 0,
           fall: t.fall || void 0,
           fallKind: t.fall ? t.fk : void 0,
           fallSide: t.fall && t.fk === "side" ? t.fs : void 0,
@@ -2259,21 +2299,28 @@ var HockeyOnlineMatch = (() => {
           poke: t.poke && !t.mv ? t.poke : void 0,
           deke: t.deke || void 0,
           move: t.mv ?? void 0,
-          moveT: t.mv ? s.mv === t.mv ? s.mt + (t.mt - s.mt) * u : t.mt : void 0,
+          moveT: t.mv ? same || s.mv !== t.mv ? t.mt : s.mt + (t.mt - s.mt) * u : void 0,
           stagger: t.stag || void 0,
-          staggerDir: t.stag && t.jk ? { x: this.opts.flip ? -t.jx : t.jx, y: t.jy } : void 0,
+          staggerDir: t.stag && t.jk ? { x: flip ? -t.jx : t.jx, y: t.jy } : void 0,
           staggerK: t.stag && t.jk ? t.jk : void 0,
           stance: t.st ?? void 0,
-          stanceT: t.st ? s.st === t.st ? s.stT + (t.stT - s.stT) * u : t.stT : void 0,
-          handle: t.hl ? s.hl + (t.hl - s.hl) * u : void 0,
-          hop: t.hop ? Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : void 0,
+          stanceT: t.st ? same || s.st !== t.st ? t.stT : s.stT + (t.stT - s.stT) * u : void 0,
+          handle: t.hl ? same ? t.hl : s.hl + (t.hl - s.hl) * u : void 0,
+          hop: t.hop ? same ? Math.max(0, t.hop) : Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : void 0,
           gate: t.gate ? true : void 0,
           fightWin: t.mv === "fight" && t.fw ? true : void 0
         };
-      });
-      const cap = [...this.plays].reverse().find((p) => p.tau <= a.tau + 1e-9 && a.tau - p.tau < 2.6);
+      }
+      let cap;
+      for (let i = this.plays.length - 1; i >= 0; i--) {
+        const p = this.plays[i];
+        if (p.tau <= a.tau + 1e-9) {
+          if (a.tau - p.tau < 2.6) cap = p;
+          break;
+        }
+      }
       return {
-        puck: { x: this.px(a.px + (b.px - a.px) * u), y: (a.py + (b.py - a.py) * u) / 0.3, h: a.ph + (b.ph - a.ph) * u },
+        puck: { x: this.px(same ? a.px : a.px + (b.px - a.px) * u), y: (same ? a.py : a.py + (b.py - a.py) * u) / 0.3, h: same ? a.ph : a.ph + (b.ph - a.ph) * u },
         skaters,
         faceoff: a.stop === 1 || void 0,
         stopped: a.stop > 0 || void 0,
@@ -2430,22 +2477,49 @@ var HockeyOnlineMatch = (() => {
         dekeR: 6,
         stagger: 0
       };
+      if (this.agents.has(id)) {
+        const prev = this.agents.get(id);
+        const idx = this.agentList.indexOf(prev);
+        if (idx >= 0) this.agentList[idx] = a;
+        else this.agentList.push(a);
+      } else this.agentList.push(a);
       this.agents.set(id, a);
       return a;
     }
     onIce(side) {
-      return [...this.agents.values()].filter((a) => a.on === "ice" && (side === void 0 || a.side === side));
+      const out = [], list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && (side === void 0 || a.side === side)) out.push(a);
+      }
+      return out;
     }
     /** Skaters of a side on the ice (not the goalie); `withLeaving` also counts men on their way to the bench. */
     skaters(side, withLeaving = true) {
-      return this.onIce(side).filter((a) => !a.goalie && (withLeaving || !a.leaving));
+      const out = [], list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && a.side === side && !a.goalie && (withLeaving || !a.leaving)) out.push(a);
+      }
+      return out;
     }
     goalieOf(side) {
-      return this.onIce(side).find((a) => a.goalie && !a.leaving) ?? null;
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && a.side === side && a.goalie && !a.leaving) return a;
+      }
+      return null;
     }
     /** men serving penalties that leave the team short (a coincidental major — a fight — does not) */
     boxCount(side) {
-      return [...this.agents.values()].filter((a) => a.side === side && a.on === "box" && !a.coin).length;
+      let n = 0;
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.side === side && a.on === "box" && !a.coin) n++;
+      }
+      return n;
     }
     /** How many skaters side s should have: five (three in the 3-on-3 overtime) less the men in the box. */
     /** Period-clock seconds per real second now: the special-teams clock while the sides are uneven (penalties). */
@@ -7319,14 +7393,21 @@ var HockeyOnlineMatch = (() => {
     /** Offside (the puck enters the zone with a teammate already over the line) and zone tracking. */
     zones() {
       const p = this.puck;
-      for (const s of [0, 1]) {
+      for (let s = 0; s < 2; s++) {
         const x = loc(s, p).x;
         if (!this.zoneIn[s] && x > OPP_BLUE + 0.15) {
           const by = p.carrier ?? p.last;
           if (this.rules.offside && by && by.side === s) {
-            const over = this.skaters(s).filter((m) => m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving);
-            if (over.length) {
-              const who = over[0];
+            const sks = this.skaters(s);
+            let who;
+            for (let i = 0; i < sks.length; i++) {
+              const m = sks[i];
+              if (m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving) {
+                who = m;
+                break;
+              }
+            }
+            if (who) {
               this.out.push({ type: "offside", side: s });
               this.play("offside", s, `\u041E\u0444\u0441\u0430\u0439\u0434: ${who.name}`, who);
               this.startStop("offside", neutralDot(s, p.y), 1.2);
@@ -7337,21 +7418,24 @@ var HockeyOnlineMatch = (() => {
         } else if (this.zoneIn[s] && x < OPP_BLUE - 0.3) this.zoneIn[s] = false;
       }
     }
-    /* ---------------- frames ---------------- */
     snapshot() {
-      const list = [...this.agents.values()].filter((a) => a.on === "ice" || a.on === "box");
-      const ids = list.map((a) => a.id);
+      const ids = [];
+      const sk2 = [];
+      const carrierId = this.puck.carrier?.id;
+      let carrierIdx = -1;
       const st = this.mode === "faceoff" ? 1 : this.mode === "stop" || this.mode === "end" || this.mode === "timeout" ? 2 : 0;
       const dot = this.mode === "faceoff" && this.fo ? this.fo.dot : this.stopInfo.dot;
-      return {
-        tau: this.tau,
-        clock: this.clock,
-        px: this.puck.x,
-        py: this.puck.y,
-        ph: this.puck.h,
-        carrier: this.puck.carrier ? ids.indexOf(this.puck.carrier.id) : -1,
-        ids,
-        sk: list.map((a) => ({
+      const tau = this.tau, agents = this.agentList;
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i];
+        if (a.on !== "ice" && a.on !== "box") continue;
+        if (a.id === carrierId) carrierIdx = ids.length;
+        ids.push(a.id);
+        const act = a.act;
+        const mv = this.moveOf(a), stc = this.stanceOf(a);
+        const stag = a.stagger > tau ? clamp2((a.stagger - tau) / 0.45, 0, 1) : 0;
+        const hop = a.hopTo !== void 0 && tau < a.hopTo ? a.hopTo - tau : 0;
+        sk2.push({
           id: a.id,
           side: a.side,
           goalie: a.goalie,
@@ -7361,31 +7445,47 @@ var HockeyOnlineMatch = (() => {
           fa: a.fa,
           ctrl: !!this.seatOf(a),
           // going down takes a moment (the body tips over), getting up the last 0.35 s
-          fall: a.fall > 0 ? smooth01(Math.min(1, (this.tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0,
+          fall: a.fall > 0 ? smooth01(Math.min(1, (tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0,
           fk: a.fallK,
           fs: a.fallS,
-          check: a.act?.k === "check" && !a.foulMv ? Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / 0.42, 0, 1)) : 0,
-          poke: a.act?.k === "poke" ? Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / 0.38, 0, 1)) : 0,
-          deke: a.act?.k === "deke" && (a.act.kind === "side" || a.act.kind === "toe") ? a.act.s * Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / DEKE_DUR[a.act.kind], 0, 1)) * 0.55 : 0,
-          ...this.moveOf(a),
-          stag: a.stagger > this.tau ? clamp2((a.stagger - this.tau) / 0.45, 0, 1) : 0,
-          jx: a.stagger > this.tau ? a.jx ?? 0 : 0,
-          jy: a.stagger > this.tau ? a.jy ?? 0 : 0,
-          jk: a.stagger > this.tau ? a.jk ?? 0 : 0,
-          ...this.stanceOf(a),
+          check: act?.k === "check" && !a.foulMv ? Math.sin(Math.PI * clamp2((tau - act.t0) / 0.42, 0, 1)) : 0,
+          poke: act?.k === "poke" ? Math.sin(Math.PI * clamp2((tau - act.t0) / 0.38, 0, 1)) : 0,
+          deke: act?.k === "deke" && (act.kind === "side" || act.kind === "toe") ? act.s * Math.sin(Math.PI * clamp2((tau - act.t0) / DEKE_DUR[act.kind], 0, 1)) * 0.55 : 0,
+          mv: mv.mv,
+          mt: mv.mt,
+          stag,
+          jx: stag ? a.jx ?? 0 : 0,
+          jy: stag ? a.jy ?? 0 : 0,
+          jk: stag ? a.jk ?? 0 : 0,
+          st: stc.st,
+          stT: stc.stT,
           hl: a.manual && this.puck.carrier === a ? this.seatOf(a)?.handle?.lat ?? 0 : 0,
-          hop: a.hopTo !== void 0 && this.tau < a.hopTo ? a.hopTo - this.tau : 0,
-          gate: (a.leaving ? a.outGate ?? (a.outGate = this.viaGate(a, this.mode !== "play")) : a.hopTo !== void 0 && this.tau < a.hopTo && a.inGate) ? 1 : 0,
+          hop,
+          gate: (a.leaving ? a.outGate ?? (a.outGate = this.viaGate(a, this.mode !== "play")) : hop > 0 && a.inGate) ? 1 : 0,
           fw: this.fightOn?.win === a ? 1 : 0
-        })),
+        });
+      }
+      const frame = {
+        tau,
+        clock: this.clock,
+        px: this.puck.x,
+        py: this.puck.y,
+        ph: this.puck.h,
+        carrier: carrierIdx,
+        ids,
+        sk: sk2,
         stop: st,
         ox: dot.x,
         oy: dot.y - OFFICIAL_AT,
         dx: dot.x,
-        dy: dot.y,
-        // a penalty shot being got ready: the referee at the centre spot with the puck, then off to the side (away from the benches)
-        ...this.prep && this.mode === "stop" ? { pst: PST[this.prep.stage], ox: RED, oy: this.prep.stage === "skate" || this.prep.stage === "set" ? MID2 + PS_REF_OFF : MID2 - OFFICIAL_AT } : {}
+        dy: dot.y
       };
+      if (this.prep && this.mode === "stop") {
+        frame.pst = PST[this.prep.stage];
+        frame.ox = RED;
+        frame.oy = this.prep.stage === "skate" || this.prep.stage === "set" ? MID2 + PS_REF_OFF : MID2 - OFFICIAL_AT;
+      }
+      return frame;
     }
     /**
      * The stance a skater shows (the manager's buttons, and the AI doing the same things): blocking — the manager's
@@ -7412,9 +7512,8 @@ var HockeyOnlineMatch = (() => {
         a.stK = k;
         a.stAt = this.tau;
       }
-      return { st: k, stT: k ? smooth01((this.tau - (a.stAt ?? 0)) / 0.18) : 0 };
+      return k ? { st: k, stT: smooth01((this.tau - (a.stAt ?? 0)) / 0.18) } : _PlayRink.NO_STANCE;
     }
-    /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
     moveOf(a) {
       const act = a.act;
       if (this.held?.g === a) return { mv: this.held.kind, mt: smooth01((this.tau - this.held.t0) / holdIn(this.held.kind)) };
@@ -7441,7 +7540,7 @@ var HockeyOnlineMatch = (() => {
       if (act?.k === "poke" && act.lift) return { mv: "lift", mt: clamp2((this.tau - act.t0) / 0.38, 0, 1) };
       if (act?.k === "reach") return { mv: "reach", mt: clamp2((this.tau - act.t0) / REACH_DUR, 0, 1) };
       if (act?.k === "kick") return { mv: "kick", mt: clamp2((this.tau - act.t0) / 0.4, 0, 1) };
-      return { mv: null, mt: 0 };
+      return _PlayRink.NO_MOVE;
     }
     record() {
       this.keep(this.snapshot());
@@ -7454,6 +7553,13 @@ var HockeyOnlineMatch = (() => {
       }
     }
   };
+  /** The seats in play now (none: both benches are the AI's). */
+  __publicField(_PlayRink, "NO_SEATS", []);
+  /* ---------------- frames ---------------- */
+  __publicField(_PlayRink, "NO_STANCE", { st: null, stT: 0 });
+  /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
+  __publicField(_PlayRink, "NO_MOVE", { mv: null, mt: 0 });
+  var PlayRink = _PlayRink;
 
   // src/game/engine.ts
   var skatersFor = (running) => 5 - Math.min(2, running);

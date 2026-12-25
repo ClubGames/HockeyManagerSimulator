@@ -828,7 +828,7 @@ internal partial class InteractivePeriod : Control
         if(!on&&rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
         if(!on)EndShow(); // (and so are the broadcast's replays)
         if(!on&&rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
-        view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
+        view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";ApplyClean();
         if(on&&state!=null)PushFrame3D();
         if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
     }

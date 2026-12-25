@@ -119,7 +119,11 @@ function benchCommand(rink: PlayRink, side: 0 | 1, name: string) {
 /** The last few play-by-play entries (liveShow's material: what happened before a stoppage, the goal's scorer). The
  * host keeps its own window and drops repeats; six covers any burst of one tick. */
 function recentPlays(rink: PlayRink) {
-  return rink.plays.slice(-6).map(p => ({ tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text }));
+  const ps = rink.plays, n = ps.length;
+  if (n === 0) return [];
+  const start = n > 6 ? n - 6 : 0, out = new Array(n - start);
+  for (let i = start; i < n; i++) { const p = ps[i]; out[i - start] = { tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text }; }
+  return out;
 }
 function benchState(rink: PlayRink, side: 0 | 1) {
   return { line:rink.lineOn(side), energy:rink.shiftEnergy(side), pulled:rink.pulled[side], forecheck:rink.forecheck[side], breakout:rink.breakout[side], timeout:rink.timeoutNow(), timeouts:rink.timeoutLeft };
@@ -441,7 +445,8 @@ export function playedMatchSession(setup: PlayedSetup) {
           !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx)>1 || Math.abs(raw.my)>1 ||
           (raw.sx !== undefined && (!Number.isFinite(raw.sx) || Math.abs(raw.sx)>1)) ||
           (raw.sy !== undefined && (!Number.isFinite(raw.sy) || Math.abs(raw.sy)>1)) ||
-          ['sprint','shoot','deke','pass','swap','faceoff'].some(k => typeof raw[k] !== 'boolean')) throw new Error('Недопустимое управление');
+          typeof raw.sprint !== 'boolean' || typeof raw.shoot !== 'boolean' || typeof raw.deke !== 'boolean' ||
+          typeof raw.pass !== 'boolean' || typeof raw.swap !== 'boolean' || typeof raw.faceoff !== 'boolean') throw new Error('Недопустимое управление');
       if (phase !== 'playing') return state([]);
       const pad: PadState = { ...NO_PAD, mx:raw.mx, my:raw.my, sx:raw.sx ?? 0, sy:raw.sy ?? 0,
         sprint:raw.sprint, shoot:raw.shoot, deke:raw.deke, pass:raw.pass, swap:raw.swap, faceoff:raw.faceoff, ...extraPad(raw, rink) };
