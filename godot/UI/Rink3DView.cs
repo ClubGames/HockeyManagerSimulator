@@ -164,8 +164,8 @@ internal partial class Rink3DView : Control
     /// <summary>The pixel budget of the «matchResolution» setting (pixels of the 3D picture; 0 — the screen's own).</summary>
     internal static double PixelBudget(string quality, bool mobile) => quality switch
     {
-        "low" => 380_000, "medium" => mobile ? 700_000 : 1_000_000, "high" => mobile ? 1_200_000 : 2_000_000, "native" => 0,
-        _ => mobile ? 500_000 : 0, // auto: crisp ~1040×470 on widescreen phones, ~7× fewer px than 2800×1260
+        "low" => 900_000, "medium" => mobile ? 1_800_000 : 2_000_000, "high" => mobile ? 2_400_000 : 3_000_000, "native" => 0,
+        _ => mobile ? 1_500_000 : 0, // auto: crisp ~1825×820 on widescreen phones (sharp, NOT blurry, ~2.3× fewer px than 2800×1260)
     };
     /// <summary>The picture's size in pixels for a view of `size` interface units at `dpr` pixels a unit, within `budget`.</summary>
     internal static Vector2I RenderSize(Vector2 size, float dpr, double budget)
@@ -244,6 +244,7 @@ internal partial class Rink3DView : Control
         Vector3 camPos = lod ? _camera.GlobalPosition : Vector3.Zero;
         if (lod && (_animFrame == 1 || !OS.HasFeature("mobile") || (_animFrame & 3) == 0))
         { var planes = _camera.GetFrustum(); for (int i = 0; i < 6 && i < planes.Count; i++) _frustum[i] = planes[i]; }
+        bool isMobile = OS.HasFeature("mobile");
         foreach (var (id, fig) in _figures)
         {
             if (!fig.Node.Visible) { fig.SeatDt = -1; continue; }
@@ -262,45 +263,59 @@ internal partial class Rink3DView : Control
                 // heads and shoulders follow the play; the bench stands up when the team scores
                 float toPuck = Mathf.Atan2(-(_puckWorld.Z - fig.World.Z), _puckWorld.X - fig.World.X);
                 fig.Act.Look = _puck.Visible ? Mathf.Wrap(toPuck - fig.Heading, -Mathf.Pi, Mathf.Pi) : 0; fig.Act.Up = fig.Act.Cheer;
-                // (the bench barely moves: pose each seated man every 12th/24th frame to slash idle skeleton CPU 3×)
-                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 12 : 24) : 1, nth, true, dt)) continue;
+                // (the bench barely moves: pose each seated man every 16th/28th frame to slash idle skeleton CPU)
+                if (Skip(fig, lod && _goalSide < 0 ? (InView(fig.World) ? 16 : 28) : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            // (on the ice: every frame near camera/puck or carrier/goalie/controlled/fight; distant skaters every 2nd/3rd; out of view every 8th)
+            // (on the ice: full 60 Hz for carrier/controlled/goalie/fight/faceoff; smooth LOD for distant skaters)
             bool important = carrier || fig.Controlled || fig.Goalie || fig.Act.Move == "fight" || _faceoff;
             int every = 1;
             if (lod && !important)
             {
                 float d2 = fig.World.DistanceSquaredTo(camPos);
                 if (!InView(fig.World) && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = 8;
-                else if (d2 > 676f) every = 3; // >26 m away
-                else if (d2 > 324f) every = 2; // >18 m away
+                else if (d2 > (isMobile ? 529f : 676f)) every = 3; // >23 m on mobile / >26 m desktop
+                else if (d2 > (isMobile ? 196f : 324f)) every = 2; // >14 m on mobile / >18 m desktop
             }
             if (Skip(fig, every, nth, false, dt)) continue;
             fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
             fig.SeatDt = 0;
         }
-        foreach (var o in _crewFigs) if (o?.Node.Visible == true) o.Animate(dt, null, false, 0, false);
-        // the steel's cuts in the ice and the snow it throws in a hard stop (not lying down, not off the ice, not skipped LOD frames)
-        _iceClock += dt;
-        foreach (var (id, fig) in _figures)
+        // Officials animate every 2nd frame on mobile during live play (indistinguishable, halves referee rig cost)
+        for (int oi = 0; oi < _crewFigs.Length; oi++)
         {
-            if (!fig.Node.Visible || fig.Seated || fig.Down || fig.SeatDt > 0 || fig.Rig is not PlayerFigure3D rig) continue;
-            for (int s = 0; s < 2; s++) _tracks?.Sample(fig.TrackKey(id, s), rig.BladeWorld(s), _iceClock);
-            var v = rig.Velocity; float sp = v.Length();
-            if (rig.Stopping > .45f && sp > 1.8f) _spray?.Emit(fig.World.X, fig.World.Z, v.X / sp, v.Y / sp, sp, dt);
+            var o = _crewFigs[oi];
+            if (o?.Node.Visible != true) continue;
+            if (lod && isMobile && !_faceoff && ((_animFrame + oi) & 1) != 0) continue;
+            o.Animate(isMobile && lod && !_faceoff ? dt * 2 : dt, null, false, 0, false);
+        }
+        // Ice cuts and spray: sample every other frame on mobile to halve blade matrix math
+        _iceClock += dt;
+        if (!isMobile || (_animFrame & 1) == 0)
+        {
+            foreach (var (id, fig) in _figures)
+            {
+                if (!fig.Node.Visible || fig.Seated || fig.Down || fig.SeatDt > 0 || fig.Rig is not PlayerFigure3D rig) continue;
+                for (int s = 0; s < 2; s++) _tracks?.Sample(fig.TrackKey(id, s), rig.BladeWorld(s), _iceClock);
+                var v = rig.Velocity; float sp = v.Length();
+                if (rig.Stopping > .45f && sp > 1.8f) _spray?.Emit(fig.World.X, fig.World.Z, v.X / sp, v.Y / sp, sp, isMobile ? dt * 2 : dt);
+            }
         }
         { using var _p2 = PerfMeter.Scope("следы"); _tracks?.Flush(dt); _spray?.Step(dt); }
-        // the coaches: the play, a whistle, a goal for or against their team
+        // the coaches: update every 6th frame on mobile (far in the background behind the benches)
         bool stopped = _frame?["stopped"]?.GetValue<bool>() == true || _faceoff;
         if (stopped != _wasStopped) { _stopT = 0; _wasStopped = stopped; } else _stopT += dt;
-        float excite = _puck.Visible ? Mathf.Clamp((Math.Abs(_puckWorld.X) - 15) / 10, 0, 1) : 0;
-        foreach (var (team, coach) in _coaches)
+        if (!isMobile || !lod || _goalSide >= 0 || (_animFrame % 6) == 0)
         {
-            var mood = _goalSide >= 0 ? (_goalSide == team ? CoachFigure.Mood.GoalFor : CoachFigure.Mood.GoalAgainst) : stopped ? CoachFigure.Mood.Stop : CoachFigure.Mood.Play;
-            float moodT = (float)(_goalSide >= 0 ? _goalT : _stopT);
-            var rel = _puckWorld - coach.Position;
-            coach.Update((float)_iceClock, (float)dt, new Vector2(rel.X, rel.Z), mood, moodT, excite);
+            float excite = _puck.Visible ? Mathf.Clamp((Math.Abs(_puckWorld.X) - 15) / 10, 0, 1) : 0;
+            float cdt = (float)(isMobile && lod && _goalSide < 0 ? dt * 6 : dt);
+            foreach (var (team, coach) in _coaches)
+            {
+                var mood = _goalSide >= 0 ? (_goalSide == team ? CoachFigure.Mood.GoalFor : CoachFigure.Mood.GoalAgainst) : stopped ? CoachFigure.Mood.Stop : CoachFigure.Mood.Play;
+                float moodT = (float)(_goalSide >= 0 ? _goalT : _stopT);
+                var rel = _puckWorld - coach.Position;
+                coach.Update((float)_iceClock, cdt, new Vector2(rel.X, rel.Z), mood, moodT, excite);
+            }
         }
     }
 

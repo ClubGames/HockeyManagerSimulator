@@ -290,7 +290,7 @@ internal partial class Arena3D : Node3D
     {
         float GlassTop(float x, float z) => (float)RinkGeometry.GlassTop(x, z);
         // the rubber floor ring between the boards and the stands
-        Add(Sweep(new[] { (new P(.2f, -.02f, 0), new P(5, -.02f, 1)) }, 10), Mat(Color.FromHtml("#2a3542")), "ArenaFloor");
+        Add(Sweep(new[] { (new P(.2f, -.02f, 0), new P(5, -.02f, 1)) }, 10), Mat(Color.FromHtml("#2a3542"), unshaded: true), "ArenaFloor");
         // Zone predicates for dynamic near-wall cutaway (keep corners/far wall solid so broadcast views stay rich).
         static bool IsNear(float x, float z) => z > HalfW - 2.2f && Math.Abs(x) < HalfL - CornerR + 1.0f;
         static bool IsFar(float x, float z) => z < -(HalfW - 2.2f) && Math.Abs(x) < HalfL - CornerR + 1.0f;
@@ -351,14 +351,14 @@ internal partial class Arena3D : Node3D
         _wallLeft.Add(Add(SweepFiltered(netSegs, 10 / 160f, 20, (x, _) => x < 0), netMat, "EndNettingLeft"));
         _wallRight.Add(Add(SweepFiltered(netSegs, 10 / 160f, 20, (x, _) => x >= 0), netMat, "EndNettingRight"));
         // the stands: wall, LED ribbon, lower crowd, rail, VIP boxes, ledge, upper crowd, back wall, roof
-        Add(Sweep(new[] { (new P(5, -.02f, 0), new P(5, 1.4f, 1)) }, 20), Mat(Color.FromHtml("#0d1620")), "StandsWall");
+        Add(Sweep(new[] { (new P(5, -.02f, 0), new P(5, 1.4f, 1)) }, 20), Mat(Color.FromHtml("#0d1620"), unshaded: true), "StandsWall");
         _ribbon = Mat(Colors.White, Ribbon(home, away).Texture(), unshaded: true);
         Add(Sweep(new[] { (new P(5, 1.4f, 0), new P(5.2f, 1.9f, 1)) }, 20), _ribbon, "LedRibbon");
         var lower = Crowd(1024, 256, home, 5, 11, .08).Texture(); var upper = Crowd(1024, 256, home, 9, 11, .18).Texture(); CrowdTiers = 2;
         Add(Sweep(new[] { (new P(5.2f, 1.9f, 1), new P(12.6f, 6.9f, 0)) }, 20, 20), Mat(new Color(.52f, .56f, .64f), lower, unshaded: true), "CrowdLower");
-        Add(Sweep(new[] { (new P(12.6f, 6.9f, 0), new P(12.6f, 7.25f, 0)), (new P(12.6f, 7.25f, 0), new P(12.9f, 7.25f, 0)) }, 20, 20), Mat(Color.FromHtml("#1a2430")), "TierRail");
+        Add(Sweep(new[] { (new P(12.6f, 6.9f, 0), new P(12.6f, 7.25f, 0)), (new P(12.6f, 7.25f, 0), new P(12.9f, 7.25f, 0)) }, 20, 20), Mat(Color.FromHtml("#1a2430"), unshaded: true), "TierRail");
         Add(Sweep(new[] { (new P(12.9f, 7.25f, 0), new P(12.9f, 8.75f, 1)) }, 10, 20), Mat(new Color(.72f, .74f, .78f), Suites(1024, 64, home).Texture(), unshaded: true), "VipBoxes");
-        Add(Sweep(new[] { (new P(12.9f, 8.75f, 0), new P(13.5f, 8.75f, 1)) }, 20, 20), Mat(Color.FromHtml("#101822")), "TierLedge");
+        Add(Sweep(new[] { (new P(12.9f, 8.75f, 0), new P(13.5f, 8.75f, 1)) }, 20, 20), Mat(Color.FromHtml("#101822"), unshaded: true), "TierLedge");
         Add(Sweep(new[] { (new P(13.5f, 8.75f, 1), new P(21, 13.6f, 0)) }, 20, 20), Mat(new Color(.38f, .42f, .50f), upper, unshaded: true), "CrowdUpper");
         Add(Sweep(new[] { (new P(21, 13.6f, 0), new P(21, 22, 1)) }, 20, 20), Mat(Color.FromHtml("#070d15"), unshaded: true), "BackWall");
         var roof = Mat(Color.FromHtml("#05090f"), unshaded: true); roof.CullMode = BaseMaterial3D.CullModeEnum.Disabled;
