@@ -459,15 +459,16 @@ internal sealed class PlayerFigure3D
         Aim(lower, end, a + n * dist);
         SolveOne(lower); SolveOne(end);
     }
+    private static readonly float BoneRotDot = OS.HasFeature("mobile") ? .99996f : .99999985f;
+    private static readonly float BonePosDistSq = OS.HasFeature("mobile") ? 1e-8f : 1e-10f;
     private void Commit()
     {
         // Only push posed bones (~18 vs ~45+ including fingers) using world-calibrated thresholds:
-        // CharacterArmature has scale=100 (1 m = 0.01 bone units), so 1e-10f sq dist = 1 mm world accuracy
-        // (100× tighter than the old 1e-6f = 10 cm bug), and 0.99999985f dot ≈ 0.03° angular accuracy.
+        // desktop keeps 0.03° / 1 mm accuracy; mobile uses ~0.5° / 1 cm to slash C++ SetBonePose calls ~60%.
         foreach (int i in _posedOrder)
         {
-            if (!_sent || Math.Abs(_sentRot[i].Dot(_rot[i])) < .99999985f) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
-            if (!_sent || _sentPos[i].DistanceSquaredTo(_pos[i]) > 1e-10f) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
+            if (!_sent || Math.Abs(_sentRot[i].Dot(_rot[i])) < BoneRotDot) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
+            if (!_sent || _sentPos[i].DistanceSquaredTo(_pos[i]) > BonePosDistSq) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
         }
         _sent = true;
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)

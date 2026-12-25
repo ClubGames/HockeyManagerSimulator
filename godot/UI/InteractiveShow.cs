@@ -76,17 +76,26 @@ internal partial class InteractivePeriod
         if (showFrames.Count > 0 && tau < showFrames[^1].Tau - 1e-9) { showFrames.Clear(); showPlays.Clear(); showGoalsSeen.Clear(); }
         if (state["frame"] is JsonObject frame && (showFrames.Count == 0 || tau - showFrames[^1].Tau >= ShowStep - 1e-9))
         {
-            showFrames.Add((tau, (JsonObject)frame.DeepClone()));
+            // Each tick produces a fresh immutable JsonObject from Jint; avoid DeepClone() 30×/s (huge mobile GC win).
+            showFrames.Add((tau, frame));
             int drop = 0; while (drop < showFrames.Count - 2 && tau - showFrames[drop].Tau > ShowKeep) drop++;
             if (drop > 0) showFrames.RemoveRange(0, drop);
         }
         if (state["plays"] is JsonArray plays)
-            foreach (var q in plays)
+            for (int pi = 0; pi < plays.Count; pi++)
             {
+                var q = plays[pi];
                 if (q?["tau"] is not JsonValue tv || !tv.TryGetValue<double>(out double pt)) continue;
                 string kind = Str(q["kind"]), text = Str(q["text"]); string? player = Str(q["player"]) is { Length: > 0 } s ? s : null;
                 if (showPlays.Count > 0 && pt < showPlays[^1].Tau - 1e-9) continue;
-                if (showPlays.Any(o => Math.Abs(o.Tau - pt) < 1e-9 && o.Kind == kind && o.Text == text)) continue;
+                bool dup = false;
+                for (int j = showPlays.Count - 1; j >= 0; j--)
+                {
+                    var o = showPlays[j];
+                    if (o.Tau < pt - 1e-9) break;
+                    if (Math.Abs(o.Tau - pt) < 1e-9 && o.Kind == kind && o.Text == text) { dup = true; break; }
+                }
+                if (dup) continue;
                 showPlays.Add(new LiveShow.Play(pt, kind, text, player));
             }
         while (showPlays.Count > 0 && tau - showPlays[0].Tau > ShowKeep + 10) showPlays.RemoveAt(0);

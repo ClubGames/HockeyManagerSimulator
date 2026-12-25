@@ -172,9 +172,9 @@ public sealed class InteractiveShootoutKernel
     private sealed class Batch
     {
         internal readonly JsonObject[] States; internal int Done; internal Exception? Error;
-        internal readonly ManualResetEventSlim Finished = new(false);
         internal Batch(int n) { States = new JsonObject[n]; }
     }
+    private readonly ManualResetEventSlim _batchDone = new(false);
     private Batch? _batch;
     /// <summary>Called on the screen's thread with a finished batch's states before any other call reads the session.</summary>
     public Action<JsonObject[], Exception?>? Flushing;
@@ -185,13 +185,13 @@ public sealed class InteractiveShootoutKernel
     {
         Flush();
         if (pads.Length == 0) return;
-        var batch = new Batch(pads.Length); _batch = batch; _owner = Thread.CurrentThread.ManagedThreadId;
+        var batch = new Batch(pads.Length); _batch = batch; _batchDone.Reset(); _owner = Thread.CurrentThread.ManagedThreadId;
         _js.Post(() =>
         {
             // (no _gate here: the session's thread runs one queued call at a time, and a caller holding _gate waits for this one)
             try { for (int i = 0; i < pads.Length; i++) { batch.States[i] = TickOnWorker(pads[i]); batch.Done = i + 1; } }
             catch (Exception e) { batch.Error = e; }
-            finally { batch.Finished.Set(); }
+            finally { _batchDone.Set(); }
         });
     }
     /// <summary>The pending batch's states (waits for the rest of it); empty when none. A failed step rethrows.</summary>
@@ -199,8 +199,7 @@ public sealed class InteractiveShootoutKernel
     {
         var batch = _batch; if (batch == null) return Array.Empty<JsonObject>();
         _batch = null;
-        var sw = Stopwatch.StartNew(); batch.Finished.Wait(); Stats.AddWait(sw.Elapsed.TotalMilliseconds);
-        batch.Finished.Dispose();
+        var sw = Stopwatch.StartNew(); _batchDone.Wait(); Stats.AddWait(sw.Elapsed.TotalMilliseconds);
         var done = batch.Done == batch.States.Length ? batch.States : batch.States[..batch.Done];
         if (batch.Error != null) { if (done.Length > 0) Flushing?.Invoke(done, null); throw new InvalidOperationException(batch.Error.Message, batch.Error); }
         return done;
