@@ -789,7 +789,13 @@ internal partial class Rink3DView : Control
             else if (x > L / 2 - 2.5f && Math.Abs(z) < W / 2 - c + 2.0f) _boardsRight.Add(node);
         }
         // Boards (white with the yellow kick plate) and glass along the rounded outline.
-        var boardMat = Mat(Color.FromHtml("#eef2f5")); var kickMat = Mat(Color.FromHtml("#f2c230")); var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), transparent: true);
+        // On mobile, unshaded boards/kickplate/glass + back-face culled glass boxes eliminate double alpha-blend
+        // and PerPixel PBR lighting across ~30 wall segments (kills the +2.3 ms GPU spike when viewing the stands).
+        bool mobileWall = OS.HasFeature("mobile");
+        var boardMat = Mat(Color.FromHtml("#eef2f5"), unshaded: mobileWall);
+        var kickMat = Mat(Color.FromHtml("#f2c230"), unshaded: mobileWall);
+        var glassMat = Mat(new Color(.75f, .88f, 1f, .13f), unshaded: mobileWall, transparent: true);
+        if (mobileWall) glassMat.CullMode = BaseMaterial3D.CullModeEnum.Back;
         var outline = Outline();
         // the doors in the boards (arenaBenches.ts DOORS): two per bench, the officials' beside the visitors' penalty box
         // (here at x 7.3 — this rink's boxes run 3…6.5 m out from centre); the straight boards leave a gap for each
