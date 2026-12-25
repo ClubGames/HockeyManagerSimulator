@@ -466,6 +466,8 @@ internal partial class Arena3D : Node3D
         if (_led != null) _led.Uv1Offset = new Vector3((float)(seconds * .06 % 1), 0, 0);
     }
 
+    private bool _showRoof = true, _showRigs = true, _showScoreboard = true, _viewInit;
+    private int _viewFrame;
     /// <summary>view(): hides roof/rigs/scoreboard and cuts away whichever boards/glass sit between the camera and the ice.</summary>
     internal void View(Camera3D camera)
     {
@@ -474,10 +476,15 @@ internal partial class Arena3D : Node3D
         float y = pos.Y;
         if (_scoreboard.Count > 0)
         {
-            foreach (var n in _roof) n.Visible = y < 21.5f;
-            foreach (var n in _rigs) n.Visible = y < 19f;
-            bool show = y < 19f && !Blocks(camera);
-            foreach (var n in _scoreboard) n.Visible = show;
+            bool wantRoof = y < 21.5f, wantRigs = y < 19f;
+            if (!_viewInit || wantRoof != _showRoof) { _showRoof = wantRoof; foreach (var n in _roof) n.Visible = wantRoof; }
+            if (!_viewInit || wantRigs != _showRigs) { _showRigs = wantRigs; foreach (var n in _rigs) n.Visible = wantRigs; }
+            if (!_viewInit || !OS.HasFeature("mobile") || (++_viewFrame & 3) == 0)
+            {
+                bool show = wantRigs && !Blocks(camera);
+                if (!_viewInit || show != _showScoreboard) { _showScoreboard = show; foreach (var n in _scoreboard) n.Visible = show; }
+            }
+            _viewInit = true;
         }
         bool near = pos.Z > 2.0f && y < 30f;
         bool far = pos.Z < -2.0f && y < 30f;

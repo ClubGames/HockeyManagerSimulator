@@ -349,7 +349,7 @@ internal partial class ShootoutTouch : Control
             var pr=PauseRect;var c=pr.GetCenter();
             _pauseBg??=UiTheme.Flat(new Color(.035f,.065f,.125f,.88f),99,0,0,new Color(1,1,1,.16f),1);
             _pauseBg.BgColor=new Color(.03f,.06f,.12f,.88f*a);
-            _pauseBg.ShadowColor=new Color(0,0,0,.40f*a);_pauseBg.ShadowSize=10;_pauseBg.ShadowOffset=new Vector2(0,3);
+            if(!MobileDraw){_pauseBg.ShadowColor=new Color(0,0,0,.40f*a);_pauseBg.ShadowSize=10;_pauseBg.ShadowOffset=new Vector2(0,3);}
             DrawStyleBox(_pauseBg,pr);
             _pauseBar??=UiTheme.Flat(Colors.White,2,0,0);
             DrawStyleBox(_pauseBar,new Rect2(c+new Vector2(-5.5f,-7.5f),new Vector2(3.8f,15)));
@@ -373,7 +373,7 @@ internal partial class ShootoutTouch : Control
         {
             var o=stickOrigin??FixedStick;
             DrawCircle(o,sr,new Color(.03f,.07f,.14f,.24f*a));
-            DrawArc(o,sr,0,Mathf.Tau,36,new Color(1,1,1,.58f*a),2.0f,true);
+            DrawArc(o,sr,0,Mathf.Tau,MobileDraw?24:36,new Color(1,1,1,.58f*a),2.0f,true);
             var knob=o+stick*sr;
             DrawCircle(knob+new Vector2(0,2),22,new Color(0,0,0,.38f*a));
             DrawCircle(knob,21,new Color(1,1,1,.88f*a));
@@ -393,7 +393,7 @@ internal partial class ShootoutTouch : Control
             if(active.Contains(Skill))
             {
                 DrawCircle(skillOrigin,SkillRadius,new Color(.02f,.08f,.16f,.26f*a));
-                DrawArc(skillOrigin,SkillRadius,0,Mathf.Tau,36,new Color(UiTheme.Primary,.85f*a),2.0f,true);
+                DrawArc(skillOrigin,SkillRadius,0,Mathf.Tau,MobileDraw?24:36,new Color(UiTheme.Primary,.85f*a),2.0f,true);
                 var knob=skillOrigin+skill*SkillRadius;
                 DrawCircle(knob+new Vector2(0,2),22,new Color(0,0,0,.38f*a));
                 DrawCircle(knob,21,new Color(UiTheme.Primary,.90f*a));

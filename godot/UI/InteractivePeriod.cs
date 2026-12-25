@@ -25,7 +25,8 @@ internal partial class InteractivePeriod : Control
     private JsonObject state;
     private readonly InteractiveInput input = new();
     private PlayControls controls = null!;
-    private Control rinkArea = null!;
+    private Control rinkArea = null!, bg = null!, rinkStack = null!;
+    private bool _cleanLayoutSet, _cleanLayoutLast, _cleanBgHidden;
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
     private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!, replayButton = null!;
@@ -124,9 +125,18 @@ internal partial class InteractivePeriod : Control
         rink.SetScorebugExtra(advSide, ppLeft, on && (isFaceoff || ppSec > 0), _cleanTitle, _cleanL1, _cleanL2);
         touch.SetPauseShown(on && touch.Visible);
         UpdatePauseOverlay();
-        topBar.Visible = !cleanLayout; board.Visible = !cleanLayout; actionBar.Visible = !cleanLayout; status.Visible = !cleanLayout; detail.Visible = !cleanLayout;
-        foreach (string key in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) hudMargin.AddThemeConstantOverride(key, cleanLayout ? 0 : 8);
-        hudBody.AddThemeConstantOverride("separation", cleanLayout ? 0 : 6);
+        bool hideBg = cleanLayout && view3d;
+        if (!_cleanLayoutSet || cleanLayout != _cleanLayoutLast || hideBg != _cleanBgHidden)
+        {
+            _cleanLayoutSet = true; _cleanLayoutLast = cleanLayout; _cleanBgHidden = hideBg;
+            bg.Visible = !hideBg;
+            rinkStack.ClipContents = !hideBg;
+            topBar.Visible = !cleanLayout; board.Visible = !cleanLayout; actionBar.Visible = !cleanLayout; status.Visible = !cleanLayout; detail.Visible = !cleanLayout;
+            int m = cleanLayout ? 0 : 8;
+            hudMargin.AddThemeConstantOverride("margin_left", m); hudMargin.AddThemeConstantOverride("margin_right", m);
+            hudMargin.AddThemeConstantOverride("margin_top", m); hudMargin.AddThemeConstantOverride("margin_bottom", m);
+            hudBody.AddThemeConstantOverride("separation", cleanLayout ? 0 : 6);
+        }
         if (on == cleanOn) return;
         cleanOn = on;
         if (on && !cleanHintShown && !touch.Visible) { cleanHintShown = true; rink.Toast("Esc / Start — пауза и меню", 2.6); }
@@ -403,7 +413,7 @@ internal partial class InteractivePeriod : Control
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var margin=new MarginContainer();AddChild(margin);hudMargin=margin;margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string key in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(key,8);
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);margin.AddChild(body);hudBody=body;
@@ -488,7 +498,7 @@ internal partial class InteractivePeriod : Control
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
-        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
+        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
         // The rink right under the scoreboard; status, hints and actions below it, near the thumbs.
         body.MoveChild(rinkStack,status.GetIndex());
         // The touch controls lie over the lower part of the ice (transparent pads), not in a band of their own.

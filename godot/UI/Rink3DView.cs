@@ -44,6 +44,7 @@ internal partial class Rink3DView : Control
     // the last goal: the side that scored, how long ago (s of drawn time), the man who last had the puck for them
     private int _goalSide = -1; private double _goalT; private string? _lastCarrier, _scorer;
     private readonly StandardMaterial3D?[] _goalLightMats = new StandardMaterial3D?[2];
+    private readonly bool[] _goalLightLit = new bool[2];
     private int _goalLightNet = -1;
 
     /// <summary>A goal (the score went up for `side`): its skaters celebrate — the stick up, the scorer with a fist pump.</summary>
@@ -239,6 +240,8 @@ internal partial class Rink3DView : Control
             if (_goalLightMats[n] is StandardMaterial3D gm)
             {
                 bool lit = _goalSide >= 0 && _goalLightNet == n && Math.Sin(_goalT * 14) > -.25;
+                if (lit == _goalLightLit[n]) continue;
+                _goalLightLit[n] = lit;
                 gm.EmissionEnabled = lit;
                 gm.EmissionEnergyMultiplier = lit ? 4.5f : 0f;
                 gm.AlbedoColor = lit ? Color.FromHtml("#ff2a3c") : Color.FromHtml("#5a0f18");

@@ -1060,7 +1060,7 @@ internal partial class LiveShootoutRink : Control
         float Width((string Text,Font F,int Size,float Pad,int Kind)[] ps)=>ps.Sum(p=>p.F.GetStringSize(p.Text,HorizontalAlignment.Left,-1,p.Size).X+p.Pad*2);
         var parts=Parts(false);if(Width(parts)>room)parts=Parts(true);
         float total=Width(parts);
-        if(_bugBack==null){_bugBack=UiTheme.Flat(new Color(.02f,.04f,.085f,.94f),10,0,0,new Color(1,1,1,.15f),1);_bugBack.ShadowColor=new Color(0,0,0,.48f);_bugBack.ShadowSize=12;_bugBack.ShadowOffset=new Vector2(0,4);}
+        if(_bugBack==null){_bugBack=UiTheme.Flat(new Color(.02f,.04f,.085f,.94f),10,0,0,new Color(1,1,1,.15f),1);if(!OS.HasFeature("mobile")){_bugBack.ShadowColor=new Color(0,0,0,.48f);_bugBack.ShadowSize=12;_bugBack.ShadowOffset=new Vector2(0,4);}}
         DrawStyleBox(_bugBack,new Rect2(x0,y,total,h));
         DrawRect(new Rect2(x0+8,y+1,Math.Max(0,total-16),1),new Color(1,1,1,.12f));
         float x=x0;int prev=-1;
@@ -1112,7 +1112,7 @@ internal partial class LiveShootoutRink : Control
         if(hudName.Length>0&&Size.X>=220&&Size.Y>=90)
         {
             float w=Math.Min(196,Size.X*.42f);var box=new Rect2(8,top,w,hudPower>.01?42:32);
-            if(_hudCard==null){_hudCard=UiTheme.Flat(new Color(.02f,.045f,.09f,.86f),8,0,0,new Color(1,1,1,.12f),1);_hudCard.ShadowColor=new Color(0,0,0,.32f);_hudCard.ShadowSize=6;}
+            if(_hudCard==null){_hudCard=UiTheme.Flat(new Color(.02f,.045f,.09f,.86f),8,0,0,new Color(1,1,1,.12f),1);if(!OS.HasFeature("mobile")){_hudCard.ShadowColor=new Color(0,0,0,.32f);_hudCard.ShadowSize=6;}}
             DrawStyleBox(_hudCard,box);
             if(_hudStripe==null){_hudStripe=new StyleBoxFlat{AntiAliasing=true};_hudStripe.CornerRadiusTopLeft=_hudStripe.CornerRadiusBottomLeft=8;}
             _hudStripe.BgColor=KitFor(hudSide).Jersey;
