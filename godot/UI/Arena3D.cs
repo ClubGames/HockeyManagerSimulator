@@ -478,10 +478,10 @@ internal partial class Arena3D : Node3D
             bool show = y < 19f && !Blocks(camera);
             foreach (var n in _scoreboard) n.Visible = show;
         }
-        bool near = pos.Z > 4.0f && y < 28f;
-        bool far = pos.Z < -4.0f && y < 28f;
-        bool left = pos.X < -(HalfL - 2.0f) && y < 20f;
-        bool right = pos.X > HalfL - 2.0f && y < 20f;
+        bool near = pos.Z > 2.0f && y < 30f;
+        bool far = pos.Z < -2.0f && y < 30f;
+        bool left = pos.X < -(HalfL - 8.5f) && y < 26f;
+        bool right = pos.X > HalfL - 8.5f && y < 26f;
         if (near != _cutNear || far != _cutFar || left != _cutLeft || right != _cutRight)
         {
             _cutNear = near; _cutFar = far; _cutLeft = left; _cutRight = right;

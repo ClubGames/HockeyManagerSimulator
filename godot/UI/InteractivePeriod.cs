@@ -60,6 +60,8 @@ internal partial class InteractivePeriod : Control
     {
         if (hudMargin == null || rink == null) return;
         bool on = cleanScreen && !paused && !Break && !Ended && !failed && !simBusy && report == null && liveGoalReplay == null;
+        bool hideHudForPause = paused && !settingsOpen && !Break && !Ended && !failed && !simBusy && !ModalOpen && report == null && liveGoalReplay == null;
+        bool cleanLayout = on || hideHudForPause;
         var sc = state["score"] as JsonArray;
         var shotsArr = state["shots"] as JsonArray;
         bool pulled = state["bench"]?["pulled"]?.GetValue<bool>() == true;
@@ -113,12 +115,12 @@ internal partial class InteractivePeriod : Control
         rink.SetScorebugExtra(advSide, ppLeft, on && (isFaceoff || ppLeft > 0.2), dTitle, dLine1, dLine2);
         touch.SetPauseShown(on && touch.Visible);
         UpdatePauseOverlay();
+        topBar.Visible = !cleanLayout; board.Visible = !cleanLayout; actionBar.Visible = !cleanLayout; status.Visible = !cleanLayout; detail.Visible = !cleanLayout;
+        foreach (string key in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) hudMargin.AddThemeConstantOverride(key, cleanLayout ? 0 : 8);
+        hudBody.AddThemeConstantOverride("separation", cleanLayout ? 0 : 6);
         if (on == cleanOn) return;
         cleanOn = on;
         if (on && !cleanHintShown && !touch.Visible) { cleanHintShown = true; rink.Toast("Esc / Start — пауза и меню", 2.6); }
-        topBar.Visible = !on; board.Visible = !on; actionBar.Visible = !on; status.Visible = !on; detail.Visible = !on;
-        foreach (string key in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) hudMargin.AddThemeConstantOverride(key, on ? 0 : 8);
-        hudBody.AddThemeConstantOverride("separation", on ? 0 : 6);
     }
     private Control? pauseOverlay;
     private Label pauseHome = null!, pauseAway = null!, pauseScoreH = null!, pauseScoreA = null!, pauseSub = null!, pauseStats = null!;
@@ -253,16 +255,16 @@ internal partial class InteractivePeriod : Control
         heroV.AddChild(boardRow);
 
         pauseHome = Label("", 13, Text, true); pauseHome.SizeFlagsHorizontal = SizeFlags.ExpandFill; pauseHome.HorizontalAlignment = HorizontalAlignment.Left; pauseHome.AutowrapMode = TextServer.AutowrapMode.Off; pauseHome.ClipText = true;
-        pauseScoreH = Label("0", 26, Colors.White, true);
-        var midCol = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, Alignment = BoxContainer.AlignmentMode.Center };
+        pauseScoreH = Label("0", 26, Colors.White, true); pauseScoreH.AutowrapMode = TextServer.AutowrapMode.Off;
+        var midCol = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, Alignment = BoxContainer.AlignmentMode.Center, CustomMinimumSize = new Vector2(88, 0) };
         midCol.AddThemeConstantOverride("separation", 1);
         var pill = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
-        pill.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(Ice, 0.16f), new Color(Ice, 0.55f), 1, 999, 10, 2));
-        var pillLbl = Label("ПАУЗА", 10, Ice, true); pill.AddChild(pillLbl);
+        pill.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(Ice, 0.16f), new Color(Ice, 0.55f), 1, 999, 12, 2));
+        var pillLbl = Label("ПАУЗА", 10, Ice, true); pillLbl.AutowrapMode = TextServer.AutowrapMode.Off; pillLbl.HorizontalAlignment = HorizontalAlignment.Center; pill.AddChild(pillLbl);
         midCol.AddChild(pill);
         pauseSub = Label("", 10, Muted); pauseSub.HorizontalAlignment = HorizontalAlignment.Center; pauseSub.AutowrapMode = TextServer.AutowrapMode.Off;
         midCol.AddChild(pauseSub);
-        pauseScoreA = Label("0", 26, Colors.White, true);
+        pauseScoreA = Label("0", 26, Colors.White, true); pauseScoreA.AutowrapMode = TextServer.AutowrapMode.Off;
         pauseAway = Label("", 13, Text, true); pauseAway.SizeFlagsHorizontal = SizeFlags.ExpandFill; pauseAway.HorizontalAlignment = HorizontalAlignment.Right; pauseAway.AutowrapMode = TextServer.AutowrapMode.Off; pauseAway.ClipText = true;
         boardRow.AddChild(pauseHome); boardRow.AddChild(pauseScoreH); boardRow.AddChild(midCol); boardRow.AddChild(pauseScoreA); boardRow.AddChild(pauseAway);
 
@@ -324,6 +326,7 @@ internal partial class InteractivePeriod : Control
         if (pauseOverlay == null) return;
         bool show = paused && !settingsOpen && !Break && !Ended && !failed && !simBusy && !ModalOpen && report == null && liveGoalReplay == null;
         pauseOverlay.Visible = show;
+        if (touch != null) touch.Modulate = show ? new Color(1, 1, 1, 0) : Colors.White;
         if (!show) return;
         var sc = state["score"] as JsonArray;
         var sh = state["shots"] as JsonArray;

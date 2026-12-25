@@ -13,8 +13,10 @@ internal partial class FpsOverlay : CanvasLayer
     private Label _label = null!;
     private Label _perf = null!;
     private double _elapsed; private long _frames0;
+    private bool _showFps;
     private bool _showPerf;
     internal bool Shown => _label.Visible;
+    internal bool PerfShown => _perf.Visible;
     internal string Text => _label.Text;
 
     public override void _Ready()
@@ -50,29 +52,35 @@ internal partial class FpsOverlay : CanvasLayer
     }
     internal void SetShown(bool on)
     {
-        _label.Visible = on; _perf.Visible = on && _showPerf; SetProcess(on);
-        _elapsed = 0; _frames0 = Engine.GetFramesDrawn(); _label.Text = "— FPS"; _perf.Text = "";
+        _showFps = on;
+        _label.Visible = on;
+        _perf.Visible = _showPerf;
+        SetProcess(_showFps || _showPerf);
+        _elapsed = 0; _frames0 = Engine.GetFramesDrawn(); _label.Text = "— FPS"; if (!_showPerf) _perf.Text = "";
     }
     public override void _Process(double delta)
     {
         _elapsed += delta; if (_elapsed < .5) return;
         long frames = Engine.GetFramesDrawn();
         bool match = GetTree().Root.FindChild("PeriodRink", true, false) != null || GetTree().Root.FindChild("InteractiveRink", true, false) != null;
-        bool view3d = GetTree().Root.FindChild("Rink3DViewport", true, false) is Node v && v.GetParent() is CanvasItem c && c.IsVisibleInTree();
-        double fps = Math.Round((frames - _frames0) / _elapsed);
-        _label.Text = $"{fps:0} FPS · {(match ? (view3d ? "3D" : "2D") : "интерфейс")}";
-        // colour-code frame rate subtly: green ≥55, gold ≥40, coral <40
-        _label.AddThemeColorOverride("font_color", fps >= 55 ? Color.FromHtml("#6ef5a9") : fps >= 40 ? UiTheme.Gold : UiTheme.Accent);
-        // Keep the compact FPS badge clear of the scorebug & player card in a match (bottom-center).
-        var vp = GetViewport()?.GetVisibleRect().Size ?? Vector2.Zero;
-        if (match && vp.X > 200 && vp.Y > 120)
+        if (_showFps)
         {
-            var sz = _label.GetCombinedMinimumSize();
-            _label.Position = new Vector2(Mathf.Round((vp.X - sz.X) * .5f), vp.Y - sz.Y - 8);
+            double fps = Math.Round((frames - _frames0) / _elapsed);
+            // Clean FPS-only counter — separate from the performance telemetry panel!
+            _label.Text = $"{fps:0} FPS";
+            _label.AddThemeColorOverride("font_color", fps >= 55 ? Color.FromHtml("#6ef5a9") : fps >= 40 ? UiTheme.Gold : UiTheme.Accent);
+            var vp = GetViewport()?.GetVisibleRect().Size ?? Vector2.Zero;
+            if (match && vp.X > 200 && vp.Y > 120)
+            {
+                var sz = _label.GetCombinedMinimumSize();
+                _label.Position = new Vector2(Mathf.Round((vp.X - sz.X) * .5f), vp.Y - sz.Y - 8);
+            }
+            else _label.Position = new Vector2(8, 8);
+            _label.Visible = true;
         }
-        else _label.Position = new Vector2(8, 8);
+        else _label.Visible = false;
 
-        if (match && _showPerf && PerfMeter.Fresh)
+        if (_showPerf && match && PerfMeter.Fresh)
         {
             _perf.Visible = true;
             _perf.Position = new Vector2(8, 114);
@@ -100,7 +108,7 @@ internal partial class FpsOverlay : CanvasLayer
         bool was = overlay.Shown;
         overlay.SetShown(true); if (!overlay.Shown || !overlay.IsProcessing()) throw new Exception("FPS overlay did not show");
         overlay._elapsed = .6; overlay._frames0 = Engine.GetFramesDrawn() > 30 ? Engine.GetFramesDrawn() - 30 : 0; overlay._Process(0);
-        if (!overlay.Text.Contains("FPS ·", StringComparison.Ordinal)) throw new Exception("FPS overlay text: " + overlay.Text);
+        if (!overlay.Text.Contains("FPS", StringComparison.Ordinal)) throw new Exception("FPS overlay text: " + overlay.Text);
         overlay.SetShown(false); if (overlay.Shown || overlay.IsProcessing()) throw new Exception("FPS overlay did not hide");
         overlay.SetShown(was);
         GD.Print("FPS overlay smoke passed");

@@ -66,7 +66,7 @@ internal partial class Rink3DView : Control
         return (cheer, pump);
     }
     private JsonObject? _frame, _aimMarker;
-    private Vector2 _focus = Vector2.Zero, _lastPuck = Vector2.Zero; private double _speed; private bool _hasFocus;
+    private Vector2 _focus = Vector2.Zero, _lastPuck = Vector2.Zero; private double _speed; private bool _hasFocus, _puckCarried;
     internal string CameraMode { get; set; } = "broadcast";
     internal double Zoom { get; set; } = 1;
     /// <summary>The way the manager's team attacks (+1 toward +x): the vertical camera looks up the ice with it.</summary>
@@ -216,9 +216,15 @@ internal partial class Rink3DView : Control
         if (_shake > 0) { _shake = Math.Max(0, _shake - (float)dt * 1.15f); _shakeT += dt * 46; }
         if (_puck.Visible && _puckHasPos && !Driven)
         {
-            // Sub-frame puck smoothing: snappy on hard shots, silky on passes/carries, zero teleport pops
-            float pk = (float)(1 - Math.Exp(-dt * (_puckSpeed > 18 ? 42 : 28)));
-            _puckWorld = _puckWorld.Lerp(_puckTarget, pk);
+            // When carried on a stick blade, lock the puck tightly to its target so it NEVER lags behind the hook!
+            // When loose (pass/shot/rebound), use ultra-crisp exponential smoothing with zero rubber-banding.
+            if (_puckCarried)
+                _puckWorld = _puckTarget;
+            else
+            {
+                float pk = (float)(1 - Math.Exp(-dt * (_puckSpeed > 18 ? 65 : 42)));
+                _puckWorld = _puckWorld.Lerp(_puckTarget, pk);
+            }
             _puck.Position = _puckWorld;
             UpdatePuckShadow();
             UpdatePuckTrail(Now());
@@ -438,7 +444,8 @@ internal partial class Rink3DView : Control
             var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));
             var tp = new Vector3((float)pw.X, (float)pw.Y, (float)pw.Z);
             ulong now = Now();
-            bool snap = !_puckHasPos || Driven || faceoffStart || tp.DistanceTo(_puckTarget) > 5.0f;
+            _puckCarried = carrier != null;
+            bool snap = !_puckHasPos || Driven || faceoffStart || _puckCarried || tp.DistanceTo(_puckTarget) > 5.0f;
             _puck.Visible = true;
             if (snap)
             {
@@ -552,26 +559,35 @@ internal partial class Rink3DView : Control
         }
         var size = _viewport.Size; double aspect = size.Y > 0 ? (double)size.X / size.Y : 16.0 / 9;
         var pose = PoseOverride?.Invoke(aspect) ?? CelebrationPose(dt, snap) ?? LiveCameras.Of(CameraMode, _focus.X, _focus.Y, Zoom, aspect, Attack, _speed);
-        // Improve near-board framing on live cameras (especially "vertical") without touching LiveCameras parity math.
+        // Improve near-board framing on live cameras WITHOUT touching LiveCameras parity math.
         if (!Driven && PoseOverride == null && CelebrationOf == null)
         {
-            double pz = _focus.Y, az = Math.Abs(pz);
+            double px = _focus.X, pz = _focus.Y, az = Math.Abs(pz);
             if (CameraMode == "vertical")
             {
-                // Track closer to the side wall and dip/tilt slightly so puck battles along either board stay centred.
-                double sideShift = pz * 0.72;
-                double boardLift = az > 8 ? (az - 8) * 0.35 : 0;
+                // "vertical" looks ALONG X (attack direction), NOT across Z!
+                // Keep Z tightly centered (never swing left/right toward side walls!).
+                // Instead, pull X back behind the puck and aim directly at _focus.X with extra height so the near/bottom end board stays 100% visible!
+                double att = Attack < 0 ? -1 : 1;
+                double nearEnd = -att * px; // positive when play is in the defending end (bottom of screen)
+                double backExtra = nearEnd > 6 ? (nearEnd - 6) * 0.25 : 0;
+                double lift = nearEnd > 4 ? (nearEnd - 4) * 0.16 : 0;
+                double camX = Math.Clamp(pose.Pos.X - att * backExtra, -34.5, 34.5);
+                double camZ = Math.Clamp(pz * 0.34, -4.8, 4.8);
+                double lookX = Math.Clamp(px + att * 2.2, -29.0, 29.0);
+                double lookZ = Math.Clamp(pz * 0.45, -6.5, 6.5);
                 pose = new LiveCameras.Pose(
-                    new(pose.Pos.X, pose.Pos.Y + boardLift, Math.Clamp(sideShift, -10.5, 10.5)),
-                    new(pose.Look.X, 0.15, Math.Clamp(pz * 0.92, -13.6, 13.6)),
-                    pose.Fov);
+                    new(camX, pose.Pos.Y + lift, camZ),
+                    new(lookX, 0.15, lookZ),
+                    Math.Min(78, pose.Fov + (nearEnd > 8 ? 4 : 0)));
             }
-            else if (az > 6.5 && CameraMode is "broadcast" or "dynamic" or "high" or "zone")
+            else if (az > 5.0 && CameraMode is "broadcast" or "dynamic" or "high" or "zone")
             {
-                double extra = (az - 6.5) * 0.55 * Math.Sign(pz);
+                double extra = (az - 5.0) * 0.65 * Math.Sign(pz);
+                double lift = pz > 5.0 ? (pz - 5.0) * 0.32 : 0;
                 pose = new LiveCameras.Pose(
-                    pose.Pos,
-                    new(pose.Look.X, pose.Look.Y, Math.Clamp(pose.Look.Z + extra, -12.5, 12.5)),
+                    new(pose.Pos.X, pose.Pos.Y + lift, pose.Pos.Z),
+                    new(pose.Look.X, pose.Look.Y, Math.Clamp(pose.Look.Z + extra, -13.8, 13.8)),
                     pose.Fov);
             }
         }

@@ -163,7 +163,22 @@ public partial class CareerManagementPanel : VBoxContainer
         var partner=_tradePartner=Picker(trade,"Клуб-партнёр");partner.Name="TradePartner";
         var order=Get(_state,"teamOrder"); if(order.ValueKind==JsonValueKind.Array) foreach(var entry in order.EnumerateArray()) { if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; if(id!=user)Add(partner,Str(Get(teams,id),"name"),id); }
         var desired=_tradeDesired=Picker(trade,"Игрок партнёра");desired.Name="TradeDesired";
-        void UpdatePartner() { desired.Clear(); var other=Get(Get(teams,Selected(partner)),"players"); if(other.ValueKind==JsonValueKind.Array) foreach(var entry in other.EnumerateArray()) { if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; Add(desired,Str(Get(players,id),"name")+" · "+Str(Get(players,id),"position"),id); } }
+        void UpdatePartner()
+        {
+            desired.Clear(); var other=Get(Get(teams,Selected(partner)),"players");
+            var scoutFacLocal=Get(Get(team,"facilities"),"scouting"); double scoutLvlLocal=scoutFacLocal.ValueKind==JsonValueKind.Number?scoutFacLocal.GetDouble():1;
+            var knowLocal=Get(Get(_state,"scouting"),"knowledge"); string seasonLocal=Str(Get(_state,"league"),"season");
+            if(other.ValueKind==JsonValueKind.Array) foreach(var entry in other.EnumerateArray())
+            {
+                if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; var pl=Get(players,id);
+                string pos=Str(pl,"position"); int age=Get(pl,"age").ValueKind==JsonValueKind.Number?Get(pl,"age").GetInt32():0;
+                double sal=Get(Get(pl,"contract"),"salary").ValueKind==JsonValueKind.Number?Get(Get(pl,"contract"),"salary").GetDouble()/1e6:0;
+                double rk=Get(knowLocal,id).ValueKind==JsonValueKind.Number?Get(knowLocal,id).GetDouble():0;
+                string ovrTxt=""; if(Get(pl,"overall").ValueKind==JsonValueKind.Number&&Get(pl,"overall").TryGetInt32(out int ovv)){var est=CareerScouting.Overall(id,seasonLocal,ovv,rk,scoutLvlLocal,false);ovrTxt=est.Exact?$" · OVR {est.Value}":$" · OVR {est.Value}±{est.Error}";}
+                string ageTxt=age>0?$" · {age}л":""; string salTxt=sal>0?$" · {sal:0.##}м":"";
+                Add(desired,$"{Str(pl,"name")} · {pos}{ageTxt}{ovrTxt}{salTxt}",id);
+            }
+        }
         partner.ItemSelected += _ => UpdatePartner(); UpdatePartner();
         var tradePlayerInfo=Label("",12,Ice);tradePlayerInfo.Name="TradePlayerScouting";trade.AddChild(tradePlayerInfo);
         var giving=_tradeGive;var getting=_tradeGet;var selection=Label("Пока никто не выбран.",12,Ice);selection.Name="TradeSelection";trade.AddChild(selection);
@@ -230,8 +245,19 @@ public partial class CareerManagementPanel : VBoxContainer
         var rights=Button("Выкупить права ОСА");rights.Name="BuyRfaRights";trade.AddChild(rights);rights.Pressed+=()=>{var p=Get(players,Selected(_target));string owner=Str(p,"rightsTeamId");if(owner.Length==0||owner==user||Str(p,"teamId").Length>0||Get(p,"age").ValueKind!=JsonValueKind.Number||Get(p,"age").GetInt32()>=28){_status.Text="У выбранного свободного агента нет доступных чужих прав.";return;}double sal=Get(Get(p,"contract"),"salary").ValueKind==JsonValueKind.Number?Get(Get(p,"contract"),"salary").GetDouble():0;double ovr=Get(p,"overall").ValueKind==JsonValueKind.Number?Get(p,"overall").GetDouble():0;double price=Math.Floor(ContractRules.OfferSheetCompensation(sal>0?sal:25000000,ovr)*.75+.5);rightsCandidate=Selected(_target);rightsDialog.DialogText=$"{Str(p,"name")} · права: {Str(Get(teams,owner),"name")} · стоимость {price/1e6:0.##} млн. Продолжить?";rightsDialog.PopupCentered();};
 
         var staff=PanelBox(this,"Тренеры и раздевалка");staff.Name="ManageStaff";
-        var coaches=Get(team,"coaches");if(coaches.ValueKind==JsonValueKind.Array)foreach(var c in coaches.EnumerateArray())staff.AddChild(Label($"{(Str(c,"role")=="head"?"Главный":"Ассистент")}: {Str(c,"name")}",12,Ice));
-        var coach=_coach=Picker(staff,"Свободный тренер");var market=Get(_state,"coachMarket");if(market.ValueKind==JsonValueKind.Array)foreach(var c in market.EnumerateArray())Add(coach,Str(c,"name"),Str(c,"id"));
+        var coaches=Get(team,"coaches");if(coaches.ValueKind==JsonValueKind.Array)foreach(var c in coaches.EnumerateArray())
+        {
+            string cStyle=Str(c,"style"); int cSkill=Get(c,"rating").ValueKind==JsonValueKind.Number?Get(c,"rating").GetInt32():0;
+            string extra=(cSkill>0?$" · рейтинг {cSkill}":"")+(cStyle.Length>0?$" · {cStyle}":"");
+            staff.AddChild(Label($"{(Str(c,"role")=="head"?"Главный":"Ассистент")}: {Str(c,"name")}{extra}",12,Ice));
+        }
+        var coach=_coach=Picker(staff,"Свободный тренер");var market=Get(_state,"coachMarket");if(market.ValueKind==JsonValueKind.Array)foreach(var c in market.EnumerateArray())
+        {
+            string cStyle=Str(c,"style"); int cSkill=Get(c,"rating").ValueKind==JsonValueKind.Number?Get(c,"rating").GetInt32():0;
+            string cRole=Str(c,"role")=="head"?"Гл.":"Асс.";
+            string extra=(cStyle.Length>0?$" · {cStyle}":"")+(cSkill>0?$" · {cSkill}":"");
+            Add(coach,$"{Str(c,"name")} · {cRole}{extra}",Str(c,"id"));
+        }
         var coachRole=_coachRole=Picker(staff,"Должность");Add(coachRole,"Главный тренер","head");Add(coachRole,"Ассистент","assistant");
         staff.AddChild(Label("Оклад тренера, млн за сезон",12,Muted));var coachSalary=_coachSalary=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,Value=10,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSalary);
         staff.AddChild(Label("Срок, лет",12,Muted));var coachYears=_coachYears=new SpinBox{MinValue=1,MaxValue=3,Step=1,Value=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachYears);
@@ -283,8 +309,22 @@ public partial class CareerManagementPanel : VBoxContainer
             scouting.AddChild(Label(description+$" · с дня {startDay}",12,Ice));
             AddAction(scouting,"Отозвать скаута",()=>Send("scoutCancel",new JsonObject{["kind"]=k,["target"]=scoutTarget}),null,"ScoutCancel_"+k+"_"+scoutTarget);
         }
-        var facilities=PanelBox(this,"Инфраструктура");facilities.Name="ManageFacilities"; var departments=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};departments.AddThemeConstantOverride("h_separation",6);departments.AddThemeConstantOverride("v_separation",6); facilities.AddChild(departments);
-        foreach(var (name,key) in new[]{("Медицина","medical"),("Академия","academy"),("Арена","arena"),("Скаутинг","scouting")}) { string k=key; AddAction(departments,name,()=>Send("upgrade",new JsonObject { ["key"]=k }),"Улучшить отдел? Стоимость будет списана по правилам игры."); }
+        var facilities=PanelBox(this,"Инфраструктура");facilities.Name="ManageFacilities";
+        var facState=Get(team,"facilities");
+        var departments=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};departments.AddThemeConstantOverride("h_separation",6);departments.AddThemeConstantOverride("v_separation",6); facilities.AddChild(departments);
+        foreach(var (name,key,desc) in new[]{("Медицина","medical","Быстрее восстановление и меньше травм"),("Академия","academy","Рост молодых игроков и драфт"),("Арена","arena","Доход с билетов и посещаемость"),("Скаутинг","scouting","Точность оценок и число заданий")})
+        {
+            string k=key;
+            int lvl=Get(facState,k).ValueKind==JsonValueKind.Number?Math.Clamp((int)Math.Floor(Get(facState,k).GetDouble()+0.5),1,5):1;
+            var card=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
+            card.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(1,1,1,0.035f),8,10,8,new Color(1,1,1,0.10f),1));
+            var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",3);card.AddChild(col);
+            col.AddChild(Label($"{name} · ур. {lvl}/5",13,Ice,true));
+            col.AddChild(Label(desc,11,Muted));
+            AddAction(col,lvl>=5?"Максимум":"Улучшить",()=>Send("upgrade",new JsonObject { ["key"]=k }),lvl>=5?null:$"Улучшить отдел «{name}» (ур. {lvl} → {lvl+1})? Стоимость будет списана по правилам игры.");
+            if(lvl>=5&&col.GetChild(col.GetChildCount()-1) is Godot.Button maxBtn)maxBtn.Disabled=true;
+            departments.AddChild(card);
+        }
         if(Str(_state,"phase")=="offseason")
         {
             var draft=Get(Get(_state,"offseason"),"draft"); var prospects=Get(draft,"prospects"); var box=PanelBox(this,"Юниорский драфт");box.Name="ManageDraft";
