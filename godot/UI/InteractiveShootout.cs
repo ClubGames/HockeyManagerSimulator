@@ -889,7 +889,7 @@ internal partial class LiveShootoutRink : Control
                 DrawStyleBox(_drawerBox,new Rect2(dx,y0,dw,totalH));
                 DrawString(bold,new Vector2(dx+8,y0+13),faceoffTitle,HorizontalAlignment.Left,dw-14,9,new Color(ppLeft>0.2?1f:0.49f,ppLeft>0.2?0.78f:0.91f,ppLeft>0.2?0.35f:1f,ease));
                 if(faceoffLine1.Length>0)DrawString(bold,new Vector2(dx+8,y0+26),faceoffLine1,HorizontalAlignment.Left,dw-14,10,new Color(1f,1f,1f,ease));
-                if(faceoffLine2.Length>0)DrawString(font,new Vector2(dx+8,y0+38),faceoffLine2,HorizontalAlignment.Left,dw-14,9.5f,new Color(0.74f,0.84f,0.94f,ease));
+                if(faceoffLine2.Length>0)DrawString(font,new Vector2(dx+8,y0+38),faceoffLine2,HorizontalAlignment.Left,dw-14,9,new Color(0.74f,0.84f,0.94f,ease));
             }
         }
         LastScorebug=new Rect2(x0,y0,mainW,bottom-y0);
