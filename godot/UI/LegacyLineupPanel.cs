@@ -365,7 +365,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
             var tierCol = ovr >= 84 ? Gold : ovr >= 76 ? Ice : new Color(1, 1, 1, .22f);
             var bg = selected ? new Color(Gold, .22f) : validTarget ? new Color(Ice, .10f) : hasP ? new Color(Color.FromHtml("#132338"), .92f) : new Color(0, 0, 0, .22f);
             var border = selected ? Gold : validTarget ? Ice : hasP ? new Color(tierCol, .45f) : new Color(1, 1, 1, .06f);
-            var ss = UiTheme.Flat(bg, 7, 9, 8, border, selected ? 2 : 1);
+            var ss = UiTheme.Flat(bg, 7, 6, 7, border, selected ? 2 : 1);
             ss.BorderWidthTop = selected ? 3 : hasP ? 3 : 1;
             card.AddThemeStyleboxOverride("panel", ss);
         }
@@ -442,11 +442,11 @@ internal partial class LegacyLineupPanel : VBoxContainer
         var list = slots.ToList();
         var chemTone = isReserve ? Muted : chemistry != null && chemistry.Contains("+") ? Good : chemistry != null && chemistry.Contains("−") ? Accent : Ice;
         var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        var cs = UiTheme.Flat(new Color(Color.FromHtml("#0d1a2c"), isReserve ? .50f : .76f), 8, 10, 9, new Color(chemTone, .32f), 1); cs.BorderWidthLeft = 3;
+        var cs = UiTheme.Flat(new Color(Color.FromHtml("#0d1a2c"), isReserve ? .50f : .76f), 8, 8, 8, new Color(chemTone, .32f), 1); cs.BorderWidthLeft = 3;
         card.AddThemeStyleboxOverride("panel", cs); parent.AddChild(card);
-        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; col.AddThemeConstantOverride("separation", 8); card.AddChild(col);
-        var head = new HBoxContainer(); head.AddThemeConstantOverride("separation", 8); col.AddChild(head);
-        var tLbl = Label(title.ToUpperInvariant(), 12, chemTone, true); tLbl.AutowrapMode = TextServer.AutowrapMode.Off; head.AddChild(tLbl);
+        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; col.AddThemeConstantOverride("separation", 6); card.AddChild(col);
+        var head = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; head.AddThemeConstantOverride("h_separation", 6); head.AddThemeConstantOverride("v_separation", 3); col.AddChild(head);
+        var tLbl = Label(title.ToUpperInvariant(), 11, chemTone, true); tLbl.AutowrapMode = TextServer.AutowrapMode.Off; head.AddChild(tLbl);
         if (!isReserve && LineAvgOvr(list.Select(s => s.PlayerId)) is int avg)
         {
             var avgCol = avg >= 84 ? Gold : avg >= 76 ? Ice : Muted;
@@ -459,9 +459,9 @@ internal partial class LegacyLineupPanel : VBoxContainer
             if (labelName != null) cLbl.Name = labelName; head.AddChild(cLbl);
         }
         if (list.Count == 0) { col.AddChild(Label("Нет данных", 12, Muted)); return; }
-        int cols = isReserve ? 3 : list.Count >= 4 ? Math.Min(3, list.Count) : Math.Max(1, list.Count);
+        int cols = isReserve ? 2 : list.Count >= 4 ? 2 : Math.Max(1, list.Count);
         var grid = new GridContainer { Columns = cols, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); col.AddChild(grid);
+        grid.AddThemeConstantOverride("h_separation", 5); grid.AddThemeConstantOverride("v_separation", 6); col.AddChild(grid);
 
         foreach (var sRef in list)
         {
@@ -484,9 +484,9 @@ internal partial class LegacyLineupPanel : VBoxContainer
                 fresh = (int)Math.Clamp(Math.Floor(100 - fv + .5), 0, 100);
 
             // NHL-style interactive vertical player card
-            var slot = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, _careerSlot ? 84 : 78) };
+            var slot = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, _careerSlot ? 78 : 74) };
             var cardBg = hasP ? new Color(Color.FromHtml("#132338"), .92f) : new Color(0, 0, 0, .22f);
-            var ss = UiTheme.Flat(cardBg, 7, 9, 8, hasP ? new Color(tierCol, .45f) : new Color(1, 1, 1, .06f), 1);
+            var ss = UiTheme.Flat(cardBg, 7, 6, 7, hasP ? new Color(tierCol, .45f) : new Color(1, 1, 1, .06f), 1);
             ss.BorderWidthTop = hasP ? 3 : 1;
             slot.AddThemeStyleboxOverride("panel", ss);
             grid.AddChild(slot);
@@ -495,45 +495,34 @@ internal partial class LegacyLineupPanel : VBoxContainer
             var cardCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
             cardCol.AddThemeConstantOverride("separation", 3); slot.AddChild(cardCol);
             var topRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
-            topRow.AddThemeConstantOverride("separation", 4); cardCol.AddChild(topRow);
+            topRow.AddThemeConstantOverride("separation", 3); cardCol.AddChild(topRow);
 
-            var oLbl = Label(ovr.HasValue ? ovr.Value.ToString() : "—", 20, ovr.HasValue ? (ovr.Value >= 84 ? Gold : ovr.Value >= 76 ? Colors.White : Muted) : Muted, true);
+            var oLbl = Label(ovr.HasValue ? ovr.Value.ToString() : "—", 17, ovr.HasValue ? (ovr.Value >= 84 ? Gold : ovr.Value >= 76 ? Colors.White : Muted) : Muted, true);
             oLbl.AutowrapMode = TextServer.AutowrapMode.Off; oLbl.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; oLbl.MouseFilter = MouseFilterEnum.Ignore; topRow.AddChild(oLbl);
             topRow.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
 
             if (isC || isA)
             {
-                var rBadge = Chip(isC ? "К" : "А", isC ? Gold : Ice, 9); rBadge.CustomMinimumSize = new Vector2(18, 18); rBadge.MouseFilter = MouseFilterEnum.Ignore;
-                rBadge.AddThemeStyleboxOverride("normal", UiTheme.Flat(isC ? Gold : Ice, 3, 3, 0)); rBadge.AddThemeColorOverride("font_color", Bg);
+                var rBadge = Chip(isC ? "К" : "А", isC ? Gold : Ice, 9); rBadge.CustomMinimumSize = new Vector2(15, 16); rBadge.MouseFilter = MouseFilterEnum.Ignore;
+                rBadge.AddThemeStyleboxOverride("normal", UiTheme.Flat(isC ? Gold : Ice, 3, 2, 0)); rBadge.AddThemeColorOverride("font_color", Bg);
                 rBadge.SizeFlagsVertical = SizeFlags.ShrinkCenter; topRow.AddChild(rBadge);
-            }
-            if (injured || ltir)
-            {
-                var injDot = Chip(ltir ? "ДСБТ" : "Т", Accent, 9); injDot.CustomMinimumSize = new Vector2(18, 18); injDot.MouseFilter = MouseFilterEnum.Ignore;
-                injDot.AddThemeStyleboxOverride("normal", UiTheme.Flat(Accent, 3, 3, 0)); injDot.AddThemeColorOverride("font_color", Colors.White);
-                injDot.SizeFlagsVertical = SizeFlags.ShrinkCenter; topRow.AddChild(injDot);
-            }
-            if (leg)
-            {
-                var lBadge = Chip("Л", Gold, 9); lBadge.CustomMinimumSize = new Vector2(16, 18); lBadge.MouseFilter = MouseFilterEnum.Ignore;
-                lBadge.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Gold, .20f), 3, 3, 0, new Color(Gold, .45f), 1));
-                lBadge.SizeFlagsVertical = SizeFlags.ShrinkCenter; topRow.AddChild(lBadge);
             }
             if (pos.Length > 0)
             {
                 var pCol = pos is "ЛЗ" or "ПЗ" or "З" ? Gold : pos is "В" ? Good : Ice;
-                var pChip = Chip(pos, pCol, 9); pChip.CustomMinimumSize = new Vector2(24, 18); pChip.MouseFilter = MouseFilterEnum.Ignore;
-                pChip.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(pCol, .18f), 3, 3, 0, new Color(pCol, .40f), 1));
+                var pChip = Chip(pos, pCol, 9); pChip.CustomMinimumSize = new Vector2(20, 16); pChip.MouseFilter = MouseFilterEnum.Ignore;
+                pChip.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(pCol, .18f), 3, 2, 0, new Color(pCol, .40f), 1));
                 pChip.SizeFlagsVertical = SizeFlags.ShrinkCenter; topRow.AddChild(pChip);
             }
 
-            var nLbl = Label(PlayerName(id), 12, string.IsNullOrEmpty(id) ? Muted : Colors.White);
+            var nLbl = Label(PlayerName(id), 11, string.IsNullOrEmpty(id) ? Muted : Colors.White);
             if (UiTheme.Semibold != null) nLbl.AddThemeFontOverride("font", UiTheme.Semibold);
             nLbl.AutowrapMode = TextServer.AutowrapMode.Off; nLbl.ClipText = true; nLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
             nLbl.SizeFlagsHorizontal = SizeFlags.ExpandFill; nLbl.MouseFilter = MouseFilterEnum.Ignore; cardCol.AddChild(nLbl);
 
-            string metaStr = hasP ? $"#{Val(num)} · {Val(age)} л. · {GetText(p, "country", "—")}" : "свободный слот";
-            var mLbl = Label(metaStr, 10, Muted); mLbl.AutowrapMode = TextServer.AutowrapMode.Off; mLbl.ClipText = true;
+            string flags = (ltir ? " · ДСБТ" : injured ? " · Т" : "") + (leg ? " · Л" : "");
+            string metaStr = hasP ? $"#{Val(num)} · {Val(age)}л{flags}" : "пусто";
+            var mLbl = Label(metaStr, 10, injured || ltir ? Accent : Muted); mLbl.AutowrapMode = TextServer.AutowrapMode.Off; mLbl.ClipText = true;
             mLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; mLbl.MouseFilter = MouseFilterEnum.Ignore; cardCol.AddChild(mLbl);
 
             if (fresh is int fr)
