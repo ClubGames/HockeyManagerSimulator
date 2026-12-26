@@ -90,7 +90,7 @@ try{
   const args={id:player.id,salary:100000,years:1,nmc:false,twoWay:false}; let seed=8091;const random=Math.random,time=Date.now;
   Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};Date.now=()=>1700000000000;
   try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const r=game.offerContract(args.id,args.salary,args.years,false,false);const result=game.store.get();game.store.set(null);
-   if(!r.ok&&result.players[player.id].talks){const message=r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`; rejected={input,action:'contract',args,seed:8091,now:1700000000000,expected:{state:result,randomState:seed,userPlayed:false,message},rejected:true};break;}
+   if(!r.ok&&result.players[player.id].talks){const message=(r.ok?'✓ ПРИНЯТО: ':r.tone==='close'?'≈ ПОЧТИ: ':'✕ ОТКАЗ: ')+r.text; rejected={input,action:'contract',args,seed:8091,now:1700000000000,expected:{state:result,randomState:seed,userPlayed:false,message},rejected:true};break;}
   }finally{Math.random=random;Date.now=time;clearTradeCache();}
  }
  if(!rejected)throw new Error('Expected a rejected offer that changes negotiation attempts');cases.push(rejected);
