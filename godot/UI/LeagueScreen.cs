@@ -1758,8 +1758,8 @@ public partial class LeagueScreen : Control
             if(_saveView.FindChild("CoachBonus_playoffs",true,false) is not SpinBox coachBonus)throw new Exception("Coach bonus form missing");coachBonus.Value=3;
 
             auto.EmitSignal(Godot.Button.SignalName.Pressed);
-            var confirmation = management.GetChildren().OfType<ConfirmationDialog>().FirstOrDefault(d => d.DialogText.Contains("текущие звенья"));
-            if (confirmation == null) throw new Exception("Lineup confirmation missing"); confirmation.EmitSignal(AcceptDialog.SignalName.Confirmed);
+            if (management.GetChildren().OfType<ConfirmationDialog>().Any(d => d.DialogText.Contains("текущие звенья")))
+                throw new Exception("Unexpected lineup confirmation dialog");
             if (!_careerBusy) throw new Exception("Management did not start work");
             while (_careerBusy) await ToSignal(GetTree().CreateTimer(.1), SceneTreeTimer.SignalName.Timeout);
             var managed = _careers.Load(active.Id);
