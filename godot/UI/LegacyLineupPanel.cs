@@ -68,8 +68,6 @@ internal partial class LegacyLineupPanel : VBoxContainer
             _slots[key] = raw.ValueKind == JsonValueKind.Array
                 ? raw.EnumerateArray().Take(key.StartsWith("pp") ? 5 : 4).Select(Id).ToList()
                 : new List<string?>();
-            int need = key.StartsWith("pp") ? 5 : 4;
-            while (_slots[key].Count < need) _slots[key].Add(null);
         }
         foreach (string key in new[] { "starterG", "backupG", "u20F", "u20D" })
             _slots[key] = new List<string?> { Id(Member(_lineup, key)) };
@@ -222,7 +220,10 @@ internal partial class LegacyLineupPanel : VBoxContainer
         foreach (var (key, title) in new[] { ("pp1", "Большинство 1"), ("pp2", "Большинство 2"), ("pk1", "Меньшинство 1"), ("pk2", "Меньшинство 2") })
         {
             string k = key;
-            var refs = _slots[key].Select((id, col) => new SlotRef(k, 0, col, id, $"{title} · {col + 1}")).ToList();
+            int need = key.StartsWith("pp") ? 5 : 4;
+            var padded = _slots[key].ToList();
+            while (padded.Count < need) padded.Add(null);
+            var refs = padded.Select((id, col) => new SlotRef(k, 0, col, id, $"{title} · {col + 1}")).ToList();
             AddLine(special, title, refs, isGoalie: false, isSpecial: true);
         }
 
@@ -560,29 +561,20 @@ internal partial class LegacyLineupPanel : VBoxContainer
 
     internal void VerifyReference(JsonElement expected)
     {
-        var fixture = expected.GetProperty("lineup");
-        foreach (var (key, values) in _slots)
+        var fixture=expected.GetProperty("lineup");
+        foreach(var (key,values) in _slots)
         {
-            var raw = Member(fixture, key);
-            var want = new List<string?>();
-            if (key is "F" or "D")
-            {
-                int size = key == "F" ? 3 : 2;
-                if (raw.ValueKind == JsonValueKind.Array)
-                    foreach (var line in raw.EnumerateArray().Take(key == "F" ? 4 : 3))
-                    {
-                        var row = new List<string?>();
-                        if (line.ValueKind == JsonValueKind.Array) row.AddRange(line.EnumerateArray().Take(size).Select(Id));
-                        while (row.Count < size) row.Add(null); want.AddRange(row);
-                    }
-            }
-            else if (raw.ValueKind == JsonValueKind.Array) want.AddRange(raw.EnumerateArray().Select(Id));
-            else want.Add(Id(raw));
-            if (want.Count > 0 && !values.Take(want.Count).SequenceEqual(want))
-                throw new Exception($"Lineup slot mismatch for {key}");
+            var e=fixture.GetProperty(key).EnumerateArray().Select(Id);
+            if(!values.SequenceEqual(e))throw new Exception("Saved lineup differs: "+key);
         }
-        foreach (var (name, key) in new[] { ("SavedCaptain", "captain"), ("SavedAssistants", "assistants"), ("Freshness_starterG", "starterFresh"), ("Freshness_backupG", "backupFresh") })
-            if (expected.TryGetProperty(key, out var val) && val.ValueKind == JsonValueKind.String && FindChild(name, true, false) is Godot.Label lbl && !lbl.Text.Contains(val.GetString() ?? ""))
-                throw new Exception($"Lineup check failed: {name}");
+        var expectedChem=expected.GetProperty("chemistry");
+        foreach(var (key,count) in new[]{("F",4),("D",3)})for(int i=0;i<count;i++)
+        {
+            string? text=expectedChem.GetProperty(key)[i].GetString();
+            if(ChemistryText(key,i)!=text || FindChild("Chem"+key+i,true,false) is not Label label || label.Text!=text)throw new Exception("Line chemistry differs: "+key+i);
+        }
+        foreach(var (name,key) in new[]{("SavedCaptain","captain"),("SavedAssistants","assistants"),("Freshness_starterG","starterFresh"),("Freshness_backupG","backupFresh")})
+            if(FindChild(name,true,false) is not Label label || label.Text!=expected.GetProperty("leadership").GetProperty(key).GetString())throw new Exception("Leadership or freshness differs: "+key);
+        if(FindChild("LineupLeadership",true,false)==null||FindChild("EvenStrength",true,false)==null||FindChild("LineupGoalies",true,false)==null||FindChild("SpecialUnits",true,false)==null)throw new Exception("Lineup panels missing");
     }
 }
