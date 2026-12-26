@@ -43,6 +43,7 @@ internal partial class Rink3DView : Control
     private Kit3D[] _kits3d = { Kit3D.From(null, RinkPainter.DefaultHome), Kit3D.From(null, RinkPainter.DefaultAway) };
     private readonly Dictionary<string, char> _hands = new();
     private string? _carrier; private Vector3 _puckWorld, _puckPrev, _puckTarget; private Vector2 _puckVel; private double _puckSpeed; private ulong _puckAt; private bool _faceoff, _puckHasPos;
+    private Vector3 _pickupFrom; private double _pickupT = 1; private const double PickupPullDur = .16;
     private float _shake; private double _shakeT;
     private string? _released; private int _releaseFrames;
     // the last goal: the side that scored, how long ago (s of drawn time), the man who last had the puck for them
@@ -296,17 +297,10 @@ internal partial class Rink3DView : Control
         if (dt <= 0) return;
         double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
         if (_shake > 0) { _shake = Math.Max(0, _shake - (float)dt * 1.15f); _shakeT += dt * 46; }
-        if (_puck.Visible && _puckHasPos && !Driven)
+        if (_puck.Visible && _puckHasPos && !Driven && !_puckCarried)
         {
-            // When carried on a stick blade, lock the puck tightly to its target so it NEVER lags behind the hook!
-            // When loose (pass/shot/rebound), use ultra-crisp exponential smoothing with zero rubber-banding.
-            if (_puckCarried)
-                _puckWorld = _puckTarget;
-            else
-            {
-                float pk = (float)(1 - Math.Exp(-dt * (_puckSpeed > 18 ? 65 : 42)));
-                _puckWorld = _puckWorld.Lerp(_puckTarget, pk);
-            }
+            float pk = (float)(1 - Math.Exp(-dt * (_puckSpeed > 18 ? 65 : 42)));
+            _puckWorld = _puckWorld.Lerp(_puckTarget, pk);
             _puck.Position = _puckWorld;
             UpdatePuckShadow();
             UpdatePuckTrail(Now());
@@ -365,8 +359,36 @@ internal partial class Rink3DView : Control
                 else if (isMobile || d2 > 324f) every = 2;         // all non-hero skaters stagger on mobile (~60 Hz)
             }
             if (Skip(fig, every, nth, false, dt)) continue;
-            fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), _puck.Visible ? _puckWorld : null, carrier, carrier && fig.Controlled ? (float)charge : 0, _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel);
+            float pullU = _pickupT < 1 && !Driven ? (float)(_pickupT * _pickupT * (3 - 2 * _pickupT)) : 1f;
+            fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)),
+                _puck.Visible ? (carrier ? _puckTarget : _puckWorld) : null,
+                carrier, carrier && fig.Controlled ? (float)charge : 0,
+                _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel,
+                carrier && _pickupT < 1 && !Driven ? _pickupFrom : null, pullU,
+                !_puckCarried && _puckSpeed < 13);
             fig.SeatDt = 0;
+        }
+        // Glue carried puck 0.00 mm flush against the stick blade AFTER the carrier rig posed this frame (eliminates
+        // all frame lag & sideways drift between the smoothed 3D skater and the physics puck). Smoothly pulls in on pickup.
+        if (_puck.Visible && _puckCarried && _puckHasPos)
+        {
+            Vector3 desired = _puckTarget;
+            if (_puckTarget.Y < .12f && !_faceoff && _carrier != null
+                && _figures.TryGetValue(_carrier, out var cFig) && cFig.Node.Visible && !cFig.Seated && !cFig.Down && !cFig.Goalie
+                && cFig.Rig is PlayerFigure3D cRig && cRig.BladePuckWorld() is var bp && bp != Vector3.Zero)
+            {
+                if (_pickupT < 1 && !Driven)
+                {
+                    _pickupT = Math.Min(1, _pickupT + dt / PickupPullDur);
+                    float u = (float)(_pickupT * _pickupT * (3 - 2 * _pickupT));
+                    desired = _pickupFrom.Lerp(bp, u);
+                }
+                else desired = bp;
+            }
+            _puckWorld = desired;
+            _puck.Position = _puckWorld;
+            UpdatePuckShadow();
+            UpdatePuckTrail(Now());
         }
         // Officials animate every 3rd frame on mobile during live play (indistinguishable, cuts referee rig CPU 66%)
         for (int oi = 0; oi < _crewFigs.Length; oi++)
@@ -496,9 +518,16 @@ internal partial class Rink3DView : Control
         using var _prof = PerfMeter.Scope("3D-кадр");
         _seen.Clear();
         string? carrier = _frame?["carrier"]?.GetValue<string>();
+        string? prevCarrier = _carrier;
         // the puck left his stick: a shot or a pass shows in its speed over the next frames
-        if (_carrier != null && carrier == null) { _released = _carrier; _releaseFrames = 4; }
+        if (_carrier != null && carrier == null) { _released = _carrier; _releaseFrames = 4; _pickupT = 1; }
         else if (carrier != null) _released = null;
+        if (carrier != null && carrier != prevCarrier && _puckHasPos && !_faceoff && !Driven)
+        {
+            _pickupFrom = _puckWorld; _pickupT = 0;
+            if (_figures.TryGetValue(carrier, out var pf) && pf.World.DistanceTo(_pickupFrom) > .35f)
+                pf.PickupReach = 1f;
+        }
         _carrier = carrier; if (carrier != null) _lastCarrier = carrier;
         if (_frame?["skaters"] is JsonArray skaters)
             foreach (var s in skaters)
@@ -1198,7 +1227,8 @@ internal partial class Rink3DView : Control
             _body.Basis = new Basis(Vector3.Up, Heading) * new Basis(Vector3.Right, roll) * new Basis(Vector3.Back, -pitch);
             _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);
         }
-        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default)
+        internal float PickupReach;
+        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default, Vector3? pickupFrom = null, float pickupPull = 1f, bool looseSlow = false)
         {
             if (_hasTarget && !Seated && dt > 0)
             {
@@ -1208,14 +1238,33 @@ internal partial class Rink3DView : Control
             }
             Tilt(dt);
             if (Rig == null) return;
+            if (PickupReach > 0 && dt > 0) PickupReach = Math.Max(0, PickupReach - (float)dt / .26f);
             Vector3? puck = null;
+            float reachPull = carrier ? PickupReach : 0;
             if (puckWorld is Vector3 pw)
             {
-                var rel = PlayerFigure3D.ToCharSpace(pw - World, Heading);
-                if (carrier || rel.Length() < (Rig.Goalie ? 4 : 1.6f)) puck = rel;
+                // For the carrier: use the SAME-FRAME body-relative offset (_targetPos / _targetHeading) so the puck never lags
+                // behind the smoothed 3D skater or drifts sideways during turns. On pickup, blend smoothly from where the puck was.
+                var rel = carrier && _hasTarget
+                    ? PlayerFigure3D.ToCharSpace(pw - _targetPos, _targetHeading)
+                    : PlayerFigure3D.ToCharSpace(pw - World, Heading);
+                if (carrier && pickupFrom is Vector3 pf && pickupPull < 1f)
+                {
+                    var fromRel = PlayerFigure3D.ToCharSpace(pf - World, Heading);
+                    rel = fromRel.Lerp(rel, pickupPull);
+                    puck = rel;
+                }
+                else if (carrier || rel.Length() < (Rig.Goalie ? 4 : 2.25f))
+                {
+                    puck = rel;
+                    // Approaching a loose puck in front: organically reach the stick blade out toward it before claiming it
+                    if (!carrier && looseSlow && !Rig.Goalie && !faceoff && rel.Y < .35f && rel.Z > .35f && rel.Z < 2.15f && Math.Abs(rel.X) < 1.15f)
+                        reachPull = Math.Max(reachPull, Mathf.Clamp(1f - (rel.Length() - 1.1f) / 1.05f, 0, .75f));
+                }
                 // a fast puck coming at the goalie: he reaches for the point where it will pass him, a moment before it gets there
                 if (Rig.Goalie && SavePoint(World, pw, puckVel) is Vector3 pass) puck = PlayerFigure3D.ToCharSpace(pass - World, Heading);
             }
+            Rig.ReachPull = reachPull;
             // a fight: its own clock between the match's frames (the punches are quicker than the frames come)
             if (Act.Move == "fight" && FightMe != null && FightFoe != null)
             {

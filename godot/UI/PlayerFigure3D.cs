@@ -106,6 +106,18 @@ internal sealed class PlayerFigure3D
     internal float Drop => _drop;
     internal float ReleaseLeft => _release;
     internal Vector3 LastBlade { get; private set; }
+    private Vector3 _lastBladeCenter, _lastBladeNormal = Vector3.Right;
+    private Vector3? _lastPuckChar;
+    /// <summary>Transient stick-reach lunge (0..1) set by Rink3DView when reaching for a loose puck or pulling it in.</summary>
+    internal float ReachPull;
+    /// <summary>Where the carried puck rests flush against the blade tape on the ice (world space, Y = 0).</summary>
+    internal Vector3 BladePuckWorld()
+    {
+        if (!Model.IsInsideTree() || !_stick.Visible || _lastBladeCenter.Y > .2f) return Vector3.Zero;
+        // puck cylinder radius (0.057 m) + half blade thickness (0.007 m) = 0.064 m: kisses the tape with zero clipping or gap
+        var w = Model.GlobalTransform * (_lastBladeCenter + _lastBladeNormal * .064f);
+        return new Vector3(w.X, 0, w.Z);
+    }
     internal Vector3[] LastGrip { get; } = new Vector3[2];
 
     internal PlayerFigure3D(PackedScene template, Kit3D kit, bool goalie, bool official, char hand, string number)
@@ -924,7 +936,7 @@ internal sealed class PlayerFigure3D
         float chk = Smooth(C01(a.Check)), poke = Smooth(C01(a.Poke)), deke = a.Deke * m; // deke in the right-shot frame
         float mu = C01(a.MoveT), bell = a.Move != null ? Mathf.Sin(Mathf.Pi * mu) : 0;
         float Mv(string k) => a.Move == k ? bell : 0;
-        float toe = Mv("toe"), btw = Mv("between"), spin = Mv("spin"), hip = Mv("hip"), pin = Mv("pin"), lift = Mv("lift"), shove = Mv("push"), rch = Mv("reach");
+        float toe = Mv("toe"), btw = Mv("between"), spin = Mv("spin"), hip = Mv("hip"), pin = Mv("pin"), lift = Mv("lift"), shove = Mv("push"), rch = Math.Max(Mv("reach"), Math.Clamp(ReachPull, 0, 1));
         // a goal celebration (moveT over the whole of it): in quickly, held, out at the end — the stick raised
         float cheer = a.Move != null && a.Move.StartsWith("cel") ? Smooth(mu / .25f) * (1 - Smooth((mu - .7f) / .3f)) : 0;
         cheer = Math.Max(cheer, Smooth(C01(a.Cheer))); // (a goal of his team)
@@ -1032,16 +1044,26 @@ internal sealed class PlayerFigure3D
         if (_official) { Officiate(amp, crouch, lean); return; }
         // where the blade and the top hand go, in the original's right-shot frame (playerModel.ts skate): the blade on the
         // ice about a metre ahead and half a metre out on the forehand, the top hand at the waist a little in front
+        _lastPuckChar = puckChar;
         var heelO = new Vector3(-.52f + .07f * Mathf.Sin((float)_phase) * amp, 0, .98f); var topO = new Vector3(.1f, 1.02f - crouch, .3f);
-        if (puckChar is Vector3 pc && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f)
+        bool hasPuckTarget = false;
+        if (puckChar is Vector3 pc && pc.Z > -.05f && pc.Z < 2.25f && Math.Abs(pc.X) < 1.45f)
         {
-            var tgt = new Vector3(Mathf.Clamp(pc.X * m - .04f, -1.05f, .6f), 0, Mathf.Clamp(pc.Z - .1f, .35f, 1.45f));
-            heelO = tgt; topO = topO.Lerp(new Vector3(.1f + tgt.X * .25f, 1.02f - crouch, .22f + tgt.Z * .1f), .6f);
+            // Solve heel so the blade pocket (mid-blade along toe away from top hand) lands squarely behind the puck
+            // rather than placing the heel off to the side with a hard-coded offset.
+            float px = pc.X * m;
+            var toTop = new Vector2(topO.X - px, topO.Z - pc.Z);
+            var toeApprox = toTop.LengthSquared() > 1e-4f ? -toTop.Normalized() : new Vector2(0, 1);
+            float pocket = (_goalie ? .40f : .33f) * .45f - .02f;
+            var tgt = new Vector3(Mathf.Clamp(px - toeApprox.X * pocket, -1.25f, .95f), 0, Mathf.Clamp(pc.Z - toeApprox.Y * pocket, .25f, 1.95f));
+            heelO = tgt; hasPuckTarget = true;
+            float reachBlend = Math.Max(rch, Mathf.Clamp((pc.Length() - 1.15f) / .75f, 0, 1));
+            topO = topO.Lerp(new Vector3(.1f + tgt.X * .28f, 1.02f - crouch - reachBlend * .08f, .22f + tgt.Z * (.12f + reachBlend * .22f)), .6f + reachBlend * .35f);
         }
         else heelO.X += .05f * Mathf.Sin(_dribbleT * 4.2f) * idle;
         heelO.X += deke * .55f; topO.X += deke * .2f;
         if (faceoff) { heelO = new Vector3(-.3f, 0, .9f); topO = new Vector3(.24f, .94f - crouch, .4f); }
-        ActionStick(ref heelO, ref topO, crouch, a, chk, poke, mu, bell, toe, btw, spin, hip, pin, lift, shove, blk, ot, call, vis, hus, prot, brd, swp, cheer);
+        ActionStick(ref heelO, ref topO, crouch, a, chk, poke, rch, hasPuckTarget, mu, bell, toe, btw, spin, hip, pin, lift, shove, blk, ot, call, vis, hus, prot, brd, swp, cheer);
         // a stop: the stick lifted a little off the ice to the side, out of the way of the skates
         if (st > 0) { heelO = heelO.Lerp(new Vector3(-.62f, .12f, .78f), st * .7f); topO = topO.Lerp(new Vector3(.14f, 1.02f - crouch, .26f), st * .7f); }
         // standing about: the blade worked on the ice; the anthem: the stick planted in front; a few taps on the ice
@@ -1305,12 +1327,15 @@ internal sealed class PlayerFigure3D
         LowFree = 1;
     }
     /// <summary>The blade and top-hand targets of the match's acts (playerModel.ts, the original's right-shot frame).</summary>
-    private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float mu, float bell,
+    private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float reach, bool hasPuck, float mu, float bell,
         float toe, float btw, float spin, float hip, float pin, float lift, float shove, float blk, float ot, float call, float vis,
         float hus, float prot, float brd, float swp, float cheer)
     {
         static Vector3 V(float x, float y, float z) => new(x, y, z);
         float now = _dribbleT;
+        // reaching out for a loose puck or pull-in on pickup: lunge the stick toward the target (or straight ahead if no target yet)
+        if (reach > 0 && !hasPuck) { heel = heel.Lerp(V(-.18f, 0, 1.92f), reach); top = top.Lerp(V(.06f, .92f - crouch, .68f), reach); }
+        else if (reach > 0) top = top.Lerp(V(top.X * .7f + heel.X * .18f, .92f - crouch, Math.Min(.76f, top.Z + .34f)), reach * .85f);
         // a body check: the stick down and tight; a poke: shot out along the ice at arm's length
         if (chk > 0) { heel = heel.Lerp(V(-.38f, 0, .62f), chk); top = top.Lerp(V(.05f, .95f - crouch, .28f), chk); }
         if (poke > 0) { heel = heel.Lerp(V(-.25f, 0, 1.85f), poke); top = top.Lerp(V(.05f, .98f - crouch, .78f), poke); }
@@ -1409,6 +1434,7 @@ internal sealed class PlayerFigure3D
 
     private void PoseGoalie(float dt, Vector3? puckChar)
     {
+        _lastPuckChar = puckChar;
         // the butterfly when the puck is close in front of him
         float want = puckChar is Vector3 p && p.Z > -.2f && p.Z < 3.2f && Math.Abs(p.X) < 1.6f && p.Y < .42f ? 1 : 0;
         int glove = _bladeSide > 0 ? 0 : 1, blocker = 1 - glove; float gs = glove == 0 ? 1 : -1;
@@ -1509,6 +1535,15 @@ internal sealed class PlayerFigure3D
         _blade.Transform = new Transform3D(bladeBasis, heel + toe * (bladeLen / 2 - .02f) + new Vector3(0, bladeY, 0));
         if (_bladeTape != null) _bladeTape.Transform = new Transform3D(bladeBasis, heel + toe * (bladeLen * .58f) + new Vector3(0, bladeY, 0));
         LastBlade = heel;
+        _lastBladeCenter = heel + toe * (bladeLen * .45f - .02f);
+        var bn = new Vector3(-toe.Z, 0, toe.X);
+        if (_lastPuckChar is Vector3 lp)
+        {
+            var toPuck = new Vector3(lp.X - _lastBladeCenter.X, 0, lp.Z - _lastBladeCenter.Z);
+            if (toPuck.LengthSquared() > 1e-6f && bn.Dot(toPuck) < 0) bn = -bn;
+        }
+        else if (bn.Dot(new Vector3(-_bladeSide, 0, -.25f)) < 0) bn = -bn;
+        _lastBladeNormal = bn;
     }
 
     private void PlaceGear()

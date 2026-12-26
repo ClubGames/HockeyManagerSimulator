@@ -58,7 +58,7 @@ internal partial class Rink3DView
     /// <summary>Forget the bodies' motion (a replay jumped): the next frames start them afresh.</summary>
     internal void ResetMotion()
     {
-        _carrier = null; _released = null; _puckAt = 0; _puckVel = Vector2.Zero; _puckSpeed = 0; _trailPts.Clear(); _tracks?.Clear();
+        _carrier = null; _released = null; _pickupT = 1; _puckAt = 0; _puckVel = Vector2.Zero; _puckSpeed = 0; _trailPts.Clear(); _tracks?.Clear();
     }
 
     /* ---------- the goal's close-up in the played match (liveShow.ts: the scorer's celebration) ---------- */
