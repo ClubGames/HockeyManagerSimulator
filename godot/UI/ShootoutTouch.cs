@@ -26,9 +26,11 @@ internal partial class ShootoutTouch : Control
     internal Rect2 PauseRect=>new(Size.X-8-40,6,40,40);
     internal static readonly string[] Calls = { "change", "pull", "timeout" };
     private Vector2 stick, skill, skillOrigin;
-    private bool lefty, skillEnabled, passEnabled;
+    private bool lefty, skillEnabled, passEnabled, simple;
     internal void SetLefty(bool value){lefty=value;QueueRedraw();}
     internal void SetSkillEnabled(bool value){skillEnabled=value;QueueRedraw();}
+    /// <summary>Compact mobile mode: only 2 large thumb-friendly buttons (Shoot + Pass/Switch/Faceoff) and no outer arc clutter.</summary>
+    internal void SetSimple(bool value){if(simple==value)return;simple=value;QueueRedraw();}
     /// <summary>The match buttons (pass, switch, the extras, the draw, the calls); a shootout has only shot, deke and burst.</summary>
     internal void SetPassEnabled(bool value){passEnabled=value;QueueRedraw();}
     private readonly HashSet<int> active = new();
@@ -59,6 +61,7 @@ internal partial class ShootoutTouch : Control
         scale=float.Parse(settings.Get("touchSize"),System.Globalization.CultureInfo.InvariantCulture);
         string alpha=settings.Get("touchAlpha");opacity=alpha=="faint"?.45f:alpha=="solid"?1f:.82f;solid=alpha=="solid";
         floating=settings.Get("touchStick")!="fixed";
+        simple=settings.Get("touchSimple")=="true";
         shiftX=int.Parse(settings.Get("touchShiftX"));shiftY=Math.Min(int.Parse(settings.Get("touchShiftY")),140);
         CustomMinimumSize=Vector2.Zero;QueueRedraw();
     }
@@ -89,6 +92,13 @@ internal partial class ShootoutTouch : Control
     }
     private IEnumerable<(int Action,Spot S,string Label)> Spots()
     {
+        if(simple)
+        {
+            // Minimalist mobile mode: 2 big, spaced, zero-clutter buttons (Shoot + Pass/Switch).
+            yield return (InteractiveInput.Shoot,new Spot(shiftX,shiftY,92*K),shootLabel);
+            if(passEnabled)yield return (InteractiveInput.Pass,Arc(Math.PI,112*K,70),passLabel);
+            yield break;
+        }
         yield return (InteractiveInput.Shoot,new Spot(shiftX,shiftY,80*K),shootLabel);
         if(passEnabled)yield return (InteractiveInput.Pass,Arc(Math.PI,100*K,64),passLabel);
         yield return (InteractiveInput.Deke,Arc(Math.PI*.75,100*K,54),dekeLabel);
@@ -104,7 +114,7 @@ internal partial class ShootoutTouch : Control
     {
         get
         {
-            if(!callsEnabled||!passEnabled)return false;
+            if(!callsEnabled||!passEnabled||simple)return false;
             float h=0;foreach(var (_,s,_) in Spots())h=Math.Max(h,s.Y+s.Size);
             return h<=0||Size.Y-(CallsTop+26+8)-8>=h*.6f;
         }

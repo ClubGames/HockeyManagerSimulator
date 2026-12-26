@@ -228,7 +228,7 @@ public partial class SettingsPreview : Control
         void Update() { value.Text = $"Сдвиг: {_settings.Get("touchShiftX")} × {_settings.Get("touchShiftY")} px"; if (_resetButton != null) _resetButton.Disabled = !PreviewSettingsStore.Specs.Keys.Any(_settings.Changed); UpdateTabStyles(); }
         var preview = new TouchPreview(_settings, Update) { Name = "TouchMap" }; body.AddChild(preview); body.AddChild(value);
         var reset = SegButton("Вернуть раскладку по умолчанию"); reset.Name = "ResetTouch"; reset.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; body.AddChild(reset);
-        reset.Pressed += () => { foreach (var key in new[] { "touchSize", "touchAlpha", "touchLefty", "touchStick", "touchSkill", "touchHaptics", "touchShiftX", "touchShiftY" }) _settings.Set(key, _settings.Default(key)); Refresh(); };
+        reset.Pressed += () => { foreach (var key in new[] { "touchSize", "touchAlpha", "touchLefty", "touchStick", "touchSimple", "touchSkill", "touchHaptics", "touchShiftX", "touchShiftY" }) _settings.Set(key, _settings.Default(key)); Refresh(); };
         Update();
     }
     private void UpdateTabStyles()

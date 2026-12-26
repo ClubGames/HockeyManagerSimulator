@@ -69,7 +69,7 @@ internal partial class LegacyClubPanel : VBoxContainer
     {
         Name="ClubView";SizeFlagsHorizontal=SizeFlags.ExpandFill;AddThemeConstantOverride("separation",10);
         AddChild(Label("КЛУБ · "+GetText(_team,"name"),20,Text,true));
-        AddChild(Label("Только просмотр сохранения. Улучшения, перевод в ДСБТ и игровое время пока недоступны.",12,Ice));
+        AddChild(Label("Финансы, бюджет зарплат игроков (превышение уходит в долг), инфраструктура и лазарет клуба.",12,Ice));
         var summary=PanelBox(this,"Состояние клуба");summary.Name="ClubSummary";
         var sGrid=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};sGrid.AddThemeConstantOverride("h_separation",8);sGrid.AddThemeConstantOverride("v_separation",8);summary.AddChild(sGrid);
         sGrid.AddChild(CareerChrome.Stat("Бюджет",CareerChrome.StatValue(Money(_budget),Good),""));

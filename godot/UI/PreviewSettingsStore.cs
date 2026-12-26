@@ -40,7 +40,7 @@ internal sealed class PreviewSettingsStore
         ["touchSize"] = Choice("1", ".8|80%", "1|100%", "1.2|120%", "1.4|140%"),
         ["touchAlpha"] = Choice("normal", "faint|Еле видно", "normal|Обычно", "solid|Плотно"),
         ["touchLefty"] = Choice("false", "false|Правша", "true|Левша"), ["touchStick"] = Choice("float", "float|Плавающий", "fixed|Закреплённый"),
-        ["touchSkill"] = Toggle(true), ["touchHaptics"] = Toggle(true),
+        ["touchSkill"] = Toggle(true), ["touchHaptics"] = Toggle(true), ["touchSimple"] = Toggle(false),
         ["touchShiftX"] = new("0", Enumerable.Range(0, 161).Select(i => (i.ToString(), i.ToString())).ToArray()),
         ["touchShiftY"] = new("0", Enumerable.Range(0, 141).Select(i => (i.ToString(), i.ToString())).ToArray()),
         ["simOpenReport"] = Toggle(true), ["simConfirm"] = Toggle(true),

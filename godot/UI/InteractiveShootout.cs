@@ -113,7 +113,7 @@ internal partial class InteractiveShootout : Control
         resultScroll=new ScrollContainer{Name="InteractiveResultScroll",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,72),HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled};body.AddChild(resultScroll);
         resultDetails=Label("",12,Text);resultDetails.Name="InteractiveResultDetails";resultScroll.AddChild(resultDetails);
         restart=Button("Новая серия · N / Y");restart.Name="InteractiveRestart";MakePrimary(restart);restart.CustomMinimumSize=new Vector2(0,34);restart.Visible=false;restart.FocusMode=FocusModeEnum.None;body.AddChild(restart);restart.Pressed+=RequestRestart;
-        touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.ApplySettings(settings,110);
+        touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetSimple(settings.Get("touchSimple")=="true");touch.ApplySettings(settings,110);
         ApplyViewSettings(settings);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(settings.Get("playTouch")=="on" || (settings.Get("playTouch")=="auto" && OS.HasFeature("mobile")));

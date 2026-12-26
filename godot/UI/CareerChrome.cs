@@ -196,6 +196,21 @@ internal static class CareerChrome
             var full = IconButton("fullscreen", "Во весь экран"); full.Name = "CareerFullscreen"; full.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter; full.CustomMinimumSize = new Vector2(36, 32); MakeGhost(full); tools.AddChild(full);
             full.TooltipText = "Во весь экран · F11"; full.Pressed += AppWindow.Toggle;
         }
+        // Compact always-visible finance bar: club budget, payroll / limit, free space or debt.
+        if (LegacyCapData.Read(state) is { } hdrCap)
+        {
+            double bud = Member(club, "budget").ValueKind == JsonValueKind.Number ? Member(club, "budget").GetDouble() : 0;
+            bool hasClubCap = LegacyCapData.ClubCap(state) != null;
+            var finSep = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = Control.MouseFilterEnum.Ignore };
+            finSep.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .06f), 0, 0, 0)); rows.AddChild(finSep);
+            var fin = new HFlowContainer { Name = "CareerFinanceBar" };
+            fin.AddThemeConstantOverride("h_separation", 10); fin.AddThemeConstantOverride("v_separation", 2);
+            rows.AddChild(fin);
+            var bLbl = Label($"Бюджет: {Money(bud)}", 10, StatIce, true); bLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(bLbl);
+            var pLbl = Label($"ФОТ: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}", 10, hdrCap.Over ? Loss : Text, true); pLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(pLbl);
+            string spTxt = hdrCap.Over ? (hasClubCap ? $"ДОЛГ: −{Money(hdrCap.Excess)}" : $"Превыш.: +{Money(hdrCap.Excess)}") : $"Свободно: {Money(Math.Max(0, hdrCap.Space))}";
+            var sLbl = Label(spTxt, 10, hdrCap.Over ? Loss : StatGood, true); sLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(sLbl);
+        }
         return bell;
     }
 

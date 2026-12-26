@@ -209,6 +209,7 @@ internal partial class InteractivePeriod : Control
                 ApplyViewSettings(s);
                 touch.SetSkillEnabled(s.Get("touchSkill") == "true");
                 touch.SetLefty(s.Get("touchLefty") == "true");
+                touch.SetSimple(s.Get("touchSimple") == "true");
                 touch.ApplySettings(s, 110);
                 if (!Spectator) SetTouchVisible(s.Get("playTouch") == "on" || (s.Get("playTouch") == "auto" && OS.HasFeature("mobile")));
             }
@@ -505,7 +506,7 @@ internal partial class InteractivePeriod : Control
         touch=new ShootoutTouch{Name="PeriodTouch",MouseFilter=MouseFilterEnum.Ignore};rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);rinkArea=rinkStack;
         BuildPauseOverlay(this);
         controls=new PlayControls(input,touch){Pick=PickRink,OverRink=screenAt=>rinkArea.GetGlobalRect().HasPoint(screenAt)};controls.Command+=LiveCommand;
-        var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
+        var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSimple(settings.Get("touchSimple")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(!Spectator&&(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile"))));
         if(Spectator)
