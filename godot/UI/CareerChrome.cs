@@ -207,7 +207,7 @@ internal static class CareerChrome
             fin.AddThemeConstantOverride("h_separation", 10); fin.AddThemeConstantOverride("v_separation", 2);
             rows.AddChild(fin);
             var bLbl = Label($"Бюджет: {Money(bud)}", 10, StatIce, true); bLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(bLbl);
-            var pLbl = Label($"ФОТ: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}", 10, hdrCap.Over ? Loss : Text, true); pLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(pLbl);
+            var pLbl = Label(hasClubCap ? $"Бюджет и/п: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}" : $"ФОТ / потолок: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}", 10, hdrCap.Over ? Loss : Text, true); pLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(pLbl);
             string spTxt = hdrCap.Over ? (hasClubCap ? $"ДОЛГ: −{Money(hdrCap.Excess)}" : $"Превыш.: +{Money(hdrCap.Excess)}") : $"Свободно: {Money(Math.Max(0, hdrCap.Space))}";
             var sLbl = Label(spTxt, 10, hdrCap.Over ? Loss : StatGood, true); sLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(sLbl);
         }
@@ -261,7 +261,11 @@ internal static class CareerChrome
         string streakType = GetText(r, "streakType", ""); int streak = N("streak");
         grid.AddChild(Stat("Форма", form, streakType == "W" ? $"Победная серия: {streak}" : streakType.Length > 0 ? $"Серия поражений: {streak}" : "—"));
         var cap = LegacyCapData.Read(state);
-        grid.AddChild(Stat("Бюджет", StatValue(Money(Long(club, "budget") ?? 0), StatGood), cap != null ? $"ФОТ {Money(cap.TotalPayroll)}" : ""));
+        bool hasClubCap = LegacyCapData.ClubCap(state) != null;
+        string budgetSub = cap == null ? "" : hasClubCap
+            ? (cap.Over ? $"Бюджет и/п · ДОЛГ −{Money(cap.Excess)}" : $"Бюджет и/п: {Money(cap.TotalPayroll)} / {Money(cap.Cap)}")
+            : $"ФОТ {Money(cap.TotalPayroll)} / {Money(cap.Cap)}";
+        grid.AddChild(Stat("Бюджет", StatValue(Money(Long(club, "budget") ?? 0), cap != null && cap.Over ? Loss : StatGood), budgetSub));
         return grid;
     }
 

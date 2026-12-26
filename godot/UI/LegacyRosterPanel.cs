@@ -212,7 +212,12 @@ internal partial class LegacyRosterPanel : VBoxContainer
         int legs = active.Count(p => NationalityRules.IsLegionnaire(GetText(p.Raw, "country", "")));
         if (limit is int fl) Item("Лимит легионеров:", $"{legs} / {fl}{(legs > fl ? " (лишние вне заявки)" : "")}", legs > fl ? Accent : legs == fl ? Gold : Ice);
         else Item("Легионеры:", $"иностранный клуб · без лимита ({legs})", Good);
-        if (LegacyCapData.Read(_state) is { } cap) Item("ФОТ под потолком:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Good);
+        if (LegacyCapData.Read(_state) is { } cap)
+        {
+            bool clubCap = LegacyCapData.ClubCap(_state) != null;
+            Item(clubCap ? "Бюджет и/п:" : "ФОТ под потолком:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Good);
+            if (clubCap && cap.Over) Item("Долг по з/п:", "−" + CareerChrome.Money(cap.Excess), Accent);
+        }
         string WhoIs(JsonElement id) => id.ValueKind == JsonValueKind.String ? _players.FirstOrDefault(p => p.Id == id.GetString())?.Name ?? "" : "";
         string captain = WhoIs(Member(team, "captainId")); var alts = Member(team, "assistantIds");
         var altNames = alts.ValueKind == JsonValueKind.Array ? alts.EnumerateArray().Select(WhoIs).Where(n => n.Length > 0).ToList() : new List<string>();

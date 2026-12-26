@@ -1860,11 +1860,16 @@ export function offerContract(id: string, salary: number, years: number, withNmc
     const extraTag = [signing ? `подъёмные ${formatMoney(signing)}` : '', bonuses.length ? `бонусы: ${bonuses.map((b) => `${bonusText(b)} — ${formatMoney(b.amount)}`).join(', ')}` : ''].filter(Boolean).join('; ');
     const term = `${years} ${years === 1 ? 'год' : years < 5 ? 'года' : 'лет'}, ${formatMoney(salary)} за сезон${nmcTag}${extraTag ? ` (${extraTag})` : ''}`;
     const cFlags = { twoWay: applyTwoWay, ...(bonuses.length ? { bonuses } : {}) };
+    let debtNote = '';
     const signedHappy = () => {
       if (signing) t.budget -= signing;
       if (clubCap !== null) {
         const payNow = effectivePayroll(t, P, state.phase);
-        if (payNow > clubCap) addNews(state, 'info', `ДОЛГ ПО З/П: ФОТ «${t.name}» (${formatMoney(payNow)}) превысил бюджет игроков (${formatMoney(clubCap)}). Текущий долг: ${formatMoney(payNow - clubCap)}.`, t.id);
+        if (payNow > clubCap) {
+          const debt = payNow - clubCap;
+          debtNote = ` ФОТ (${formatMoney(payNow)}) превысил бюджет игроков (${formatMoney(clubCap)}) — долг: ${formatMoney(debt)}.`;
+          addNews(state, 'info', `ДОЛГ ПО З/П: ФОТ «${t.name}» (${formatMoney(payNow)}) превысил бюджет игроков (${formatMoney(clubCap)}). Текущий долг: ${formatMoney(debt)}.`, t.id);
+        }
       }
       if (v.generous) p.morale = clamp(p.morale + 6, 30, 99);
       if (promised) p.promise = { season: state.seasonNumber + (extension || state.phase === 'offseason' ? 1 : 0) };
@@ -1912,7 +1917,7 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       t.lineup = sanitizeLineup(t.lineup, t.players, P, lineupConstraintsFor(state, t.id));
       const compNote = rfaOwnerId ? ` (оффершит ОСА · компенсация «${state.teams[rfaOwnerId].short}» ${formatMoney(rfaComp)})` : '';
       addNews(state, 'trade', `${t.name} подписывает ${rfaOwnerId ? 'ОСА' : 'свободного агента'} ${p.name}: ${term}${compNote}`, t.id);
-      out = { ok: true, text: `${p.name} подписал контракт: ${term}${compNote}.`, left: v.left };
+      out = { ok: true, text: `${p.name} подписал контракт: ${term}${compNote}.${debtNote}`, left: v.left };
     } else if (expired) {
       p.contract = { salary, years, ...cFlags };
       signedHappy();
@@ -1920,14 +1925,14 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
       if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
       addNews(state, 'trade', `${p.name} остаётся в ${t.name}: новый контракт на ${term}`, t.id);
-      out = { ok: true, text: `${p.name} подписал новый контракт: ${term}.`, left: v.left };
+      out = { ok: true, text: `${p.name} подписал новый контракт: ${term}.${debtNote}`, left: v.left };
     } else {
       p.contract.next = { salary, years, ...cFlags };
       signedHappy();
       if (applyNmc) p.nmc = true;
       p.morale = clamp(p.morale + 5, 30, 99);
       addNews(state, 'trade', `${p.name} продлил контракт с ${t.name}: со следующего сезона — ${term}`, t.id);
-      out = { ok: true, text: `${p.name} продлил контракт: со следующего сезона — ${term}.`, left: v.left };
+      out = { ok: true, text: `${p.name} продлил контракт: со следующего сезона — ${term}.${debtNote}`, left: v.left };
     }
   });
   return out;

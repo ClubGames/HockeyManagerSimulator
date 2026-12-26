@@ -474,7 +474,8 @@ public partial class LeagueScreen : Control
                 if(action=="trade" && form!=null && step!=null && CareerTradeDraft.WasExecuted(step.Slot.State,args))
                     form=form with { Trade=form.Trade with { Give=Array.Empty<string>(), Get=Array.Empty<string>(), Cash=0 } };
                 CloseSaveView(); RefreshCareers(); OpenCareer(slot.Id);
-                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), page is "manage" or "offseason");
+                bool showResult = page is "manage" or "offseason" || action is "contract" or "pitch" or "trade" or "buyRights" or "shop" or "qualify" or "letGo";
+                _saveView?.RestoreCareerView(page, player, lineupSlot, scroll, form, leaders, step?.Message ?? (action == "day" ? "День сыгран и сохранён." : "Новый сезон сохранён."), showResult);
                 // «Открывать протокол после симуляции» (simOpenReport, App.tsx track): when a fast simulation played
                 // exactly one of the user's games, its report opens on the calendar page.
                 if (action == "matchLive") _saveView?.ResumeMatchPlayback();

@@ -382,7 +382,14 @@ public partial class LegacyStandingsPreview : Control
     {
         SetPage(page); _leaders.Restore(leaderView); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical,scroll);
-        if(showResult && message.Length>0) { var notice=new AcceptDialog { Title="Результат решения", DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered(); }
+        if(showResult && message.Length>0)
+        {
+            string dialogTitle = message.StartsWith("✓ ПРИНЯТО", StringComparison.Ordinal) ? "Контракт подписан"
+                : message.StartsWith("≈ ПОЧТИ", StringComparison.Ordinal) ? "Почти договорились"
+                : message.StartsWith("✕ ОТКАЗ", StringComparison.Ordinal) ? "Отказ — причина"
+                : "Результат решения";
+            var notice=new AcceptDialog { Title=dialogTitle, DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered();
+        }
     }
     internal void SetPage(string page)
     {

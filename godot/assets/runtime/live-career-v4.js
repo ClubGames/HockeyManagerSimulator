@@ -2444,17 +2444,28 @@ var HockeyCareerKernel = (() => {
     const floor = floorSalary(state, p, years, teamId, withNmc, twoWay);
     const worth = offerWorth(state, p, salary, years, teamId, extras);
     const ratio = worth.total / floor;
-    if (ratio >= 1) return { accept: true, left, tone: "ok", text: `${p.name} \u0441\u043E\u0433\u043B\u0430\u0441\u0435\u043D.`, generous: ratio >= 1.15 };
+    if (ratio >= 1) return { accept: true, left, tone: "ok", text: ratio >= 1.15 ? `${p.name} \u0441 \u0440\u0430\u0434\u043E\u0441\u0442\u044C\u044E \u0441\u043E\u0433\u043B\u0430\u0441\u0435\u043D (\u0449\u0435\u0434\u0440\u043E\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435, \u043C\u043E\u0440\u0430\u043B\u044C +6).` : `${p.name} \u0441\u043E\u0433\u043B\u0430\u0441\u0435\u043D \u043D\u0430 \u0432\u0430\u0448\u0438 \u0443\u0441\u043B\u043E\u0432\u0438\u044F.`, generous: ratio >= 1.15 };
     const insult = ratio < 0.8;
     left = Math.max(0, left - (insult ? 2 : 1));
     const prev = p.talks && p.talks.key === key ? p.talks : void 0;
     p.talks = { ...prev, key, left, ...insult ? { boost: (prev?.boost ?? 0) - 4 } : {} };
     const counter = left > 0 ? roundUp(floor - worth.signing - worth.bonuses) : void 0;
+    const gapPct = Math.max(1, Math.round((1 - ratio) * 100));
+    const offerParts = [`\u043E\u043A\u043B\u0430\u0434 ${formatMoney(salary)}`];
+    if (worth.signing > 0) offerParts.push(`\u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0435 ${formatMoney(worth.signing)}/\u0433.`);
+    if (worth.bonuses > 0) offerParts.push(`\u0431\u043E\u043D\u0443\u0441\u044B ${formatMoney(worth.bonuses)}/\u0433.`);
+    const offerSummary = `\u0426\u0435\u043D\u043D\u043E\u0441\u0442\u044C \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F: ${formatMoney(worth.total)}/\u0433. (${offerParts.join(", ")}) \u2014 \u043D\u0435 \u0445\u0432\u0430\u0442\u0430\u0435\u0442 ~${gapPct}% (~${formatMoney(roundUp(floor - worth.total))}).`;
+    let whyStr = "";
+    if (teamId === state.userTeamId) {
+      const interest = playerInterest(state, p, teamId);
+      const neg = interest.factors.filter((f) => f.value < 0 && f.label).sort((a, b) => a.value - b.value).slice(0, 2).map((f) => f.label.toLowerCase());
+      if (neg.length) whyStr = ` \u0424\u0430\u043A\u0442\u043E\u0440\u044B, \u043F\u043E\u0432\u044B\u0441\u0438\u0432\u0448\u0438\u0435 \u0437\u0430\u043F\u0440\u043E\u0441: ${neg.join(", ")}.`;
+    }
     const offerTail = counter ? ` \u0413\u043E\u0442\u043E\u0432 \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u0442\u044C \u0437\u0430 ${formatMoney(counter)} \u0437\u0430 \u0441\u0435\u0437\u043E\u043D.` : "";
     const tail = left > 0 ? ` \u041E\u0441\u0442\u0430\u043B\u043E\u0441\u044C \u043F\u043E\u043F\u044B\u0442\u043E\u043A: ${left}.` : " \u0418\u0433\u0440\u043E\u043A \u043F\u0440\u0435\u0440\u0432\u0430\u043B \u043F\u0435\u0440\u0435\u0433\u043E\u0432\u043E\u0440\u044B.";
-    if (insult) return { accept: false, left, tone: "insult", text: `${p.name} \u0441\u0447\u0438\u0442\u0430\u0435\u0442 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043D\u0435\u0443\u0432\u0430\u0436\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u043C.${tail}`, counter };
-    if (ratio >= 0.95) return { accept: false, left, tone: "close", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B, \u043D\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u043E\u0447\u0435\u043D\u044C \u0431\u043B\u0438\u0437\u043A\u0438.${offerTail}${tail}`, counter };
-    return { accept: false, left, tone: "low", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B: \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0437\u0430\u043C\u0435\u0442\u043D\u043E \u043D\u0438\u0436\u0435 \u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0439.${offerTail}${tail}`, counter };
+    if (insult) return { accept: false, left, tone: "insult", text: `${p.name} \u0441\u0447\u0438\u0442\u0430\u0435\u0442 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u043D\u0435\u0443\u0432\u0430\u0436\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u043C. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
+    if (ratio >= 0.95) return { accept: false, left, tone: "close", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B, \u043D\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u043E\u0447\u0435\u043D\u044C \u0431\u043B\u0438\u0437\u043A\u0438. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
+    return { accept: false, left, tone: "low", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B: \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0437\u0430\u043C\u0435\u0442\u043D\u043E \u043D\u0438\u0436\u0435 \u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0439. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
   }
   function remainingValue(state, p) {
     const c = p.contract;
@@ -9946,11 +9957,16 @@ var HockeyCareerKernel = (() => {
       const extraTag = [signing ? `\u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0435 ${formatMoney(signing)}` : "", bonuses.length ? `\u0431\u043E\u043D\u0443\u0441\u044B: ${bonuses.map((b) => `${bonusText(b)} \u2014 ${formatMoney(b.amount)}`).join(", ")}` : ""].filter(Boolean).join("; ");
       const term = `${years} ${years === 1 ? "\u0433\u043E\u0434" : years < 5 ? "\u0433\u043E\u0434\u0430" : "\u043B\u0435\u0442"}, ${formatMoney(salary)} \u0437\u0430 \u0441\u0435\u0437\u043E\u043D${nmcTag}${extraTag ? ` (${extraTag})` : ""}`;
       const cFlags = { twoWay: applyTwoWay, ...bonuses.length ? { bonuses } : {} };
+      let debtNote = "";
       const signedHappy = () => {
         if (signing) t.budget -= signing;
         if (clubCap !== null) {
           const payNow = effectivePayroll(t, P, state.phase);
-          if (payNow > clubCap) addNews(state, "info", `\u0414\u041E\u041B\u0413 \u041F\u041E \u0417/\u041F: \u0424\u041E\u0422 \xAB${t.name}\xBB (${formatMoney(payNow)}) \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u043B \u0431\u044E\u0434\u0436\u0435\u0442 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (${formatMoney(clubCap)}). \u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0434\u043E\u043B\u0433: ${formatMoney(payNow - clubCap)}.`, t.id);
+          if (payNow > clubCap) {
+            const debt = payNow - clubCap;
+            debtNote = ` \u0424\u041E\u0422 (${formatMoney(payNow)}) \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u043B \u0431\u044E\u0434\u0436\u0435\u0442 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (${formatMoney(clubCap)}) \u2014 \u0434\u043E\u043B\u0433: ${formatMoney(debt)}.`;
+            addNews(state, "info", `\u0414\u041E\u041B\u0413 \u041F\u041E \u0417/\u041F: \u0424\u041E\u0422 \xAB${t.name}\xBB (${formatMoney(payNow)}) \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u043B \u0431\u044E\u0434\u0436\u0435\u0442 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (${formatMoney(clubCap)}). \u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0434\u043E\u043B\u0433: ${formatMoney(debt)}.`, t.id);
+          }
         }
         if (v.generous) p.morale = clamp(p.morale + 6, 30, 99);
         if (promised) p.promise = { season: state.seasonNumber + (extension || state.phase === "offseason" ? 1 : 0) };
@@ -9996,7 +10012,7 @@ var HockeyCareerKernel = (() => {
         t.lineup = sanitizeLineup(t.lineup, t.players, P, lineupConstraintsFor(state, t.id));
         const compNote = rfaOwnerId ? ` (\u043E\u0444\u0444\u0435\u0440\u0448\u0438\u0442 \u041E\u0421\u0410 \xB7 \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \xAB${state.teams[rfaOwnerId].short}\xBB ${formatMoney(rfaComp)})` : "";
         addNews(state, "trade", `${t.name} \u043F\u043E\u0434\u043F\u0438\u0441\u044B\u0432\u0430\u0435\u0442 ${rfaOwnerId ? "\u041E\u0421\u0410" : "\u0441\u0432\u043E\u0431\u043E\u0434\u043D\u043E\u0433\u043E \u0430\u0433\u0435\u043D\u0442\u0430"} ${p.name}: ${term}${compNote}`, t.id);
-        out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}${compNote}.`, left: v.left };
+        out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}${compNote}.${debtNote}`, left: v.left };
       } else if (expired) {
         p.contract = { salary, years, ...cFlags };
         signedHappy();
@@ -10004,14 +10020,14 @@ var HockeyCareerKernel = (() => {
         p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
         if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
         addNews(state, "trade", `${p.name} \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0432 ${t.name}: \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u043D\u0430 ${term}`, t.id);
-        out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}.`, left: v.left };
+        out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}.${debtNote}`, left: v.left };
       } else {
         p.contract.next = { salary, years, ...cFlags };
         signedHappy();
         if (applyNmc) p.nmc = true;
         p.morale = clamp(p.morale + 5, 30, 99);
         addNews(state, "trade", `${p.name} \u043F\u0440\u043E\u0434\u043B\u0438\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${t.name}: \u0441\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 ${term}`, t.id);
-        out = { ok: true, text: `${p.name} \u043F\u0440\u043E\u0434\u043B\u0438\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: \u0441\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 ${term}.`, left: v.left };
+        out = { ok: true, text: `${p.name} \u043F\u0440\u043E\u0434\u043B\u0438\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: \u0441\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 ${term}.${debtNote}`, left: v.left };
       }
     });
     return out;
@@ -10769,7 +10785,8 @@ var HockeyCareerKernel = (() => {
           const signing = args.signing ?? 0, bonuses = args.bonuses ?? [];
           if (!Number.isFinite(signing) || signing < 0 || signing > 1e9 || !Array.isArray(bonuses) || bonuses.length > 11 || bonuses.some((b) => !b || !["goals", "points", "games", "wins", "svpct", "shutouts", "playoffs", "round2", "confFinal", "final", "cup"].includes(b.kind) || !Number.isFinite(b.target) || b.target < 0 || !Number.isFinite(b.amount) || b.amount <= 0 || b.amount > 1e9)) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0435 \u0431\u043E\u043D\u0443\u0441\u044B");
           const r = offerContract(args.id, args.salary, args.years, !!args.nmc, !!args.twoWay, { signingBonus: signing, bonuses });
-          message = r.text + (r.counter ? ` \u041F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0438\u0433\u0440\u043E\u043A\u0430: ${Math.round(r.counter / 1e5) / 10} \u043C\u043B\u043D.` : "") + ` \u041F\u043E\u043F\u044B\u0442\u043E\u043A: ${r.left}.`;
+          const tag = r.ok ? "\u2713 \u041F\u0420\u0418\u041D\u042F\u0422\u041E: " : r.tone === "close" ? "\u2248 \u041F\u041E\u0427\u0422\u0418: " : "\u2715 \u041E\u0422\u041A\u0410\u0417: ";
+          message = tag + r.text;
           break;
         }
         case "trade": {

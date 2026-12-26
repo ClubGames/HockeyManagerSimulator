@@ -133,17 +133,28 @@ export function negotiate(state: GameState, p: Player, salary: number, years: nu
   const floor = floorSalary(state, p, years, teamId, withNmc, twoWay);
   const worth = offerWorth(state, p, salary, years, teamId, extras);
   const ratio = worth.total / floor;
-  if (ratio >= 1) return { accept: true, left, tone: 'ok', text: `${p.name} согласен.`, generous: ratio >= 1.15 };
+  if (ratio >= 1) return { accept: true, left, tone: 'ok', text: ratio >= 1.15 ? `${p.name} с радостью согласен (щедрое предложение, мораль +6).` : `${p.name} согласен на ваши условия.`, generous: ratio >= 1.15 };
   const insult = ratio < 0.8;
   left = Math.max(0, left - (insult ? 2 : 1));
   const prev = p.talks && p.talks.key === key ? p.talks : undefined;
   p.talks = { ...prev, key, left, ...(insult ? { boost: (prev?.boost ?? 0) - 4 } : {}) };
   const counter = left > 0 ? roundUp(floor - worth.signing - worth.bonuses) : undefined;
+  const gapPct = Math.max(1, Math.round((1 - ratio) * 100));
+  const offerParts = [`оклад ${formatMoney(salary)}`];
+  if (worth.signing > 0) offerParts.push(`подъёмные ${formatMoney(worth.signing)}/г.`);
+  if (worth.bonuses > 0) offerParts.push(`бонусы ${formatMoney(worth.bonuses)}/г.`);
+  const offerSummary = `Ценность предложения: ${formatMoney(worth.total)}/г. (${offerParts.join(', ')}) — не хватает ~${gapPct}% (~${formatMoney(roundUp(floor - worth.total))}).`;
+  let whyStr = '';
+  if (teamId === state.userTeamId) {
+    const interest = playerInterest(state, p, teamId);
+    const neg = interest.factors.filter((f) => f.value < 0 && f.label).sort((a, b) => a.value - b.value).slice(0, 2).map((f) => f.label.toLowerCase());
+    if (neg.length) whyStr = ` Факторы, повысившие запрос: ${neg.join(', ')}.`;
+  }
   const offerTail = counter ? ` Готов подписать за ${formatMoney(counter)} за сезон.` : '';
   const tail = left > 0 ? ` Осталось попыток: ${left}.` : ' Игрок прервал переговоры.';
-  if (insult) return { accept: false, left, tone: 'insult', text: `${p.name} считает предложение неуважительным.${tail}`, counter };
-  if (ratio >= 0.95) return { accept: false, left, tone: 'close', text: `${p.name} отказал, но стороны очень близки.${offerTail}${tail}`, counter };
-  return { accept: false, left, tone: 'low', text: `${p.name} отказал: предложение заметно ниже ожиданий.${offerTail}${tail}`, counter };
+  if (insult) return { accept: false, left, tone: 'insult', text: `${p.name} считает предложение неуважительным. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
+  if (ratio >= 0.95) return { accept: false, left, tone: 'close', text: `${p.name} отказал, но стороны очень близки. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
+  return { accept: false, left, tone: 'low', text: `${p.name} отказал: предложение заметно ниже ожиданий. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
 }
 
 /** Seasons of salary still owed on the contract (the current season counts only for its unplayed part). */

@@ -168,7 +168,8 @@ export function apply(input: string, action: string, seed: number, now: number, 
         const signing=args.signing ?? 0, bonuses=args.bonuses ?? [];
         if(!Number.isFinite(signing)||signing<0||signing>1e9||!Array.isArray(bonuses)||bonuses.length>11||bonuses.some((b: any)=>!b||!['goals','points','games','wins','svpct','shutouts','playoffs','round2','confFinal','final','cup'].includes(b.kind)||!Number.isFinite(b.target)||b.target<0||!Number.isFinite(b.amount)||b.amount<=0||b.amount>1e9))throw new Error('Некорректные бонусы');
         const r = offerContract(args.id,args.salary,args.years,!!args.nmc,!!args.twoWay,{signingBonus:signing,bonuses});
-        message = r.text + (r.counter ? ` Предложение игрока: ${Math.round(r.counter / 100000) / 10} млн.` : '') + ` Попыток: ${r.left}.`; break;
+        const tag = r.ok ? '✓ ПРИНЯТО: ' : r.tone === 'close' ? '≈ ПОЧТИ: ' : '✕ ОТКАЗ: ';
+        message = tag + r.text; break;
       }
       case 'trade': {
         const give=Array.isArray(args.give)?args.give:[args.give], get=Array.isArray(args.get)?args.get:[args.get], cash=args.cash ?? 0;
