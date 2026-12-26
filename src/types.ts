@@ -279,6 +279,8 @@ export interface Team {
   /** Optional custom logo URL or relative path (clubs use built-in logos automatically). */
   logo?: string;
   budget: number;
+  /** Optional separate per-club player payroll budget (salary cap set in the mod, independent of operating budget). */
+  salaryCap?: number;
   players: string[];
   lineup: Lineup;
   record: TeamRecord;

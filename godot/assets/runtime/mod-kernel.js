@@ -1595,6 +1595,11 @@ var HockeyMods = (() => {
         ...rawLogo ? { logo: rawLogo } : {},
         uniforms: parseUniforms(t?.uniforms, (message) => warnings.push(`\xAB${name}\xBB: ${message}`)),
         budget: Math.max(0, num(t?.budget, DEFAULT_BUDGET)),
+        ...(() => {
+          const rawClubCap = t?.salaryCap ?? t?.playerBudget ?? t?.salaryBudget ?? t?.payrollLimit ?? t?.wageBudget;
+          const parsed = typeof rawClubCap === "number" ? rawClubCap : typeof rawClubCap === "string" && rawClubCap.trim() ? Number(rawClubCap.trim()) : NaN;
+          return Number.isFinite(parsed) && parsed > 0 ? { salaryCap: Math.round(parsed) } : {};
+        })(),
         players: ids,
         lineup: emptyLineup(),
         record: emptyRecord(),

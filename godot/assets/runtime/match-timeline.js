@@ -2090,10 +2090,18 @@ var HockeyMatchTimeline = (() => {
     const ltirRelief = phase === "offseason" ? 0 : teamLtirCapRelief(team.players, P);
     return Math.max(0, base - vhlRelief - ltirRelief + (phase === "offseason" ? 0 : team.deadCap ?? 0));
   }
+  function teamSalaryCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    const clubCap = state.teams[teamId]?.salaryCap;
+    if (typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0) {
+      return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
+    }
+    return leagueCap;
+  }
   function capExcess(state, teamId) {
     const t = state.teams[teamId];
     if (!t) return 0;
-    return Math.max(0, effectivePayroll(t, state.players, state.phase) - state.league.salaryCap);
+    return Math.max(0, effectivePayroll(t, state.players, state.phase) - teamSalaryCap(state, teamId));
   }
   function capSuspendedPlayers(state, teamId) {
     if (state.phase === "offseason" || state.day < CAP_GRACE_DAYS) return [];

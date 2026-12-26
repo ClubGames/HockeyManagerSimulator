@@ -1148,6 +1148,7 @@ var HockeyCareerPlay = (() => {
 
   // src/game/khlRules.ts
   var UFA_MIN_AGE = 28;
+  var clubCapOf = (t, leagueCap) => typeof t.salaryCap === "number" && Number.isFinite(t.salaryCap) && t.salaryCap > 0 ? leagueCap > 0 ? Math.min(leagueCap, t.salaryCap) : t.salaryCap : leagueCap;
   var MAX_VHL_RELIEF_PER_PLAYER = 35e6;
   var VHL_RELIEF_SHARE = 0.6;
   var MAX_VHL_PLAYERS = 10;
@@ -1211,9 +1212,10 @@ var HockeyCareerPlay = (() => {
         if (cand2.id === w.fromTeamId || cand2.id === state.userTeamId) continue;
         if (cand2.players.length >= 29) continue;
         if (p.overall < 73) continue;
-        if (effectivePayrollFn(cand2) + p.contract.salary > state.league.salaryCap) continue;
+        const candCap = clubCapOf(cand2, state.league.salaryCap);
+        if (effectivePayrollFn(cand2) + p.contract.salary > candCap) continue;
         const rawPay = cand2.players.reduce((s, id) => s + ((P[id]?.contract.years ?? 0) > 0 ? P[id].contract.salary : 0), 0);
-        if (rawPay + p.contract.salary > state.league.salaryCap) continue;
+        if (rawPay + p.contract.salary > candCap) continue;
         const fl = teamForeignLimit(cand2, state.league.foreignLimit);
         if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(cand2.players, P) >= fl) continue;
         const fair = fairSalary(p.overall);
@@ -5191,10 +5193,18 @@ var HockeyCareerPlay = (() => {
     const ltirRelief = phase === "offseason" ? 0 : teamLtirCapRelief(team.players, P);
     return Math.max(0, base - vhlRelief - ltirRelief + (phase === "offseason" ? 0 : team.deadCap ?? 0));
   }
+  function teamSalaryCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    const clubCap = state.teams[teamId]?.salaryCap;
+    if (typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0) {
+      return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
+    }
+    return leagueCap;
+  }
   function capExcess(state, teamId) {
     const t = state.teams[teamId];
     if (!t) return 0;
-    return Math.max(0, effectivePayroll(t, state.players, state.phase) - state.league.salaryCap);
+    return Math.max(0, effectivePayroll(t, state.players, state.phase) - teamSalaryCap(state, teamId));
   }
   function dailyCapFine(excess) {
     if (excess <= 0) return 0;
@@ -5226,7 +5236,9 @@ var HockeyCareerPlay = (() => {
   }
   function getCapSummary(state, teamId) {
     const t = state.teams[teamId];
-    const cap = state.league.salaryCap;
+    const leagueCap = state.league.salaryCap;
+    const clubCap = typeof t.salaryCap === "number" && Number.isFinite(t.salaryCap) && t.salaryCap > 0 ? t.salaryCap : void 0;
+    const cap = teamSalaryCap(state, teamId);
     const basePayroll = teamBasePayroll(t.players, state.players, state.phase);
     const vhlRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(t.players, state.players);
     const ltirRelief = state.phase === "offseason" ? 0 : teamLtirCapRelief(t.players, state.players);
@@ -5244,6 +5256,8 @@ var HockeyCareerPlay = (() => {
       deadCap,
       totalPayroll,
       cap,
+      leagueCap,
+      ...clubCap !== void 0 ? { clubCap } : {},
       space: cap - totalPayroll,
       excess,
       over,
@@ -6544,7 +6558,7 @@ var HockeyCareerPlay = (() => {
     const afterRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(after, P);
     const beforePay = Math.max(0, payroll(t.players, P) - beforeRelief + dead);
     const afterPay = Math.max(0, payroll(after, P) - afterRelief + dead);
-    const cap = state.league.salaryCap;
+    const cap = teamSalaryCap(state, teamId);
     if (afterPay > cap) {
       const isUserDump = teamId === state.userTeamId && beforePay > cap && afterPay <= beforePay - 5e6;
       if (!isUserDump) return `\xAB${t.name}\xBB \u043D\u0435 \u0443\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u0432 \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u0437\u0430\u0440\u043F\u043B\u0430\u0442`;
@@ -6958,9 +6972,9 @@ var HockeyCareerPlay = (() => {
       }
       delete p.talks;
     }
-    const cap = state.league.salaryCap;
     const expiring = [];
     for (const t of Object.values(state.teams)) {
+      const cap = teamSalaryCap(state, t.id);
       t.deadCap = 0;
       t.capViolationDays = 0;
       t.capViolationGames = 0;

@@ -27,7 +27,7 @@ import { careerMod, loadModRoster } from './mods';
 import { DEFAULT_FARM_NAME, FL, GAME_NAME_RU, LG, setCurrentLeague } from '../brand';
 import { clearLegacy, deleteSave, getBackend, listMetas, readLegacy, readSave, storageError, writeSave } from './storage';
 import type { SaveMeta } from './storage';
-import { buyoutDeadCap, CAP_GAMES_PER_POINT_DEDUCTION, CAP_GRACE_DAYS, capExcess, dailyCapFine, effectivePayroll, getCapSummary, recomputePoints } from './cap';
+import { buyoutDeadCap, CAP_GAMES_PER_POINT_DEDUCTION, CAP_GRACE_DAYS, capExcess, dailyCapFine, effectivePayroll, getCapSummary, recomputePoints, teamSalaryCap } from './cap';
 import { countRosterLegionnaires, DEFAULT_FOREIGN_LIMIT, isLegionnaire, teamForeignLimit } from './legionnaires';
 import { isYouthPlayer, recommendYouthPlan, stepYouthTrainingWeek } from './training';
 import { assignTeamRole, ensureCaptains, getTeamTactics, goalieFreshness, recordLineupChemistryGP } from './chemistry';
@@ -374,11 +374,13 @@ export function createGameState(r: NormalizedRoster, userTeamId: string): GameSt
   state.preseason = createPreseason(state);
   news[0].text += ` Задача руководства на сезон: ${state.board.text.toLowerCase()}.`;
   const startPay = effectivePayroll(user, r.players, 'season');
-  if (startPay > r.salaryCap) {
+  const startCap = teamSalaryCap(state, userTeamId);
+  if (startPay > startCap) {
+    const limitLabel = user.salaryCap && user.salaryCap > 0 && (r.salaryCap <= 0 || user.salaryCap < r.salaryCap) ? 'бюджет зарплат игроков клуба' : 'потолок зарплат';
     addNews(
       state,
       'info',
-      `ВНИМАНИЕ ${LG()}: ФОТ «${user.name}» превышает потолок зарплат (${formatMoney(startPay)} при лимите ${formatMoney(r.salaryCap)})! У вас есть ${CAP_GRACE_DAYS} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.`,
+      `ВНИМАНИЕ ${LG()}: ФОТ «${user.name}» превышает ${limitLabel} (${formatMoney(startPay)} при лимите ${formatMoney(startCap)})! У вас есть ${CAP_GRACE_DAYS} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.`,
       userTeamId
     );
   }
@@ -1810,7 +1812,7 @@ export function offerContract(id: string, salary: number, years: number, withNmc
     const extension = own && p.contract.years === 1;
     if (own && !expired && !extension) return fail(`Контракт действует ещё ${p.contract.years} сезона — продлевать его можно в последний год`);
     if (own && p.contract.next) return fail('Контракт этого игрока уже продлён');
-    const cap = state.league.salaryCap;
+    const cap = teamSalaryCap(state, t.id);
     if (free && activeKhlCount(t.players, P) >= MAX_ROSTER) {
       return fail(
         `В основном составе ${LG()} уже ${MAX_ROSTER} игроков — отправьте игрока в фарм-клуб ${FL()}, переведите травмированного в ДСБТ или освободите место`
@@ -2014,8 +2016,9 @@ export function recallFromVhl(playerId: string): string | null {
     }
     const reliefLost = state.phase === 'offseason' ? 0 : vhlPlayerCapRelief(p);
     const afterPay = effectivePayroll(t, P, state.phase) + reliefLost;
-    if (state.phase !== 'offseason' && afterPay > state.league.salaryCap) {
-      err = `Вызов из ${FL()} поднимет ФОТ ${LG()} до ${formatMoney(afterPay)} (выше потолка ${formatMoney(state.league.salaryCap)})`;
+    const callupCap = teamSalaryCap(state, U);
+    if (state.phase !== 'offseason' && afterPay > callupCap) {
+      err = `Вызов из ${FL()} поднимет ФОТ ${LG()} до ${formatMoney(afterPay)} (выше лимита ${formatMoney(callupCap)})`;
       return;
     }
     p.inVhl = false;
@@ -2054,8 +2057,9 @@ export function claimFromWaivers(playerId: string): string | null {
       return;
     }
     const afterPay = effectivePayroll(t, P, state.phase) + p.contract.salary;
-    if (afterPay > state.league.salaryCap) {
-      err = `Контракт ${formatMoney(p.contract.salary)} не помещается под потолок зарплат (${formatMoney(afterPay)} / ${formatMoney(state.league.salaryCap)})`;
+    const waiverCap = teamSalaryCap(state, U);
+    if (afterPay > waiverCap) {
+      err = `Контракт ${formatMoney(p.contract.salary)} не помещается под лимит зарплат (${formatMoney(afterPay)} / ${formatMoney(waiverCap)})`;
       return;
     }
     state.waivers = (state.waivers ?? []).filter((x) => x.playerId !== playerId);
@@ -2134,8 +2138,8 @@ export function respondRfaOfferSheet(offerId: number, matchOffer: boolean): stri
         return;
       }
       const afterPay = committedPayroll(state, t) + sheet.salary;
-      if (afterPay > state.league.salaryCap) {
-        err = `ФОТ с этим контрактом (${formatMoney(afterPay)}) превысит потолок зарплат`;
+      if (afterPay > teamSalaryCap(state, U)) {
+        err = `ФОТ с этим контрактом (${formatMoney(afterPay)}) превысит лимит зарплат (${formatMoney(teamSalaryCap(state, U))})`;
         return;
       }
       if (t.budget < sheet.salary) {

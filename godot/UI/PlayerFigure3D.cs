@@ -1327,15 +1327,15 @@ internal sealed class PlayerFigure3D
         LowFree = 1;
     }
     /// <summary>The blade and top-hand targets of the match's acts (playerModel.ts, the original's right-shot frame).</summary>
-    private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float reach, bool hasPuck, float mu, float bell,
+    private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float reachLunge, bool hasPuck, float mu, float bell,
         float toe, float btw, float spin, float hip, float pin, float lift, float shove, float blk, float ot, float call, float vis,
         float hus, float prot, float brd, float swp, float cheer)
     {
         static Vector3 V(float x, float y, float z) => new(x, y, z);
         float now = _dribbleT;
         // reaching out for a loose puck or pull-in on pickup: lunge the stick toward the target (or straight ahead if no target yet)
-        if (reach > 0 && !hasPuck) { heel = heel.Lerp(V(-.18f, 0, 1.92f), reach); top = top.Lerp(V(.06f, .92f - crouch, .68f), reach); }
-        else if (reach > 0) top = top.Lerp(V(top.X * .7f + heel.X * .18f, .92f - crouch, Math.Min(.76f, top.Z + .34f)), reach * .85f);
+        if (reachLunge > 0 && !hasPuck) { heel = heel.Lerp(V(-.18f, 0, 1.92f), reachLunge); top = top.Lerp(V(.06f, .92f - crouch, .68f), reachLunge); }
+        else if (reachLunge > 0) top = top.Lerp(V(top.X * .7f + heel.X * .18f, .92f - crouch, Math.Min(.76f, top.Z + .34f)), reachLunge * .85f);
         // a body check: the stick down and tight; a poke: shot out along the ice at arm's length
         if (chk > 0) { heel = heel.Lerp(V(-.38f, 0, .62f), chk); top = top.Lerp(V(.05f, .95f - crouch, .28f), chk); }
         if (poke > 0) { heel = heel.Lerp(V(-.25f, 0, 1.85f), poke); top = top.Lerp(V(.05f, .98f - crouch, .78f), poke); }

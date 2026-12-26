@@ -184,7 +184,7 @@ internal static class CareerPlayerList
         if (cap != null)
         {
             stats.Add(("ФОТ:", CareerChrome.Money(cap.TotalPayroll), cap.Over ? Accent : Text));
-            stats.Add(("Потолок:", CareerChrome.Money(cap.Cap), Text));
+            stats.Add((LegacyCapData.ClubCap(state) != null ? "Лимит з/п:" : "Потолок:", CareerChrome.Money(cap.Cap), Text));
             stats.Add(("Свободно:", CareerChrome.Money(cap.Space), cap.Space < 0 ? Accent : Good));
         }
         stats.Add(("Истекают:", ending.ToString(), ending > 0 ? Gold : Text));

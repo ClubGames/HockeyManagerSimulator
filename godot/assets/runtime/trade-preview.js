@@ -378,6 +378,16 @@ var HockeyTradePreview = (() => {
     }
   ];
 
+  // src/game/cap.ts
+  function teamSalaryCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    const clubCap = state.teams[teamId]?.salaryCap;
+    if (typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0) {
+      return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
+    }
+    return leagueCap;
+  }
+
   // src/game/fictionalNames.ts
   var RU_FIRST = [
     "\u0410\u043B\u0435\u043A\u0441\u0430\u043D\u0434\u0440",
@@ -944,7 +954,7 @@ var HockeyTradePreview = (() => {
     const afterRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(after, P);
     const beforePay = Math.max(0, payroll(t.players, P) - beforeRelief + dead);
     const afterPay = Math.max(0, payroll(after, P) - afterRelief + dead);
-    const cap = state.league.salaryCap;
+    const cap = teamSalaryCap(state, teamId);
     if (afterPay > cap) {
       const isUserDump = teamId === state.userTeamId && beforePay > cap && afterPay <= beforePay - 5e6;
       if (!isUserDump) return `\xAB${t.name}\xBB \u043D\u0435 \u0443\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u0432 \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u0437\u0430\u0440\u043F\u043B\u0430\u0442`;
@@ -1230,7 +1240,7 @@ var HockeyTradePreview = (() => {
     const { state, a, give, get } = input(inputText, raw);
     return JSON.stringify(read(() => {
       const user = state.teams[state.userTeamId], partner = state.teams[a.partner], P = state.players, after = user.players.filter((id) => !give.includes(id)).concat(get);
-      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = state.league.salaryCap;
+      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = teamSalaryCap(state, user.id);
       const salaryDump = beforePayroll > cap && afterPayroll <= beforePayroll - 5e6, capBlocked = afterPayroll > cap && !salaryDump;
       const foreignLimit = teamForeignLimit(user, state.league.foreignLimit), beforeForeign = countRosterLegionnaires(user.players, P), afterForeign = countRosterLegionnaires(after, P);
       const foreignBlocked = foreignLimit !== null && afterForeign > foreignLimit && (afterForeign > beforeForeign || get.some((id) => isLegionnaire(P[id])));

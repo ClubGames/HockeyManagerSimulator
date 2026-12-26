@@ -14,11 +14,22 @@ internal static class LegacyCapData
     {
         var v=Member(o,key);return v.ValueKind==JsonValueKind.Number&&v.TryGetDouble(out var n)&&double.IsFinite(n)&&Math.Abs(n)<=1e15?n:null;
     }
+    internal static double? LeagueCap(JsonElement state) => Number(Member(state,"league"),"salaryCap");
+    internal static double? ClubCap(JsonElement state,string? teamId=null)
+    {
+        teamId??=GetText(state,"userTeamId","");
+        var team=Member(Member(state,"teams"),teamId);
+        foreach(var key in new[]{"salaryCap","playerBudget","salaryBudget","payrollLimit","wageBudget"})
+            if(Number(team,key) is double v && v>0) return v;
+        return null;
+    }
     internal static CapManagement.Summary? Read(JsonElement state,string? teamId=null)
     {
         teamId??=GetText(state,"userTeamId","");
         var team=Member(Member(state,"teams"),teamId);var players=Member(state,"players");var league=Member(state,"league");var ids=Member(team,"players");
-        double? cap=Number(league,"salaryCap");int? day=Int(state,"day");string phase=GetText(state,"phase","");
+        double? leagueCap=Number(league,"salaryCap");double? clubCap=ClubCap(state,teamId);
+        double? cap=clubCap is double cc ? (leagueCap is double lc && lc>0 ? Math.Min(lc,cc) : cc) : leagueCap;
+        int? day=Int(state,"day");string phase=GetText(state,"phase","");
         if(cap==null||day==null||phase is not ("season" or "playoffs" or "offseason")||team.ValueKind!=JsonValueKind.Object||players.ValueKind!=JsonValueKind.Object||ids.ValueKind!=JsonValueKind.Array||ids.GetArrayLength()>2000)return null;
         var members=new List<string>();var pp=new Dictionary<string,CapManagement.Player>();
         foreach(var item in ids.EnumerateArray())

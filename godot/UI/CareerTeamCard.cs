@@ -212,8 +212,9 @@ internal sealed partial class CareerTeamCard : Control
         Fact("Средний возраст", main.Count > 0 ? (Math.Round(main.Average(x => N(x.P, "age")) * 10, MidpointRounding.AwayFromZero) / 10).ToString("0.#", CultureInfo.InvariantCulture) : "0");
         Fact("Молодёжь U23", main.Count(x => N(x.P, "age") <= 23).ToString());
         Fact("Легионеры", main.Count(x => NationalityRules.IsLegionnaire(S(x.P, "country"))).ToString());
-        double salaryCap = N(Member(_state, "league"), "salaryCap"); var cap = LegacyCapData.Read(_state, _id);
-        if (cap != null) Fact("ФОТ", CareerChrome.Money(cap.TotalPayroll) + (salaryCap > 0 ? " / " + CareerChrome.Money(salaryCap) : ""), salaryCap > 0 && cap.TotalPayroll > salaryCap ? Accent : Text);
+        var cap = LegacyCapData.Read(_state, _id);
+        double clubOrLeagueCap = cap?.Cap ?? N(Member(_state, "league"), "salaryCap");
+        if (cap != null) Fact(LegacyCapData.ClubCap(_state, _id) != null ? "ФОТ / лимит клуба" : "ФОТ", CareerChrome.Money(cap.TotalPayroll) + (clubOrLeagueCap > 0 ? " / " + CareerChrome.Money(clubOrLeagueCap) : ""), clubOrLeagueCap > 0 && cap.TotalPayroll > clubOrLeagueCap ? Accent : Text);
         Fact("Бюджет", CareerChrome.Money(N(_team, "budget")));
         string captain = S(_team, "captainId"); if (captain.Length > 0 && Member(_players, captain).ValueKind == JsonValueKind.Object) Fact("Капитан", S(Member(_players, captain), "name"));
         var fac = Member(_team, "facilities");

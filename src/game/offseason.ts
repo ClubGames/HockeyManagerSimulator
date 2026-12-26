@@ -10,6 +10,7 @@ import { maxYears } from './contracts';
 import { setBoardGoal } from './board';
 import { countRosterLegionnaires, isLegionnaire, teamForeignLimit } from './legionnaires';
 import { getPlayerPlan, isYouthPlayer, progressPlayerWithTraining, recommendYouthPlan } from './training';
+import { teamSalaryCap } from './cap';
 import { ensureCaptains } from './chemistry';
 import { ageScoutingReports } from './scouting';
 import { createPreseason } from './preseason';
@@ -82,9 +83,9 @@ export function startOffseason(state: GameState): OffseasonPlan {
   }
 
   // 3. Expiring contracts & RFA rights
-  const cap = state.league.salaryCap;
   const expiring: string[] = [];
   for (const t of Object.values(state.teams)) {
+    const cap = teamSalaryCap(state, t.id);
     t.deadCap = 0;
     t.capViolationDays = 0;
     t.capViolationGames = 0;
@@ -173,7 +174,7 @@ export function qualifyUserRfa(state: GameState, id: string): string | null {
 
 function fillRoster(state: GameState, t: GameState['teams'][string]) {
   const P = state.players;
-  const cap = state.league.salaryCap;
+  const cap = teamSalaryCap(state, t.id);
   const fl = teamForeignLimit(t, state.league.foreignLimit);
   const need = (g: string, min: number) => {
     let n = t.players.filter((id) => groupOf(P[id]) === g).length;

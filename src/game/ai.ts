@@ -2,7 +2,7 @@ import type { GameState, Lineup, NewsItem, Phase, Player, PosCode, Team, TradeBl
 import { attackRating, clamp, defenseRating, fairSalary, isDefense, isForward, isGoalie, isSkater, payroll, POS_RU } from './ratings';
 import { emptyLineup } from './defaults';
 import { countRosterLegionnaires, isLegionnaire, teamForeignLimit } from './legionnaires';
-import { capSuspendedPlayers } from './cap';
+import { capSuspendedPlayers, teamSalaryCap } from './cap';
 import { ensureCaptains, goalieFreshness } from './chemistry';
 import { isU20DefenseLimiter, isU20ForwardLimiter } from './dynasty';
 import { activeKhlCount, teamVhlCapRelief } from './khlRules';
@@ -542,7 +542,7 @@ function sideProblem(state: GameState, teamId: string, gives: string[], gets: st
   const afterRelief = state.phase === 'offseason' ? 0 : teamVhlCapRelief(after, P);
   const beforePay = Math.max(0, payroll(t.players, P) - beforeRelief + dead);
   const afterPay = Math.max(0, payroll(after, P) - afterRelief + dead);
-  const cap = state.league.salaryCap;
+  const cap = teamSalaryCap(state, teamId);
   if (afterPay > cap) {
     const isUserDump = teamId === state.userTeamId && beforePay > cap && afterPay <= beforePay - 5_000_000;
     if (!isUserDump) return `«${t.name}» не укладывается в потолок зарплат`;

@@ -291,6 +291,11 @@ export function normalizeRoster(json: unknown): NormalizedRoster {
       ...(rawLogo ? { logo: rawLogo } : {}),
       uniforms: parseUniforms(t?.uniforms, message => warnings.push(`«${name}»: ${message}`)),
       budget: Math.max(0, num(t?.budget, DEFAULT_BUDGET)),
+      ...(() => {
+        const rawClubCap = t?.salaryCap ?? t?.playerBudget ?? t?.salaryBudget ?? t?.payrollLimit ?? t?.wageBudget;
+        const parsed = typeof rawClubCap === 'number' ? rawClubCap : typeof rawClubCap === 'string' && rawClubCap.trim() ? Number(rawClubCap.trim()) : NaN;
+        return Number.isFinite(parsed) && parsed > 0 ? { salaryCap: Math.round(parsed) } : {};
+      })(),
       players: ids,
       lineup: emptyLineup(),
       record: emptyRecord(),
@@ -467,6 +472,8 @@ export const ROSTER_EXAMPLE = `{
   "teams": [
     {
       "id": "vyuga",
+      "budget": 1500000000, // общий бюджет клуба (тренеры, инфраструктура, бонусы, доплаты)
+      "salaryCap": 850000000, // необязательный лимит зарплат игроков клуба (алиасы: playerBudget, salaryBudget, payrollLimit, wageBudget)
       "name": "Вьюга",
       "city": "Северогорск",
       "conference": "Запад",

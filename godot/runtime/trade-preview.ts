@@ -4,6 +4,7 @@ import { clearTradeCache, tradeWindow, getTradeWindowsSchedule, tradeValue, CASH
 import { asScouted } from '../../src/game/scouting';
 import { countRosterLegionnaires, isLegionnaire, teamForeignLimit } from '../../src/game/legionnaires';
 import { payroll } from '../../src/game/ratings';
+import { teamSalaryCap } from '../../src/game/cap';
 import { setCurrentLeague } from '../../src/brand';
 function input(stateText:string,raw:string) {
   const state=JSON.parse(stateText),a=JSON.parse(raw),give=a.give,get=a.get;
@@ -23,7 +24,7 @@ export function details(inputText:string,raw:string):string {
   const {state,a,give,get}=input(inputText,raw);
   return JSON.stringify(read(()=>{
     const user=state.teams[state.userTeamId],partner=state.teams[a.partner],P=state.players,after=user.players.filter((id:string)=>!give.includes(id)).concat(get);
-    const dead=state.phase==='offseason'?0:(user.deadCap??0),beforePayroll=payroll(user.players,P)+dead,afterPayroll=payroll(after,P)+dead,cap=state.league.salaryCap;
+    const dead=state.phase==='offseason'?0:(user.deadCap??0),beforePayroll=payroll(user.players,P)+dead,afterPayroll=payroll(after,P)+dead,cap=teamSalaryCap(state,user.id);
     const salaryDump=beforePayroll>cap&&afterPayroll<=beforePayroll-5000000,capBlocked=afterPayroll>cap&&!salaryDump;
     const foreignLimit=teamForeignLimit(user,state.league.foreignLimit),beforeForeign=countRosterLegionnaires(user.players,P),afterForeign=countRosterLegionnaires(after,P);
     const foreignBlocked=foreignLimit!==null&&afterForeign>foreignLimit&&(afterForeign>beforeForeign||get.some((id:string)=>isLegionnaire(P[id])));

@@ -127,6 +127,12 @@ public partial class CareerManagementPanel : VBoxContainer
         // SeasonDesk.tsx: opponent preparation, the training week, chemistry and the decision review
         var desk=new CareerSeasonDesk(_state,(action,args)=>Send(action,args));lines.AddChild(desk);
         var contract=PanelBox(this,"Переговоры о контракте");contract.Name="ManageContracts";
+        if(LegacyCapData.Read(_state) is { } negCap)
+        {
+            bool clubCap=LegacyCapData.ClubCap(_state)!=null;
+            double bud=Get(team,"budget").ValueKind==JsonValueKind.Number?Get(team,"budget").GetDouble():0;
+            contract.AddChild(Label($"Бюджет клуба: {CareerChrome.Money(bud)} · ФОТ: {CareerChrome.Money(negCap.TotalPayroll)} / {CareerChrome.Money(negCap.Cap)} ({(clubCap?"лимит з/п клуба":"потолок лиги")}) · Свободно: {CareerChrome.Money(Math.Max(0,negCap.Space))}",11,negCap.Over?Accent:Good));
+        }
         contract.AddChild(Label("Выберите своего игрока или свободного агента. Отказ может изменить интерес и число попыток; результат сохраняется.",12,Muted));
         var search=_contractSearch=new LineEdit{PlaceholderText="Поиск по имени игрока",ClearButtonEnabled=true,CustomMinimumSize=new Vector2(0,36),SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(search);
         _target=Picker(contract,"Игрок для предложения"); _target.Name="ContractPlayer";var contractInfo=Label("",12,Ice);contract.AddChild(contractInfo);
@@ -137,6 +143,10 @@ public partial class CareerManagementPanel : VBoxContainer
         void FilterContracts(string query){string selected=Selected(_target);_target.Clear();foreach(var (name,id) in choices)if(query.Length==0||name.Contains(query,StringComparison.OrdinalIgnoreCase))Add(_target,name,id);Restore(_target,selected);ShowContractInfo();_scoutRefresh?.Invoke();}
         _target.ItemSelected+=_=>{ShowContractInfo();_scoutRefresh?.Invoke();};search.TextChanged+=v=>FilterContracts(v.Trim());FilterContracts("");
         contract.AddChild(Label("Оклад за сезон, млн",12,Muted)); var salary=_salary=new SpinBox { Name="ContractSalary", MinValue=0.1, MaxValue=1000, Step=0.1, Value=30, SizeFlagsHorizontal=SizeFlags.ExpandFill }; contract.AddChild(salary);
+        var salQuick=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};salQuick.AddThemeConstantOverride("h_separation",6);contract.AddChild(salQuick);
+        AddAction(salQuick,"−5 млн",()=>{salary.Value=Math.Max(0.1,salary.Value-5);});
+        AddAction(salQuick,"+5 млн",()=>{salary.Value=Math.Min(1000,salary.Value+5);});
+        AddAction(salQuick,"Текущий",()=>{var cur=Get(Get(players,Selected(_target)),"contract");if(Get(cur,"salary").ValueKind==JsonValueKind.Number)salary.Value=Math.Clamp(Get(cur,"salary").GetDouble()/1e6,0.1,1000);});
         contract.AddChild(Label("Срок, лет",12,Muted)); var years=_years=new SpinBox { MinValue=1, MaxValue=5, Step=1, Value=2, SizeFlagsHorizontal=SizeFlags.ExpandFill }; contract.AddChild(years);
         var nmc=_nmc=new CheckBox { Text="Запрет обмена" }; contract.AddChild(nmc); var twoWay=_twoWay=new CheckBox { Text="Двусторонний контракт" }; contract.AddChild(twoWay);
         contract.AddChild(Label("Подъёмные, млн",12,Muted));var signing=_signing=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(signing);
@@ -159,6 +169,12 @@ public partial class CareerManagementPanel : VBoxContainer
         var contractsList=PanelBox(this,"Контракты · "+Str(team,"name"));contractsList.Name="ContractsList";CareerPlayerList.BuildContracts(contractsList,_state,Negotiate);
         if(contract.GetParent() is Control contractCard){int at=contractCard.GetIndex();if(marketList.GetParent() is Control mc)MoveChild(mc,at);if(contractsList.GetParent() is Control cc)MoveChild(cc,at+1);}
         var trade=PanelBox(this,"Обмен и денежные сделки");trade.Name="TradeDesk";
+        if(LegacyCapData.Read(_state) is { } trCap)
+        {
+            bool clubCap=LegacyCapData.ClubCap(_state)!=null;
+            double bud=Get(team,"budget").ValueKind==JsonValueKind.Number?Get(team,"budget").GetDouble():0;
+            trade.AddChild(Label($"Бюджет клуба: {CareerChrome.Money(bud)} · ФОТ: {CareerChrome.Money(trCap.TotalPayroll)} / {CareerChrome.Money(trCap.Cap)} ({(clubCap?"лимит з/п клуба":"потолок лиги")}) · Свободно: {CareerChrome.Money(Math.Max(0,trCap.Space))}",11,trCap.Over?Accent:Good));
+        }
         trade.AddChild(Label("Выберите игрока в списке и нажмите кнопку, чтобы добавить или убрать его. До трёх игроков с каждой стороны; положительная сумма — платит ваш клуб, отрицательная — партнёр.",12,Muted));
         var partner=_tradePartner=Picker(trade,"Клуб-партнёр");partner.Name="TradePartner";
         var order=Get(_state,"teamOrder"); if(order.ValueKind==JsonValueKind.Array) foreach(var entry in order.EnumerateArray()) { if(entry.ValueKind!=JsonValueKind.String)continue; string id=entry.GetString()??""; if(id!=user)Add(partner,Str(Get(teams,id),"name"),id); }

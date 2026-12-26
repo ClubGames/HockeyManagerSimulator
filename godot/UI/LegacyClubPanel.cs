@@ -21,11 +21,12 @@ internal partial class LegacyClubPanel : VBoxContainer
     private readonly bool _missingHealth;
     private readonly MedicalRules.Facilities? _facilities;
     private readonly long? _budget;
+    private readonly double? _clubCap, _leagueCap;
     private readonly CapManagement.Summary? _cap;
     private readonly JsonElement _players;
     internal LegacyClubPanel(JsonElement state)
     {
-        var teams=Member(state,"teams");_team=Member(teams,GetText(state,"userTeamId",""));_season=GetText(Member(state,"league"),"season","");_phase=GetText(state,"phase","");_day=Int(state,"day");_budget=Long(_team,"budget");
+        var teams=Member(state,"teams");_team=Member(teams,GetText(state,"userTeamId",""));_season=GetText(Member(state,"league"),"season","");_phase=GetText(state,"phase","");_day=Int(state,"day");_budget=Long(_team,"budget");_clubCap=LegacyCapData.ClubCap(state);_leagueCap=LegacyCapData.LeagueCap(state);
         var fac=Member(_team,"facilities");
         if(fac.ValueKind==JsonValueKind.Object || (_budget.HasValue && fac.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined))
             _facilities=MedicalRules.EnsureFacilities(_team);
@@ -85,7 +86,8 @@ internal partial class LegacyClubPanel : VBoxContainer
             cap.AddChild(bar);
             var cGrid=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};cGrid.AddThemeConstantOverride("h_separation",8);cGrid.AddThemeConstantOverride("v_separation",6);cap.AddChild(cGrid);
             cGrid.AddChild(CareerChrome.Stat("ФОТ",CareerChrome.StatValue(Amount(_cap.TotalPayroll),_cap.Over?Accent:Text),""));
-            cGrid.AddChild(CareerChrome.Stat("Потолок",CareerChrome.StatValue(Amount(_cap.Cap),Muted),""));
+            bool hasClubCap=_clubCap is double;
+            cGrid.AddChild(CareerChrome.Stat(hasClubCap?"Лимит з/п клуба":"Потолок лиги",CareerChrome.StatValue(Amount(_cap.Cap),Muted),hasClubCap&&_leagueCap is double lc&&lc>0?$"лига {Amount(lc)}":""));
             cGrid.AddChild(CareerChrome.Stat(_cap.Over?"Превышение":"Запас",CareerChrome.StatValue(Amount(_cap.Over?_cap.Excess:_cap.Space),_cap.Over?Accent:Good),""));
             cap.AddChild(Label($"База: {Amount(_cap.BasePayroll)} · льгота фарма: {Amount(_cap.VhlRelief)} · ДСБТ: {Amount(_cap.LtirRelief)} · мёртвые деньги: {Amount(_cap.DeadCap)}",12,Muted));
             if(_cap.Over)cap.AddChild(Label($"Потенциальный штраф: {Amount(_cap.DailyFine)} / день",12,Accent));
