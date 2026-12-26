@@ -934,7 +934,7 @@ internal partial class InteractivePeriod : Control
         {
             var so=shootout?state["shootout"]?["so"] as JsonArray:null;
             var soLive=shootout?(state["shootout"]?["live"]??state["shootout"]?["next"]):null;
-            int soRound=soLive?["round"]?.GetValue<int>()??1:1;
+            int soRound=soLive?["round"]?.GetValue<int>()??1;
             string pStr=shootout?(soRound>3?$"ДОП. Р{soRound}":$"БУЛЛИТЫ Р{soRound}/3"):kind is "ot3" or "ot5"?"ОТ":Break?"ПЕРЕРЫВ":$"{period} ПЕРИОД";
             string soKey=shootout?$"Б {so?[0]??0}:{so?[1]??0}":"";
             string cStr=shootout?soKey:$"{remaining/60:00}:{remaining%60:00}";
