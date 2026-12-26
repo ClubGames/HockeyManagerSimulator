@@ -24,6 +24,7 @@ internal partial class LegacyClubPanel : VBoxContainer
     private readonly double? _clubCap, _leagueCap;
     private readonly CapManagement.Summary? _cap;
     private readonly JsonElement _players;
+    internal event Action<string>? PlayerRequested;
     internal LegacyClubPanel(JsonElement state)
     {
         var teams=Member(state,"teams");_team=Member(teams,GetText(state,"userTeamId",""));_season=GetText(Member(state,"league"),"season","");_phase=GetText(state,"phase","");_day=Int(state,"day");_budget=Long(_team,"budget");_clubCap=LegacyCapData.ClubCap(state);_leagueCap=LegacyCapData.LeagueCap(state);
@@ -70,8 +71,9 @@ internal partial class LegacyClubPanel : VBoxContainer
         Name="ClubView";SizeFlagsHorizontal=SizeFlags.ExpandFill;AddThemeConstantOverride("separation",10);
         AddChild(Label("КЛУБ · "+GetText(_team,"name"),20,Text,true));
         AddChild(Label("Финансы, бюджет зарплат игроков (превышение уходит в долг), инфраструктура и лазарет клуба.",12,Ice));
+        int metricCols=DisplayServer.WindowGetSize().X>=760?3:2;
         var summary=PanelBox(this,"Состояние клуба");summary.Name="ClubSummary";
-        var sGrid=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};sGrid.AddThemeConstantOverride("h_separation",8);sGrid.AddThemeConstantOverride("v_separation",8);summary.AddChild(sGrid);
+        var sGrid=new GridContainer{Columns=metricCols,SizeFlagsHorizontal=SizeFlags.ExpandFill};sGrid.AddThemeConstantOverride("h_separation",8);sGrid.AddThemeConstantOverride("v_separation",8);summary.AddChild(sGrid);
         sGrid.AddChild(CareerChrome.Stat("Бюджет",CareerChrome.StatValue(Money(_budget),Good),""));
         sGrid.AddChild(CareerChrome.Stat("Касса сезона",CareerChrome.StatValue(Money(Long(_team,"seasonGateRevenue")),Ice),""));
         sGrid.AddChild(CareerChrome.Stat("Лазарет / ДСБТ",CareerChrome.StatValue($"{_patients.Count}",_patients.Count>0?Gold:Text),_missingHealth?"неполные данные":""));
@@ -84,7 +86,7 @@ internal partial class LegacyClubPanel : VBoxContainer
             bar.AddThemeStyleboxOverride("background",UiTheme.Flat(new Color(1,1,1,.08f),2,0,0));
             bar.AddThemeStyleboxOverride("fill",UiTheme.Flat(_cap.Over?Accent:_cap.TotalPayroll>_cap.Cap*0.9?Gold:Good,2,0,0));
             cap.AddChild(bar);
-            var cGrid=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};cGrid.AddThemeConstantOverride("h_separation",8);cGrid.AddThemeConstantOverride("v_separation",6);cap.AddChild(cGrid);
+            var cGrid=new GridContainer{Columns=metricCols,SizeFlagsHorizontal=SizeFlags.ExpandFill};cGrid.AddThemeConstantOverride("h_separation",8);cGrid.AddThemeConstantOverride("v_separation",6);cap.AddChild(cGrid);
             cGrid.AddChild(CareerChrome.Stat("ФОТ",CareerChrome.StatValue(Amount(_cap.TotalPayroll),_cap.Over?Accent:Text),""));
             bool hasClubCap=_clubCap is double;
             cGrid.AddChild(CareerChrome.Stat(hasClubCap?"Бюджет игроков":"Потолок лиги",CareerChrome.StatValue(Amount(_cap.Cap),Muted),hasClubCap&&_leagueCap is double lc&&lc>0?$"лига {Amount(lc)}":""));
@@ -118,7 +120,14 @@ internal partial class LegacyClubPanel : VBoxContainer
                 text+=$"\n{p.Injury.Name} · {MedicalRules.SeverityLabel(p.Injury.Severity)} · {MedicalRules.FormatInjuryDays(p.Injury.Days)}{until}";
             }
             else text+="\nТекущая травма не указана";
-            var label=Label(text,12,p.Injury!=null?Ice:Muted);label.Name="Patient_"+p.Id;medical.AddChild(label);
+            var label=Label(text,12,p.Injury!=null?Ice:Muted);label.Name="Patient_"+p.Id;label.SizeFlagsHorizontal=SizeFlags.ExpandFill;
+            if(PlayerRequested!=null)
+            {
+                var pRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};pRow.AddThemeConstantOverride("separation",8);medical.AddChild(pRow);
+                pRow.AddChild(label);
+                string pid=p.Id;var cardBtn=Button("Карточка");cardBtn.Name="PatientCard_"+p.Id;cardBtn.CustomMinimumSize=new Vector2(0,32);cardBtn.SizeFlagsVertical=SizeFlags.ShrinkCenter;cardBtn.Pressed+=()=>PlayerRequested?.Invoke(pid);pRow.AddChild(cardBtn);
+            }
+            else medical.AddChild(label);
         }
     }
     private static void Facility(VBoxContainer parent,string title,int level,string effect)

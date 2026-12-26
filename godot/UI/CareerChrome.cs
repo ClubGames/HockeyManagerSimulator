@@ -244,7 +244,8 @@ internal static class CareerChrome
     /// <summary>The six cards on top of Dashboard.tsx: date, games, points, balance, form, budget.</summary>
     internal static GridContainer StatGrid(JsonElement state, int place, string conference)
     {
-        var grid = new GridContainer { Name = "OverviewStats", Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        int cols = DisplayServer.WindowGetSize().X >= 860 ? 3 : 2;
+        var grid = new GridContainer { Name = "OverviewStats", Columns = cols, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8);
         string user = GetText(state, "userTeamId", ""); var club = Member(Member(state, "teams"), user); var r = Member(club, "record"); var league = Member(state, "league");
         int N(string k) => Int(r, k) ?? 0;
@@ -315,7 +316,8 @@ internal static class CareerChrome
                 if (p.TryGetProperty("morale", out var mo) && mo.ValueKind == JsonValueKind.Number) morales.Add(mo.GetDouble());
             }
         double morale = morales.Count > 0 ? morales.Average() : 0, load = Num("load");
-        var grid = new GridContainer { Name = "ManagementStats", Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = m.ValueKind == JsonValueKind.Object };
+        int mCols = DisplayServer.WindowGetSize().X >= 860 ? 4 : 2;
+        var grid = new GridContainer { Name = "ManagementStats", Columns = mCols, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Visible = m.ValueKind == JsonValueKind.Object };
         grid.AddThemeConstantOverride("h_separation", 8); grid.AddThemeConstantOverride("v_separation", 8); body.AddChild(grid);
         static string R(double v) => Math.Round(v, MidpointRounding.AwayFromZero).ToString(CultureInfo.InvariantCulture);
         grid.AddChild(Stat("Мораль / доверие штабу", StatValue($"{R(morale)} / {R(Num("trust"))}"), "Влияют на атаку и оборону", true));

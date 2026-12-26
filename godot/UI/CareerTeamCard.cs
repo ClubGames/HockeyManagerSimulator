@@ -21,14 +21,15 @@ internal sealed partial class CareerTeamCard : Control
     private readonly JsonElement _state, _team, _teams, _players;
     private readonly string _id, _userId;
     private readonly Action<string>? _navigate;
+    private readonly Action<string>? _openPlayer;
     private PanelContainer _panel = null!;
     private VBoxContainer _body = null!;
     private string _tab = "overview";
     private readonly Dictionary<string, Button> _tabs = new();
 
-    internal CareerTeamCard(JsonElement state, string teamId, Action<string>? navigate)
+    internal CareerTeamCard(JsonElement state, string teamId, Action<string>? navigate, Action<string>? openPlayer = null)
     {
-        _state = state; _id = teamId; _navigate = navigate; _userId = GetText(state, "userTeamId", "");
+        _state = state; _id = teamId; _navigate = navigate; _openPlayer = openPlayer; _userId = GetText(state, "userTeamId", "");
         _teams = Member(state, "teams"); _players = Member(state, "players"); _team = Member(_teams, teamId);
         Name = "TeamCard"; MouseFilter = MouseFilterEnum.Stop;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -213,8 +214,14 @@ internal sealed partial class CareerTeamCard : Control
         Fact("Молодёжь U23", main.Count(x => N(x.P, "age") <= 23).ToString());
         Fact("Легионеры", main.Count(x => NationalityRules.IsLegionnaire(S(x.P, "country"))).ToString());
         var cap = LegacyCapData.Read(_state, _id);
+        double? clubCapVal = LegacyCapData.ClubCap(_state, _id);
         double clubOrLeagueCap = cap?.Cap ?? N(Member(_state, "league"), "salaryCap");
-        if (cap != null) Fact(LegacyCapData.ClubCap(_state, _id) != null ? "ФОТ / лимит клуба" : "ФОТ", CareerChrome.Money(cap.TotalPayroll) + (clubOrLeagueCap > 0 ? " / " + CareerChrome.Money(clubOrLeagueCap) : ""), clubOrLeagueCap > 0 && cap.TotalPayroll > clubOrLeagueCap ? Accent : Text);
+        if (cap != null)
+        {
+            Fact(clubCapVal != null ? "ФОТ / бюджет и/п" : "ФОТ", CareerChrome.Money(cap.TotalPayroll) + (clubOrLeagueCap > 0 ? " / " + CareerChrome.Money(clubOrLeagueCap) : ""), clubOrLeagueCap > 0 && cap.TotalPayroll > clubOrLeagueCap ? Accent : Text);
+            if (clubCapVal != null)
+                Fact(cap.Over ? "Долг по з/п" : "Свободно (з/п)", (cap.Over ? "−" : "") + CareerChrome.Money(cap.Over ? cap.Excess : Math.Max(0, cap.Space)), cap.Over ? Accent : Good);
+        }
         Fact("Бюджет", CareerChrome.Money(N(_team, "budget")));
         string captain = S(_team, "captainId"); if (captain.Length > 0 && Member(_players, captain).ValueKind == JsonValueKind.Object) Fact("Капитан", S(Member(_players, captain), "name"));
         var fac = Member(_team, "facilities");
@@ -252,8 +259,19 @@ internal sealed partial class CareerTeamCard : Control
     private Control PlayerLine(string id, JsonElement p, string sub)
     {
         var row = new HBoxContainer { Name = "TeamCardPlayer" }; row.AddThemeConstantOverride("separation", 8);
-        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
+        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0);
         info.AddChild(Fill(S(p, "name"), 13, Farm(p) ? Muted : Text)); info.AddChild(Fill(sub, 11, Muted));
+        if (_openPlayer != null)
+        {
+            var hit = new Godot.Button { Flat = true, FocusMode = FocusModeEnum.All, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 38) };
+            hit.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(0, 0, 0, 0), 4, 2, 2));
+            hit.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(1, 1, 1, .06f), 4, 2, 2));
+            hit.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .14f), 4, 2, 2));
+            hit.AddChild(info); info.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            string pid = id; hit.Pressed += () => { var open = _openPlayer; Close(); open(pid); };
+            row.AddChild(hit);
+        }
+        else row.AddChild(info);
         row.AddChild(CareerPlayerList.PosBadge(S(p, "position")));
         var ov = Cell(RatingOf(id, p), 13, Ice, true); ov.CustomMinimumSize = new Vector2(48, 0); ov.VerticalAlignment = VerticalAlignment.Center; row.AddChild(ov);
         return row;

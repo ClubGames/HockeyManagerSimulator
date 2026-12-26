@@ -14,6 +14,7 @@ internal partial class CareerLeadersPanel : VBoxContainer
 {
     internal sealed record View(string Tab,string Scope,string Position,string Key,string Player);
     private readonly JsonElement state;
+    internal event Action<string>? PlayerRequested;
     private string tab="skaters",scope="all",position="ALL",key="points",player="";
     private OptionButton stat=null!;private VBoxContainer list=null!,detail=null!;private Label note=null!;
     private readonly System.Collections.Generic.Dictionary<string,Button> tabs=new(),scopes=new(),positions=new();
@@ -45,11 +46,11 @@ internal partial class CareerLeadersPanel : VBoxContainer
     private static string Num(double n)=>n.ToString("0",CultureInfo.InvariantCulture);
     private string Metric(LeagueLeaders.Player p)
     {
-        double v=LeagueLeaders.Value(p,key);if(key=="pct")return LeagueLeaders.N(p.Stats,"shots")>0?(LeagueLeaders.N(p.Stats,"goals")/LeagueLeaders.N(p.Stats,"shots")*100).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
+        double v=LeagueLeaders.Value(p,key);
+        if(key=="pct")return LeagueLeaders.N(p.Stats,"shots")>0?(LeagueLeaders.N(p.Stats,"goals")/LeagueLeaders.N(p.Stats,"shots")*100).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
         if(key=="ppg")return (LeagueLeaders.Points(p)/Math.Max(1,LeagueLeaders.N(p.Stats,"gp"))).ToString("0.00",CultureInfo.InvariantCulture);
-        if(key=="pct"||key=="sv")return (v*100).ToString("0.0",CultureInfo.InvariantCulture)+"%";
+        if(key=="sv")return (v*100).ToString("0.0",CultureInfo.InvariantCulture)+"%";
         if(key=="gaa")return (-v).ToString("0.00",CultureInfo.InvariantCulture);
-        if(key=="ppg")return v.ToString("0.00",CultureInfo.InvariantCulture);
         return Num(v);
     }
     private void Refresh()
@@ -96,6 +97,8 @@ internal partial class CareerLeadersPanel : VBoxContainer
         var box=PanelBox(detail,p.Name);box.AddChild(Label($"{team} · {Position(p.Position)} · игр {Num(LeagueLeaders.N(p.Stats,"gp"))}",12,Ice));
         if(p.Position=="G")box.AddChild(Label($"Побед {Num(LeagueLeaders.N(p.Stats,"wins"))} · сухих матчей {Num(LeagueLeaders.N(p.Stats,"shutouts"))} · отражено {Num(LeagueLeaders.N(p.Stats,"saves"))}/{Num(LeagueLeaders.N(p.Stats,"shotsAgainst"))} · {(LeagueLeaders.SaveRate(p)*100):0.0}% · КН {LeagueLeaders.GoalsAgainstAverage(p):0.00}",12));
         else box.AddChild(Label($"Голы {Num(LeagueLeaders.N(p.Stats,"goals"))} · передачи {Num(LeagueLeaders.N(p.Stats,"assists"))} · очки {Num(LeagueLeaders.Points(p))} · +/− {Num(LeagueLeaders.N(p.Stats,"plusMinus"))} · броски {Num(LeagueLeaders.N(p.Stats,"shots"))} · штраф {Num(LeagueLeaders.N(p.Stats,"pim"))}",12));
-        var close=Button("Закрыть");box.AddChild(close);close.Pressed+=()=>{player="";Refresh();};
+        var acts=new HFlowContainer();acts.AddThemeConstantOverride("h_separation",8);acts.AddThemeConstantOverride("v_separation",6);box.AddChild(acts);
+        if(PlayerRequested!=null){string pid=p.Id;var open=Button("Карточка игрока");open.Name="LeaderOpenCard";MakePrimary(open);acts.AddChild(open);open.Pressed+=()=>PlayerRequested?.Invoke(pid);}
+        var close=Button("Закрыть");acts.AddChild(close);close.Pressed+=()=>{player="";Refresh();};
     }
 }

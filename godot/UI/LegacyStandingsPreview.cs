@@ -204,13 +204,13 @@ public partial class LegacyStandingsPreview : Control
         _columns.Pressed += () => { _full = !_full; DrawTables(); };
         _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
-        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster); _roster.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _roster.TeamRequested += id => OpenTeam(id);
+        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster); _roster.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _roster.TeamRequested += id => OpenTeam(id); _roster.PlayerRequested += id => OpenPlayer(id);
         _calendar = new LegacySchedulePanel(_state); _calendar.TeamRequested += id => OpenTeam(id); page.AddChild(_calendar);
-        _club = new LegacyClubPanel(_state); page.AddChild(_club);
+        _club = new LegacyClubPanel(_state); _club.PlayerRequested += id => OpenPlayer(id); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
         if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); _inbox.NavigateRequested+=(view,player)=>{string target=view switch {"lines"=>"lineup","trades" or "tradeCounter"=>"trades","market"=>"market","contracts"=>"contracts","management"=>"manage","dashboard"=>"overview","roster"=>"roster","club"=>"club",_=>"inbox"};SetPage(target);if(view=="decision"&&_inbox.FindChild("InboxDecision_"+player,true,false) is Control decision)Callable.From(()=>_scroll.EnsureControlVisible(decision)).CallDeferred();if(view=="tradeCounter"){_management?.SelectTradeOffer(player);if(_management?.TradeControl is Control tradeTarget)Callable.From(()=>_scroll.EnsureControlVisible(tradeTarget)).CallDeferred();}else if(target is "manage" or "trades" or "market" or "contracts" && player.Length>0){_management?.RestorePlayer(player);if(view is "contracts" or "market")_management?.SelectContract(player);}}; }
-        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
-        _leaders=new CareerLeadersPanel(_state);page.AddChild(_leaders);
+        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _management.PlayerRequested += id => OpenPlayer(id); }
+        _leaders=new CareerLeadersPanel(_state); _leaders.PlayerRequested += id => OpenPlayer(id); page.AddChild(_leaders);
         if(_careerSlot){_overview=new CareerOverviewPanel(_state);page.AddChild(_overview);_overview.Navigate+=SetPage;if(_sim!=null){page.RemoveChild(_sim);_overview.Actions.AddChild(_sim);}}
         if (_careerSlot) { _offseason=new CareerOffseasonPanel(_state);page.AddChild(_offseason);_offseason.ActionRequested+=(action,args)=>CareerAction?.Invoke(action,args);_offseason.NegotiateRequested+=id=>{SetPage("contracts");_management?.SelectContract(id);if(_management?.ContractControl is Control target)Callable.From(()=>_scroll.EnsureControlVisible(target)).CallDeferred();}; }
         SetPage(_careerSlot?"overview":"standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
@@ -614,7 +614,21 @@ public partial class LegacyStandingsPreview : Control
     internal CareerTeamCard OpenTeam(string id)
     {
         foreach (var old in GetChildren().OfType<CareerTeamCard>()) old.QueueFree();
-        var card = new CareerTeamCard(_state, id, _careerSlot ? page => { if (_pages.ContainsKey(page) || page == "standings") SetPage(page); } : null);
+        var card = new CareerTeamCard(_state, id, _careerSlot ? page => { if (_pages.ContainsKey(page) || page == "standings") SetPage(page); } : null, pid => OpenPlayer(pid));
+        AddChild(card); return card;
+    }
+    /// <summary>Universal modal player card opened from roster, team card, leaders, club medical list, or management.</summary>
+    internal CareerPlayerCard OpenPlayer(string id)
+    {
+        foreach (var old in GetChildren().OfType<CareerPlayerCard>()) old.QueueFree();
+        var card = new CareerPlayerCard(_state, id,
+            _careerSlot ? (page, pid) =>
+            {
+                if (_pages.ContainsKey(page)) SetPage(page);
+                if (page == "manage") _management?.RestorePlayer(pid);
+                else if (page is "contracts" or "market") { _management?.SelectContract(pid); if (_management?.ContractControl is Control target) Callable.From(() => _scroll.EnsureControlVisible(target)).CallDeferred(); }
+            } : null,
+            tid => OpenTeam(tid));
         AddChild(card); return card;
     }
     internal void Smoke()

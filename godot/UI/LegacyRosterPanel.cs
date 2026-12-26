@@ -29,6 +29,8 @@ internal partial class LegacyRosterPanel : VBoxContainer
     internal event Action<string, JsonObject>? ActionRequested;
     /// <summary>A club chip of the player's career table clicked: the team id (the standings view opens its card).</summary>
     internal event Action<string>? TeamRequested;
+    /// <summary>Open the universal modal player card.</summary>
+    internal event Action<string>? PlayerRequested;
     private bool _hofLeague;
     internal LegacyRosterPanel(JsonElement state, bool careerSlot = false)
     {
@@ -310,7 +312,9 @@ internal partial class LegacyRosterPanel : VBoxContainer
     private void ShowPlayer(Player player)
     {
         ClearDetail(); var p = player.Raw; var body = PanelBox(_detail, player.Name);
-        var close = Button("Закрыть карточку"); close.Name = "PlayerClose"; close.Pressed += ClearDetail; body.AddChild(close);
+        var acts = new HFlowContainer(); acts.AddThemeConstantOverride("h_separation", 8); acts.AddThemeConstantOverride("v_separation", 6); body.AddChild(acts);
+        if (PlayerRequested != null) { string pid = player.Id; var full = Button("Полная карточка"); full.Name = "PlayerOpenModal"; MakePrimary(full); full.Pressed += () => PlayerRequested?.Invoke(pid); acts.AddChild(full); }
+        var close = Button("Закрыть карточку"); close.Name = "PlayerClose"; close.Pressed += ClearDetail; acts.AddChild(close);
         body.AddChild(Label($"№{Val(player.Number)} · {Position(player.Position)} · {Val(player.Age)} лет · {GetText(p, "country")} · рейтинг {Val(player.Overall)} · потенциал {Val(player.Potential)}", 13, Ice));
         var rawInjury = Member(p, "injury");
         var injuryDays = Int(rawInjury, "days");
