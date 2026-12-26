@@ -88,7 +88,7 @@ internal static class CareerPlayerList
         int legs = Ids(Get(team, "players")).Count(id => { var p = Get(players, id); return p.ValueKind == JsonValueKind.Object && !(Get(p, "inVhl").ValueKind == JsonValueKind.True) && NationalityRules.IsLegionnaire(Str(p, "country")); });
         int? limit = NationalityRules.TeamForeignLimit(user, Str(team, "city"), Str(team, "name"), (int)(Get(Get(state, "league"), "foreignLimit").ValueKind == JsonValueKind.Number ? Num(Get(state, "league"), "foreignLimit") : NationalityRules.DefaultForeignLimit));
         var stats = new List<(string, string, Color)> { ("На рынке:", free.Count.ToString(), Text) };
-        if (cap != null) { stats.Add(("ФОТ:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Text)); stats.Add(("Свободно:", CareerChrome.Money(Math.Max(0, cap.Space)), Good)); }
+        if (cap != null) { stats.Add(("ФОТ:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Text)); stats.Add((cap.Over && LegacyCapData.ClubCap(state) != null ? "Долг:" : "Свободно:", cap.Over && LegacyCapData.ClubCap(state) != null ? "−" + CareerChrome.Money(cap.Excess) : CareerChrome.Money(Math.Max(0, cap.Space)), cap.Over ? Accent : Good)); }
         stats.Add(("Легионеры:", limit is int l ? $"{legs} / {l}" : $"{legs} (без лим.)", limit is int l2 && legs >= l2 ? Gold : Ice));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
         // khlRules activeKhlCount / vhlCount: the league roster is 30 at most
@@ -184,7 +184,8 @@ internal static class CareerPlayerList
         if (cap != null)
         {
             stats.Add(("ФОТ:", CareerChrome.Money(cap.TotalPayroll), cap.Over ? Accent : Text));
-            stats.Add((LegacyCapData.ClubCap(state) != null ? "Лимит з/п:" : "Потолок:", CareerChrome.Money(cap.Cap), Text));
+            stats.Add((LegacyCapData.ClubCap(state) != null ? "Бюджет и/п:" : "Потолок:", CareerChrome.Money(cap.Cap), Text));
+            if (cap.Over && LegacyCapData.ClubCap(state) != null) stats.Add(("Долг:", "−" + CareerChrome.Money(cap.Excess), Accent));
             stats.Add(("Свободно:", CareerChrome.Money(cap.Space), cap.Space < 0 ? Accent : Good));
         }
         stats.Add(("Истекают:", ending.ToString(), ending > 0 ? Gold : Text));

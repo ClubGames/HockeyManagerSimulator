@@ -852,6 +852,61 @@ internal partial class InteractivePeriod : Control
     private string _lastKind="",_lastDim="",_lastCtx="",_lastShL="",_lastPaL="",_lastDkL="";
     private bool _lastBreak,_lastFo,_lastBenchOk,_lastPulled,_lastToOk;
     private static void SetText(Label l,ref string cache,string value){if(cache==value)return;cache=value;l.Text=value;}
+    private PanelContainer? _soBar;
+    private Label? _soTitle, _soHomeRow, _soAwayRow, _soSeries;
+    private void EnsureShootoutBar()
+    {
+        if (_soBar != null) return;
+        var bar = new PanelContainer { Name = "ShootoutBar", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        var bs = UiTheme.Flat(new Color(0.03f, 0.06f, 0.11f, 0.90f), 8, 12, 6, new Color(Ice, 0.35f), 1);
+        bar.AddThemeStyleboxOverride("panel", bs);
+        var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; col.AddThemeConstantOverride("separation", 2); bar.AddChild(col);
+        _soTitle = Label("БУЛЛИТЫ · 3 ОСН.", 10, Ice, true); _soTitle.HorizontalAlignment = HorizontalAlignment.Center; _soTitle.AutowrapMode = TextServer.AutowrapMode.Off; col.AddChild(_soTitle);
+        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 12); col.AddChild(row);
+        _soHomeRow = Label("", 12, Text, true); _soHomeRow.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(_soHomeRow);
+        _soSeries = Label("0 : 0", 14, Gold, true); _soSeries.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(_soSeries);
+        _soAwayRow = Label("", 12, Text, true); _soAwayRow.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(_soAwayRow);
+        var wrap = new CenterContainer { Name = "ShootoutBarWrap", MouseFilter = MouseFilterEnum.Ignore };
+        wrap.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide); wrap.OffsetTop = 58;
+        wrap.AddChild(bar); rinkStack.AddChild(wrap);
+        _soBar = bar;
+    }
+    private static string ShootoutMarks(JsonArray? attempts, int side, int rounds)
+    {
+        var list = attempts == null ? new List<JsonNode?>() : attempts.Where(x => x?["side"]?.GetValue<int>() == side).ToList();
+        var sb = new System.Text.StringBuilder();
+        int total = Math.Max(rounds, list.Count);
+        for (int i = 0; i < total; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            if (i == rounds && rounds == 3) sb.Append("| ");
+            sb.Append(i < list.Count ? (list[i]?["goal"]?.GetValue<bool>() == true ? "●" : "○") : "◌");
+        }
+        return sb.ToString();
+    }
+    private void UpdateShootoutBar(bool shootout, JsonArray? attempts, JsonArray? so, int round)
+    {
+        if (!shootout) { if (_soBar != null) _soBar.Visible = false; _soAttemptsSeen = -1; return; }
+        EnsureShootoutBar();
+        if (_soBar == null) return;
+        _soBar.Visible = true;
+        int h = so?[0]?.GetValue<int>() ?? 0, a = so?[1]?.GetValue<int>() ?? 0;
+        string hs = Str(metadata["home"]?["short"], "ХОЗ"), as_ = Str(metadata["away"]?["short"], "ГОС");
+        if (_soTitle != null) _soTitle.Text = round > 3 ? $"БУЛЛИТЫ · ДОП. РАУНД {round}" : $"БУЛЛИТЫ · РАУНД {Math.Max(1, round)} ИЗ 3";
+        if (_soHomeRow != null) _soHomeRow.Text = $"{hs}  {ShootoutMarks(attempts, 0, 3)}";
+        if (_soSeries != null) _soSeries.Text = $"{h} : {a}";
+        if (_soAwayRow != null) _soAwayRow.Text = $"{ShootoutMarks(attempts, 1, 3)}  {as_}";
+        // Auto-replay after every shootout shot (goal AND miss/save), then FastForwardShootoutPrep resets puck & next shooter!
+        int cnt = attempts?.Count ?? 0;
+        if (_soAttemptsSeen < 0) _soAttemptsSeen = cnt;
+        else if (cnt > _soAttemptsSeen)
+        {
+            var last = attempts![cnt - 1];
+            _soAttemptsSeen = cnt;
+            if (last != null && !Ended && !paused && tv == null)
+                ShowShootoutAttempt(last["side"]?.GetValue<int>() ?? 0, Str(last["shooter"]), last["goal"]?.GetValue<bool>() == true, last["round"]?.GetValue<int>() ?? Math.Max(1, round));
+        }
+    }
     private void UpdateState()
     {
         using var _prof = PerfMeter.Scope("табло"); 
@@ -878,15 +933,18 @@ internal partial class InteractivePeriod : Control
         if(home!=_lastHome||away!=_lastAway||remaining!=_lastRemain||Break!=_lastBreak||shootout)
         {
             var so=shootout?state["shootout"]?["so"] as JsonArray:null;
-            string pStr=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?"ПЕРЕРЫВ":$"{period} ПЕРИОД";
-            string soKey=shootout?$"{so?[0]}:{so?[1]}":"";
+            var soLive=shootout?(state["shootout"]?["live"]??state["shootout"]?["next"]):null;
+            int soRound=soLive?["round"]?.GetValue<int>()??1:1;
+            string pStr=shootout?(soRound>3?$"ДОП. Р{soRound}":$"БУЛЛИТЫ Р{soRound}/3"):kind is "ot3" or "ot5"?"ОТ":Break?"ПЕРЕРЫВ":$"{period} ПЕРИОД";
+            string soKey=shootout?$"Б {so?[0]??0}:{so?[1]??0}":"";
             string cStr=shootout?soKey:$"{remaining/60:00}:{remaining%60:00}";
             if(home!=_lastHome||away!=_lastAway){_lastHome=home;_lastAway=away;SetText(score,ref _lastScore,$"{home}:{away}");}
             SetText(periodLabel,ref _lastPeriod,pStr);
             SetText(clockLabel,ref _lastClock,cStr);
             _lastRemain=remaining;_lastBreak=Break;
-            string bKey=shootout?$"so|{home}|{away}":$"{home}|{away}|{pStr}|{cStr}";
-            if(bKey!=_lastBoardKey){_lastBoardKey=bKey;rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{pStr} · {cStr}");}
+            string bKey=shootout?$"so|{home}|{away}|{soKey}|{soRound}":$"{home}|{away}|{pStr}|{cStr}";
+            if(bKey!=_lastBoardKey){_lastBoardKey=bKey;rink3d.SetScoreboard(home,away,shootout?$"{soKey} · {(soRound>3?$"ДОП.{soRound}":$"Р{soRound}/3")}":$"{pStr} · {cStr}");}
+            UpdateShootoutBar(shootout,state["attempts"] as JsonArray,so,soRound);
         }
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
         {

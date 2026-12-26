@@ -33,8 +33,8 @@ internal partial class InteractiveShootout : Control
         if (hudMargin == null || rink == null || state == null) return;
         bool on = cleanScreen && Live;
         var tally = state["shootout"]?["so"] as JsonArray; var live = state["shootout"]?["live"];
-        string round = live?["round"] is JsonNode rn ? "РАУНД " + rn : "";
-        rink.SetScorebug(on ? Str(metadata["home"]?["short"], "ХОЗ") : null, Str(metadata["away"]?["short"], "ГОС"), tally?[0]?.GetValue<int>() ?? 0, tally?[1]?.GetValue<int>() ?? 0, "БУЛЛИТЫ", round);
+            string roundLbl=live?["round"] is JsonNode rn?(rn.GetValue<int>()>3?$"ДОП. Р{rn}":$"РАУНД {rn}/3"):"";
+            rink.SetScorebug(on ? Str(metadata["home"]?["short"], "ХОЗ") : null, Str(metadata["away"]?["short"], "ГОС"), tally?[0]?.GetValue<int>() ?? 0, tally?[1]?.GetValue<int>() ?? 0, "БУЛЛИТЫ", roundLbl);
         touch.SetPauseShown(on && touch.Visible);
         if (on == cleanOn) return;
         cleanOn = on;
@@ -277,7 +277,8 @@ internal partial class InteractiveShootout : Control
         int h=tally?[0]?.GetValue<int>()??0,a=tally?[1]?.GetValue<int>()??0;
         score.Text=$"Х {home}  {h} : {a}  {away} Г";
         var live=state["shootout"]?["live"];
-        rink3d.SetScoreboard(h,a,live?["round"] is JsonNode rnb?$"БУЛЛИТЫ · Р{rnb}":"БУЛЛИТЫ");
+        string bTitle=live?["round"] is JsonNode rnb?(rnb.GetValue<int>()>3?$"БУЛЛИТЫ · ДОП. Р{rnb}":$"БУЛЛИТЫ · Р{rnb}/3"):"БУЛЛИТЫ";
+        rink3d.SetScoreboard(h,a,bTitle);
         var attempts=state["attempts"] as JsonArray;
         string last="";
         if(attempts is { Count: > 0 }) {var x=attempts[^1]!;last=$" · {PlayerName(Str(x["shooter"]))}: {(x["goal"]?.GetValue<bool>()==true?"гол":"не забит")}";}

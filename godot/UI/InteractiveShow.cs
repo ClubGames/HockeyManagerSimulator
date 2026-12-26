@@ -57,7 +57,23 @@ internal partial class InteractivePeriod
         double mb(double b) => b / 1048576.0;
         SessionTrail.Mark(FormattableString.Invariant($"матч: {LiveTau:0} с льда, {Godot.Engine.GetFramesPerSecond():0} к/с, память {mb(OS.GetStaticMemoryUsage()):0} МБ + .NET {mb(GC.GetTotalMemory(false)):0} МБ, видео {mb(Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed)):0} МБ; {PerfMeter.Line}"));
     }
-    private bool ShowWanted() => !showBroken && showEnabled && view3d && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
+    private bool ShowWanted() => !showBroken && showEnabled && view3d && !Online && !failed && !Ended;
+    private int _soAttemptsSeen = -1;
+    private void ShowShootoutAttempt(int side, string? shooter, bool goal, int round)
+    {
+        if (showBroken || !showEnabled || !view3d || Online || failed || Ended) return;
+        double tau = LiveTau;
+        double fromTau = Math.Max(showFrames.Count > 0 ? showFrames[0].Tau : tau - 4.0, tau - 4.2);
+        if (showFrames.Count < 8 || tau - fromTau < 0.8) return;
+        if (tv != null) EndShow();
+        double netX = (side == 0 ? 1 : -1) * LiveShow.NetX;
+        string lbl = goal ? $"БУЛЛИТ · Р{round} · ГОЛ!" : $"БУЛЛИТ · Р{round} · СЕЙВ / ПРОМАХ";
+        var spec = LiveShow.GoalReplay(tau, netX, lbl, shooter);
+        tv = new Tv { Kind = "shootout", Phase = "replay", GoalTau = tau, Side = side, Scorer = shooter, Spec = spec };
+        rink3d.CelebrateCamera = false; rink3d.Driven = true; rink3d.ResetMotion();
+        var show = tv; rink3d.PoseOverride = _ => show.Pose;
+        BuildShowOverlay(); UpdateShowOverlay();
+    }
 
     /// <summary>After each tick: the frame (every 1/30 s of rink time, for the last 15 s) and the plays worth a replay.</summary>
     /// <summary>A failure of the broadcast never stops the match: the replays switch off for the rest of it.</summary>
@@ -161,11 +177,29 @@ internal partial class InteractivePeriod
     private void EndShow()
     {
         if (tv == null) return;
+        bool wasShootout = tv.Kind == "shootout";
         tv = null; SessionTrail.Mark("повтор: конец");
         rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null);
         if (showOverlay != null) showOverlay.Visible = false;
         accumulator = 0; ClearInput();
+        if (wasShootout && !Ended && !failed && state != null && Str(state["kind"]) == "so")
+            FastForwardShootoutPrep();
         if (state != null) { rink.SetFrame(state["frame"] as JsonObject, state["aim"] as JsonObject); if (view3d) PushFrame3D(); }
+    }
+    /// <summary>Advance past the empty skate-off/drop prep after a shootout replay so the puck is already centered
+    /// and the next shooter is ready the instant the replay finishes.</summary>
+    private void FastForwardShootoutPrep()
+    {
+        int prevAttempts = (state["attempts"] as JsonArray)?.Count ?? 0;
+        for (int i = 0; i < 60 * 14 && !Ended && !failed; i++)
+        {
+            var so = state["shootout"];
+            if (so?["live"] != null) break;
+            if (so?["next"] == null) break;
+            if (((state["attempts"] as JsonArray)?.Count ?? 0) != prevAttempts) break;
+            state = game.Tick(IdlePad);
+        }
+        _soAttemptsSeen = (state["attempts"] as JsonArray)?.Count ?? _soAttemptsSeen;
     }
     private void SkipShow() { if (tv != null) EndShow(); }
 
@@ -185,7 +219,7 @@ internal partial class InteractivePeriod
     {
         if (tv != null && !ShowWanted()) EndShow();
         double dt = Math.Clamp(delta, 0, .1), liveTau = LiveTau;
-        if (tv == null && ShowWanted() && CleanByDefaultOrSmoke) MaybeMoment(liveTau);
+        if (tv == null && ShowWanted() && CleanByDefaultOrSmoke && Str(state["kind"]) != "so") MaybeMoment(liveTau);
         if (tv == null) return false;
         tv.Real += dt;
         if (tv.Phase == "celebrate")
@@ -289,11 +323,13 @@ internal partial class InteractivePeriod
         else
         {
             bool slow = LiveShow.Slow(tv.Spec, double.IsNaN(tv.PrevTau) ? tv.Spec.From : tv.PrevTau);
-            showChip.Text = "● " + ReplayTitle.GetValueOrDefault(tv.Spec.Kind, "Повтор").ToUpperInvariant() + (slow ? " · ЗАМЕДЛЕНИЕ" : "");
-            string? line = tv.Kind == "goal" ? named : tv.Spec.Text;
+            showChip.Text = tv.Kind == "shootout"
+                ? "● " + tv.Spec.Text + (slow ? " · ПОВТОР" : "")
+                : "● " + ReplayTitle.GetValueOrDefault(tv.Spec.Kind, "Повтор").ToUpperInvariant() + (slow ? " · ЗАМЕДЛЕНИЕ" : "");
+            string? line = tv.Kind is "goal" or "shootout" ? named : tv.Spec.Text;
             showCard.Visible = !string.IsNullOrEmpty(line);
-            showName!.Text = line ?? ""; showSub!.Text = tv.Kind == "goal" ? Str(team?["name"], "") : "";
-            showCardStyle!.BorderColor = tv.Kind == "goal" ? RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey : new Color(.72f, .11f, .11f);
+            showName!.Text = line ?? ""; showSub!.Text = tv.Kind is "goal" or "shootout" ? Str(team?["name"], "") : "";
+            showCardStyle!.BorderColor = tv.Kind is "goal" or "shootout" ? RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey : new Color(.72f, .11f, .11f);
         }
     }
 

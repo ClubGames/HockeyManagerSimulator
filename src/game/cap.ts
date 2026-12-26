@@ -39,12 +39,34 @@ export function buyoutDeadCap(salary: number): number {
   return Math.round((salary * BUYOUT_DEAD_CAP_SHARE) / 100_000) * 100_000;
 }
 
+/** Per-club player payroll budget when explicitly set in a mod (null if unset). */
+export function clubPayrollBudget(state: Pick<GameState, 'teams'>, teamId: string): number | null {
+  const clubCap = state.teams[teamId]?.salaryCap;
+  return typeof clubCap === 'number' && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+}
+
+/** Hard ceiling that blocks contracts/callups/waivers: `league.salaryCap` when a club uses its own soft
+ *  player budget (`team.salaryCap` → debt above it); otherwise `league.salaryCap` directly. */
+export function signingHardCap(state: Pick<GameState, 'league' | 'teams'>, teamId: string): number {
+  const leagueCap = state.league.salaryCap;
+  if (clubPayrollBudget(state, teamId) !== null) return leagueCap > 0 ? leagueCap : Number.POSITIVE_INFINITY;
+  return leagueCap;
+}
+
+/** Player payroll debt incurred when a club spends above its own `team.salaryCap` player budget. */
+export function clubPayrollDebt(state: Pick<GameState, 'league' | 'teams' | 'players' | 'phase'>, teamId: string): number {
+  const clubCap = clubPayrollBudget(state, teamId);
+  const t = state.teams[teamId];
+  if (clubCap === null || !t) return 0;
+  return Math.max(0, effectivePayroll(t, state.players, state.phase) - clubCap);
+}
+
 /** Effective player payroll cap for a specific club: uses the club's own player salary budget when set in a mod,
  *  capped by the league hard ceiling if one is active (> 0). Falls back to `league.salaryCap` when unset. */
 export function teamSalaryCap(state: Pick<GameState, 'league' | 'teams'>, teamId: string): number {
   const leagueCap = state.league.salaryCap;
-  const clubCap = state.teams[teamId]?.salaryCap;
-  if (typeof clubCap === 'number' && Number.isFinite(clubCap) && clubCap > 0) {
+  const clubCap = clubPayrollBudget(state, teamId);
+  if (clubCap !== null) {
     return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
   }
   return leagueCap;
@@ -105,6 +127,7 @@ export interface CapSummary {
   cap: number;
   leagueCap: number;
   clubCap?: number;
+  debt?: number;
   space: number;
   excess: number;
   over: boolean;
@@ -140,7 +163,7 @@ export function getCapSummary(state: GameState, teamId: string): CapSummary {
     deadCap,
     totalPayroll,
     cap,
-    ...(clubCap !== undefined ? { leagueCap, clubCap } : {}),
+    ...(clubCap !== undefined ? { leagueCap, clubCap, debt: Math.max(0, totalPayroll - clubCap) } : {}),
     space: cap - totalPayroll,
     excess,
     over,

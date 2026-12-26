@@ -28,6 +28,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
     private Godot.Label? _inlineHint;
     private readonly List<(SlotRef Ref, PanelContainer Card, bool IsReserve, bool IsGoalieSlot, bool IsSpecial)> _cardRefs = new();
     private SlotRef? _picked;
+    private CanvasLayer? _pickerLayer;
     private string _activeSection = "5v5";
 
     internal event Action<string, JsonObject>? ActionRequested;
@@ -150,7 +151,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
     {
         Name = "LineupView"; SizeFlagsHorizontal = SizeFlags.ExpandFill; AddThemeConstantOverride("separation", 10);
         AddChild(Label(_careerSlot ? "ЗВЕНЬЯ" : "ЗВЕНЬЯ · СОХРАНЕНИЕ", 20, Text, true));
-        AddChild(Label(_careerSlot ? "Нажмите игрока, затем любое место или другого игрока — мгновенный обмен как в NHL." : "Только просмотр записанных звеньев. Изменения недоступны.", 12, Ice));
+        AddChild(Label(_careerSlot ? "Нажмите любого игрока или пустое место — откроется плашка замены или обмена." : "Только просмотр записанных звеньев. Изменения недоступны.", 12, Ice));
 
         if (_lineup.ValueKind != JsonValueKind.Object) { AddChild(Label("В файле нет данных о звеньях", 13, Muted)); return; }
 
@@ -270,73 +271,182 @@ internal partial class LegacyLineupPanel : VBoxContainer
         RefreshCardHighlights();
     }
 
+    private void ClosePicker()
+    {
+        if (_pickerLayer != null && GodotObject.IsInstanceValid(_pickerLayer)) { _pickerLayer.QueueFree(); _pickerLayer = null; }
+    }
+
+    public override void _ExitTree() => ClosePicker();
+
+    private void OpenPicker(SlotRef target, bool isReserve, bool isGoalieSlot, bool isSpecial)
+    {
+        ClosePicker();
+        var layer = new CanvasLayer { Name = "LineupPickerLayer", Layer = 90 };
+        _pickerLayer = layer;
+        (GetTree()?.Root ?? (Node)this).AddChild(layer);
+
+        var dim = new ColorRect { Name = "LineupPickerOverlay", Color = new Color(.01f, .02f, .05f, .76f), MouseFilter = MouseFilterEnum.Stop };
+        dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        layer.AddChild(dim);
+        dim.GuiInput += ev => { if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left) ClosePicker(); };
+
+        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Pass };
+        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        dim.AddChild(center);
+
+        float vpW = GetViewportRect().Size.X, vpH = GetViewportRect().Size.Y;
+        float sheetW = Math.Clamp(vpW - 28, 300, 520), sheetH = Math.Clamp(vpH - 64, 300, 620);
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(sheetW, 0), MouseFilter = MouseFilterEnum.Stop };
+        var pStyle = UiTheme.Flat(Color.FromHtml("#0d1a2c"), 12, 14, 12, new Color(Ice, .35f), 1);
+        pStyle.ShadowColor = new Color(0, 0, 0, .65f); pStyle.ShadowSize = 24;
+        panel.AddThemeStyleboxOverride("panel", pStyle);
+        center.AddChild(panel);
+
+        var outer = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; outer.AddThemeConstantOverride("separation", 8);
+        panel.AddChild(outer);
+
+        // Header
+        var hdr = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; hdr.AddThemeConstantOverride("separation", 8);
+        outer.AddChild(hdr);
+        string titleTxt = isReserve
+            ? $"КУДА ПОСТАВИТЬ: {PlayerName(target.PlayerId)}"
+            : string.IsNullOrEmpty(target.PlayerId)
+                ? $"ПОСТАВИТЬ В {target.Label.ToUpperInvariant()}"
+                : $"ЗАМЕНИТЬ: {PlayerName(target.PlayerId)}";
+        var titleLbl = Label(titleTxt, 14, Colors.White, true); titleLbl.SizeFlagsHorizontal = SizeFlags.ExpandFill; titleLbl.ClipText = true; titleLbl.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        hdr.AddChild(titleLbl);
+        var closeBtn = Button("✕"); closeBtn.Name = "LineupPickerClose"; closeBtn.CustomMinimumSize = new Vector2(36, 32); MakeGhost(closeBtn);
+        closeBtn.Pressed += ClosePicker; hdr.AddChild(closeBtn);
+
+        if (!isReserve && !string.IsNullOrEmpty(target.PlayerId))
+        {
+            var pCur = Member(_players, target.PlayerId);
+            string curPos = Position(GetText(pCur, "position", "")); int? curOvr = Int(pCur, "overall");
+            outer.AddChild(Label($"{target.Label} · {curPos}{(curOvr.HasValue ? $" · OVR {curOvr}" : "")}", 11, Ice));
+            var clearBtn = Button("Снять игрока с этого места"); clearBtn.Name = "LineupPickerClear"; clearBtn.CustomMinimumSize = new Vector2(0, 34); MakeGhost(clearBtn);
+            clearBtn.Pressed += () => { _savedSection = _activeSection; ClosePicker(); ActionRequested?.Invoke("lineupSlot", new JsonObject { ["slot"] = target.Key, ["row"] = target.Row, ["col"] = target.Col, ["id"] = null }); };
+            outer.AddChild(clearBtn);
+        }
+
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(0, Math.Min(sheetH - 120, 400)), SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        outer.AddChild(scroll);
+        var list = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; list.AddThemeConstantOverride("separation", 5);
+        scroll.AddChild(list);
+
+        void AddOptionRow(string heading, string sub, int? ovr, string pos, bool warn, Action pick)
+        {
+            var b = new Godot.Button { FocusMode = FocusModeEnum.All, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 46) };
+            b.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Color.FromHtml("#14263d"), .92f), 7, 10, 6, new Color(1, 1, 1, .09f), 1));
+            b.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Ice, .16f), 7, 10, 6, Ice, 1));
+            b.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Gold, .20f), 7, 10, 6, Gold, 1));
+            var r = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; r.AddThemeConstantOverride("separation", 8);
+            r.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); r.OffsetLeft = 10; r.OffsetRight = -10;
+            var ov = Label(ovr.HasValue ? ovr.Value.ToString() : "—", 16, ovr >= 84 ? Gold : ovr >= 76 ? Colors.White : Muted, true);
+            ov.CustomMinimumSize = new Vector2(28, 0); ov.AutowrapMode = TextServer.AutowrapMode.Off; ov.VerticalAlignment = VerticalAlignment.Center; ov.MouseFilter = MouseFilterEnum.Ignore; r.AddChild(ov);
+            var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0);
+            var n = Label(heading, 13, Colors.White, true); n.AutowrapMode = TextServer.AutowrapMode.Off; n.ClipText = true; n.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; n.MouseFilter = MouseFilterEnum.Ignore; info.AddChild(n);
+            var s = Label(sub, 11, warn ? Accent : Muted); s.AutowrapMode = TextServer.AutowrapMode.Off; s.ClipText = true; s.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; s.MouseFilter = MouseFilterEnum.Ignore; info.AddChild(s);
+            r.AddChild(info);
+            if (pos.Length > 0)
+            {
+                var pCol = pos is "ЛЗ" or "ПЗ" or "З" ? Gold : pos is "В" ? Good : Ice;
+                var pc = Chip(pos, pCol, 10); pc.SizeFlagsVertical = SizeFlags.ShrinkCenter; pc.MouseFilter = MouseFilterEnum.Ignore; r.AddChild(pc);
+            }
+            b.AddChild(r);
+            b.Pressed += () => { _savedSection = _activeSection; ClosePicker(); pick(); };
+            list.AddChild(b);
+        }
+
+        if (isReserve && !string.IsNullOrEmpty(target.PlayerId))
+        {
+            // Reserve player tapped: pick which lineup slot to dress them into
+            bool srcG = IsGoalieId(target.PlayerId);
+            list.AddChild(Label("ВЫБЕРИТЕ МЕСТО В СОСТАВЕ", 11, Gold, true));
+            foreach (var (sRef, _, sRes, sG, sSpec) in _cardRefs)
+            {
+                if (sRes || sG != srcG || (sSpec && !_dressed5v5.Contains(target.PlayerId))) continue;
+                var curP = string.IsNullOrEmpty(sRef.PlayerId) ? default : Member(_players, sRef.PlayerId);
+                string curDesc = string.IsNullOrEmpty(sRef.PlayerId) ? "Пустой слот" : $"Сейчас: {PlayerName(sRef.PlayerId)} ({Position(GetText(curP, "position", ""))})";
+                var captured = sRef;
+                AddOptionRow(sRef.Label, curDesc, string.IsNullOrEmpty(sRef.PlayerId) ? null : Int(curP, "overall"), "", false,
+                    () => ActionRequested?.Invoke("lineupSlot", new JsonObject { ["slot"] = captured.Key, ["row"] = captured.Row, ["col"] = captured.Col, ["id"] = target.PlayerId }));
+            }
+            return;
+        }
+
+        // Lineup slot tapped: Section 1 = Reserve players, Section 2 = Swap with another line!
+        string targetPos = string.IsNullOrEmpty(target.PlayerId) ? "" : GetText(Member(_players, target.PlayerId), "position", "");
+        var reserveRows = new List<(string Id, string Name, int Ovr, string Pos, string Sub, bool Warn, int Rank)>();
+        var ids = Member(_team, "players");
+        if (ids.ValueKind == JsonValueKind.Array)
+        {
+            var seenIds = new HashSet<string>();
+            foreach (var e in ids.EnumerateArray())
+            {
+                string? pid = Id(e); if (string.IsNullOrEmpty(pid) || !seenIds.Add(pid) || pid == target.PlayerId) continue;
+                var p = Member(_players, pid); if (p.ValueKind != JsonValueKind.Object) continue;
+                if (Member(p, "inVhl").ValueKind == JsonValueKind.True) continue;
+                bool g = GetText(p, "position", "") == "G";
+                if (g != isGoalieSlot) continue;
+                if (isSpecial && !_dressed5v5.Contains(pid)) continue;
+                bool alreadyDressed = g ? (_slots["starterG"][0] == pid || _slots["backupG"][0] == pid) : _dressed5v5.Contains(pid);
+                if (alreadyDressed) continue;
+                bool inj = Member(p, "injury").ValueKind == JsonValueKind.Object, ltir = Member(p, "inLtir").ValueKind == JsonValueKind.True;
+                bool leg = NationalityRules.IsLegionnaire(GetText(p, "country", ""));
+                string pos = Position(GetText(p, "position", "")); int ovr = Int(p, "overall") ?? 0;
+                int? fresh = Member(p, "fatigue") is var fat && fat.ValueKind == JsonValueKind.Number && fat.TryGetDouble(out var fv) && double.IsFinite(fv) ? (int)Math.Clamp(Math.Floor(100 - fv + .5), 0, 100) : null;
+                string sub = $"Резерв · {Int(p, "age")} л." + (fresh.HasValue ? $" · свеж. {fresh}" : "") + (ltir ? " · ДСБТ" : inj ? " · Травма" : "") + (leg ? " · Л" : "");
+                int rank = (targetPos.Length > 0 && GetText(p, "position", "") == targetPos ? 0 : 1);
+                reserveRows.Add((pid, PlayerName(pid), ovr, pos, sub, inj || ltir, rank));
+            }
+        }
+        if (reserveRows.Count > 0)
+        {
+            list.AddChild(Label("ИЗ РЕЗЕРВА (НЕ В СОСТАВЕ)", 11, Good, true));
+            foreach (var r in reserveRows.OrderBy(x => x.Rank).ThenByDescending(x => x.Ovr))
+            {
+                string pickId = r.Id;
+                AddOptionRow(r.Name, r.Sub, r.Ovr, r.Pos, r.Warn,
+                    () => ActionRequested?.Invoke("lineupSlot", new JsonObject { ["slot"] = target.Key, ["row"] = target.Row, ["col"] = target.Col, ["id"] = pickId }));
+            }
+        }
+
+        // Section 2: swap with another slot/line
+        var swapRows = new List<(string Id, string Name, int Ovr, string Pos, string Sub, bool Warn)>();
+        var addedSwap = new HashSet<string>();
+        foreach (var (sRef, _, sRes, sG, sSpec) in _cardRefs)
+        {
+            if (sRes || string.IsNullOrEmpty(sRef.PlayerId) || sRef.PlayerId == target.PlayerId) continue;
+            if (sSpec && !isSpecial) continue; // avoid duplicating PP/PK entries when picking 5v5
+            if (sG != isGoalieSlot) continue;
+            if (isSpecial && !_dressed5v5.Contains(sRef.PlayerId)) continue;
+            if (!addedSwap.Add(sRef.PlayerId)) continue;
+            var p = Member(_players, sRef.PlayerId);
+            bool inj = Member(p, "injury").ValueKind == JsonValueKind.Object, ltir = Member(p, "inLtir").ValueKind == JsonValueKind.True;
+            bool leg = NationalityRules.IsLegionnaire(GetText(p, "country", ""));
+            int? fresh = Member(p, "fatigue") is var fat && fat.ValueKind == JsonValueKind.Number && fat.TryGetDouble(out var fv) && double.IsFinite(fv) ? (int)Math.Clamp(Math.Floor(100 - fv + .5), 0, 100) : null;
+            string sub = $"Из: {sRef.Label}" + (fresh.HasValue ? $" · свеж. {fresh}" : "") + (ltir ? " · ДСБТ" : inj ? " · Травма" : "") + (leg ? " · Л" : "");
+            swapRows.Add((sRef.PlayerId, PlayerName(sRef.PlayerId), Int(p, "overall") ?? 0, Position(GetText(p, "position", "")), sub, inj || ltir));
+        }
+        if (swapRows.Count > 0)
+        {
+            list.AddChild(Label("ОБМЕНЯТЬ ИЗ ДРУГОГО ЗВЕНА", 11, Ice, true));
+            foreach (var r in swapRows)
+            {
+                string pickId = r.Id;
+                AddOptionRow(r.Name, r.Sub, r.Ovr, r.Pos, r.Warn,
+                    () => ActionRequested?.Invoke("lineupSlot", new JsonObject { ["slot"] = target.Key, ["row"] = target.Row, ["col"] = target.Col, ["id"] = pickId }));
+            }
+        }
+        if (reserveRows.Count == 0 && swapRows.Count == 0)
+            list.AddChild(Label("Нет подходящих игроков для замены.", 12, Muted));
+    }
+
     private void OnSlotTapped(SlotRef target, bool isReserve, bool isGoalieSlot, bool isSpecial)
     {
         if (!_careerSlot) return;
         if (_inlineHint != null) _inlineHint.Visible = false;
-
-        // First tap: select source player (ignore empty slots when nothing is picked)
-        if (_picked == null)
-        {
-            if (string.IsNullOrEmpty(target.PlayerId))
-            {
-                SetStatus("Выберите игрока (на льду или в резерве), чтобы поставить его на это место.");
-                return;
-            }
-            _picked = target;
-            var p = Member(_players, target.PlayerId);
-            string pos = Position(GetText(p, "position", ""));
-            int? ovr = Int(p, "overall");
-            if (_swapText != null)
-                _swapText.Text = $"Выбран: {PlayerName(target.PlayerId)} ({pos}{(ovr.HasValue ? $" · {ovr}" : "")}) — нажмите место для обмена";
-            if (_swapClearBtn != null) _swapClearBtn.Visible = target.Key != "RESERVE";
-            if (_swapBar?.GetParent() is Control pBar) pBar.Visible = true;
-            RefreshCardHighlights();
-            return;
-        }
-
-        // Same card tapped twice: cancel
-        if (_picked.Key == target.Key && _picked.Row == target.Row && _picked.Col == target.Col && _picked.PlayerId == target.PlayerId)
-        {
-            ClearPick();
-            return;
-        }
-
-        // Determine which is the lineup slot and which player is going in
-        bool srcReserve = _picked.Key == "RESERVE";
-        bool dstReserve = isReserve;
-        if (srcReserve && dstReserve)
-        {
-            // Switching selected reserve player to the newly tapped reserve player
-            _picked = null;
-            OnSlotTapped(target, isReserve, isGoalieSlot, isSpecial);
-            return;
-        }
-
-        SlotRef dest = dstReserve ? _picked : target;
-        string? putId = dstReserve ? target.PlayerId : _picked.PlayerId;
-        bool destGoalie = dstReserve ? (_picked.Key is "starterG" or "backupG") : isGoalieSlot;
-        bool destSpecial = dstReserve ? (_picked.Key.StartsWith("pp") || _picked.Key.StartsWith("pk")) : isSpecial;
-
-        // Validate goalie vs skater
-        if (!string.IsNullOrEmpty(putId))
-        {
-            bool g = IsGoalieId(putId);
-            if (destGoalie != g)
-            {
-                SetStatus(destGoalie ? "В ворота можно поставить только вратаря." : "Вратаря нельзя поставить на позицию полевого игрока.");
-                return;
-            }
-            if (destSpecial && !_dressed5v5.Contains(putId))
-            {
-                SetStatus("В спецбригады можно ставить только игроков из звеньев 5×5.");
-                return;
-            }
-        }
-
-        _savedSection = _activeSection;
-        ClearPick();
-        ActionRequested?.Invoke("lineupSlot", new JsonObject { ["slot"] = dest.Key, ["row"] = dest.Row, ["col"] = dest.Col, ["id"] = string.IsNullOrEmpty(putId) ? null : putId });
+        OpenPicker(target, isReserve, isGoalieSlot, isSpecial);
     }
 
     private void RefreshCardHighlights()

@@ -987,10 +987,19 @@ var HockeyCareerKernel = (() => {
   function buyoutDeadCap(salary) {
     return Math.round(salary * BUYOUT_DEAD_CAP_SHARE / 1e5) * 1e5;
   }
+  function clubPayrollBudget(state, teamId) {
+    const clubCap = state.teams[teamId]?.salaryCap;
+    return typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+  }
+  function signingHardCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    if (clubPayrollBudget(state, teamId) !== null) return leagueCap > 0 ? leagueCap : Number.POSITIVE_INFINITY;
+    return leagueCap;
+  }
   function teamSalaryCap(state, teamId) {
     const leagueCap = state.league.salaryCap;
-    const clubCap = state.teams[teamId]?.salaryCap;
-    if (typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0) {
+    const clubCap = clubPayrollBudget(state, teamId);
+    if (clubCap !== null) {
       return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
     }
     return leagueCap;
@@ -1050,7 +1059,7 @@ var HockeyCareerKernel = (() => {
       deadCap,
       totalPayroll,
       cap,
-      ...clubCap !== void 0 ? { leagueCap, clubCap } : {},
+      ...clubCap !== void 0 ? { leagueCap, clubCap, debt: Math.max(0, totalPayroll - clubCap) } : {},
       space: cap - totalPayroll,
       excess,
       over,
@@ -9982,18 +9991,20 @@ var HockeyCareerKernel = (() => {
           if (curLeg >= fl) return fail(`\u0414\u043E\u0441\u0442\u0438\u0433\u043D\u0443\u0442 \u043B\u0438\u043C\u0438\u0442 \u043B\u0435\u0433\u0438\u043E\u043D\u0435\u0440\u043E\u0432 ${LG()} (${curLeg} \u0438\u0437 ${fl}) \u2014 \u0441\u043D\u0430\u0447\u0430\u043B\u0430 \u043E\u0441\u0432\u043E\u0431\u043E\u0434\u0438\u0442\u0435 \u043B\u0435\u0433\u0438\u043E\u043D\u0435\u0440\u0441\u043A\u0443\u044E \u0432\u0430\u043A\u0430\u043D\u0441\u0438\u044E`);
         }
       }
+      const clubCap = clubPayrollBudget(state, t.id);
+      const hardCap = signingHardCap(state, t.id);
       const rfaOwnerId = free2 && p.rightsTeamId && p.rightsTeamId !== t.id && state.teams[p.rightsTeamId] ? p.rightsTeamId : null;
       const rfaComp = rfaOwnerId ? offerSheetCompensation(salary, p.overall) : 0;
       if (extension) {
         const next = commitments(t.players, P, 2)[1] + salary;
-        if (next > cap) return fail(`\u0421\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(next)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442 (${formatMoney(cap)})`);
+        if (next > hardCap) return fail(`\u0421\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(next)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 (${formatMoney(hardCap)})`);
       } else {
         const now = committedPayroll(state, t) + salary;
-        if (now > cap) return fail(`\u0421 \u044D\u0442\u0438\u043C \u043E\u043A\u043B\u0430\u0434\u043E\u043C \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(now)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442 (${formatMoney(cap)})`);
+        if (now > hardCap) return fail(`\u0421 \u044D\u0442\u0438\u043C \u043E\u043A\u043B\u0430\u0434\u043E\u043C \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(now)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 (${formatMoney(hardCap)})`);
       }
       const signing = Math.max(0, Math.round((extras?.signingBonus ?? 0) / 1e5) * 1e5);
       const bonuses = sanitizeBonuses(extras?.bonuses).filter((b) => bonusKindsFor(p).includes(b.kind));
-      if (t.budget < salary + rfaComp + signing) {
+      if (clubCap === null && t.budget < salary + rfaComp + signing) {
         return fail(
           rfaComp > 0 ? `\u0414\u043B\u044F \u043E\u0444\u0444\u0435\u0440\u0448\u0438\u0442\u0430 \u041E\u0421\u0410 \u043D\u0443\u0436\u0435\u043D \u0431\u044E\u0434\u0436\u0435\u0442 \u043D\u0430 \u043E\u043A\u043B\u0430\u0434 + \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044E${signing ? " + \u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0435" : ""} (${formatMoney(salary + rfaComp + signing)}), \u0441\u0435\u0439\u0447\u0430\u0441 \u2014 ${formatMoney(t.budget)}` : `\u0412 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 \u043A\u043B\u0443\u0431\u0430 \u0434\u043E\u043B\u0436\u043D\u043E \u0431\u044B\u0442\u044C \u043D\u0435 \u043C\u0435\u043D\u044C\u0448\u0435 \u0433\u043E\u0434\u043E\u0432\u043E\u0433\u043E \u043E\u043A\u043B\u0430\u0434\u0430 \u0438\u0433\u0440\u043E\u043A\u0430${signing ? " \u0438 \u043F\u043E\u0434\u044A\u0451\u043C\u043D\u044B\u0445" : ""} (${formatMoney(salary + signing)}), \u0441\u0435\u0439\u0447\u0430\u0441 \u2014 ${formatMoney(t.budget)}`
         );
@@ -10011,6 +10022,10 @@ var HockeyCareerKernel = (() => {
       const cFlags = { twoWay: applyTwoWay, ...bonuses.length ? { bonuses } : {} };
       const signedHappy = () => {
         if (signing) t.budget -= signing;
+        if (clubCap !== null) {
+          const payNow = effectivePayroll(t, P, state.phase);
+          if (payNow > clubCap) addNews(state, "info", `\u0414\u041E\u041B\u0413 \u041F\u041E \u0417/\u041F: \u0424\u041E\u0422 \xAB${t.name}\xBB (${formatMoney(payNow)}) \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u043B \u0431\u044E\u0434\u0436\u0435\u0442 \u0438\u0433\u0440\u043E\u043A\u043E\u0432 (${formatMoney(clubCap)}). \u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u0434\u043E\u043B\u0433: ${formatMoney(payNow - clubCap)}.`, t.id);
+        }
         if (v.generous) p.morale = clamp(p.morale + 6, 30, 99);
         if (promised) p.promise = { season: state.seasonNumber + (extension || state.phase === "offseason" ? 1 : 0) };
       };
@@ -10161,9 +10176,9 @@ var HockeyCareerKernel = (() => {
       }
       const reliefLost = state.phase === "offseason" ? 0 : vhlPlayerCapRelief(p);
       const afterPay = effectivePayroll(t, P, state.phase) + reliefLost;
-      const callupCap = teamSalaryCap(state, U);
+      const callupCap = signingHardCap(state, U);
       if (state.phase !== "offseason" && afterPay > callupCap) {
-        err = `\u0412\u044B\u0437\u043E\u0432 \u0438\u0437 ${FL()} \u043F\u043E\u0434\u043D\u0438\u043C\u0435\u0442 \u0424\u041E\u0422 ${LG()} \u0434\u043E ${formatMoney(afterPay)} (\u0432\u044B\u0448\u0435 \u043B\u0438\u043C\u0438\u0442\u0430 ${formatMoney(callupCap)})`;
+        err = `\u0412\u044B\u0437\u043E\u0432 \u0438\u0437 ${FL()} \u043F\u043E\u0434\u043D\u0438\u043C\u0435\u0442 \u0424\u041E\u0422 ${LG()} \u0434\u043E ${formatMoney(afterPay)} (\u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 ${formatMoney(callupCap)})`;
         return;
       }
       p.inVhl = false;
@@ -10201,9 +10216,9 @@ var HockeyCareerKernel = (() => {
         return;
       }
       const afterPay = effectivePayroll(t, P, state.phase) + p.contract.salary;
-      const waiverCap = teamSalaryCap(state, U);
+      const waiverCap = signingHardCap(state, U);
       if (afterPay > waiverCap) {
-        err = `\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 ${formatMoney(p.contract.salary)} \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F \u043F\u043E\u0434 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0440\u043F\u043B\u0430\u0442 (${formatMoney(afterPay)} / ${formatMoney(waiverCap)})`;
+        err = `\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 ${formatMoney(p.contract.salary)} \u043D\u0435 \u043F\u043E\u043C\u0435\u0449\u0430\u0435\u0442\u0441\u044F \u043F\u043E\u0434 \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u043B\u0438\u0433\u0438 (${formatMoney(afterPay)} / ${formatMoney(waiverCap)})`;
         return;
       }
       state.waivers = (state.waivers ?? []).filter((x) => x.playerId !== playerId);
@@ -10279,11 +10294,12 @@ var HockeyCareerKernel = (() => {
           return;
         }
         const afterPay = committedPayroll(state, t) + sheet.salary;
-        if (afterPay > teamSalaryCap(state, U)) {
-          err = `\u0424\u041E\u0422 \u0441 \u044D\u0442\u0438\u043C \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u043C (${formatMoney(afterPay)}) \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u0442 \u043B\u0438\u043C\u0438\u0442 \u0437\u0430\u0440\u043F\u043B\u0430\u0442 (${formatMoney(teamSalaryCap(state, U))})`;
+        const rfaCap = signingHardCap(state, U);
+        if (afterPay > rfaCap) {
+          err = `\u0424\u041E\u0422 \u0441 \u044D\u0442\u0438\u043C \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u043C (${formatMoney(afterPay)}) \u043F\u0440\u0435\u0432\u044B\u0441\u0438\u0442 \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u043B\u0438\u0433\u0438 (${formatMoney(rfaCap)})`;
           return;
         }
-        if (t.budget < sheet.salary) {
+        if (clubPayrollBudget(state, U) === null && t.budget < sheet.salary) {
           err = `\u041D\u0435\u0434\u043E\u0441\u0442\u0430\u0442\u043E\u0447\u043D\u043E \u0441\u0440\u0435\u0434\u0441\u0442\u0432 \u0432 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 (${formatMoney(t.budget)})`;
           return;
         }

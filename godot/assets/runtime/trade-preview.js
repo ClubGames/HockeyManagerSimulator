@@ -379,10 +379,19 @@ var HockeyTradePreview = (() => {
   ];
 
   // src/game/cap.ts
+  function clubPayrollBudget(state, teamId) {
+    const clubCap = state.teams[teamId]?.salaryCap;
+    return typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+  }
+  function signingHardCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    if (clubPayrollBudget(state, teamId) !== null) return leagueCap > 0 ? leagueCap : Number.POSITIVE_INFINITY;
+    return leagueCap;
+  }
   function teamSalaryCap(state, teamId) {
     const leagueCap = state.league.salaryCap;
-    const clubCap = state.teams[teamId]?.salaryCap;
-    if (typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0) {
+    const clubCap = clubPayrollBudget(state, teamId);
+    if (clubCap !== null) {
       return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
     }
     return leagueCap;
@@ -1240,13 +1249,13 @@ var HockeyTradePreview = (() => {
     const { state, a, give, get } = input(inputText, raw);
     return JSON.stringify(read(() => {
       const user = state.teams[state.userTeamId], partner = state.teams[a.partner], P = state.players, after = user.players.filter((id) => !give.includes(id)).concat(get);
-      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = teamSalaryCap(state, user.id);
-      const salaryDump = beforePayroll > cap && afterPayroll <= beforePayroll - 5e6, capBlocked = afterPayroll > cap && !salaryDump;
+      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = teamSalaryCap(state, user.id), hard = signingHardCap(state, user.id), clubCap = clubPayrollBudget(state, user.id);
+      const salaryDump = beforePayroll > hard && afterPayroll <= beforePayroll - 5e6, capBlocked = afterPayroll > hard && !salaryDump, clubDebt = clubCap !== null ? Math.max(0, afterPayroll - clubCap) : 0;
       const foreignLimit = teamForeignLimit(user, state.league.foreignLimit), beforeForeign = countRosterLegionnaires(user.players, P), afterForeign = countRosterLegionnaires(after, P);
       const foreignBlocked = foreignLimit !== null && afterForeign > foreignLimit && (afterForeign > beforeForeign || get.some((id) => isLegionnaire(P[id])));
       const giveValue = give.reduce((n, id) => n + tradeValue(P[id]), 0) + Math.max(0, a.cash) / CASH_PER_VALUE;
       const getValue = get.reduce((n, id) => n + tradeValue(asScouted(state, P[id])), 0) + Math.max(0, -a.cash) / CASH_PER_VALUE;
-      return { window: tradeWindow(state), windows: getTradeWindowsSchedule(state), beforePayroll, afterPayroll, cap, salaryDump, capBlocked, foreignLimit, beforeForeign, afterForeign, foreignBlocked, giveValue, getValue, userBudget: user.budget, partnerBudget: partner.budget };
+      return { window: tradeWindow(state), windows: getTradeWindowsSchedule(state), beforePayroll, afterPayroll, cap, clubDebt, salaryDump, capBlocked, foreignLimit, beforeForeign, afterForeign, foreignBlocked, giveValue, getValue, userBudget: user.budget, partnerBudget: partner.budget };
     }));
   }
   return __toCommonJS(trade_preview_exports);

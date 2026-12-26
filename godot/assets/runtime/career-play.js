@@ -5193,10 +5193,14 @@ var HockeyCareerPlay = (() => {
     const ltirRelief = phase === "offseason" ? 0 : teamLtirCapRelief(team.players, P);
     return Math.max(0, base - vhlRelief - ltirRelief + (phase === "offseason" ? 0 : team.deadCap ?? 0));
   }
+  function clubPayrollBudget(state, teamId) {
+    const clubCap = state.teams[teamId]?.salaryCap;
+    return typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+  }
   function teamSalaryCap(state, teamId) {
     const leagueCap = state.league.salaryCap;
-    const clubCap = state.teams[teamId]?.salaryCap;
-    if (typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0) {
+    const clubCap = clubPayrollBudget(state, teamId);
+    if (clubCap !== null) {
       return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
     }
     return leagueCap;
@@ -5256,7 +5260,7 @@ var HockeyCareerPlay = (() => {
       deadCap,
       totalPayroll,
       cap,
-      ...clubCap !== void 0 ? { leagueCap, clubCap } : {},
+      ...clubCap !== void 0 ? { leagueCap, clubCap, debt: Math.max(0, totalPayroll - clubCap) } : {},
       space: cap - totalPayroll,
       excess,
       over,

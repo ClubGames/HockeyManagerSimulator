@@ -131,7 +131,8 @@ public partial class CareerManagementPanel : VBoxContainer
         {
             bool clubCap=LegacyCapData.ClubCap(_state)!=null;
             double bud=Get(team,"budget").ValueKind==JsonValueKind.Number?Get(team,"budget").GetDouble():0;
-            contract.AddChild(Label($"Бюджет клуба: {CareerChrome.Money(bud)} · ФОТ: {CareerChrome.Money(negCap.TotalPayroll)} / {CareerChrome.Money(negCap.Cap)} ({(clubCap?"лимит з/п клуба":"потолок лиги")}) · Свободно: {CareerChrome.Money(Math.Max(0,negCap.Space))}",11,negCap.Over?Accent:Good));
+            string debtTxt=negCap.Over?(clubCap?$"ДОЛГ: −{CareerChrome.Money(negCap.Excess)}":$"Превышение: {CareerChrome.Money(negCap.Excess)}"):$"Свободно: {CareerChrome.Money(Math.Max(0,negCap.Space))}";
+            contract.AddChild(Label($"Бюджет клуба: {CareerChrome.Money(bud)} · ФОТ: {CareerChrome.Money(negCap.TotalPayroll)} / {CareerChrome.Money(negCap.Cap)} ({(clubCap?"бюджет игроков":"потолок лиги")}) · {debtTxt}",11,negCap.Over?Accent:Good));
         }
         contract.AddChild(Label("Выберите своего игрока или свободного агента. Отказ может изменить интерес и число попыток; результат сохраняется.",12,Muted));
         var search=_contractSearch=new LineEdit{PlaceholderText="Поиск по имени игрока",ClearButtonEnabled=true,CustomMinimumSize=new Vector2(0,36),SizeFlagsHorizontal=SizeFlags.ExpandFill};contract.AddChild(search);
@@ -173,7 +174,8 @@ public partial class CareerManagementPanel : VBoxContainer
         {
             bool clubCap=LegacyCapData.ClubCap(_state)!=null;
             double bud=Get(team,"budget").ValueKind==JsonValueKind.Number?Get(team,"budget").GetDouble():0;
-            trade.AddChild(Label($"Бюджет клуба: {CareerChrome.Money(bud)} · ФОТ: {CareerChrome.Money(trCap.TotalPayroll)} / {CareerChrome.Money(trCap.Cap)} ({(clubCap?"лимит з/п клуба":"потолок лиги")}) · Свободно: {CareerChrome.Money(Math.Max(0,trCap.Space))}",11,trCap.Over?Accent:Good));
+            string debtTxt=trCap.Over?(clubCap?$"ДОЛГ: −{CareerChrome.Money(trCap.Excess)}":$"Превышение: {CareerChrome.Money(trCap.Excess)}"):$"Свободно: {CareerChrome.Money(Math.Max(0,trCap.Space))}";
+            trade.AddChild(Label($"Бюджет клуба: {CareerChrome.Money(bud)} · ФОТ: {CareerChrome.Money(trCap.TotalPayroll)} / {CareerChrome.Money(trCap.Cap)} ({(clubCap?"бюджет игроков":"потолок лиги")}) · {debtTxt}",11,trCap.Over?Accent:Good));
         }
         trade.AddChild(Label("Выберите игрока в списке и нажмите кнопку, чтобы добавить или убрать его. До трёх игроков с каждой стороны; положительная сумма — платит ваш клуб, отрицательная — партнёр.",12,Muted));
         var partner=_tradePartner=Picker(trade,"Клуб-партнёр");partner.Name="TradePartner";
