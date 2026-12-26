@@ -5,6 +5,7 @@ try{
  const code=`import {recordSeasonHistory as recordSeasonHistoryOnce} from './src/game/careerStats';
  import {processVeteranRetirements} from './src/game/dynasty';import {isYouthPlayer,getPlayerPlan,progressPlayerWithTraining,recommendYouthPlan} from './src/game/training';
  import {activeKhlCount,isRfaEligibleAge} from './src/game/khlRules';import {teamForeignLimit,countRosterLegionnaires,isLegionnaire} from './src/game/legionnaires';
+ import {teamSalaryCap} from './src/game/cap';
  import {compareTeams} from './src/game/state';import {payroll,salaryDemand} from './src/game/ratings';import {maxYears} from './src/game/contracts';import {LG} from './src/brand';
  export * as roster from './src/game/roster';export * as game from './src/game/state';
  let notes=[];function addNews(_s,type,text,team){notes.push({type,text,team:team??null});}function clearTradeCache(){}
