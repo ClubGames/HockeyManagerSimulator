@@ -2190,6 +2190,23 @@ export class PlayRink {
     const z = this.z;
     const mx = this.opts.flip ? -pad.mx : pad.mx, my = pad.my, mag = Math.min(1, Math.hypot(mx, my));
     me.wx = mag > 0.12 ? mx / Math.max(mag, 1e-6) * mag : 0; me.wy = mag > 0.12 ? my / Math.max(mag, 1e-6) * mag : 0;
+    // Incoming pass reception assist: when a teammate pass is on its way to this newly-switched player,
+    // smoothly steer him toward the intercept point (unless the user actively pulls sharply away).
+    if (p.passTo === me && !p.carrier && !p.dead && me.stun <= 0 && me.on === 'ice') {
+      const c = this.catchAt(me), bt = this.blade2(me, c.at);
+      const pdx = bt.x - me.x, pdy = bt.y - me.y, pd = Math.hypot(pdx, pdy);
+      if (pd > 0.25 && c.t < 1.8) {
+        const ux = pdx / pd, uy = pdy / pd;
+        const wMag = Math.hypot(me.wx, me.wy);
+        const dot = wMag > 0.12 ? (me.wx * ux + me.wy * uy) / wMag : 0;
+        if (wMag < 0.25 || dot > -0.35) {
+          const blend = wMag < 0.25 ? 0.92 : 0.62;
+          const want = clamp(pd / 1.4, 0.45, 1.0);
+          me.wx = me.wx * (1 - blend) + ux * want * blend;
+          me.wy = me.wy * (1 - blend) + uy * want * blend;
+        }
+      }
+    }
     // L3 hustle (NHL): a click starts the burst, it lasts while he keeps skating
     if (press.hustle) this.hustleOn = !this.hustleOn;
     if (mag < 0.15 || me.energy <= 0.08) this.hustleOn = false;
@@ -2513,12 +2530,25 @@ export class PlayRink {
     this.pathAt = -1;
     // the man a pass is meant for skates onto it (where he meets it in time, along the puck's real path)
     const recv = p.passTo && !p.carrier ? p.passTo : null;
-    // (through it, not up to it: aiming at the point itself he braked to a stop there and took the pass standing)
-    if (recv && !recv.manual && recv.on === 'ice') {
+    // Also gently guide a newly-switched manual receiver onto the incoming pass unless the player actively steers away!
+    if (recv && recv.on === 'ice' && recv.stun <= 0) {
       const c = this.catchAt(recv), t = this.blade2(recv, c.at), dx = t.x - recv.x, dy = t.y - recv.y, d = Math.hypot(dx, dy);
       const on = d > 0.4 && c.t < 1.6 ? clamp(Math.hypot(recv.vx, recv.vy) * 0.25, 0, 1.25) / d : 0;
       const g = inside({ x: t.x + dx * on, y: t.y + dy * on }, 1);
-      recv.tx = g.x; recv.ty = g.y; recv.urg = 1; recv.back = false;
+      if (!recv.manual) {
+        recv.tx = g.x; recv.ty = g.y; recv.urg = 1; recv.back = false;
+      } else if (d > 0.35 && c.t < 1.35) {
+        // Check if the user is steering sharply away from the pass; if idle or roughly aligned, help glide into reception
+        const inMag = Math.hypot(recv.tx - recv.x, recv.ty - recv.y);
+        const dot = inMag > 0.25 ? ((recv.tx - recv.x) * dx + (recv.ty - recv.y) * dy) / (inMag * d) : 0;
+        if (inMag < 0.25 || dot > -0.35) {
+          const blend = inMag < 0.25 ? 0.85 : 0.55;
+          recv.tx = recv.tx * (1 - blend) + g.x * blend;
+          recv.ty = recv.ty * (1 - blend) + g.y * blend;
+          recv.urg = Math.max(recv.urg, 0.9);
+          recv.back = false;
+        }
+      }
     }
     const owner: Side | null = carrier?.side ?? (p.passTo && p.passBy?.side === p.passTo.side ? p.passTo.side : null);
     for (const s of [0, 1] as Side[]) {
@@ -3670,10 +3700,25 @@ export class PlayRink {
     if (p.carrier !== a) return;
     const d = dist(p, m), k = this.diffOf(a);
     const speed = clamp(9 + d * 0.5, 10, 23) * (0.92 + a.pass / 900) * (0.75 + 0.5 * clamp(power, 0, 1));
-    // lead the receiver (NHL style): where he will be when the puck gets there — the puck slows on the ice on its
-    // way (a pass used to be aimed by its speed off the stick, so it came in behind a man skating on and he had to
-    // turn back for it) — and a little in front of him, so he skates onto it without breaking stride
-    const mv = Math.hypot(m.vx, m.vy), ahead = mv > 1.5 ? clamp(mv * 0.12, 0.25, 0.9) : 0;
+    // Smart automatic lead pass: when the receiver is skating into open ice with no defender guarding the lane,
+    // place the pass out in front of him so he catches it in full stride; otherwise deliver crisp tape-to-tape.
+    const mv = Math.hypot(m.vx, m.vy);
+    let ahead = 0;
+    if (mv > 1.2) {
+      const udx = m.vx / mv, udy = m.vy / mv;
+      // Only lead aggressively if no opponent sits directly in front of the receiver's skating lane
+      const probe = inside({ x: m.x + udx * 2.2, y: m.y + udy * 2.2 }, 1.5);
+      const oppNear = this.onIce().some(o => o.side !== a.side && !o.goalie && dist(o, probe) < 2.2);
+      const wallRoom = Math.min(probe.x - 1.5, L - 1.5 - probe.x, probe.y - 1.5, W - 1.5 - probe.y);
+      if (!oppNear && wallRoom > 0.6) {
+        // Extra lead when skating toward the attacking net (classic breakaway / rush lead pass)
+        const dirToNet = a.side === 0 ? udx : -udx;
+        const boost = dirToNet > 0.35 ? 1.45 : 1.0;
+        ahead = clamp(mv * 0.22 * boost, 0.5, 2.35);
+      } else {
+        ahead = clamp(mv * 0.08, 0.15, 0.55);
+      }
+    }
     const flight = (D: number) => { const dec = 0.9 + speed * 0.02, disc = speed * speed - 2 * dec * D; return disc > 0 ? (speed - Math.sqrt(disc)) / dec : (2 * D) / speed; };
     let t = d / speed, tx = m.x, ty = m.y;
     for (let i = 0; i < 3; i++) {
@@ -4700,7 +4745,7 @@ export class PlayRink {
     for (const a of this.onIce()) {
       if (a.goalie || a.stun > 0 || a.leaving || (p.noTouch === a && this.tau < p.noTouchUntil) || a.rolled === p.leg || (a.hopTo !== undefined && this.tau < a.hopTo)) continue;
       const kickIt = a === p.passTo && (a.kickRecv ?? 0) > this.tau;
-      const reach = a === p.passTo ? (kickIt ? 1.25 : 1.0) : a.act?.k === 'sweep' ? 1.45 : p.passTo && a.side !== p.passTo.side ? 0.62 : 0.8;
+      const reach = a === p.passTo ? (kickIt ? 1.55 : 1.35) : a.act?.k === 'sweep' ? 1.45 : p.passTo && a.side !== p.passTo.side ? 0.62 : 0.8;
       const d = Math.min(dist(this.blade(a), p), dist(a, p) + 0.15);
       if (d < reach && (!best || d < best.d)) best = { a, d };
     }
@@ -4709,8 +4754,9 @@ export class PlayRink {
     const rel = Math.hypot(p.vx - a.vx, p.vy - a.vy);
     const intercept = p.passTo && a.side !== p.passTo.side;
     let pr = rel < 7 ? 1 : clamp(1.2 - rel / 24 + a.hands / 350, 0.15, 1);
+    if (a === p.passTo && !intercept) pr = Math.max(pr, 0.88);
     if (intercept) pr *= 0.55 * this.diffOf(a);
-    if (p.saucer && p.h > 0.15) pr *= a === p.passTo ? 0.9 : 0.1;
+    if (p.saucer && p.h > 0.15) pr *= a === p.passTo ? 0.92 : 0.1;
     // R3 as it came: taken on the skate and kicked up onto the stick, a bad pass too
     if (a === p.passTo && (a.kickRecv ?? 0) > this.tau) { pr = 1; a.kickRecv = 0; a.act = { k: 'kick', t0: this.tau }; }
     a.rolled = p.leg;
@@ -4726,7 +4772,8 @@ export class PlayRink {
    */
   private reachFor(sp: number) {
     const p = this.puck;
-    if (sp > 11 || p.h > 0.3) return;
+    const maxSp = p.passTo ? 18 : 11;
+    if (sp > maxSp || p.h > 0.3) return;
     let best: { a: Sk; d: number } | null = null;
     for (const a of this.onIce()) {
       if (a.goalie || a.stun > 0 || a.leaving || a.act || a.cool > this.tau || (p.noTouch === a && this.tau < p.noTouchUntil)) continue;

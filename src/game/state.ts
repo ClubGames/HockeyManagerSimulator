@@ -1835,7 +1835,8 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       const next = commitments(t.players, P, 2)[1] + salary;
       if (next > hardCap) return fail(`Со следующего сезона ФОТ составит ${formatMoney(next)} — это выше потолка лиги (${formatMoney(hardCap)})`);
     } else {
-      const now = committedPayroll(state, t) + salary;
+      const replacingInSeason = own && expired && state.phase !== 'offseason' ? p.contract.salary : 0;
+      const now = committedPayroll(state, t) + salary - replacingInSeason;
       if (now > hardCap) return fail(`С этим окладом ФОТ составит ${formatMoney(now)} — это выше потолка лиги (${formatMoney(hardCap)})`);
     }
     const signing = Math.max(0, Math.round((extras?.signingBonus ?? 0) / 100_000) * 100_000);
@@ -2244,26 +2245,29 @@ export function toggleHallOfFameJersey(entryId: string) {
   });
 }
 
-/** Terminate a contract. The club pays severance (see buyoutCost) and absorbs 20% dead cap for the rest of the season. Returns an error text or null. */
+/** Terminate a contract under KHL regulations (ст. 47). Severance is charged to club budget (may create debt
+ *  instead of blocking termination). Dead cap (20%) applies in-season only for one-way contracts. */
 export function releasePlayer(id: string): string | null {
   let err: string | null = null;
   store.update((state) => {
     const p = state.players[id];
     const U = state.userTeamId;
-    if (!p || p.teamId !== U) return;
-    const t = state.teams[U];
-    const cost = buyoutCost(state, p);
-    if (t.budget < cost) {
-      err = `На компенсацию нужно ${formatMoney(cost)}, а в бюджете ${formatMoney(t.budget)}`;
+    if (!p || p.teamId !== U) {
+      err = 'Игрок не найден в вашем клубе';
       return;
     }
-    const dead = state.phase !== 'offseason' && p.contract.years > 0 ? buyoutDeadCap(p.contract.salary) : 0;
+    const t = state.teams[U];
+    const cost = buyoutCost(state, p);
+    const dead = state.phase !== 'offseason' && p.contract.years > 0 && !p.contract.twoWay ? buyoutDeadCap(p.contract.salary) : 0;
+    const debt = cost > t.budget ? cost - Math.max(0, t.budget) : 0;
     t.budget -= cost;
     if (dead > 0) t.deadCap = (t.deadCap ?? 0) + dead;
     toFreeAgency(state, id);
     if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+    const twoWayNote = p.contract.twoWay ? ' (двусторонний контракт)' : '';
     const deadNote = dead > 0 ? ` («мёртвые деньги» под потолком: ${formatMoney(dead)})` : '';
-    addNews(state, 'trade', `${t.name} расторгает контракт с ${p.name}${cost > 0 ? `; компенсация игроку — ${formatMoney(cost)}${deadNote}` : ''}`, U);
+    const debtNote = debt > 0 ? ` · долг по бюджету: ${formatMoney(debt)}` : '';
+    addNews(state, 'trade', `${t.name} расторгает контракт с ${p.name}${twoWayNote}${cost > 0 ? `; компенсация игроку по регламенту — ${formatMoney(cost)}${deadNote}${debtNote}` : ' (без компенсации)'}`, U);
   });
   return err;
 }

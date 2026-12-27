@@ -162,23 +162,36 @@ public partial class CareerManagementPanel : VBoxContainer
             bool isOwn=Str(pl,"teamId")==user;
             int cy=Get(pc,"years").ValueKind==JsonValueKind.Number?Get(pc,"years").GetInt32():0;
             double cs=Get(pc,"salary").ValueKind==JsonValueKind.Number?Get(pc,"salary").GetDouble():0;
+            string phase = Str(_state, "phase");
             double offerSal=salary.Value*1e6, signBon=signing.Value*1e6;
-            if(isOwn && cy==1)
+            if(isOwn && cy>=2)
             {
-                budgetPreview.Text=$"Продление на следующий сезон: +{CareerChrome.Money(offerSal)}/год · текущий ФОТ: {CareerChrome.Money(curCap.TotalPayroll)} / {CareerChrome.Money(shownCap)}";
+                double delta=offerSal-cs;
+                string sign=delta>=0?"+":"−";
+                budgetPreview.Text=$"Текущий контракт ещё {cy} г. ({CareerChrome.Money(cs)}/год) · при {CareerChrome.Money(offerSal)} разница к ФОТ: {sign}{CareerChrome.Money(Math.Abs(delta))}";
                 budgetPreview.AddThemeColorOverride("font_color",Ice);
                 return;
             }
-            double afterPay=curCap.TotalPayroll + offerSal - (isOwn && cy==0 ? cs : 0);
+            if(isOwn && cy==1)
+            {
+                double delta=offerSal-cs;
+                string sign=delta>=0?"+":"−";
+                budgetPreview.Text=$"Продление: {CareerChrome.Money(cs)} → {CareerChrome.Money(offerSal)}/год ({sign}{CareerChrome.Money(Math.Abs(delta))} к ФОТ) · текущий ФОТ: {CareerChrome.Money(curCap.TotalPayroll)} / {CareerChrome.Money(shownCap)}";
+                budgetPreview.AddThemeColorOverride("font_color",Ice);
+                return;
+            }
+            double replacing=(isOwn && cy==0 && phase!="offseason")?cs:0;
+            double afterPay=curCap.TotalPayroll + offerSal - replacing;
+            string deltaNote=replacing>0?$" (изменение {(offerSal-replacing>=0?"+":"−")}{CareerChrome.Money(Math.Abs(offerSal-replacing))})":"";
             string labelCap=hasClub?"бюджет на игроков":"потолок лиги";
             if(hard>0 && afterPay>hard)
             {
-                budgetPreview.Text=$"После подписания ФОТ: {CareerChrome.Money(afterPay)} > потолка лиги ({CareerChrome.Money(hard)}) — будет отказ!";
+                budgetPreview.Text=$"После подписания ФОТ: {CareerChrome.Money(afterPay)}{deltaNote} > потолка лиги ({CareerChrome.Money(hard)}) — будет отказ!";
                 budgetPreview.AddThemeColorOverride("font_color",Accent);
             }
             else if(hasClub && afterPay>shownCap)
             {
-                budgetPreview.Text=$"После подписания ФОТ: {CareerChrome.Money(afterPay)} / {CareerChrome.Money(shownCap)} ({labelCap}) — ДОЛГ: −{CareerChrome.Money(afterPay-shownCap)}";
+                budgetPreview.Text=$"После подписания ФОТ: {CareerChrome.Money(afterPay)}{deltaNote} / {CareerChrome.Money(shownCap)} ({labelCap}) — ДОЛГ: −{CareerChrome.Money(afterPay-shownCap)}";
                 budgetPreview.AddThemeColorOverride("font_color",Accent);
             }
             else if(!hasClub && bud < offerSal + signBon)
@@ -189,7 +202,7 @@ public partial class CareerManagementPanel : VBoxContainer
             else
             {
                 double leftSpace=Math.Max(0,shownCap-afterPay);
-                budgetPreview.Text=$"После подписания ФОТ: {CareerChrome.Money(afterPay)} / {CareerChrome.Money(shownCap)} ({labelCap}) · свободно {CareerChrome.Money(leftSpace)}";
+                budgetPreview.Text=$"После подписания ФОТ: {CareerChrome.Money(afterPay)}{deltaNote} / {CareerChrome.Money(shownCap)} ({labelCap}) · свободно {CareerChrome.Money(leftSpace)}";
                 budgetPreview.AddThemeColorOverride("font_color",Good);
             }
         }
@@ -387,7 +400,7 @@ public partial class CareerManagementPanel : VBoxContainer
         foreach(var (title,role) in new[]{("Капитан","C"),("Ассистент","A"),("Снять роль","")}) { string r=role; AddAction(roles,title,()=>Send("role",new JsonObject { ["id"]=Selected(_own), ["role"]=r==""?null:r })); }
         var moves=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};moves.AddThemeConstantOverride("h_separation",6);moves.AddThemeConstantOverride("v_separation",6); roster.AddChild(moves);
         foreach(var (title,cmd) in new[]{("В фарм / отказы","farm"),("Вызвать из фарма","recall"),("В ДСБТ","ltir"),("Вывести из ДСБТ","activate"),("Игра с травмой","playHurt")}) { string c=cmd; AddAction(moves,title,()=>Send(c,new JsonObject { ["id"]=Selected(_own) })); }
-        AddAction(roster,"Расторгнуть контракт",()=>Send("release",new JsonObject { ["id"]=Selected(_own) }),"Расторгнуть контракт выбранного игрока? Оригинальные правила могут предусматривать расходы.");
+        AddAction(roster,"Расторгнуть контракт",()=>Send("release",new JsonObject { ["id"]=Selected(_own) }),"Расторгнуть контракт по регламенту КХЛ (ст. 47)? Односторонний: 25% остатка до 1 дек. / в межсезонье, 50% после 1 дек., +20% будущих сезонов и 20% «мёртвых денег» в сезоне. Двусторонний: 0% в межсезонье, 25% в сезоне.");
     }
     private void BuildPreparationSection(JsonElement team)
     {

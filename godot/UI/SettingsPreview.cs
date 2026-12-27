@@ -22,6 +22,9 @@ public partial class SettingsPreview : Control
     private static Color Ice => PreviewUi.Ice;
     private static Color Text => PreviewUi.Text;
     private LineEdit _search = null!;
+    private Button _closeX = null!;
+    private Label _heading = null!;
+    private Panel _slash = null!, _tabLine = null!;
     private HBoxContainer _tabs = null!;
     private VBoxContainer _rows = null!;
     private ScrollContainer _scroll = null!;
@@ -91,14 +94,14 @@ public partial class SettingsPreview : Control
 
         // Header: sharp slash + bold uppercase title + search + close X
         var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); content.AddChild(header);
-        var slash = new Panel { CustomMinimumSize = new Vector2(4, 24), SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
-        slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(PreviewUi.Accent, 0, 0, 0)); header.AddChild(slash);
-        var heading = TextLabel("НАСТРОЙКИ", 22, Text); if (PreviewUi.HeadingFont != null) heading.AddThemeFontOverride("font", PreviewUi.HeadingFont); heading.VerticalAlignment = VerticalAlignment.Center; header.AddChild(heading);
+        _slash = new Panel { CustomMinimumSize = new Vector2(4, 24), SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
+        _slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(PreviewUi.Accent, 0, 0, 0)); header.AddChild(_slash);
+        _heading = TextLabel("НАСТРОЙКИ", 22, Text); if (PreviewUi.HeadingFont != null) _heading.AddThemeFontOverride("font", PreviewUi.HeadingFont); _heading.VerticalAlignment = VerticalAlignment.Center; header.AddChild(_heading);
         _search = new LineEdit { PlaceholderText = "Поиск…", ClearButtonEnabled = true, Name = "Search", CustomMinimumSize = new Vector2(180, 34), SizeFlagsVertical = SizeFlags.ShrinkCenter };
         header.AddChild(_search);
         _search.TextChanged += text => { _query = text.Trim(); _confirmReset = false; Refresh(); };
-        var closeX = SegButton(""); closeX.Icon = PreviewUi.Icon("close"); closeX.AddThemeConstantOverride("icon_max_width", 18); closeX.IconAlignment = HorizontalAlignment.Center;
-        closeX.CustomMinimumSize = new Vector2(36, 34); closeX.TooltipText = "Закрыть"; closeX.Name = "CloseX"; closeX.Pressed += RequestClose; header.AddChild(closeX);
+        _closeX = SegButton(""); _closeX.Icon = PreviewUi.Icon("close"); _closeX.AddThemeConstantOverride("icon_max_width", 18); _closeX.IconAlignment = HorizontalAlignment.Center;
+        _closeX.CustomMinimumSize = new Vector2(36, 34); _closeX.TooltipText = "Закрыть"; _closeX.Name = "CloseX"; _closeX.Pressed += RequestClose; header.AddChild(_closeX);
 
         // NHL 27 underline tab strip with baseline rule
         var tabWrap = new VBoxContainer(); tabWrap.AddThemeConstantOverride("separation", 0); content.AddChild(tabWrap);
@@ -111,8 +114,8 @@ public partial class SettingsPreview : Control
             button.AddThemeFontSizeOverride("font_size", 13); if (UiTheme.Semibold != null) button.AddThemeFontOverride("font", UiTheme.Semibold);
             button.Pressed += () => { _tab = Ids[index]; _query = ""; _search.Text = ""; _confirmReset = false; Refresh(false); }; _tabs.AddChild(button);
         }
-        var tabLine = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
-        tabLine.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .10f), 0, 0, 0)); tabWrap.AddChild(tabLine);
+        _tabLine = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
+        _tabLine.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .14f) : new Color(1, 1, 1, .10f), 0, 0, 0)); tabWrap.AddChild(_tabLine);
 
         // Scrollable rows
         _scroll = new ScrollContainer { Name = "SettingsScroll", SizeFlagsVertical = SizeFlags.ExpandFill, SizeFlagsHorizontal = SizeFlags.ExpandFill, HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, VerticalScrollMode = ScrollContainer.ScrollMode.ShowAlways, FollowFocus = true };
@@ -125,7 +128,7 @@ public partial class SettingsPreview : Control
 
         Resized += LayoutPanel;
         Refresh(false); LayoutPanel();
-        closeX.GrabFocus();
+        _closeX.GrabFocus();
         _panel.Modulate = new Color(1, 1, 1, 0); _backdrop.Modulate = new Color(1, 1, 1, 0);
         _animation = CreateTween().SetParallel();
         _animation.TweenProperty(_panel, "modulate:a", 1.0, .20).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
@@ -176,6 +179,20 @@ public partial class SettingsPreview : Control
         if (look.Light != UiTheme.IsLight || look.NewYear != UiTheme.IsNewYear)
             if (IsInsideTree()) GetTree().Root.Theme = UiTheme.Build(_settings, rebuild: true);
         _panel.AddThemeStyleboxOverride("panel", SheetStyle());
+        _slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(PreviewUi.Accent, 0, 0, 0));
+        _heading.AddThemeColorOverride("font_color", Text);
+        _tabLine.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .14f) : new Color(1, 1, 1, .10f), 0, 0, 0));
+        var edgeX = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .14f) : new Color(1, 1, 1, .09f);
+        var hoverTxt = UiTheme.IsLight ? Text : Colors.White;
+        _closeX.AddThemeColorOverride("font_color", Text);
+        _closeX.AddThemeColorOverride("font_hover_color", hoverTxt);
+        _closeX.AddThemeColorOverride("icon_normal_color", Text);
+        _closeX.AddThemeColorOverride("icon_hover_color", hoverTxt);
+        _closeX.AddThemeColorOverride("icon_focus_color", Text);
+        _closeX.AddThemeColorOverride("icon_pressed_color", hoverTxt);
+        _closeX.AddThemeStyleboxOverride("normal", Box(Panel2, edgeX, 11, 5, 3, 1));
+        _closeX.AddThemeStyleboxOverride("hover", Box(UiTheme.Raised, Ice, 11, 5, 3, 1));
+        _closeX.AddThemeStyleboxOverride("pressed", Box(new Color(Ice, .2f), Ice, 11, 5, 3, 1));
         int scroll = keepScroll ? _scroll.ScrollVertical : 0;
         foreach (Node child in _rows.GetChildren()) { _rows.RemoveChild(child); child.QueueFree(); }
         UpdateTabStyles();

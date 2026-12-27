@@ -657,10 +657,12 @@ void fragment() {
             }
             _viewInit = true;
         }
-        bool near = pos.Z > 2.0f && y < 30f;
-        bool far = pos.Z < -2.0f && y < 30f;
-        bool left = pos.X < -(HalfL - 8.5f) && y < 26f;
-        bool right = pos.X > HalfL - 8.5f && y < 26f;
+        // Only cut away a wall when the camera is actually outside/behind it; keep all four boards & glass
+        // completely visible during inside-the-rink animations, intros, goal celebrations, and close-up replays.
+        bool near = pos.Z > HalfW - 0.5f && y < 30f;
+        bool far = pos.Z < -(HalfW - 0.5f) && y < 30f;
+        bool left = pos.X < -(HalfL - 0.5f) && y < 26f;
+        bool right = pos.X > HalfL - 0.5f && y < 26f;
         if (near != _cutNear || far != _cutFar || left != _cutLeft || right != _cutRight)
         {
             _cutNear = near; _cutFar = far; _cutLeft = left; _cutRight = right;

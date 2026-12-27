@@ -2467,19 +2467,24 @@ var HockeyCareerKernel = (() => {
     if (ratio >= 0.95) return { accept: false, left, tone: "close", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B, \u043D\u043E \u0441\u0442\u043E\u0440\u043E\u043D\u044B \u043E\u0447\u0435\u043D\u044C \u0431\u043B\u0438\u0437\u043A\u0438. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
     return { accept: false, left, tone: "low", text: `${p.name} \u043E\u0442\u043A\u0430\u0437\u0430\u043B: \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u0435 \u0437\u0430\u043C\u0435\u0442\u043D\u043E \u043D\u0438\u0436\u0435 \u043E\u0436\u0438\u0434\u0430\u043D\u0438\u0439. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
   }
-  function remainingValue(state, p) {
-    const c = p.contract;
-    let seasons = c.years;
-    if (state.phase !== "offseason") {
-      const reg = state.schedule.findIndex((d) => d.length > 0 && d[0].kind === "playoff");
-      const total = reg < 0 ? state.schedule.length : reg;
-      const frac = state.phase === "season" ? Math.max(0, 1 - state.day / Math.max(1, total)) : 0;
-      seasons = Math.max(0, c.years - 1) + frac;
-    }
-    return c.salary * seasons + (c.next ? c.next.salary * c.next.years : 0);
-  }
   function buyoutCost(state, p) {
-    return Math.round(remainingValue(state, p) / 3 / 1e5) * 1e5;
+    const c = p.contract;
+    if (!c || c.years <= 0) return 0;
+    const twoWay = !!c.twoWay;
+    if (state.phase === "offseason") {
+      if (twoWay) return 0;
+      const firstYear = c.salary * 0.25;
+      const futureYears = Math.max(0, c.years - 1) * c.salary * 0.2 + (c.next ? c.next.salary * c.next.years * 0.2 : 0);
+      return Math.round((firstYear + futureYears) / 1e5) * 1e5;
+    }
+    const reg = state.schedule.findIndex((d) => d.length > 0 && d[0].kind === "playoff");
+    const total = Math.max(1, reg < 0 ? state.schedule.length : reg);
+    const frac = state.phase === "season" ? Math.max(0, 1 - state.day / total) : 0;
+    const afterDec1 = state.phase !== "season" || state.day >= Math.floor(total * 0.5);
+    const curRate = twoWay ? 0.25 : afterDec1 ? 0.5 : 0.25;
+    const curPart = c.salary * frac * curRate;
+    const futurePart = twoWay ? 0 : Math.max(0, c.years - 1) * c.salary * 0.2 + (c.next ? c.next.salary * c.next.years * 0.2 : 0);
+    return Math.round((curPart + futurePart) / 1e5) * 1e5;
   }
   function commitments(ids, P, seasons = 4) {
     const out = new Array(seasons).fill(0);
@@ -9962,7 +9967,8 @@ var HockeyCareerKernel = (() => {
         const next = commitments(t.players, P, 2)[1] + salary;
         if (next > hardCap) return fail(`\u0421\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(next)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 (${formatMoney(hardCap)})`);
       } else {
-        const now = committedPayroll(state, t) + salary;
+        const replacingInSeason = own && expired && state.phase !== "offseason" ? p.contract.salary : 0;
+        const now = committedPayroll(state, t) + salary - replacingInSeason;
         if (now > hardCap) return fail(`\u0421 \u044D\u0442\u0438\u043C \u043E\u043A\u043B\u0430\u0434\u043E\u043C \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(now)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 (${formatMoney(hardCap)})`);
       }
       const signing = Math.max(0, Math.round((extras?.signingBonus ?? 0) / 1e5) * 1e5);
@@ -10356,20 +10362,22 @@ var HockeyCareerKernel = (() => {
     store.update((state) => {
       const p = state.players[id];
       const U = state.userTeamId;
-      if (!p || p.teamId !== U) return;
-      const t = state.teams[U];
-      const cost = buyoutCost(state, p);
-      if (t.budget < cost) {
-        err = `\u041D\u0430 \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044E \u043D\u0443\u0436\u043D\u043E ${formatMoney(cost)}, \u0430 \u0432 \u0431\u044E\u0434\u0436\u0435\u0442\u0435 ${formatMoney(t.budget)}`;
+      if (!p || p.teamId !== U) {
+        err = "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D \u0432 \u0432\u0430\u0448\u0435\u043C \u043A\u043B\u0443\u0431\u0435";
         return;
       }
-      const dead = state.phase !== "offseason" && p.contract.years > 0 ? buyoutDeadCap(p.contract.salary) : 0;
+      const t = state.teams[U];
+      const cost = buyoutCost(state, p);
+      const dead = state.phase !== "offseason" && p.contract.years > 0 && !p.contract.twoWay ? buyoutDeadCap(p.contract.salary) : 0;
+      const debt = cost > t.budget ? cost - Math.max(0, t.budget) : 0;
       t.budget -= cost;
       if (dead > 0) t.deadCap = (t.deadCap ?? 0) + dead;
       toFreeAgency(state, id);
       if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+      const twoWayNote = p.contract.twoWay ? " (\u0434\u0432\u0443\u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442)" : "";
       const deadNote = dead > 0 ? ` (\xAB\u043C\u0451\u0440\u0442\u0432\u044B\u0435 \u0434\u0435\u043D\u044C\u0433\u0438\xBB \u043F\u043E\u0434 \u043F\u043E\u0442\u043E\u043B\u043A\u043E\u043C: ${formatMoney(dead)})` : "";
-      addNews(state, "trade", `${t.name} \u0440\u0430\u0441\u0442\u043E\u0440\u0433\u0430\u0435\u0442 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${p.name}${cost > 0 ? `; \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \u0438\u0433\u0440\u043E\u043A\u0443 \u2014 ${formatMoney(cost)}${deadNote}` : ""}`, U);
+      const debtNote = debt > 0 ? ` \xB7 \u0434\u043E\u043B\u0433 \u043F\u043E \u0431\u044E\u0434\u0436\u0435\u0442\u0443: ${formatMoney(debt)}` : "";
+      addNews(state, "trade", `${t.name} \u0440\u0430\u0441\u0442\u043E\u0440\u0433\u0430\u0435\u0442 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${p.name}${twoWayNote}${cost > 0 ? `; \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u044F \u0438\u0433\u0440\u043E\u043A\u0443 \u043F\u043E \u0440\u0435\u0433\u043B\u0430\u043C\u0435\u043D\u0442\u0443 \u2014 ${formatMoney(cost)}${deadNote}${debtNote}` : " (\u0431\u0435\u0437 \u043A\u043E\u043C\u043F\u0435\u043D\u0441\u0430\u0446\u0438\u0438)"}`, U);
     });
     return err;
   }

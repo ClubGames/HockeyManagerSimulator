@@ -170,9 +170,30 @@ export function remainingValue(state: GameState, p: Player): number {
   return c.salary * seasons + (c.next ? c.next.salary * c.next.years : 0);
 }
 
-/** Severance for terminating a contract: a simplified game rule — one third of what is still owed. */
+/** KHL Правовой регламент (ст. 47) severance for club-initiated contract termination:
+ *  - Two-way contract: 0 in offseason, 25% of remaining current season in-season (no future-year penalty).
+ *  - One-way contract: 25% of remaining current season before Dec 1 / in offseason, 50% from Dec 1 / playoffs,
+ *    plus 20% of guaranteed subsequent seasons. */
 export function buyoutCost(state: GameState, p: Player): number {
-  return Math.round(remainingValue(state, p) / 3 / 100_000) * 100_000;
+  const c = p.contract;
+  if (!c || c.years <= 0) return 0;
+  const twoWay = !!c.twoWay;
+  if (state.phase === 'offseason') {
+    if (twoWay) return 0;
+    const firstYear = c.salary * 0.25;
+    const futureYears = Math.max(0, c.years - 1) * c.salary * 0.2 + (c.next ? c.next.salary * c.next.years * 0.2 : 0);
+    return Math.round((firstYear + futureYears) / 100_000) * 100_000;
+  }
+  const reg = state.schedule.findIndex((d) => d.length > 0 && d[0].kind === 'playoff');
+  const total = Math.max(1, reg < 0 ? state.schedule.length : reg);
+  const frac = state.phase === 'season' ? Math.max(0, 1 - state.day / total) : 0;
+  const afterDec1 = state.phase !== 'season' || state.day >= Math.floor(total * 0.5);
+  const curRate = twoWay ? 0.25 : afterDec1 ? 0.5 : 0.25;
+  const curPart = c.salary * frac * curRate;
+  const futurePart = twoWay
+    ? 0
+    : Math.max(0, c.years - 1) * c.salary * 0.2 + (c.next ? c.next.salary * c.next.years * 0.2 : 0);
+  return Math.round((curPart + futurePart) / 100_000) * 100_000;
 }
 
 /** Salary commitments of a roster for this season and the following ones. */
