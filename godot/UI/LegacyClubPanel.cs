@@ -89,8 +89,11 @@ internal partial class LegacyClubPanel : VBoxContainer
             var cGrid=new GridContainer{Columns=metricCols,SizeFlagsHorizontal=SizeFlags.ExpandFill};cGrid.AddThemeConstantOverride("h_separation",8);cGrid.AddThemeConstantOverride("v_separation",6);cap.AddChild(cGrid);
             cGrid.AddChild(CareerChrome.Stat("ФОТ",CareerChrome.StatValue(Amount(_cap.TotalPayroll),_cap.Over?Accent:Text),""));
             bool hasClubCap=_clubCap is double;
-            cGrid.AddChild(CareerChrome.Stat(hasClubCap?"Бюджет игроков":"Потолок лиги",CareerChrome.StatValue(Amount(_cap.Cap),Muted),hasClubCap&&_leagueCap is double lc&&lc>0?$"лига {Amount(lc)}":""));
-            cGrid.AddChild(CareerChrome.Stat(_cap.Over?(hasClubCap?"Долг по з/п":"Превышение"):"Свободно",CareerChrome.StatValue((_cap.Over&&hasClubCap?"−":"")+Amount(_cap.Over?_cap.Excess:_cap.Space),_cap.Over?Accent:Good),""));
+            double shownLimit=_clubCap??_cap.Cap;
+            double diff=shownLimit-_cap.TotalPayroll;
+            bool over=diff<0;
+            cGrid.AddChild(CareerChrome.Stat(hasClubCap?"Бюджет на игроков":"Потолок лиги",CareerChrome.StatValue(Amount(shownLimit),Muted),hasClubCap&&_leagueCap is double lc&&lc>0&&Math.Abs(lc-shownLimit)>=1?$"лига {Amount(lc)}":""));
+            cGrid.AddChild(CareerChrome.Stat(over?(hasClubCap?"Долг по з/п":"Превышение"):"Свободно",CareerChrome.StatValue((over&&hasClubCap?"−":"")+Amount(Math.Abs(diff)),over?Accent:Good),""));
             cap.AddChild(Label($"База: {Amount(_cap.BasePayroll)} · льгота фарма: {Amount(_cap.VhlRelief)} · ДСБТ: {Amount(_cap.LtirRelief)} · мёртвые деньги: {Amount(_cap.DeadCap)}",12,Muted));
             if(_cap.Over)cap.AddChild(Label($"Потенциальный штраф: {Amount(_cap.DailyFine)} / день",12,Accent));
             string blocked=string.Join(", ",_cap.SuspendedIds.Select(id=>GetText(Member(_players,id),"name",id)));

@@ -64,7 +64,12 @@ public static class CareerCreation
         BoardGoals.SetGoal(state);state["preseason"]=PreseasonTournament.Create(state,random);var first=O(news[0]);first["text"]=S(first,"text")+$" Задача руководства на сезон: {S(O(state["board"]),"text")!.ToLowerInvariant()}.";
         var players=O(state["players"]);var ids=A(user["players"]).Select(x=>x!.GetValue<string>()).ToArray();
         double leagueCap=N(roster,"salaryCap"),clubCap=0;
-        foreach(var key in new[]{"salaryCap","playerBudget","salaryBudget","payrollLimit","wageBudget"})if(N(user,key)>0){clubCap=N(user,key);break;}
+        var userFin=user["financials"] as JsonObject;
+        double ReadCapKey(JsonObject? o,string k)=>o!=null&&o[k] is JsonValue v&&(v.TryGetValue<double>(out var d)||v.TryGetValue<long>(out var l)&&((d=l)==l))&&double.IsFinite(d)&&d>0?d:0;
+        foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubBudgetKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubBudgetKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubCapFallbackKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubCapFallbackKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
         double cap=clubCap>0?(leagueCap>0?Math.Min(leagueCap,clubCap):clubCap):leagueCap;
         double pay=SalaryCap.EffectivePayroll(ids,Contracts(players),N(user,"deadCap"));int newsId=2;
         if(pay>cap)news.Insert(0,new JsonObject{["id"]=newsId++,["day"]=0,["type"]="info",["text"]=clubCap>0&&(leagueCap<=0||clubCap<leagueCap)?$"ДОЛГ ПО З/П {league}: ФОТ «{name}» ({SeasonSettlement.Money(pay)}) превышает бюджет зарплат игроков ({SeasonSettlement.Money(clubCap)}). Текущий долг: {SeasonSettlement.Money(pay-clubCap)}.":$"ВНИМАНИЕ {league}: ФОТ «{name}» превышает потолок зарплат ({SeasonSettlement.Money(pay)} при лимите {SeasonSettlement.Money(cap)})! У вас есть {SalaryCap.GraceDays} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.",["team"]=userTeamId});

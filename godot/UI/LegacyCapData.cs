@@ -15,12 +15,22 @@ internal static class LegacyCapData
         var v=Member(o,key);return v.ValueKind==JsonValueKind.Number&&v.TryGetDouble(out var n)&&double.IsFinite(n)&&Math.Abs(n)<=1e15?n:null;
     }
     internal static double? LeagueCap(JsonElement state) => Number(Member(state,"league"),"salaryCap");
+    internal static readonly string[] ClubBudgetKeys = {
+        "salaryBudget", "playerBudget", "playersBudget", "playerSalaryBudget", "budgetPlayers", "payrollLimit", "wageBudget",
+        "salary_budget", "player_budget", "players_budget", "budget_players", "payroll_limit", "wage_budget"
+    };
+    internal static readonly string[] ClubCapFallbackKeys = {
+        "salaryCap", "playerSalaryCap", "salaryLimit", "salary_cap", "salary_limit"
+    };
     internal static double? ClubCap(JsonElement state,string? teamId=null)
     {
         teamId??=GetText(state,"userTeamId","");
         var team=Member(Member(state,"teams"),teamId);
-        foreach(var key in new[]{"salaryCap","playerBudget","salaryBudget","payrollLimit","wageBudget"})
-            if(Number(team,key) is double v && v>0) return v;
+        var fin=Member(team,"financials");
+        foreach(var key in ClubBudgetKeys) if(Number(team,key) is double v && v>0) return v;
+        foreach(var key in ClubBudgetKeys) if(Number(fin,key) is double v && v>0) return v;
+        foreach(var key in ClubCapFallbackKeys) if(Number(team,key) is double v && v>0) return v;
+        foreach(var key in ClubCapFallbackKeys) if(Number(fin,key) is double v && v>0) return v;
         return null;
     }
     internal static CapManagement.Summary? Read(JsonElement state,string? teamId=null)

@@ -88,7 +88,18 @@ internal static class CareerPlayerList
         int legs = Ids(Get(team, "players")).Count(id => { var p = Get(players, id); return p.ValueKind == JsonValueKind.Object && !(Get(p, "inVhl").ValueKind == JsonValueKind.True) && NationalityRules.IsLegionnaire(Str(p, "country")); });
         int? limit = NationalityRules.TeamForeignLimit(user, Str(team, "city"), Str(team, "name"), (int)(Get(Get(state, "league"), "foreignLimit").ValueKind == JsonValueKind.Number ? Num(Get(state, "league"), "foreignLimit") : NationalityRules.DefaultForeignLimit));
         var stats = new List<(string, string, Color)> { ("На рынке:", free.Count.ToString(), Text) };
-        if (cap != null) { stats.Add(("ФОТ:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Text)); stats.Add((cap.Over && LegacyCapData.ClubCap(state) != null ? "Долг:" : "Свободно:", cap.Over && LegacyCapData.ClubCap(state) != null ? "−" + CareerChrome.Money(cap.Excess) : CareerChrome.Money(Math.Max(0, cap.Space)), cap.Over ? Accent : Good)); }
+        if (cap != null)
+        {
+            double? clubCap = LegacyCapData.ClubCap(state);
+            double? leagueCap = LegacyCapData.LeagueCap(state);
+            double shownCap = clubCap ?? cap.Cap;
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            stats.Add((clubCap != null ? "Бюджет на игроков:" : "ФОТ / потолок:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(shownCap)}", over ? Accent : Text));
+            stats.Add((over && clubCap != null ? "Долг:" : "Свободно:", over && clubCap != null ? "−" + CareerChrome.Money(-diff) : CareerChrome.Money(Math.Max(0, diff)), over ? Accent : Good));
+            if (clubCap != null && leagueCap is double lc && lc > 0 && Math.Abs(lc - shownCap) >= 1)
+                stats.Add(("Потолок лиги:", CareerChrome.Money(lc), Muted));
+        }
         stats.Add(("Легионеры:", limit is int l ? $"{legs} / {l}" : $"{legs} (без лим.)", limit is int l2 && legs >= l2 ? Gold : Ice));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
         // khlRules activeKhlCount / vhlCount: the league roster is 30 at most
@@ -183,10 +194,17 @@ internal static class CareerPlayerList
         var stats = new List<(string, string, Color)>();
         if (cap != null)
         {
-            stats.Add(("ФОТ:", CareerChrome.Money(cap.TotalPayroll), cap.Over ? Accent : Text));
-            stats.Add((LegacyCapData.ClubCap(state) != null ? "Бюджет и/п:" : "Потолок:", CareerChrome.Money(cap.Cap), Text));
-            if (cap.Over && LegacyCapData.ClubCap(state) != null) stats.Add(("Долг:", "−" + CareerChrome.Money(cap.Excess), Accent));
-            stats.Add(("Свободно:", CareerChrome.Money(cap.Space), cap.Space < 0 ? Accent : Good));
+            double? clubCap = LegacyCapData.ClubCap(state);
+            double? leagueCap = LegacyCapData.LeagueCap(state);
+            double shownCap = clubCap ?? cap.Cap;
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            stats.Add(("ФОТ:", CareerChrome.Money(cap.TotalPayroll), over ? Accent : Text));
+            stats.Add((clubCap != null ? "Бюджет на игроков:" : "Потолок лиги:", CareerChrome.Money(shownCap), Text));
+            if (clubCap != null && leagueCap is double lc && lc > 0 && Math.Abs(lc - shownCap) >= 1)
+                stats.Add(("Потолок лиги:", CareerChrome.Money(lc), Muted));
+            if (over && clubCap != null) stats.Add(("Долг:", "−" + CareerChrome.Money(-diff), Accent));
+            else stats.Add(("Свободно:", CareerChrome.Money(diff), diff < 0 ? Accent : Good));
         }
         stats.Add(("Истекают:", ending.ToString(), ending > 0 ? Gold : Text));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));

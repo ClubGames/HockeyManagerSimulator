@@ -1596,8 +1596,33 @@ var HockeyMods = (() => {
         uniforms: parseUniforms(t?.uniforms, (message) => warnings.push(`\xAB${name}\xBB: ${message}`)),
         budget: Math.max(0, num(t?.budget, DEFAULT_BUDGET)),
         ...(() => {
-          const rawClubCap = t?.salaryCap ?? t?.playerBudget ?? t?.salaryBudget ?? t?.payrollLimit ?? t?.wageBudget;
-          const parsed = typeof rawClubCap === "number" ? rawClubCap : typeof rawClubCap === "string" && rawClubCap.trim() ? Number(rawClubCap.trim()) : NaN;
+          const fin = t?.financials && typeof t.financials === "object" ? t.financials : void 0;
+          const primaryKeys = [
+            "salaryBudget",
+            "playerBudget",
+            "playersBudget",
+            "playerSalaryBudget",
+            "budgetPlayers",
+            "payrollLimit",
+            "wageBudget",
+            "salary_budget",
+            "player_budget",
+            "players_budget",
+            "budget_players",
+            "payroll_limit",
+            "wage_budget"
+          ];
+          const fallbackKeys = ["salaryCap", "playerSalaryCap", "salaryLimit", "salary_cap", "salary_limit"];
+          const toNum = (v) => typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.trim()) : NaN;
+          const pick = (obj, keys) => {
+            if (!obj) return NaN;
+            for (const k of keys) {
+              const n = toNum(obj[k]);
+              if (Number.isFinite(n) && n > 0) return n;
+            }
+            return NaN;
+          };
+          const parsed = [pick(t, primaryKeys), pick(fin, primaryKeys), pick(t, fallbackKeys), pick(fin, fallbackKeys)].find((n) => Number.isFinite(n) && n > 0) ?? NaN;
           return Number.isFinite(parsed) && parsed > 0 ? { salaryCap: Math.round(parsed) } : {};
         })(),
         players: ids,

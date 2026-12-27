@@ -200,16 +200,24 @@ internal static class CareerChrome
         if (LegacyCapData.Read(state) is { } hdrCap)
         {
             double bud = Member(club, "budget").ValueKind == JsonValueKind.Number ? Member(club, "budget").GetDouble() : 0;
-            bool hasClubCap = LegacyCapData.ClubCap(state) != null;
+            double? clubCapVal = LegacyCapData.ClubCap(state);
+            double? leagueCapVal = LegacyCapData.LeagueCap(state);
+            bool hasClubCap = clubCapVal is double;
+            double shownLimit = clubCapVal ?? hdrCap.Cap;
+            double diff = shownLimit - hdrCap.TotalPayroll;
+            bool over = diff < 0;
             var finSep = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = Control.MouseFilterEnum.Ignore };
             finSep.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, .06f), 0, 0, 0)); rows.AddChild(finSep);
             var fin = new HFlowContainer { Name = "CareerFinanceBar" };
-            fin.AddThemeConstantOverride("h_separation", 10); fin.AddThemeConstantOverride("v_separation", 2);
+            fin.AddThemeConstantOverride("h_separation", 12); fin.AddThemeConstantOverride("v_separation", 2);
             rows.AddChild(fin);
-            var bLbl = Label($"Бюджет: {Money(bud)}", 10, StatIce, true); bLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(bLbl);
-            var pLbl = Label(hasClubCap ? $"Бюджет и/п: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}" : $"ФОТ / потолок: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}", 10, hdrCap.Over ? Loss : Text, true); pLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(pLbl);
-            string spTxt = hdrCap.Over ? (hasClubCap ? $"ДОЛГ: −{Money(hdrCap.Excess)}" : $"Превыш.: +{Money(hdrCap.Excess)}") : $"Свободно: {Money(Math.Max(0, hdrCap.Space))}";
-            var sLbl = Label(spTxt, 10, hdrCap.Over ? Loss : StatGood, true); sLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(sLbl);
+            var bLbl = Label($"Бюджет клуба: {Money(bud)}", 11, StatIce, true); bLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(bLbl);
+            string limitText = hasClubCap
+                ? $"Бюджет на игроков: {Money(hdrCap.TotalPayroll)} / {Money(shownLimit)}" + (leagueCapVal is double lc && lc > 0 && Math.Abs(lc - shownLimit) >= 1 ? $" (потолок лиги: {Money(lc)})" : "")
+                : $"ФОТ / потолок лиги: {Money(hdrCap.TotalPayroll)} / {Money(hdrCap.Cap)}";
+            var pLbl = Label(limitText, 11, over ? Loss : Text, true); pLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(pLbl);
+            string spTxt = over ? (hasClubCap ? $"ДОЛГ: −{Money(-diff)}" : $"Превыш.: +{Money(-diff)}") : $"Свободно: {Money(Math.Max(0, diff))}";
+            var sLbl = Label(spTxt, 11, over ? Loss : StatGood, true); sLbl.AutowrapMode = TextServer.AutowrapMode.Off; fin.AddChild(sLbl);
         }
         return bell;
     }
@@ -261,11 +269,15 @@ internal static class CareerChrome
         string streakType = GetText(r, "streakType", ""); int streak = N("streak");
         grid.AddChild(Stat("Форма", form, streakType == "W" ? $"Победная серия: {streak}" : streakType.Length > 0 ? $"Серия поражений: {streak}" : "—"));
         var cap = LegacyCapData.Read(state);
-        bool hasClubCap = LegacyCapData.ClubCap(state) != null;
+        double? clubCapVal = LegacyCapData.ClubCap(state);
+        bool hasClubCap = clubCapVal is double;
+        double shownCap = clubCapVal ?? (cap?.Cap ?? 0);
+        double diff = cap != null ? shownCap - cap.TotalPayroll : 0;
+        bool over = cap != null && diff < 0;
         string budgetSub = cap == null ? "" : hasClubCap
-            ? (cap.Over ? $"Бюджет и/п · ДОЛГ −{Money(cap.Excess)}" : $"Бюджет и/п: {Money(cap.TotalPayroll)} / {Money(cap.Cap)}")
+            ? (over ? $"Бюджет на игроков · ДОЛГ −{Money(-diff)}" : $"Бюджет на игроков: {Money(cap.TotalPayroll)} / {Money(shownCap)}")
             : $"ФОТ {Money(cap.TotalPayroll)} / {Money(cap.Cap)}";
-        grid.AddChild(Stat("Бюджет", StatValue(Money(Long(club, "budget") ?? 0), cap != null && cap.Over ? Loss : StatGood), budgetSub));
+        grid.AddChild(Stat("Бюджет клуба", StatValue(Money(Long(club, "budget") ?? 0), over ? Loss : StatGood), budgetSub));
         return grid;
     }
 

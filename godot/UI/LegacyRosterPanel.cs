@@ -214,9 +214,12 @@ internal partial class LegacyRosterPanel : VBoxContainer
         else Item("Легионеры:", $"иностранный клуб · без лимита ({legs})", Good);
         if (LegacyCapData.Read(_state) is { } cap)
         {
-            bool clubCap = LegacyCapData.ClubCap(_state) != null;
-            Item(clubCap ? "Бюджет и/п:" : "ФОТ под потолком:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Good);
-            if (clubCap && cap.Over) Item("Долг по з/п:", "−" + CareerChrome.Money(cap.Excess), Accent);
+            double? clubCapVal = LegacyCapData.ClubCap(_state);
+            double shownCap = clubCapVal ?? cap.Cap;
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            Item(clubCapVal != null ? "Бюджет на игроков:" : "ФОТ под потолком:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(shownCap)}", over ? Accent : Good);
+            if (clubCapVal != null && over) Item("Долг по з/п:", "−" + CareerChrome.Money(-diff), Accent);
         }
         string WhoIs(JsonElement id) => id.ValueKind == JsonValueKind.String ? _players.FirstOrDefault(p => p.Id == id.GetString())?.Name ?? "" : "";
         string captain = WhoIs(Member(team, "captainId")); var alts = Member(team, "assistantIds");

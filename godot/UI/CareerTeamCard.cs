@@ -218,9 +218,12 @@ internal sealed partial class CareerTeamCard : Control
         double clubOrLeagueCap = cap?.Cap ?? N(Member(_state, "league"), "salaryCap");
         if (cap != null)
         {
-            Fact(clubCapVal != null ? "ФОТ / бюджет и/п" : "ФОТ", CareerChrome.Money(cap.TotalPayroll) + (clubOrLeagueCap > 0 ? " / " + CareerChrome.Money(clubOrLeagueCap) : ""), clubOrLeagueCap > 0 && cap.TotalPayroll > clubOrLeagueCap ? Accent : Text);
+            double shownCap = clubCapVal ?? (clubOrLeagueCap > 0 ? clubOrLeagueCap : cap.Cap);
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            Fact(clubCapVal != null ? "Бюджет на игроков" : "ФОТ", CareerChrome.Money(cap.TotalPayroll) + (shownCap > 0 ? " / " + CareerChrome.Money(shownCap) : ""), shownCap > 0 && over ? Accent : Text);
             if (clubCapVal != null)
-                Fact(cap.Over ? "Долг по з/п" : "Свободно (з/п)", (cap.Over ? "−" : "") + CareerChrome.Money(cap.Over ? cap.Excess : Math.Max(0, cap.Space)), cap.Over ? Accent : Good);
+                Fact(over ? "Долг по з/п" : "Свободно (з/п)", (over ? "−" : "") + CareerChrome.Money(Math.Abs(diff)), over ? Accent : Good);
         }
         Fact("Бюджет", CareerChrome.Money(N(_team, "budget")));
         string captain = S(_team, "captainId"); if (captain.Length > 0 && Member(_players, captain).ValueKind == JsonValueKind.Object) Fact("Капитан", S(Member(_players, captain), "name"));
