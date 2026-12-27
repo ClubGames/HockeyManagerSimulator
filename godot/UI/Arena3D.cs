@@ -35,6 +35,8 @@ internal partial class Arena3D : Node3D
     internal int BoardAdCount { get; private set; }
     internal int CrowdTiers { get; private set; }
     internal bool ScoreboardShown => _scoreboard.Count > 0 && _scoreboard[0].Visible;
+    /// <summary>When true, renders the completely new open-air Winter Classic outdoor rink (snow, pines, sky, floodlights, string lights).</summary>
+    internal bool Outdoor { get; set; }
 
     internal static Club ClubFrom(JsonNode? team, Club fallback)
     {
@@ -55,7 +57,8 @@ internal partial class Arena3D : Node3D
         _wallNear.Clear(); _wallFar.Clear(); _wallLeft.Clear(); _wallRight.Clear();
         _cutNear = _cutFar = _cutLeft = _cutRight = false;
         _ribbon = _led = null; BoardAdCount = 0; CrowdTiers = 0;
-        Build(home, away);
+        if (Outdoor) BuildOutdoor(home, away);
+        else Build(home, away);
     }
 
     /* ---------------- geometry ---------------- */
@@ -285,6 +288,174 @@ internal partial class Arena3D : Node3D
     }
 
     /* ---------------- the build ---------------- */
+
+    private void BuildOutdoor(Club home, Club away)
+    {
+        bool lightSky = UiTheme.IsLight;
+        bool mobile = OS.HasFeature("mobile");
+        // Wide snowy field surrounding the rink
+        var snowMat = Mat(lightSky ? Color.FromHtml("#eef5fb") : Color.FromHtml("#bfd0e0"), roughness: .92f);
+        var field = new MeshInstance3D { Name = "SnowField", Mesh = new PlaneMesh { Size = new Vector2(210, 170) }, MaterialOverride = snowMat, Position = new Vector3(0, -.04f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(field);
+
+        // Low winter snowbanks hugging the outer perimeter outside the boards
+        var bankMat = Mat(lightSky ? Color.FromHtml("#f6faff") : Color.FromHtml("#cbd9e7"), roughness: .95f);
+        Add(Sweep(new[] { (new P(.25f, -.03f, 0), new P(5.2f, .05f, 1)), (new P(5.2f, .05f, 0), new P(11.5f, .95f, 1)) }, 12), bankMat, "SnowBanks");
+
+        // Crisp sky dome (daytime alpine blue for Light New Year, twilight winter blue for Dark New Year)
+        var skyTop = lightSky ? Color.FromHtml("#4b86c6") : Color.FromHtml("#0b1d38");
+        var skyMid = lightSky ? Color.FromHtml("#a5ccef") : Color.FromHtml("#1c3a60");
+        var skyHor = lightSky ? Color.FromHtml("#f0e8df") : Color.FromHtml("#6c524a");
+        var skyShader = new Shader
+        {
+            Code = @"shader_type spatial;
+render_mode unshaded, cull_front, depth_draw_never;
+uniform vec3 top_col;
+uniform vec3 mid_col;
+uniform vec3 hor_col;
+void fragment() {
+  vec3 d = normalize(VERTEX);
+  float h = clamp(d.y * 1.4, 0.0, 1.0);
+  vec3 col = mix(hor_col, mid_col, smoothstep(0.0, 0.38, h));
+  col = mix(col, top_col, smoothstep(0.32, 0.95, h));
+  ALBEDO = col;
+}"
+        };
+        var skyMat = new ShaderMaterial { Shader = skyShader };
+        skyMat.SetShaderParameter("top_col", skyTop);
+        skyMat.SetShaderParameter("mid_col", skyMid);
+        skyMat.SetShaderParameter("hor_col", skyHor);
+        AddChild(new MeshInstance3D { Name = "WinterSkyDome", Mesh = new SphereMesh { Radius = 115f, Height = 160f, RadialSegments = 28, Rings = 14 }, MaterialOverride = skyMat, Position = new Vector3(0, -10, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+
+        // Far-side rustic wooden outdoor bleachers (low so they frame the pine forest & sky cleanly)
+        var woodMat = Mat(Color.FromHtml("#4d3826"), roughness: .88f);
+        var snowCapMat = Mat(lightSky ? Color.FromHtml("#f8fbff") : Color.FromHtml("#dbe6f2"), roughness: .9f);
+        var farStand = new MeshInstance3D { Name = "OutdoorStandsFar", Mesh = new BoxMesh { Size = new Vector3(44, 3.2f, 6.5f) }, MaterialOverride = woodMat, Position = new Vector3(0, 1.5f, -(HalfW + 8.6f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(farStand);
+        for (int tier = 0; tier < 3; tier++)
+        {
+            var bench = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(42, .45f, 1.5f) }, MaterialOverride = Mat(tier % 2 == 0 ? home.Primary.Darkened(.45f) : Color.FromHtml("#3c2b1c")), Position = new Vector3(0, .8f + tier * .95f, -(HalfW + 6.4f + tier * 1.9f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            AddChild(bench);
+            AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(42, .12f, 1.55f) }, MaterialOverride = snowCapMat, Position = new Vector3(0, 1.06f + tier * .95f, -(HalfW + 6.4f + tier * 1.9f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+        CrowdTiers = 1;
+
+        // Festive boards & low glass trim (matches cutaway zones so cameras along boards stay crystal clear!)
+        static bool IsNear(float x, float z) => z > HalfW - 2.2f && Math.Abs(x) < HalfL - CornerR + 1.0f;
+        static bool IsFar(float x, float z) => z < -(HalfW - 2.2f) && Math.Abs(x) < HalfL - CornerR + 1.0f;
+        static bool IsLeft(float x, float z) => x < -(HalfL - 2.5f) && Math.Abs(z) < HalfW - CornerR + 2.0f;
+        static bool IsRight(float x, float z) => x > HalfL - 2.5f && Math.Abs(z) < HalfW - CornerR + 2.0f;
+        static bool IsOtherWall(float x, float z) => !IsNear(x, z) && !IsFar(x, z) && !IsLeft(x, z) && !IsRight(x, z);
+        var boardsTex = Boards(home, away).Texture();
+        var boardsMat = Mat(Colors.White, boardsTex, unshaded: true);
+        float bh = (float)RinkGeometry.BoardsHeight;
+        var bSegs = new[] { (new P(.01f, 0, 1), new P(.01f, bh, 0)) };
+        var bNear = Add(SweepFiltered(bSegs, 12, 14, IsNear), boardsMat, "OutBoardsNear"); _wallNear.Add(bNear);
+        var bFar = Add(SweepFiltered(bSegs, 12, 14, IsFar), boardsMat, "OutBoardsFar"); _wallFar.Add(bFar);
+        var bLeft = Add(SweepFiltered(bSegs, 12, 14, IsLeft), boardsMat, "OutBoardsLeft"); _wallLeft.Add(bLeft);
+        var bRight = Add(SweepFiltered(bSegs, 12, 14, IsRight), boardsMat, "OutBoardsRight"); _wallRight.Add(bRight);
+        Add(SweepFiltered(bSegs, 12, 14, IsOtherWall), boardsMat, "OutBoardsCorner");
+        BoardLabels(home, away);
+
+        // Snow-dusted pine forest ringing the outdoor stadium
+        var pineDark = Mat(Color.FromHtml("#1c3f30"), roughness: .9f);
+        var pineMid = Mat(Color.FromHtml("#24523d"), roughness: .9f);
+        var trunkMat = Mat(Color.FromHtml("#4b3222"), roughness: .92f);
+        var rng = Rng(20261225);
+        int treeCount = mobile ? 26 : 38;
+        for (int i = 0; i < treeCount; i++)
+        {
+            double ang = i / (double)treeCount * Math.Tau + (rng() - .5) * .08;
+            float rx = HalfL + 16f + (float)rng() * 18f;
+            float rz = HalfW + 16f + (float)rng() * 14f;
+            float tx = (float)Math.Cos(ang) * rx, tz = (float)Math.Sin(ang) * rz;
+            // Keep the main broadcast camera corridor on +Z clear
+            if (tz > HalfW + 12f && Math.Abs(tx) < 28f) continue;
+            float scale = .85f + (float)rng() * .95f;
+            var tree = new Node3D { Position = new Vector3(tx, 0, tz) };
+            tree.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .18f * scale, BottomRadius = .32f * scale, Height = 2.0f * scale, RadialSegments = 6 }, MaterialOverride = trunkMat, Position = new Vector3(0, 1.0f * scale, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            for (int c = 0; c < 3; c++)
+            {
+                float r = (2.4f - c * .58f) * scale, h = (3.4f - c * .4f) * scale, y = (2.9f + c * 1.95f) * scale;
+                tree.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .08f, BottomRadius = r, Height = h, RadialSegments = 7 }, MaterialOverride = c % 2 == 0 ? pineDark : pineMid, Position = new Vector3(0, y, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+                tree.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .12f, BottomRadius = r * .76f, Height = h * .38f, RadialSegments = 7 }, MaterialOverride = snowCapMat, Position = new Vector3(0, y + h * .34f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            }
+            AddChild(tree);
+        }
+
+        // 4 corner stadium floodlight towers + glowing warm lamp banks
+        var poleMat = Mat(Color.FromHtml("#2a323b"), roughness: .65f);
+        var lampMat = new StandardMaterial3D { AlbedoColor = Color.FromHtml("#fff3cf"), EmissionEnabled = true, Emission = Color.FromHtml("#ffdc96"), EmissionEnergyMultiplier = 2.6f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        var towerPos = new[]
+        {
+            new Vector3(-(HalfL + 5.5f), 0, -(HalfW + 5.5f)),
+            new Vector3(HalfL + 5.5f, 0, -(HalfW + 5.5f)),
+            new Vector3(-(HalfL + 5.5f), 0, HalfW + 5.5f),
+            new Vector3(HalfL + 5.5f, 0, HalfW + 5.5f),
+        };
+        foreach (var tp in towerPos)
+        {
+            var tower = new Node3D { Position = tp };
+            tower.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .20f, BottomRadius = .32f, Height = 16.5f, RadialSegments = 8 }, MaterialOverride = poleMat, Position = new Vector3(0, 8.25f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            var head = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.4f, 1.35f, .4f) }, MaterialOverride = poleMat, Position = new Vector3(0, 16.2f, 0), Rotation = new Vector3(-.25f, Mathf.Atan2(-tp.X, -tp.Z), 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            tower.AddChild(head);
+            head.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.0f, 1.0f, .08f) }, MaterialOverride = lampMat, Position = new Vector3(0, 0, .21f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            AddChild(tower);
+        }
+
+        // Festive twinkling garland lights strung along the far-side pine line above the bleachers
+        Color[] bulbColors = { Color.FromHtml("#ffd166"), Color.FromHtml("#ef476f"), Color.FromHtml("#06d6a0"), Color.FromHtml("#73d2de") };
+        for (int i = 0; i < 18; i++)
+        {
+            float u = i / 17f;
+            float gx = Mathf.Lerp(-(HalfL - 2f), HalfL - 2f, u);
+            float gy = 6.2f - MathF.Abs(MathF.Sin(u * MathF.PI * 3f)) * 1.15f;
+            var col = bulbColors[i % bulbColors.Length];
+            var bm = new StandardMaterial3D { AlbedoColor = col, EmissionEnabled = true, Emission = col, EmissionEnergyMultiplier = 2.2f, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+            AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = .19f, Height = .38f, RadialSegments = 8, Rings = 4 }, MaterialOverride = bm, Position = new Vector3(gx, gy, -(HalfW + 5.6f)), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        }
+
+        // Outdoor classic scoreboard tower positioned behind the far boards (never obstructs center ice!)
+        var sbRoot = new Node3D { Name = "OutdoorScoreboard", Position = new Vector3(0, 8.8f, -(HalfW + 12.2f)) };
+        AddChild(sbRoot);
+        sbRoot.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(11.4f, 4.4f, .6f) }, MaterialOverride = Mat(Color.FromHtml("#121a22"), roughness: .7f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        sbRoot.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(11.8f, .35f, .75f) }, MaterialOverride = snowCapMat, Position = new Vector3(0, 2.3f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        foreach (float sx in new[] { -4.4f, 4.4f })
+            sbRoot.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = .22f, BottomRadius = .28f, Height = 9.0f, RadialSegments = 8 }, MaterialOverride = poleMat, Position = new Vector3(sx, -4.5f, 0), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        Label3D SText(string s, Vector3 at, int size, Color col)
+        {
+            var l = new Label3D { Text = s, Font = UiTheme.Bold, FontSize = size, PixelSize = .018f, Modulate = col, OutlineSize = 0, Shaded = false, Position = at };
+            sbRoot.AddChild(l); return l;
+        }
+        SText("ЗИМНЯЯ КЛАССИКА", new(0, 1.55f, .34f), 32, Color.FromHtml("#ffd166"));
+        SText(home.Short.ToUpperInvariant(), new(-3.1f, .45f, .34f), 42, home.Secondary);
+        SText(away.Short.ToUpperInvariant(), new(3.1f, .45f, .34f), 42, away.Secondary);
+        _scoreHome.Add(SText(Goals(_score.H), new(-3.1f, -.75f, .34f), 68, Colors.White));
+        _scoreAway.Add(SText(Goals(_score.A), new(3.1f, -.75f, .34f), 68, Colors.White));
+        _clock.Add(SText(_score.Clock, new(0, -1.55f, .34f), 32, Color.FromHtml("#ffd166")));
+
+        // Gentle falling 3D snow flurries over the rink
+        var flakeMesh = new BoxMesh { Size = new Vector3(.085f, .085f, .085f) };
+        var flakeMat = new StandardMaterial3D { AlbedoColor = new Color(1, 1, 1, .85f), ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
+        flakeMesh.Material = flakeMat;
+        var snow = new CpuParticles3D
+        {
+            Name = "OutdoorSnow",
+            Amount = mobile ? 95 : 180,
+            Lifetime = 6.5,
+            Preprocess = 4.0,
+            Position = new Vector3(0, 18f, 0),
+            EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
+            EmissionBoxExtents = new Vector3(HalfL + 8f, 1.5f, HalfW + 8f),
+            Direction = new Vector3(.18f, -1f, .08f),
+            Spread = 14f,
+            InitialVelocityMin = 1.8f,
+            InitialVelocityMax = 3.2f,
+            Gravity = new Vector3(0, -.35f, 0),
+            Mesh = flakeMesh,
+        };
+        AddChild(snow);
+    }
 
     private void Build(Club home, Club away)
     {

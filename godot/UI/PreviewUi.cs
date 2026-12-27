@@ -4,10 +4,27 @@ namespace HockeyManagerSimulator.UI;
 
 internal static class PreviewUi
 {
-    // The NHL 27 palette of UiTheme under the names every screen already uses.
-    internal static readonly Color Bg = UiTheme.Bg, Panel = UiTheme.Surface, Panel2 = UiTheme.Surface2,
-        Line = UiTheme.Line, Text = UiTheme.Text, Muted = UiTheme.Muted,
-        Ice = UiTheme.Primary, Accent = UiTheme.Accent, Gold = UiTheme.Gold, Good = UiTheme.Good, Soft = Color.FromHtml("#9eb2cc");
+    // Dynamic aliases of UiTheme so switching Dark / Light / New Year updates every screen.
+    internal static Color Bg => UiTheme.Bg;
+    internal static Color Panel => UiTheme.Surface;
+    internal static Color Panel2 => UiTheme.Surface2;
+    internal static Color Line => UiTheme.Line;
+    internal static Color Text => UiTheme.Text;
+    internal static Color Muted => UiTheme.Muted;
+    internal static Color Ice => UiTheme.Primary;
+    internal static Color Accent => UiTheme.Accent;
+    internal static Color Gold => UiTheme.Gold;
+    internal static Color Good => UiTheme.Good;
+    internal static Color Soft => UiTheme.Soft;
+
+    internal static void StyleButtonSelected(Button b, bool selected)
+    {
+        var edge = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .16f) : new Color(1, 1, 1, .09f);
+        var selNorm = ButtonBox(new Color(Ice, UiTheme.IsLight ? .16f : .20f), Ice, 1); selNorm.BorderWidthBottom = 2;
+        b.AddThemeStyleboxOverride("normal", selected ? selNorm : ButtonBox(Panel2, edge));
+        b.AddThemeColorOverride("font_color", selected ? (UiTheme.IsLight ? Ice : Colors.White) : Text);
+        b.AddThemeColorOverride("font_hover_color", UiTheme.IsLight ? Text : Colors.White);
+    }
     /// <summary>Minimum height of a tappable control (logical px; comfortable ~44-48 dp on phones).</summary>
     internal const int TouchHeight = 42;
     internal static StyleBoxFlat Box(Color fill, Color border, int pad = 8)
@@ -53,18 +70,21 @@ internal static class PreviewUi
     internal static Button Button(string text, bool selected = false)
     {
         var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.All, CustomMinimumSize = new Vector2(0, TouchHeight) };
-        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", selected ? Colors.White : Text);
+        bool light = UiTheme.IsLight;
+        var hoverTxt = light ? Text : Colors.White;
+        var edge = light ? new Color(0, 0.08f, 0.16f, .14f) : new Color(1, 1, 1, .085f);
+        b.AddThemeFontSizeOverride("font_size", 13); b.AddThemeColorOverride("font_color", selected ? (light ? Ice : Colors.White) : Text);
         if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
-        b.AddThemeColorOverride("font_hover_color", Colors.White); b.AddThemeColorOverride("font_pressed_color", Colors.White); b.AddThemeColorOverride("font_focus_color", selected ? Colors.White : Text);
-        b.AddThemeColorOverride("font_hover_pressed_color", Colors.White);
-        b.AddThemeColorOverride("font_disabled_color", new Color(Muted, .45f));
+        b.AddThemeColorOverride("font_hover_color", hoverTxt); b.AddThemeColorOverride("font_pressed_color", hoverTxt); b.AddThemeColorOverride("font_focus_color", selected ? (light ? Ice : Colors.White) : Text);
+        b.AddThemeColorOverride("font_hover_pressed_color", hoverTxt);
+        b.AddThemeColorOverride("font_disabled_color", new Color(Muted, .48f));
         // Consistent 1 px borders and padding in every state so nothing shifts on hover/press.
-        var selNorm = ButtonBox(new Color(Ice, .18f), Ice, 1); selNorm.BorderWidthBottom = 2;
-        b.AddThemeStyleboxOverride("normal", selected ? selNorm : ButtonBox(Panel2, new Color(1, 1, 1, .085f)));
-        b.AddThemeStyleboxOverride("hover", ButtonBox(selected ? new Color(Ice, .26f) : UiTheme.Raised, selected ? Ice : new Color(Ice, .55f)));
-        b.AddThemeStyleboxOverride("pressed", ButtonBox(new Color(Ice, .30f), Ice));
-        b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(new Color(Ice, .34f), Ice));
-        b.AddThemeStyleboxOverride("disabled", ButtonBox(new Color(Panel, .6f), new Color(1, 1, 1, .04f)));
+        var selNorm = ButtonBox(new Color(Ice, light ? .16f : .18f), Ice, 1); selNorm.BorderWidthBottom = 2;
+        b.AddThemeStyleboxOverride("normal", selected ? selNorm : ButtonBox(Panel2, edge));
+        b.AddThemeStyleboxOverride("hover", ButtonBox(selected ? new Color(Ice, light ? .22f : .26f) : UiTheme.Raised, selected ? Ice : new Color(Ice, .55f)));
+        b.AddThemeStyleboxOverride("pressed", ButtonBox(new Color(Ice, light ? .26f : .30f), Ice));
+        b.AddThemeStyleboxOverride("hover_pressed", ButtonBox(new Color(Ice, light ? .30f : .34f), Ice));
+        b.AddThemeStyleboxOverride("disabled", ButtonBox(new Color(Panel, .6f), light ? new Color(0, 0.08f, 0.16f, .07f) : new Color(1, 1, 1, .04f)));
         var focus = ButtonBox(new Color(0, 0, 0, 0), Ice, 2); focus.ExpandMarginLeft = focus.ExpandMarginRight = focus.ExpandMarginTop = focus.ExpandMarginBottom = 1;
         b.AddThemeStyleboxOverride("focus", focus);
         return b;

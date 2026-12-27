@@ -810,6 +810,7 @@ public partial class LeagueScreen : Control
         _selection = new VBoxContainer(); content.AddChild(_selection);
         _hint = Label("Выберите свой клуб", 12, Muted); content.AddChild(_hint);
         var playActions = new VBoxContainer { Name = "QuickActions" }; playActions.AddThemeConstantOverride("separation", 6); content.AddChild(playActions);
+        SeasonalTheme.AddVenuePicker(playActions, _kind == ScreenKind.Shootout ? "ShootoutVenuePicker" : "FriendlyVenuePicker");
         var playPrimaryRow = new HFlowContainer(); playPrimaryRow.AddThemeConstantOverride("h_separation", 8); playPrimaryRow.AddThemeConstantOverride("v_separation", 8); playActions.AddChild(playPrimaryRow);
         if (_kind == ScreenKind.Friendly)
         {

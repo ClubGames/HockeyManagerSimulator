@@ -44,6 +44,9 @@ internal sealed class PreviewSettingsStore
         ["touchShiftX"] = new("0", Enumerable.Range(0, 161).Select(i => (i.ToString(), i.ToString())).ToArray()),
         ["touchShiftY"] = new("0", Enumerable.Range(0, 141).Select(i => (i.ToString(), i.ToString())).ToArray()),
         ["simOpenReport"] = Toggle(true), ["simConfirm"] = Toggle(true),
+        ["uiTheme"] = Choice("auto", "auto|Авто (сезонная)", "newyear_light|Новогодняя светлая", "newyear_dark|Новогодняя тёмная", "light|Светлая", "dark|Тёмная"),
+        ["arenaVenue"] = Choice("indoor", "indoor|Закрытая арена", "outdoor|Открытый лёд"),
+        ["newYearMusic"] = Toggle(true),
     };
     internal const string DefaultPath = "user://preview-settings.cfg";
     /// <summary>Raised after the player's own settings file changed (not for the smoke tests' files).</summary>

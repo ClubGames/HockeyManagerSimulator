@@ -14,7 +14,13 @@ public partial class SettingsPreview : Control
 {
     private static readonly string[] Tabs = { "Матч", "Игра за хоккеиста", "Управление", "Повторы и видео", "Звук", "Прочее" };
     private static readonly string[] Ids = { "match", "play", "controls", "replays", "sound", "other" };
-    private static readonly Color Bg = PreviewUi.Bg, Panel = PreviewUi.Panel, Panel2 = PreviewUi.Panel2, Line = PreviewUi.Line, Muted = PreviewUi.Muted, Ice = PreviewUi.Ice, Text = PreviewUi.Text;
+    private static Color Bg => PreviewUi.Bg;
+    private static Color Panel => PreviewUi.Panel;
+    private static Color Panel2 => PreviewUi.Panel2;
+    private static Color Line => PreviewUi.Line;
+    private static Color Muted => PreviewUi.Muted;
+    private static Color Ice => PreviewUi.Ice;
+    private static Color Text => PreviewUi.Text;
     private LineEdit _search = null!;
     private HBoxContainer _tabs = null!;
     private VBoxContainer _rows = null!;
@@ -38,11 +44,10 @@ public partial class SettingsPreview : Control
     }
     private static StyleBoxFlat SheetStyle()
     {
-        var s = Box(new Color(Color.FromHtml("#090e17"), .98f), new Color(1, 1, 1, .11f), 18, 16, 4, 1);
-        s.BorderWidthTop = 3; s.BorderColor = new Color(1, 1, 1, .10f);
-        // Godot applies one BorderColor per StyleBoxFlat, so draw the cyan bar via a dedicated top accent Panel.
-        s.BorderWidthTop = 1;
-        s.ShadowColor = new Color(0, 0, 0, .68f); s.ShadowSize = 24; s.ShadowOffset = new Vector2(0, 8);
+        var fill = UiTheme.IsLight ? new Color(UiTheme.Surface, .98f) : new Color(Color.FromHtml("#090e17"), .98f);
+        var edge = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .16f) : new Color(1, 1, 1, .11f);
+        var s = Box(fill, edge, 18, 16, 4, 1);
+        s.ShadowColor = new Color(0, 0, 0, UiTheme.IsLight ? .22f : .68f); s.ShadowSize = 24; s.ShadowOffset = new Vector2(0, 8);
         return s;
     }
     private static Label TextLabel(string text, int size, Color color)
@@ -53,14 +58,16 @@ public partial class SettingsPreview : Control
     private static Button SegButton(string text, bool selected = false)
     {
         var b = new Button { Text = text, FocusMode = FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 32) };
+        var hoverTxt = UiTheme.IsLight ? Text : Colors.White;
+        var edge = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .14f) : new Color(1, 1, 1, .09f);
         b.AddThemeFontSizeOverride("font_size", 12);
         b.AddThemeColorOverride("font_color", selected ? UiTheme.OnPrimary : Text);
-        b.AddThemeColorOverride("font_hover_color", selected ? UiTheme.OnPrimary : Colors.White);
+        b.AddThemeColorOverride("font_hover_color", selected ? UiTheme.OnPrimary : hoverTxt);
         b.AddThemeColorOverride("font_focus_color", selected ? UiTheme.OnPrimary : Text);
-        b.AddThemeColorOverride("font_pressed_color", selected ? UiTheme.OnPrimary : Colors.White);
+        b.AddThemeColorOverride("font_pressed_color", selected ? UiTheme.OnPrimary : hoverTxt);
         b.AddThemeColorOverride("font_disabled_color", new Color(Muted, .45f));
         if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
-        b.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Panel2, selected ? Ice : new Color(1, 1, 1, .09f), 11, 5, 3, 1));
+        b.AddThemeStyleboxOverride("normal", Box(selected ? Ice : Panel2, selected ? Ice : edge, 11, 5, 3, 1));
         b.AddThemeStyleboxOverride("hover", Box(selected ? Ice.Lightened(.08f) : UiTheme.Raised, Ice, 11, 5, 3, 1));
         b.AddThemeStyleboxOverride("pressed", Box(selected ? Ice.Darkened(.1f) : new Color(Ice, .2f), Ice, 11, 5, 3, 1));
         b.AddThemeStyleboxOverride("disabled", Box(new Color(Panel, .6f), new Color(1, 1, 1, .04f), 11, 5, 3, 1));
@@ -165,6 +172,10 @@ public partial class SettingsPreview : Control
     }
     private void Refresh(bool keepScroll = true)
     {
+        var look = SeasonalTheme.Resolve(_settings);
+        if (look.Light != UiTheme.IsLight || look.NewYear != UiTheme.IsNewYear)
+            if (IsInsideTree()) GetTree().Root.Theme = UiTheme.Build(_settings, rebuild: true);
+        _panel.AddThemeStyleboxOverride("panel", SheetStyle());
         int scroll = keepScroll ? _scroll.ScrollVertical : 0;
         foreach (Node child in _rows.GetChildren()) { _rows.RemoveChild(child); child.QueueFree(); }
         UpdateTabStyles();
@@ -203,7 +214,9 @@ public partial class SettingsPreview : Control
     }
     private static StyleBoxFlat Section()
     {
-        return Box(new Color(Color.FromHtml("#0f1623"), .88f), new Color(1, 1, 1, .07f), 14, 2, 4, 1);
+        var fill = UiTheme.IsLight ? new Color(UiTheme.Surface2, .72f) : new Color(Color.FromHtml("#0f1623"), .88f);
+        var edge = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .10f) : new Color(1, 1, 1, .07f);
+        return Box(fill, edge, 14, 2, 4, 1);
     }
     private static void TrimSeparator(VBoxContainer? group)
     {
@@ -236,16 +249,19 @@ public partial class SettingsPreview : Control
         for (int i = 0; i < _tabs.GetChildCount(); i++)
         {
             var button = (Button)_tabs.GetChild(i); bool selected = _query.Length == 0 && Ids[i] == _tab;
+            var hoverTxt = UiTheme.IsLight ? Text : Colors.White;
+            var idleEdge = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .18f) : new Color(1, 1, 1, .2f);
+            var idleBg = UiTheme.IsLight ? new Color(0, 0.08f, 0.16f, .05f) : new Color(1, 1, 1, .05f);
             var norm = new StyleBoxFlat { BgColor = selected ? new Color(Ice, .10f) : new Color(0, 0, 0, 0), BorderColor = selected ? Ice : new Color(0, 0, 0, 0), BorderWidthBottom = selected ? 3 : 0, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
-            var hov = new StyleBoxFlat { BgColor = selected ? new Color(Ice, .16f) : new Color(1, 1, 1, .05f), BorderColor = selected ? Ice : new Color(1, 1, 1, .2f), BorderWidthBottom = selected ? 3 : 2, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
-            var foc = new StyleBoxFlat { BgColor = selected ? new Color(Ice, .14f) : new Color(1, 1, 1, .04f), BorderColor = Ice, BorderWidthBottom = 3, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            var hov = new StyleBoxFlat { BgColor = selected ? new Color(Ice, .16f) : idleBg, BorderColor = selected ? Ice : idleEdge, BorderWidthBottom = selected ? 3 : 2, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            var foc = new StyleBoxFlat { BgColor = selected ? new Color(Ice, .14f) : idleBg, BorderColor = Ice, BorderWidthBottom = 3, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
             button.AddThemeStyleboxOverride("normal", norm);
             button.AddThemeStyleboxOverride("hover", hov);
             button.AddThemeStyleboxOverride("pressed", hov);
             button.AddThemeStyleboxOverride("focus", foc);
-            button.AddThemeColorOverride("font_color", selected ? Colors.White : Muted);
-            button.AddThemeColorOverride("font_hover_color", Colors.White);
-            button.AddThemeColorOverride("font_focus_color", Colors.White);
+            button.AddThemeColorOverride("font_color", selected ? hoverTxt : Muted);
+            button.AddThemeColorOverride("font_hover_color", hoverTxt);
+            button.AddThemeColorOverride("font_focus_color", hoverTxt);
             bool changed = SettingsRows.All.Any(row => row.Tab == Ids[i] && _settings.Changed(row.Key));
             button.Text = Tabs[i] + (changed ? " *" : "");
         }

@@ -556,6 +556,92 @@ public static class SoundBank
         for (int i = 0; i < outBuf.Length; i++) { double v = outBuf[i] * 1.6; outBuf[i] = (float)(Math.Abs(v) < .5 ? v : Math.Tanh(v)); }
         return (outBuf, loopStart);
     }
+
+    /// <summary>
+    /// Original festive New Year menu music (Dec 25–Jan 10): cozy celesta/glockenspiel melody in F major,
+    /// warm soft string pad chords, light upright-bass pulse, and gentle sleigh-bell shimmer. Seamless 16-bar loop.
+    /// </summary>
+    public static (float[] Samples, int LoopStart) NewYearMusic(int rate = 24000)
+    {
+        const double beat = 60.0 / 112.0; // lively yet cozy winter tempo
+        const int bars = 16, beatsPerBar = 4;
+        double length = bars * beatsPerBar * beat, tail = 2.5;
+        var s = new SoundSynth(rate, length + tail, 0x20261225);
+        var echo = new float[s.Buffer.Length];
+        static SoundSynth.Env E(double a, double peak, double hold, double rel) => new(rel, a, Math.Max(0, hold), peak);
+
+        // Classic bright festive progression (original melody over I - IV - V - I, vi - ii - V - I)
+        int[][] chords = {
+            new[] { 53, 57, 60, 65 }, new[] { 53, 58, 62, 65 }, new[] { 55, 60, 64, 67 }, new[] { 53, 57, 60, 65 },
+            new[] { 50, 53, 57, 62 }, new[] { 55, 58, 62, 65 }, new[] { 55, 60, 64, 67 }, new[] { 53, 57, 60, 65 },
+            new[] { 58, 62, 65, 70 }, new[] { 53, 57, 60, 65 }, new[] { 55, 58, 62, 67 }, new[] { 55, 60, 64, 67 },
+            new[] { 53, 57, 60, 65 }, new[] { 50, 53, 57, 62 }, new[] { 55, 60, 64, 67 }, new[] { 53, 57, 60, 65 },
+        };
+        int[] bass = { 41, 46, 48, 41, 38, 43, 48, 41, 46, 41, 43, 48, 41, 38, 48, 41 };
+        // Sparkling celesta/chime melody (MIDI note, beat offset within bar, duration in beats)
+        (int Note, double At, double Len)[][] melody = {
+            new[] { (72, 0.0, .9), (74, 1.0, .5), (72, 1.5, .5), (69, 2.0, .9), (65, 3.0, .9) },
+            new[] { (70, 0.0, .9), (72, 1.0, .5), (74, 1.5, .5), (77, 2.0, 1.8) },
+            new[] { (76, 0.0, .9), (74, 1.0, .5), (72, 1.5, .5), (70, 2.0, .9), (67, 3.0, .9) },
+            new[] { (69, 0.0, 1.4), (72, 1.5, .5), (69, 2.0, 1.8) },
+            new[] { (74, 0.0, .9), (72, 1.0, .5), (69, 1.5, .5), (65, 2.0, .9), (69, 3.0, .9) },
+            new[] { (70, 0.0, .9), (74, 1.0, .9), (77, 2.0, .9), (74, 3.0, .9) },
+            new[] { (72, 0.0, .9), (76, 1.0, .9), (79, 2.0, .9), (76, 3.0, .9) },
+            new[] { (77, 0.0, 2.6), (72, 3.0, .9) },
+            new[] { (74, 0.0, .9), (77, 1.0, .5), (74, 1.5, .5), (70, 2.0, 1.8) },
+            new[] { (72, 0.0, .9), (77, 1.0, .5), (72, 1.5, .5), (69, 2.0, 1.8) },
+            new[] { (70, 0.0, .9), (74, 1.0, .9), (77, 2.0, .5), (74, 2.5, .5), (70, 3.0, .9) },
+            new[] { (72, 0.0, 1.4), (76, 1.5, .5), (79, 2.0, 1.8) },
+            new[] { (81, 0.0, .9), (77, 1.0, .5), (72, 1.5, .5), (74, 2.0, .9), (77, 3.0, .9) },
+            new[] { (74, 0.0, .9), (69, 1.0, .9), (72, 2.0, .9), (74, 3.0, .9) },
+            new[] { (76, 0.0, .9), (74, 1.0, .5), (72, 1.5, .5), (67, 2.0, .9), (72, 3.0, .9) },
+            new[] { (65, 0.0, 3.2) },
+        };
+
+        for (int b = 0; b < bars; b++)
+        {
+            double t0 = .05 + b * beatsPerBar * beat;
+            double barLen = beatsPerBar * beat;
+            // Warm cozy pad
+            foreach (int n in chords[b])
+                foreach (int d in new[] { -6, 6 })
+                    s.Tone(t0, SoundSynth.Hz(n), E(.35, .042, barLen - .35, .75), 1, SoundSynth.Wave.Triangle, filter: SoundSynth.Filter.Lowpass, filterF: 980, filterQ: .5, detuneCents: d);
+            // Soft winter bass on beats 1 and 3
+            s.Tone(t0, SoundSynth.Hz(bass[b]), E(.015, .13, beat * .7, .28), 1, SoundSynth.Wave.Triangle, filter: SoundSynth.Filter.Lowpass, filterF: 360);
+            s.Tone(t0 + 2 * beat, SoundSynth.Hz(bass[b] + 7), E(.015, .09, beat * .6, .24), 1, SoundSynth.Wave.Triangle, filter: SoundSynth.Filter.Lowpass, filterF: 360);
+            // Gentle sleigh-bell shimmer on every beat
+            for (int k = 0; k < 4; k++)
+            {
+                double tk = t0 + k * beat;
+                double amp = k % 2 == 1 ? .046 : .026;
+                s.Noise(tk, E(.003, amp, .01, .085), 1, SoundSynth.Filter.Bandpass, 6800, q: 2.2);
+                s.Noise(tk + .018, E(.003, amp * .65, 0, .06), 1, SoundSynth.Filter.Highpass, 8200);
+            }
+            // Celesta / glockenspiel bells
+            foreach (var (note, at, len) in melody[b])
+            {
+                double tm = t0 + at * beat, f = SoundSynth.Hz(note), d = len * beat;
+                s.Tone(tm, f, E(.004, .115, d * .18, Math.Max(.45, d * .85)), 1, also: echo);
+                s.Tone(tm, f * 2, E(.003, .038, 0, .42), 1, also: echo);
+                s.Tone(tm, f * 3.01, E(.002, .016, 0, .24), 1, also: echo);
+            }
+        }
+        // Soft winter hall echo
+        int delay = (int)Math.Round(beat * .75 * rate);
+        var tone = new SoundSynth.Biquad(SoundSynth.Filter.Lowpass, 3200, .7, rate);
+        var line = new double[s.Buffer.Length];
+        for (int n = 0; n < line.Length; n++)
+        {
+            double input = n >= delay ? echo[n - delay] + .28 * line[n - delay] : 0;
+            line[n] = tone.Run(input); s.Buffer[n] += (float)(.34 * line[n]);
+        }
+        int loopEnd = (int)Math.Round(length * rate);
+        var outBuf = new float[loopEnd];
+        Array.Copy(s.Buffer, outBuf, loopEnd);
+        for (int n = loopEnd; n < s.Buffer.Length; n++) { int k = n - loopEnd; if (k < loopEnd) outBuf[k] += s.Buffer[n]; }
+        for (int i = 0; i < outBuf.Length; i++) { double v = outBuf[i] * 1.45; outBuf[i] = (float)(Math.Abs(v) < .5 ? v : Math.Tanh(v)); }
+        return (outBuf, 0);
+    }
     private static void Play(SoundSynth s, float[] echo, MusicEvent ev, double t)
     {
         static SoundSynth.Env E(double a, double peak, double hold, double rel) => new(rel, a, Math.Max(0, hold), peak);

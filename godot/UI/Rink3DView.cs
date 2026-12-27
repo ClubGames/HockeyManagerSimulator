@@ -365,7 +365,7 @@ internal partial class Rink3DView : Control
                 carrier, carrier && fig.Controlled ? (float)charge : 0,
                 _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel,
                 carrier && _pickupT < 1 && !Driven ? _pickupFrom : null, pullU,
-                !_puckCarried && _puckSpeed < 13);
+                !_puckCarried && _puckSpeed < 13, _puckCarried);
             fig.SeatDt = 0;
         }
         // Glue carried puck 0.00 mm flush against the stick blade AFTER the carrier rig posed this frame (eliminates
@@ -776,10 +776,42 @@ internal partial class Rink3DView : Control
     internal static MeshInstance3D Mesh(Godot.Mesh mesh, Color color, Vector3 at, bool unshaded = false) =>
         new() { Mesh = mesh, MaterialOverride = Mat(color, unshaded), Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 
+    private MeshInstance3D? _concreteFloor;
+    private bool _outdoor;
+    internal bool Outdoor => _outdoor;
+    internal void SetOutdoor(bool outdoor)
+    {
+        if (_outdoor == outdoor) return;
+        _outdoor = outdoor;
+        ApplyArenaEnvironment();
+        if (_concreteFloor != null) _concreteFloor.Visible = !outdoor;
+        if (_arena != null) { _arena.Outdoor = outdoor; _arena.Dress(_homeClub, _awayClub); }
+    }
+    private void ApplyArenaEnvironment()
+    {
+        if (_env == null) return;
+        bool mobile = OS.HasFeature("mobile");
+        if (_outdoor)
+        {
+            bool light = UiTheme.IsLight;
+            _env.BackgroundColor = light ? Color.FromHtml("#9bc4e8") : Color.FromHtml("#10243d");
+            _env.AmbientLightColor = light ? Color.FromHtml("#e6f1fc") : Color.FromHtml("#b6cde8");
+            _env.AmbientLightEnergy = light ? (mobile ? .85f : .76f) : (mobile ? .68f : .58f);
+        }
+        else
+        {
+            _env.BackgroundColor = Color.FromHtml("#0b1420");
+            _env.AmbientLightColor = Color.FromHtml("#c8d8ea");
+            _env.AmbientLightEnergy = mobile ? .62f : .5f;
+        }
+    }
+
     private void BuildArena()
     {
         const float L = (float)RinkGeometry.Length, W = (float)RinkGeometry.Width;
         bool mobile = OS.HasFeature("mobile");
+        _outdoor = SeasonalTheme.IsOutdoorSelected();
+        ApplyArenaEnvironment();
         // Ice with the IIHF markings baked into one texture and glossy broadcast sheen (skip double-BRDF clearcoat and 16x aniso on mobile).
         var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         ice.MaterialOverride = new StandardMaterial3D
@@ -790,10 +822,11 @@ internal partial class Rink3DView : Control
             TextureFilter = mobile ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
         };
         _world.AddChild(ice);
-        // The floor under everything; the bowl (stands, roof, scoreboard, board ads) is Arena3D, dressed per match.
-        // Unshaded: this 120×90 m plane is flat dark concrete outside the ice and never needs PerPixel PBR lighting.
-        _world.AddChild(Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0), unshaded: true));
-        _arena = new Arena3D { Name = "Bowl" }; _world.AddChild(_arena); _arena.Dress(_homeClub, _awayClub);
+        // The floor under everything; hidden in outdoor Winter Classic mode so the snowy ground shows through.
+        _concreteFloor = Mesh(new PlaneMesh { Size = new Vector2(L + 60, W + 60) }, Color.FromHtml("#0d1620"), new Vector3(0, -.03f, 0), unshaded: true);
+        _concreteFloor.Name = "ConcreteFloor"; _concreteFloor.Visible = !_outdoor;
+        _world.AddChild(_concreteFloor);
+        _arena = new Arena3D { Name = "Bowl", Outdoor = _outdoor }; _world.AddChild(_arena); _arena.Dress(_homeClub, _awayClub);
         _arena.WallCutawayChanged += (near, far, left, right) =>
         {
             foreach (var n in _boardsNear) n.Visible = !near;
@@ -1189,7 +1222,7 @@ internal partial class Rink3DView : Control
         /// <param name="dive">Laid out on purpose to block a shot (the move "dive"), not a fall.</param>
         internal void Place(Vector3 at, Vector2? heading, double fall, bool controlled, bool carrier, string? fallKind = null, double fallSide = 1, bool dive = false, bool snap = false)
         {
-            float targetH = heading is Vector2 h && h.LengthSquared() > .01f ? Mathf.Atan2(-h.Y, h.X) : _targetHeading;
+            float targetH = heading is Vector2 h && h.LengthSquared() > .0004f ? Mathf.Atan2(-h.Y, h.X) : _targetHeading;
             if (!_hasTarget || snap || at.DistanceTo(_targetPos) > 3.5f)
             {
                 Node.Position = at; World = at; _targetPos = at;
@@ -1228,7 +1261,7 @@ internal partial class Rink3DView : Control
             _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);
         }
         internal float PickupReach;
-        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default, Vector3? pickupFrom = null, float pickupPull = 1f, bool looseSlow = false)
+        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default, Vector3? pickupFrom = null, float pickupPull = 1f, bool looseSlow = false, bool puckCarried = false)
         {
             if (_hasTarget && !Seated && dt > 0)
             {
@@ -1254,11 +1287,12 @@ internal partial class Rink3DView : Control
                     rel = fromRel.Lerp(rel, pickupPull);
                     puck = rel;
                 }
-                else if (carrier || rel.Length() < (Rig.Goalie ? 4 : 2.25f))
+                else if (carrier || (Rig.Goalie && rel.Length() < 4f) || (!puckCarried && rel.Length() < 2.25f))
                 {
                     puck = rel;
-                    // Approaching a loose puck in front: organically reach the stick blade out toward it before claiming it
-                    if (!carrier && looseSlow && !Rig.Goalie && !faceoff && rel.Y < .35f && rel.Z > .35f && rel.Z < 2.15f && Math.Abs(rel.X) < 1.15f)
+                    // Approaching a loose puck in front: organically reach the stick blade out toward it before claiming it.
+                    // Never reach magnetically onto a puck already carried on another player's blade.
+                    if (!carrier && !puckCarried && looseSlow && !Rig.Goalie && !faceoff && rel.Y < .35f && rel.Z > .35f && rel.Z < 2.15f && Math.Abs(rel.X) < 1.15f)
                         reachPull = Math.Max(reachPull, Mathf.Clamp(1f - (rel.Length() - 1.1f) / 1.05f, 0, .75f));
                 }
                 // a fast puck coming at the goalie: he reaches for the point where it will pass him, a moment before it gets there

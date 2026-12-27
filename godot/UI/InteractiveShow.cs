@@ -140,7 +140,22 @@ internal partial class InteractivePeriod
         {
             var next = new Dictionary<string, JsonNode?>();
             foreach (var s in sb) if (Str(s?["id"]) is { Length: > 0 } id) next[id] = s;
-            foreach (var s in sa) if (Str(s?["id"]) is { Length: > 0 } id && next.TryGetValue(id, out var t)) { Mix(s?["pos"], t?["pos"], u, "x", "y"); Mix(s?["dir"], t?["dir"], u, "x", "y"); }
+            foreach (var s in sa) if (Str(s?["id"]) is { Length: > 0 } id && next.TryGetValue(id, out var t))
+            {
+                Mix(s?["pos"], t?["pos"], u, "x", "y");
+                // Interpolate heading by shortest angle instead of linearly (avoids collapsing through (0,0) on sharp turns).
+                if (s?["dir"] is JsonObject da && t?["dir"] is JsonObject db)
+                {
+                    double ax = D(da["x"]), ay = D(da["y"]), bx = D(db["x"]), by = D(db["y"]);
+                    if (double.IsFinite(ax) && double.IsFinite(ay) && double.IsFinite(bx) && double.IsFinite(by)
+                        && (ax * ax + ay * ay > 1e-4) && (bx * bx + by * by > 1e-4))
+                    {
+                        float ang = Mathf.LerpAngle(Mathf.Atan2((float)ay, (float)ax), Mathf.Atan2((float)by, (float)bx), (float)u);
+                        da["x"] = Math.Cos(ang); da["y"] = Math.Sin(ang);
+                    }
+                    else Mix(da, db, u, "x", "y");
+                }
+            }
         }
         return o;
     }

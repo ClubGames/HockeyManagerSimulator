@@ -27,6 +27,8 @@ internal partial class GameAudio : Node
     private PreviewSettingsStore _settings = null!;
     private Tween? _musicFade;
     private float[]? _musicSamples; private int _musicLoop;
+    private float[]? _nySamples; private int _nyLoop;
+    private bool _musicIsNewYear;
     private ulong _lastClick;
     private readonly Dictionary<string, ulong> _lastPlayed = new();
     private int _organQueued = -1; private double _organAt; private string _organRiff = "";
@@ -59,6 +61,8 @@ internal partial class GameAudio : Node
             foreach (var name in SoundBank.Names) _rendered.TryAdd(name, SoundBank.Render(name));
             var (samples, loop) = SoundBank.MenuMusic();
             _musicLoop = loop; _musicSamples = samples;
+            var (ny, nyLoop) = SoundBank.NewYearMusic();
+            _nyLoop = nyLoop; _nySamples = ny;
             CallDeferred(MethodName.MusicReady);
         });
     }
@@ -181,10 +185,14 @@ internal partial class GameAudio : Node
     {
         if (_music == null) return;
         bool want = SoundOn && _silencers.Count == 0 && MenuGain(_settings.Number("musicVolume") / 100) > 0;
-        if (want && _music.Stream == null && _musicSamples != null)
+        bool wantNy = SeasonalTheme.UseNewYearMusic(_settings) && _nySamples != null;
+        var targetSamples = wantNy ? _nySamples : _musicSamples;
+        int targetLoop = wantNy ? _nyLoop : _musicLoop;
+        if (want && targetSamples != null && (_music.Stream == null || _musicIsNewYear != wantNy))
         {
-            var s = Wav(_musicSamples, 24000); s.LoopMode = AudioStreamWav.LoopModeEnum.Forward; s.LoopBegin = _musicLoop; s.LoopEnd = _musicSamples.Length;
-            _music.Stream = s;
+            var s = Wav(targetSamples, 24000); s.LoopMode = AudioStreamWav.LoopModeEnum.Forward; s.LoopBegin = targetLoop; s.LoopEnd = targetSamples.Length;
+            _music.Stream = s; _musicIsNewYear = wantNy;
+            if (_music.Playing) _music.Play();
         }
         if (_music.Stream == null) return;
         _musicFade?.Kill();

@@ -288,8 +288,28 @@ internal partial class ReplayStage3D : Control
                 double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
                 if (pdx * pdx + pdy * pdy > .01) { dx = pdx; dy = pdy; }
             }
-            if (dx * dx + dy * dy > .0004) _heading[tr.Id] = new Vector2((float)dx, (float)dy);
-            if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new Vector2(h.X, h.Y) is var hv ? new JsonObject { ["x"] = hv.X, ["y"] = hv.Y } : null;
+            // Always store a unit-length heading so Rink3DView never rejects slow-moving skaters' headings
+            // (previously raw displacement <= 0.1 m failed LengthSquared() > 0.01 and froze Heading at +X, making
+            // players skating toward -X look like they were skating backwards).
+            if (dx * dx + dy * dy > .0004)
+                _heading[tr.Id] = new Vector2((float)dx, (float)dy).Normalized();
+            else if (!_heading.ContainsKey(tr.Id))
+            {
+                // Seed frame-0 heading from the nearest real motion along the clip (or toward the puck for goalies).
+                for (double step = look; step <= 1.0; step += Math.Max(look, .04))
+                {
+                    var fA = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t - step, 0, 1));
+                    var fB = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t + step, 0, 1));
+                    double sdx = (fB.X - fA.X) * .6, sdy = (fB.Y - fA.Y) * .3;
+                    if (sdx * sdx + sdy * sdy > .0004) { _heading[tr.Id] = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
+                }
+                if (!_heading.ContainsKey(tr.Id))
+                {
+                    double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
+                    if (pdx * pdx + pdy * pdy > .0004) _heading[tr.Id] = new Vector2((float)pdx, (float)pdy).Normalized();
+                }
+            }
+            if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
             if (synthetic)
             {
                 if (tr.Goalie && tr.Side != Clip.Attacking && t >= Clip.Release && t <= goalTime + .45 / dur)
@@ -303,8 +323,11 @@ internal partial class ReplayStage3D : Control
                 {
                     // Scorer drives hard with stickhandling before releasing the shot.
                     double relDx = (puck.X - p.X) * .6, relDy = (puck.Y - p.Y) * .3;
-                    if (relDx * relDx + relDy * relDy > .01 && t >= Clip.Release - releaseWindow)
-                        o["dir"] = new JsonObject { ["x"] = relDx, ["y"] = relDy };
+                    if (relDx * relDx + relDy * relDy > .0025 && t >= Clip.Release - releaseWindow)
+                    {
+                        var rv = new Vector2((float)relDx, (float)relDy).Normalized();
+                        o["dir"] = new JsonObject { ["x"] = rv.X, ["y"] = rv.Y };
+                    }
                     o["stance"] = "hustle";
                     o["stanceT"] = Math.Clamp(t / Math.Max(.05, Clip.Release), 0, 1);
                     if (t < Clip.Release) o["handle"] = 0.65;

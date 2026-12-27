@@ -349,6 +349,7 @@ public partial class OnlineScreen : Control
         // settings
         var setBox = PanelBox(_body, s.IsHost ? "Настройки матча" : "Настройки матча · задаёт хозяин игры");
         _settingsBox = new VBoxContainer(); _settingsBox.AddThemeConstantOverride("separation", 6); setBox.AddChild(_settingsBox);
+        SeasonalTheme.AddVenuePicker(setBox, "OnlineVenuePicker");
         // mods
         if (s.Mods is { } cmp && !cmp.Same)
         {
