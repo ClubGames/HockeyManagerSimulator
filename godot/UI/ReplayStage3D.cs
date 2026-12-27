@@ -309,8 +309,8 @@ internal partial class ReplayStage3D : Control
             {
                 double dtGoal = (t - goalTime) * dur;
                 double k = Math.Clamp(dtGoal / 2.2, 0, 1); k = k * k * (3 - 2 * k);
-                int h = 0; foreach (char ch in tr.Id) h = unchecked(h * 31 + ch);
-                double ang = (Math.Abs(h) % 360) * Math.PI / 180.0;
+                int idHash = 0; foreach (char ch in tr.Id) idHash = unchecked(idHash * 31 + ch);
+                double ang = (Math.Abs(idHash) % 360) * Math.PI / 180.0;
                 if (tr.Side == Clip.Attacking && tr.Id == Clip.Scorer)
                 {
                     double drift = Math.Min(dtGoal, 2.5) * 0.9;
