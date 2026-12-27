@@ -181,12 +181,12 @@ public partial class LeagueScreen : Control
         var slots = PanelBox(content, "Продолжить карьеру");
         _careers = new CareerSaveRepository(ProjectSettings.GlobalizePath("user://careers"));
         _careerSlots = new VBoxContainer { Name = "CareerSlots", SizeFlagsHorizontal = SizeFlags.ExpandFill }; slots.AddChild(_careerSlots);
-        _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Карьера и её резервная копия будут удалены. Сохранения оригинальной игры не изменятся." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
+        _deleteCareerConfirm = new ConfirmationDialog { Title = "Удалить карьеру?", DialogText = "Карьера и её резервная копия будут удалены." }; AddChild(_deleteCareerConfirm); _deleteCareerConfirm.Confirmed += DeleteCareer;
         _restoreCareerConfirm = new ConfirmationDialog { Title = "Восстановить резервную копию?", DialogText = "Будет восстановлена предыдущая версия слота. Изменения после неё могут быть потеряны." }; AddChild(_restoreCareerConfirm); _restoreCareerConfirm.Confirmed += RestoreCareer;
         _createCareerConfirm = new ConfirmationDialog { Title = "Создать карьеру?", DialogText = "Начать новую карьеру за выбранный клуб?" }; AddChild(_createCareerConfirm); _createCareerConfirm.Confirmed += CreateCareer;
         RefreshCareers();
         var saves = PanelBox(content, "Перенос сохранений из старой версии");
-        saves.AddChild(Label("Сохранения из старой версии (Android/Windows/браузер) можно перенести в игровую карьеру Godot. Файлы из общей папки Documents/Hockey Simulator Manager/saves подхватываются автоматически.", 13, Muted));
+        saves.AddChild(Label("Сохранения можно перенести из общей папки Documents/Hockey Simulator Manager/saves.", 13, Muted));
         var saveButtons = new HFlowContainer(); saves.AddChild(saveButtons);
         _importSave = PrimaryButton("Импортировать в карьеру…", Accent); _importSave.Name = "ImportSave"; saveButtons.AddChild(_importSave);
         _inspectSave = Button("Просмотреть файл…"); _inspectSave.Name = "InspectSave"; saveButtons.AddChild(_inspectSave);
@@ -200,7 +200,7 @@ public partial class LeagueScreen : Control
         _saveDialog.FileSelected += path => { if (_saveDialogMode == 2) ImportFileToCareer(path); else if (_saveDialogMode == 1) CopyFile(path); else InspectFile(path); };
         _copies = new PreviewCopyRepository(ProjectSettings.GlobalizePath("user://career-preview-copies"));
         _copyList = new VBoxContainer { Name = "CareerCopies", SizeFlagsHorizontal = SizeFlags.ExpandFill }; saves.AddChild(_copyList);
-        _deleteCopy = new ConfirmationDialog { Title = "Удалить копию?", DialogText = "Копия будет удалена из хранилища Godot. Исходный файл не изменится." }; AddChild(_deleteCopy);
+        _deleteCopy = new ConfirmationDialog { Title = "Удалить копию?", DialogText = "Копия будет удалена из списка сохранений." }; AddChild(_deleteCopy);
         _deleteCopy.Confirmed += DeleteSelectedCopy;
         _renameCopy = new AcceptDialog { Title = "Переименовать копию" }; _renameText = new LineEdit { MaxLength = 48, CustomMinimumSize = new Vector2(240, 32) }; _renameCopy.AddChild(_renameText); AddChild(_renameCopy);
         _renameCopy.Confirmed += RenameSelectedCopy;
@@ -570,7 +570,7 @@ public partial class LeagueScreen : Control
     private void DeleteCareer()
     {
         if (_selectedCareer == null) return;
-        try { if (_selectedCareer.Damaged) _careers.DeleteDamaged(_selectedCareer.Id); else _careers.Delete(_selectedCareer.Id, _selectedCareer.Revision); _saveStatus.Text = "Слот Godot удалён; оригинальные сохранения не изменены."; }
+        try { if (_selectedCareer.Damaged) _careers.DeleteDamaged(_selectedCareer.Id); else _careers.Delete(_selectedCareer.Id, _selectedCareer.Revision); _saveStatus.Text = "Карьера удалена."; }
         catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось удалить слот: " + e.Message; }
         _selectedCareer = null; RefreshCareers();
     }
@@ -660,7 +660,7 @@ public partial class LeagueScreen : Control
         {
             var loaded = LegacySaveImporter.ImportText(_careers, text, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), TryLoadCoachResources(), preferredName);
             RefreshCareers();
-            _saveStatus.Text = "Сохранение импортировано в игровой слот. Исходный файл не изменён.";
+            _saveStatus.Text = "Сохранение импортировано.";
             if (openAfter)
             {
                 if (_saveView != null) CloseSaveView();
@@ -690,7 +690,7 @@ public partial class LeagueScreen : Control
     private void DeleteSelectedCopy()
     {
         if (_selectedCopy == null) return;
-        try { _copies.Delete(_selectedCopy); _saveStatus.Text = "Копия удалена; исходный файл не изменён."; }
+        try { _copies.Delete(_selectedCopy); _saveStatus.Text = "Копия удалена."; }
         catch (Exception e) when (CopyError(e)) { _saveStatus.Text = "Не удалось удалить копию: " + e.Message; }
         _selectedCopy = null; RefreshCopies();
     }
@@ -1012,7 +1012,7 @@ public partial class LeagueScreen : Control
             if (warnings.Count > 0) { var w = Label($"Предупреждения импорта ({warnings.Count}): " + string.Join("; ", warnings.Take(3)) + (warnings.Count > 3 ? "…" : ""), 11, Accent); w.Name = "LeagueWarnings"; _leagueBox.AddChild(w); }
         }
         catch (Exception e) when (ModError(e)) { _leagueMessage = "Мод не загружен: " + e.Message; }
-        install.TooltipText = "Мод — архив .zip с roster.json (и, по желанию, mod.json, uniforms.json, schedule.json, logos/) — тот же формат, что у оригинала.";
+        install.TooltipText = "Мод — архив .zip с roster.json (и по желанию mod.json, uniforms.json, schedule.json, logos/).";
         _leagueStatus = Label(_leagueMessage, 12, Ice); _leagueStatus.Name = "LeagueStatus"; _leagueStatus.Visible = _leagueMessage.Length > 0; _leagueBox.AddChild(_leagueStatus);
     }
     /// <summary>Re-reads the selected league; a mod that fails to import falls back to the built-in one with the reason shown.</summary>

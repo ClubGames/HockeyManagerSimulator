@@ -26,7 +26,7 @@ internal partial class CareerLeadersPanel : VBoxContainer
     public override void _Ready()
     {
         Name="CareerLeaders";AddThemeConstantOverride("separation",10);AddChild(Label("ЛИДЕРЫ ЛИГИ",20,Text,true));
-        AddChild(Label("Статистика текущего сезона: в плей-офф показатели включают регулярный чемпионат и плей-офф, как в оригинале.",12,Muted));
+        AddChild(Label("Статистика текущего сезона: в плей-офф учитываются регулярный чемпионат и плей-офф.",12,Muted));
         var tabBar=new HFlowContainer();AddChild(tabBar);
         foreach(var (id,title) in new[]{("skaters","Полевые"),("goalies","Вратари")}){var b=Button(title);b.Name="LeadersTab_"+id;tabs[id]=b;tabBar.AddChild(b);b.Pressed+=()=>{tab=id;key=id=="goalies"?"sv":"points";player="";BuildStats();Refresh();};}
         var scopeBar=new HFlowContainer();AddChild(scopeBar);

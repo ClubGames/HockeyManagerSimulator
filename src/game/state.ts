@@ -1787,7 +1787,7 @@ export interface ContractAnswer {
  * Offer a contract: to a free agent (UFA or RFA via offer sheet), to an own player whose deal has expired (off-season)
  * or to an own player in the last year of his deal (the extension starts next season).
  */
-export function offerContract(id: string, salary: number, years: number, withNmc = false, twoWay = false, extras?: OfferExtras): ContractAnswer {
+export function offerContract(id: string, salary: number, years: number, withNmc = false, twoWay = false, extras?: OfferExtras, rewrite = false): ContractAnswer {
   let out: ContractAnswer = { ok: false, text: 'Игрок не найден', left: 0 };
   store.update((state) => {
     const P = state.players;
@@ -1809,9 +1809,10 @@ export function offerContract(id: string, salary: number, years: number, withNmc
     const capState = getCapSummary(state, t.id);
     if (capState.sanctionsActive) return fail(`${LG()} заблокировала регистрацию новых контрактов из-за превышения потолка зарплат!`);
     const expired = own && p.contract.years === 0;
-    const extension = own && p.contract.years === 1;
-    if (own && !expired && !extension) return fail(`Контракт действует ещё ${p.contract.years} сезона — продлевать его можно в последний год`);
-    if (own && p.contract.next) return fail('Контракт этого игрока уже продлён');
+    const isRewrite = own && rewrite && !expired;
+    const extension = own && !isRewrite && p.contract.years === 1;
+    if (own && !expired && !extension && !isRewrite) return fail(`Контракт действует ещё ${p.contract.years} сезона — продлевать его можно в последний год`);
+    if (own && !isRewrite && p.contract.next) return fail('Контракт этого игрока уже продлён');
     const cap = teamSalaryCap(state, t.id);
     if (free && activeKhlCount(t.players, P) >= MAX_ROSTER) {
       return fail(
@@ -1835,7 +1836,7 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       const next = commitments(t.players, P, 2)[1] + salary;
       if (next > hardCap) return fail(`Со следующего сезона ФОТ составит ${formatMoney(next)} — это выше потолка лиги (${formatMoney(hardCap)})`);
     } else {
-      const replacingInSeason = own && expired && state.phase !== 'offseason' ? p.contract.salary : 0;
+      const replacingInSeason = own && (isRewrite || (expired && state.phase !== 'offseason')) ? p.contract.salary : 0;
       const now = committedPayroll(state, t) + salary - replacingInSeason;
       if (now > hardCap) return fail(`С этим окладом ФОТ составит ${formatMoney(now)} — это выше потолка лиги (${formatMoney(hardCap)})`);
     }
@@ -1927,6 +1928,14 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
       addNews(state, 'trade', `${p.name} остаётся в ${t.name}: новый контракт на ${term}`, t.id);
       out = { ok: true, text: `${p.name} подписал новый контракт: ${term}.${debtNote}`, left: v.left };
+    } else if (isRewrite) {
+      p.contract = { salary, years, ...cFlags };
+      signedHappy();
+      p.nmc = applyNmc;
+      p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
+      if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+      addNews(state, 'trade', `${t.name} переподписала контракт с ${p.name}: ${term}`, t.id);
+      out = { ok: true, text: `${p.name} переподписал контракт: ${term}.${debtNote}`, left: v.left };
     } else {
       p.contract.next = { salary, years, ...cFlags };
       signedHappy();

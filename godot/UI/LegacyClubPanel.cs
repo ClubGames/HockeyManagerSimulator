@@ -104,7 +104,7 @@ internal partial class LegacyClubPanel : VBoxContainer
         if(_facilities==null)facility.AddChild(Label("Нет данных об инфраструктуре или бюджете",12,Muted));
         else
         {
-            if(Member(_team,"facilities").ValueKind!=JsonValueKind.Object)facility.AddChild(Label("Уровни рассчитаны из бюджета по правилу оригинала; файл не изменён.",12,Muted));
+            if(Member(_team,"facilities").ValueKind!=JsonValueKind.Object)facility.AddChild(Label("Уровни рассчитаны на основе бюджета клуба.",12,Muted));
             Facility(facility,"Медицинский центр и реабилитация",_facilities.Medical,$"Срок травм −{Math.Floor((1-MedicalRules.MedicalDurationMult(_facilities.Medical))*100+.5)}%, риск −{Math.Floor((1-MedicalRules.MedicalRiskMult(_facilities.Medical))*100+.5)}%, отдых вратарей +{MedicalRules.MedicalGoalieRestRecovery(_facilities.Medical)}/день");
             Facility(facility,"Академия и штаб развития",_facilities.Academy,$"Прогресс U23 ×{MedicalRules.AcademyXpMult(_facilities.Academy):F2} · потенциал +{_facilities.Academy-1}");
             Facility(facility,"Домашняя арена и коммерция",_facilities.Arena,$"Пример кассы домашнего матча: {Money(MedicalRules.ComputeHomeGateRevenue(_facilities.Arena,_phase=="playoffs",false,50))}");

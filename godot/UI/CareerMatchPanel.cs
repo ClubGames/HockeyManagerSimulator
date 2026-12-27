@@ -46,7 +46,7 @@ public partial class CareerMatchPanel : VBoxContainer
                 var choices=new VBoxContainer{Name="CareerMatchChoices"};choices.AddThemeConstantOverride("separation",6);box.AddChild(choices);
                 var start=Button("Начать матч · тренер");start.Name="CareerMatchStart";start.SizeFlagsHorizontal=SizeFlags.ExpandFill;choices.AddChild(start);start.Pressed+=()=>ActionRequested?.Invoke("matchStart",new JsonObject{["gameId"]=id});
                 var play=Button("Сыграть самому · 2D",true);play.Name="CareerMatchPlay2D";play.SizeFlagsHorizontal=SizeFlags.ExpandFill;choices.AddChild(play);play.Pressed+=()=>ActionRequested?.Invoke("matchPlay",new JsonObject{["gameId"]=id});
-                box.AddChild(Label("«Сыграть самому» — вы управляете хоккеистом на льду, остальных ведёт ИИ оригинала. Результат записывается в сезон после финальной сирены; выход до сирены оставляет матч несыгранным.",11,Muted));
+                box.AddChild(Label("«Сыграть самому» — вы управляете хоккеистом на льду, остальных ведёт ИИ. Результат записывается после финальной сирены.",11,Muted));
                 return;
             }
             box.AddChild(Label("Сегодня матч вашей команды не запланирован.",12,Muted));return;
@@ -149,7 +149,7 @@ public partial class CareerMatchPanel : VBoxContainer
                 clear.Pressed+=()=>{pendingPp=null;pending.Text="Перестановка большинства не выбрана. Изменение действует только в этом матче.";clear.Disabled=true;};
                 var swapPending=Label("Перестановка игроков не выбрана. Изменения действуют только в матче.",11,Muted);swapPending.Name="IntermissionSwapPending";swapPending.Visible=journalVersion>=7;adviceHost.AddChild(swapPending);
                 var clearSwap=Button("Отменить перестановку игроков");clearSwap.Name="IntermissionSwapClear";clearSwap.Disabled=true;clearSwap.Visible=journalVersion>=7;adviceHost.AddChild(clearSwap);
-                void StageSwap(string a,string b){pendingSwap=new JsonObject{["a"]=a,["b"]=b};swapPending.Text=$"На следующий отрезок: {Player(a)} ↔ {Player(b)}. Спецбригады меняются по правилу оригинала.";clearSwap.Disabled=false;}
+                void StageSwap(string a,string b){pendingSwap=new JsonObject{["a"]=a,["b"]=b};swapPending.Text=$"На следующий отрезок: {Player(a)} ↔ {Player(b)}. Спецбригады обновятся автоматически.";clearSwap.Disabled=false;}
                 clearSwap.Pressed+=()=>{pendingSwap=null;swapPending.Text="Перестановка игроков не выбрана. Изменения действуют только в матче.";clearSwap.Disabled=true;};
                 advicePending=PrepareAdvice(adviceHost,adviceStatus,statsHost,statsStatus,Team(home),Team(away),fore,style,shortBench,swap,journalVersion>=6,StagePp,journalVersion>=7,StageSwap);
             }

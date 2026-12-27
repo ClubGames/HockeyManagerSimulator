@@ -469,7 +469,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
         if(rank==0)flow.AddChild(Label("—",12,Muted));
         if(g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)
         {
-            var archive=PanelBox(box,g.RinkRecorded?"Записи голов с площадки":"Сохранённые повторы голов");archive.AddChild(Label(g.RinkRecorded?"Реальные кадры PlayRink матча, сыгранного вами на льду (прорежены для сохранения, между кадрами интерполяция). Хранятся для четырёх последних таких матчей.":"Схематическая реконструкция, сохранённая при подтверждении тренерского матча. Старые и быстро симулированные матчи могут не содержать повторы.",11,Muted));
+            var archive=PanelBox(box,g.RinkRecorded?"Записи голов":"Сохранённые повторы голов");archive.AddChild(Label(g.RinkRecorded?"Повторы сыгранного матча.":"Повторы ключевых моментов матча.",11,Muted));
             var host=new VBoxContainer{Name="ArchivedReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};
             foreach(var item in g.Replays.EnumerateArray().Take(30))
             {

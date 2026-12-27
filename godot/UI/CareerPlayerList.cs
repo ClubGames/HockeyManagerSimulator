@@ -229,7 +229,7 @@ internal static class CareerPlayerList
             if (Get(c, "twoWay").ValueKind == JsonValueKind.True) meta.AddChild(Chip("2-ст.", Ice, 10));
             if (Get(p, "inVhl").ValueKind == JsonValueKind.True) meta.AddChild(Chip(Str(Get(state, "league"), "farmName") is { Length: > 0 } fl ? fl : "ВХЛ", Ice, 10));
             string pid = id;
-            line.AddChild(ActButton(years <= 1 && !extended ? "Продлить" : "Условия", years <= 1 && !extended, () => negotiate(pid), "ContractOpen_" + id));
+            line.AddChild(ActButton("Переговоры", true, () => negotiate(pid), "ContractOpen_" + id));
         }
     }
 

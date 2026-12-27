@@ -157,7 +157,7 @@ internal partial class CareerPeriodPlayback : VBoxContainer
                     if(activeLineup.TryGetProperty("pp2",out var pp2)&&pp2.ValueKind==JsonValueKind.Array){ppSecondLabel=Label("",11,Muted);ppSecondLabel.Name="PeriodPP2";linesBox.AddChild(ppSecondLabel);}
                     var lines=Choice(linesBox,"Поменять местами звенья","PeriodCoachLines","12",("12","1 ↔ 2"),("13","1 ↔ 3"),("14","1 ↔ 4"),("23","2 ↔ 3"),("24","2 ↔ 4"),("34","3 ↔ 4"));
                     var swap=Button("Поменять звенья");swap.Name="PeriodCoachSwap";swap.CustomMinimumSize=new Vector2(0,42);linesBox.AddChild(swap);coachButtons.Add(swap);swap.Pressed+=()=>Coach("swap_"+lines.GetItemMetadata(lines.Selected).AsString());
-                    linesBox.AddChild(Label("Меняются тройки нападения и соответствующие пары защиты; для четвёртого звена используется первая пара, как в оригинале.",11,Muted));
+                    linesBox.AddChild(Label("Меняются тройки нападения и соответствующие пары защиты; для четвёртого звена используется первая пара.",11,Muted));
                 }
             }
         }

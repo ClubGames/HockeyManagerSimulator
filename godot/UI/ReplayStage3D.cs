@@ -229,15 +229,26 @@ internal partial class ReplayStage3D : Control
     }
     public override void _Ready()
     {
-        View = new Rink3DView { Driven = true, Visible = true }; AddChild(View); View.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        View = new Rink3DView { Driven = true, Visible = true, ReplayBoost = _info?.HasTouches != true }; AddChild(View); View.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         if (_metadata != null) View.SetMetadata(_metadata);
         else if (_kits != null) View.SetKits(_kits, _number, _broadcast?.Home, _broadcast?.Away, _broadcast?.HomeColor, _broadcast?.AwayColor);
         else View.SetKits(new[] { RinkPainter.DefaultHome, RinkPainter.DefaultAway }, _number, _broadcast?.Home, _broadcast?.Away, _broadcast?.HomeColor, _broadcast?.AwayColor);
-        View.PoseOverride = aspect => ReplayCameras.Pose(Clip, Math.Max(0, Time), ReplayCameras.ViewFor(Camera, Clip, Math.Max(0, Time)), Zoom, aspect);
+        View.PoseOverride = aspect =>
+        {
+            double now = Math.Max(0, Time);
+            string view = ReplayCameras.ViewFor(Camera, Clip, now);
+            var pose = ReplayCameras.Pose(Clip, now, view, Zoom, aspect);
+            if (view == "celebrate")
+            {
+                // Slightly elevate the celebration camera so standing officials don't block the scoring players.
+                pose = new LiveCameras.Pose(new(pose.Pos.X, Math.Max(pose.Pos.Y, 2.55), pose.Pos.Z), pose.Look, pose.Fov);
+            }
+            return pose;
+        };
         View.CelebrationOf = (id, side) =>
         {
             var c = ReplayCameras.Celebration(Clip, id, side, Math.Max(0, Time));
-            float pump = (float)c.Pump, kneel = (float)c.Kneel;
+            float pump = (float)c.Pump, kneel = (float)c.Kneel, cheer = (float)c.Cheer;
             if (c.Move != null)
             {
                 // a recorded gesture: the fist and the knee of its name, in and out with it
@@ -245,7 +256,16 @@ internal partial class ReplayStage3D : Control
                 if (c.Move.Contains("Pump")) pump = (float)bell;
                 if (c.Move.Contains("Knee")) kneel = (float)bell;
             }
-            return new Rink3DView.Celebrate((float)c.Cheer, pump, kneel, c.Move, (float)c.MoveT);
+            else if (side == Clip.Attacking && id != Clip.Scorer && cheer > 0.01f)
+            {
+                // Break up identical vertical-stick clones: give teammates varied celebration styles.
+                int h = 0; foreach (char ch in id) h = unchecked(h * 31 + ch);
+                int style = Math.Abs(h) % 3;
+                if (style == 0) { pump = cheer; cheer = 0.15f; }      // fist pump while gliding in
+                else if (style == 1) { cheer = 0.25f; }               // skate in calmly to congratulate
+                // style == 2 keeps stick raised high
+            }
+            return new Rink3DView.Celebrate(cheer, pump, kneel, c.Move, (float)c.MoveT);
         };
         Overlay = new BroadcastOverlay(Clip, _broadcast);
         if (View.Picture is SubViewport vp) { vp.AddChild(Overlay); Overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); }
@@ -275,10 +295,37 @@ internal partial class ReplayStage3D : Control
         double best = synthetic ? 2.4 : 1.3;
         double releaseWindow = 0.35 / dur;
         double goalTime = Clip.Goal;
+        ReplayClip.Track? scorerTrack = null;
+        if (synthetic && t > goalTime && Clip.Scorer != null)
+            foreach (var st in Clip.Tracks) if (st.Id == Clip.Scorer) { scorerTrack = st; break; }
+        ReplayPaths.Point? scorerPos = scorerTrack != null ? ReplayCameras.SampleSmooth(scorerTrack.Keys, t) : null;
         foreach (var tr in Clip.Tracks)
         {
             var p = ReplayCameras.SampleSmooth(tr.Keys, t);
             var a = ReplayCameras.SampleSmooth(tr.Keys, Math.Max(0, t - look)); var b = ReplayCameras.SampleSmooth(tr.Keys, Math.Min(1, t + look));
+            // During the static celebration tail of legacy clips, let attacking players glide gently toward the scorer
+            // on fanned-out arcs so they stay animated and naturally face each other instead of freezing as mannequins.
+            if (synthetic && !tr.Goalie && t > goalTime)
+            {
+                double dtGoal = (t - goalTime) * dur;
+                double k = Math.Clamp(dtGoal / 2.2, 0, 1); k = k * k * (3 - 2 * k);
+                int h = 0; foreach (char ch in tr.Id) h = unchecked(h * 31 + ch);
+                double ang = (Math.Abs(h) % 360) * Math.PI / 180.0;
+                if (tr.Side == Clip.Attacking && tr.Id == Clip.Scorer)
+                {
+                    double drift = Math.Min(dtGoal, 2.5) * 0.9;
+                    p = new ReplayPaths.Point(
+                        Math.Clamp(p.X + Clip.AttackDir * drift * 0.45, 6, 94),
+                        Math.Clamp(p.Y + Math.Sin(ang) * drift * 0.85, 8, 92),
+                        p.H);
+                }
+                else if (tr.Side == Clip.Attacking && scorerPos is ReplayPaths.Point sp)
+                {
+                    double tx = Math.Clamp(sp.X + Math.Cos(ang) * 4.2, 6, 94);
+                    double ty = Math.Clamp(sp.Y + Math.Sin(ang) * 7.5, 8, 92);
+                    p = new ReplayPaths.Point(p.X + (tx - p.X) * k * 0.58, p.Y + (ty - p.Y) * k * 0.58, p.H);
+                }
+            }
             var o = new JsonObject { ["id"] = tr.Id, ["side"] = tr.Side, ["pos"] = new JsonObject { ["x"] = p.X, ["y"] = p.Y } };
             if (tr.Goalie) o["goalie"] = true;
             double dx = (b.X - a.X) * .6, dy = (b.Y - a.Y) * .3;
@@ -288,25 +335,29 @@ internal partial class ReplayStage3D : Control
                 double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
                 if (pdx * pdx + pdy * pdy > .01) { dx = pdx; dy = pdy; }
             }
-            // Always store a unit-length heading so Rink3DView never rejects slow-moving skaters' headings
-            // (previously raw displacement <= 0.1 m failed LengthSquared() > 0.01 and froze Heading at +X, making
-            // players skating toward -X look like they were skating backwards).
-            if (dx * dx + dy * dy > .0004)
-                _heading[tr.Id] = new Vector2((float)dx, (float)dy).Normalized();
-            else if (!_heading.ContainsKey(tr.Id))
+            else if (synthetic && t > goalTime && scorerPos is ReplayPaths.Point sp2 && tr.Id != Clip.Scorer)
             {
-                // Seed frame-0 heading from the nearest real motion along the clip (or toward the puck for goalies).
-                for (double step = look; step <= 1.0; step += Math.Max(look, .04))
+                double sdx = (sp2.X - p.X) * .6, sdy = (sp2.Y - p.Y) * .3;
+                if (sdx * sdx + sdy * sdy > .01) { dx = sdx; dy = sdy; }
+            }
+            // Always store a unit-length heading so Rink3DView never rejects slow-moving skaters' headings.
+            if (dx * dx + dy * dy > .0002)
+                _heading[tr.Id] = new Vector2((float)dx, (float)dy).Normalized();
+            else
+            {
+                // Fall back to facing the puck so stationary skaters stay visually engaged instead of frozen sideways.
+                double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
+                if (pdx * pdx + pdy * pdy > .0004)
+                    _heading[tr.Id] = new Vector2((float)pdx, (float)pdy).Normalized();
+                else if (!_heading.ContainsKey(tr.Id))
                 {
-                    var fA = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t - step, 0, 1));
-                    var fB = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t + step, 0, 1));
-                    double sdx = (fB.X - fA.X) * .6, sdy = (fB.Y - fA.Y) * .3;
-                    if (sdx * sdx + sdy * sdy > .0004) { _heading[tr.Id] = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
-                }
-                if (!_heading.ContainsKey(tr.Id))
-                {
-                    double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
-                    if (pdx * pdx + pdy * pdy > .0004) _heading[tr.Id] = new Vector2((float)pdx, (float)pdy).Normalized();
+                    for (double step = look; step <= 1.0; step += Math.Max(look, .04))
+                    {
+                        var fA = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t - step, 0, 1));
+                        var fB = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t + step, 0, 1));
+                        double sdx = (fB.X - fA.X) * .6, sdy = (fB.Y - fA.Y) * .3;
+                        if (sdx * sdx + sdy * sdy > .0004) { _heading[tr.Id] = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
+                    }
                 }
             }
             if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };

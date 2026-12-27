@@ -94,6 +94,15 @@ internal sealed class PlayerFigure3D
     private readonly float _styleWide, _styleLow, _styleLean, _styleSeed;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
+    /// <summary>When driving a synthetic replay clip with slow/sparse tracks, amplify the visual stride curve so skaters look alive.</summary>
+    internal bool ReplayBoost { get; set; }
+    /// <summary>Clears cached velocity/heading/gait springs after a replay jump or seek.</summary>
+    internal void ResetMotion()
+    {
+        _hasLast = false; _vel = Vector2.Zero; _velSample = Vector2.Zero; _sinceMove = 0;
+        _turn = 0; _bank = 0; _lastSpeed = 0; _acc = 0; _stopHold = 0; _stop = 0;
+        _burst = 0; _cross = 0; _shuffle = 0; _oneHand = 0;
+    }
     /// <summary>His velocity from the moves between frames (world x, z; m/s).</summary>
     internal Vector2 Velocity => _vel;
     /// <summary>Where blade `s` (0 his left) touches: the bottom of its steel, world (the cuts in the ice follow it).</summary>
@@ -606,7 +615,7 @@ internal sealed class PlayerFigure3D
         var fwd = new Vector2(Mathf.Cos(heading), -Mathf.Sin(heading)); // world (x, z) of his facing
         float vf = _vel.Dot(fwd), speed = _vel.Length();
         bool backward = vf < -.6f;
-        float amp = Smooth(speed / 6.5f);
+        float amp = Smooth(speed / (ReplayBoost ? 2.4f : 6.5f));
         // the hard stop: not while shooting, at a faceoff, nor for goalies and officials
         bool busy = _goalie || _official || windup > 0 || _release > 0 || faceoff;
         _acc += (Mathf.Clamp((speed - _lastSpeed) / dt, -20, 20) - _acc) * (1 - Mathf.Exp(-7 * dt)); _lastSpeed = speed;

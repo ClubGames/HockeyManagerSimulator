@@ -21,7 +21,7 @@ internal partial class GeneratedScheduleView : Control
         var page=new VBoxContainer {SizeFlagsHorizontal=SizeFlags.ExpandFill};page.AddThemeConstantOverride("separation",10);_scroll.AddChild(page);
         var back=Button("← К выбору клуба");back.Name="GeneratedBack";back.Pressed+=()=>Closed?.Invoke();page.AddChild(back);
         page.AddChild(Label("ПРЕДВАРИТЕЛЬНЫЙ КАЛЕНДАРЬ · ХЛ 2026/27",20,Text,true));
-        page.AddChild(Label("Календарь рассчитан по правилам оригинала и паузам встроенной лиги. Карьера не создана, матчи не запущены и изменения не сохраняются.",12,Ice));
+        page.AddChild(Label("Предпросмотр календаря лиги. Изменения не сохраняются.",12,Ice));
         _calendar=new LegacySchedulePanel(_state, true);page.AddChild(_calendar);
         Resized+=LayoutPage;LayoutPage();back.GrabFocus();
     }

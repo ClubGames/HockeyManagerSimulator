@@ -9707,7 +9707,7 @@ var HockeyCareerKernel = (() => {
   function committedPayroll(state, t) {
     return effectivePayroll(t, state.players, state.phase);
   }
-  function offerContract(id, salary, years, withNmc = false, twoWay = false, extras) {
+  function offerContract(id, salary, years, withNmc = false, twoWay = false, extras, rewrite = false) {
     let out = { ok: false, text: "\u0418\u0433\u0440\u043E\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D", left: 0 };
     store.update((state) => {
       const P = state.players;
@@ -9729,9 +9729,10 @@ var HockeyCareerKernel = (() => {
       const capState = getCapSummary(state, t.id);
       if (capState.sanctionsActive) return fail(`${LG()} \u0437\u0430\u0431\u043B\u043E\u043A\u0438\u0440\u043E\u0432\u0430\u043B\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044E \u043D\u043E\u0432\u044B\u0445 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u043E\u0432 \u0438\u0437-\u0437\u0430 \u043F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u044F \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u0437\u0430\u0440\u043F\u043B\u0430\u0442!`);
       const expired = own && p.contract.years === 0;
-      const extension = own && p.contract.years === 1;
-      if (own && !expired && !extension) return fail(`\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u0435\u0449\u0451 ${p.contract.years} \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 \u043F\u0440\u043E\u0434\u043B\u0435\u0432\u0430\u0442\u044C \u0435\u0433\u043E \u043C\u043E\u0436\u043D\u043E \u0432 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u0433\u043E\u0434`);
-      if (own && p.contract.next) return fail("\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u044D\u0442\u043E\u0433\u043E \u0438\u0433\u0440\u043E\u043A\u0430 \u0443\u0436\u0435 \u043F\u0440\u043E\u0434\u043B\u0451\u043D");
+      const isRewrite = own && rewrite && !expired;
+      const extension = own && !isRewrite && p.contract.years === 1;
+      if (own && !expired && !extension && !isRewrite) return fail(`\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u0435\u0449\u0451 ${p.contract.years} \u0441\u0435\u0437\u043E\u043D\u0430 \u2014 \u043F\u0440\u043E\u0434\u043B\u0435\u0432\u0430\u0442\u044C \u0435\u0433\u043E \u043C\u043E\u0436\u043D\u043E \u0432 \u043F\u043E\u0441\u043B\u0435\u0434\u043D\u0438\u0439 \u0433\u043E\u0434`);
+      if (own && !isRewrite && p.contract.next) return fail("\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u044D\u0442\u043E\u0433\u043E \u0438\u0433\u0440\u043E\u043A\u0430 \u0443\u0436\u0435 \u043F\u0440\u043E\u0434\u043B\u0451\u043D");
       const cap = teamSalaryCap(state, t.id);
       if (free2 && activeKhlCount(t.players, P) >= MAX_ROSTER) {
         return fail(
@@ -9753,7 +9754,7 @@ var HockeyCareerKernel = (() => {
         const next = commitments(t.players, P, 2)[1] + salary;
         if (next > hardCap) return fail(`\u0421\u043E \u0441\u043B\u0435\u0434\u0443\u044E\u0449\u0435\u0433\u043E \u0441\u0435\u0437\u043E\u043D\u0430 \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(next)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 (${formatMoney(hardCap)})`);
       } else {
-        const replacingInSeason = own && expired && state.phase !== "offseason" ? p.contract.salary : 0;
+        const replacingInSeason = own && (isRewrite || expired && state.phase !== "offseason") ? p.contract.salary : 0;
         const now = committedPayroll(state, t) + salary - replacingInSeason;
         if (now > hardCap) return fail(`\u0421 \u044D\u0442\u0438\u043C \u043E\u043A\u043B\u0430\u0434\u043E\u043C \u0424\u041E\u0422 \u0441\u043E\u0441\u0442\u0430\u0432\u0438\u0442 ${formatMoney(now)} \u2014 \u044D\u0442\u043E \u0432\u044B\u0448\u0435 \u043F\u043E\u0442\u043E\u043B\u043A\u0430 \u043B\u0438\u0433\u0438 (${formatMoney(hardCap)})`);
       }
@@ -9839,6 +9840,14 @@ var HockeyCareerKernel = (() => {
         if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
         addNews(state, "trade", `${p.name} \u043E\u0441\u0442\u0430\u0451\u0442\u0441\u044F \u0432 ${t.name}: \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u043D\u0430 ${term}`, t.id);
         out = { ok: true, text: `${p.name} \u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043D\u043E\u0432\u044B\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}.${debtNote}`, left: v.left };
+      } else if (isRewrite) {
+        p.contract = { salary, years, ...cFlags };
+        signedHappy();
+        p.nmc = applyNmc;
+        p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
+        if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+        addNews(state, "trade", `${t.name} \u043F\u0435\u0440\u0435\u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B\u0430 \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442 \u0441 ${p.name}: ${term}`, t.id);
+        out = { ok: true, text: `${p.name} \u043F\u0435\u0440\u0435\u043F\u043E\u0434\u043F\u0438\u0441\u0430\u043B \u043A\u043E\u043D\u0442\u0440\u0430\u043A\u0442: ${term}.${debtNote}`, left: v.left };
       } else {
         p.contract.next = { salary, years, ...cFlags };
         signedHappy();
@@ -10692,7 +10701,7 @@ var HockeyCareerKernel = (() => {
           if (!Number.isFinite(args.salary) || args.salary <= 0 || args.salary > 1e9 || !Number.isInteger(args.years) || args.years < 1 || args.years > 5) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u043E\u043A\u043B\u0430\u0434 \u0438\u043B\u0438 \u0441\u0440\u043E\u043A");
           const signing = args.signing ?? 0, bonuses = args.bonuses ?? [];
           if (!Number.isFinite(signing) || signing < 0 || signing > 1e9 || !Array.isArray(bonuses) || bonuses.length > 11 || bonuses.some((b) => !b || !["goals", "points", "games", "wins", "svpct", "shutouts", "playoffs", "round2", "confFinal", "final", "cup"].includes(b.kind) || !Number.isFinite(b.target) || b.target < 0 || !Number.isFinite(b.amount) || b.amount <= 0 || b.amount > 1e9)) throw new Error("\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0435 \u0431\u043E\u043D\u0443\u0441\u044B");
-          const r = offerContract(args.id, args.salary, args.years, !!args.nmc, !!args.twoWay, { signingBonus: signing, bonuses });
+          const r = offerContract(args.id, args.salary, args.years, !!args.nmc, !!args.twoWay, { signingBonus: signing, bonuses }, !!args.rewrite);
           const tag = r.ok ? "\u2713 \u041F\u0420\u0418\u041D\u042F\u0422\u041E: " : r.tone === "close" ? "\u2248 \u041F\u041E\u0427\u0422\u0418: " : "\u2715 \u041E\u0422\u041A\u0410\u0417: ";
           message = tag + r.text;
           break;

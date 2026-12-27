@@ -164,7 +164,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
         // 5x5 lines
         var even = PanelBox(this, "Равные составы"); even.Name = "EvenStrength";
         if (Member(_team, "chemGP").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null || Member(_team, "chemPractice").ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-            even.AddChild(Label("Отсутствующая история игр или тренировок считается нулевой, как в оригинале.", 12, Muted));
+            even.AddChild(Label("Если статистика игр или тренировок отсутствует, она считается нулевой.", 12, Muted));
         for (int i = 0; i < 4; i++)
         {
             int row = i;

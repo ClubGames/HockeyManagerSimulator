@@ -147,7 +147,7 @@ internal partial class KeyBindingPanel : VBoxContainer
     {
         Name = "KeyBindingPanel"; AddThemeConstantOverride("separation", 6);
         AddChild(PreviewUi.Label("РАСКЛАДКА КЛАВИАТУРЫ", 14, PreviewUi.Text, true));
-        AddChild(PreviewUi.Label("Как в оригинале: каждую клавишу матча и буллитов можно переназначить. Нажмите на ячейку и затем новую клавишу; Esc — отмена, правая кнопка мыши — убрать. Esc и F1 не переназначаются. Клавиша, уже занятая другим действием, переходит сюда. Клавиши читаются по положению, поэтому русская раскладка работает так же.", 11, PreviewUi.Muted));
+        AddChild(PreviewUi.Label("Каждую клавишу матча и буллитов можно переназначить. Нажмите на ячейку и затем новую клавишу; Esc — отмена, правая кнопка мыши — убрать. Esc и F1 не переназначаются.", 11, PreviewUi.Muted));
         _status = PreviewUi.Label("", 11, PreviewUi.Muted); _status.Name = "KeyBindingStatus"; AddChild(_status);
         _rows = new VBoxContainer(); AddChild(_rows);
         var reset = PreviewUi.Button("Раскладка по умолчанию"); reset.Name = "KeyBindingsReset"; AddChild(reset);
@@ -325,7 +325,7 @@ internal partial class PadBindingPanel : VBoxContainer
     {
         AddThemeConstantOverride("separation", 6);
         AddChild(PreviewUi.Label("КНОПКИ ГЕЙМПАДА", 14, PreviewUi.Text, true));
-        AddChild(PreviewUi.Label("Схема NHL 25/26, как в оригинале: левый стик — катиться и целиться, правый — клюшка (броски, финты, силовые). Выберите ячейку и нажмите кнопку или курок; одна кнопка может делать несколько дел (RB — отбор и вбрасывание). Start всегда ставит паузу.", 11, PreviewUi.Muted));
+        AddChild(PreviewUi.Label("Схема NHL 25/26: левый стик — катиться и целиться, правый — клюшка (броски, финты, силовые). Выберите ячейку и нажмите кнопку или курок. Start всегда ставит паузу.", 11, PreviewUi.Muted));
         _status = PreviewUi.Label("", 11, PreviewUi.Muted); _status.Name = "PadBindingStatus"; AddChild(_status);
         _rows = new VBoxContainer(); AddChild(_rows);
         var reset = PreviewUi.Button("Кнопки по умолчанию"); reset.Name = "PadBindingsReset"; AddChild(reset);

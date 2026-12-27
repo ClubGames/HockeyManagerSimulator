@@ -117,10 +117,10 @@ internal partial class Rink3DView : Control
             AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = Color.FromHtml("#c8d8ea"), AmbientLightEnergy = mobile ? .62f : .5f,
             // a broadcast look: filmic highlights with headroom over the ice; on mobile skip multi-pass fullscreen
             // Glow and Adjustment post-passes to keep GPU frame times well under 16.6 ms even on high-res phones
-            TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.0f, TonemapWhite = 1.7f,
-            GlowEnabled = !mobile, GlowIntensity = .35f, GlowStrength = 1f, GlowBloom = 0f, GlowHdrThreshold = 1.2f,
+            TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.0f, TonemapWhite = 1.9f,
+            GlowEnabled = !mobile, GlowIntensity = .18f, GlowStrength = .9f, GlowBloom = 0f, GlowHdrThreshold = 1.85f,
             GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Screen,
-            AdjustmentEnabled = !mobile, AdjustmentBrightness = 1.0f, AdjustmentContrast = 1.14f, AdjustmentSaturation = 1.3f,
+            AdjustmentEnabled = !mobile, AdjustmentBrightness = .98f, AdjustmentContrast = 1.12f, AdjustmentSaturation = 1.25f,
         };
         _world.AddChild(new WorldEnvironment { Environment = env }); _env = env;
         // Three-point NHL broadcast lighting on desktop; 2 lights on mobile (−33% PBR fragment ALU per pixel)
@@ -555,7 +555,8 @@ internal partial class Rink3DView : Control
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
                 var act = ActionOf(o, fig.Heading);
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, act.Fall, o["ctrl"]?.GetValue<bool>() == true, carrier == id,
-                    act.FallKind, act.FallSide, act.Move == "dive", Driven);
+                    act.FallKind, act.FallSide, act.Move == "dive", snap: Driven && _snapNext);
+                if (fig.Rig != null) fig.Rig.ReplayBoost = ReplayBoost;
                 fig.Act = act;
                 fig.FightWin = act.Move == "fight" && o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;
             }
@@ -795,14 +796,22 @@ internal partial class Rink3DView : Control
         {
             bool light = UiTheme.IsLight;
             _env.BackgroundColor = light ? Color.FromHtml("#9bc4e8") : Color.FromHtml("#10243d");
-            _env.AmbientLightColor = light ? Color.FromHtml("#e6f1fc") : Color.FromHtml("#b6cde8");
-            _env.AmbientLightEnergy = light ? (mobile ? .85f : .76f) : (mobile ? .68f : .58f);
+            _env.AmbientLightColor = light ? Color.FromHtml("#dceaf8") : Color.FromHtml("#b6cde8");
+            _env.AmbientLightEnergy = light ? (mobile ? .64f : .54f) : (mobile ? .58f : .48f);
+            _env.TonemapExposure = light ? .88f : .96f;
+            if (_lights.Count > 0) _lights[0].LightEnergy = light ? (mobile ? .88f : .78f) : (mobile ? 1.0f : .92f);
+            if (_lights.Count > 1) _lights[1].LightEnergy = light ? (mobile ? .42f : .34f) : (mobile ? .50f : .40f);
+            if (_lights.Count > 2) _lights[2].LightEnergy = light ? .14f : .20f;
         }
         else
         {
             _env.BackgroundColor = Color.FromHtml("#0b1420");
             _env.AmbientLightColor = Color.FromHtml("#c8d8ea");
             _env.AmbientLightEnergy = mobile ? .62f : .5f;
+            _env.TonemapExposure = 1.0f;
+            if (_lights.Count > 0) _lights[0].LightEnergy = mobile ? 1.10f : 1.0f;
+            if (_lights.Count > 1) _lights[1].LightEnergy = mobile ? .56f : .44f;
+            if (_lights.Count > 2) _lights[2].LightEnergy = .22f;
         }
     }
 
@@ -816,8 +825,8 @@ internal partial class Rink3DView : Control
         var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         ice.MaterialOverride = new StandardMaterial3D
         {
-            AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#e2eaf2"), Roughness = .18f, Metallic = .06f, MetallicSpecular = .55f,
-            ClearcoatEnabled = !mobile, Clearcoat = .35f, ClearcoatRoughness = .20f,
+            AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#d5e1ed"), Roughness = .34f, Metallic = .03f, MetallicSpecular = .28f,
+            ClearcoatEnabled = !mobile, Clearcoat = .12f, ClearcoatRoughness = .38f,
             // Opaque (no AlphaScissor/discard): keeps hardware Early-Z / HSR active on mobile tile GPUs across the whole ice sheet.
             TextureFilter = mobile ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
         };
