@@ -2,13 +2,13 @@
 config_version=5
 
 [application]
-config/name="Hockey Manager Simulator Godot Preview"
+config/name="Hockey Manager Simulator"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HockeyManagerSimulatorGodotPreview"
 run/main_scene="res://scenes/MainMenu.tscn"
 config/quit_on_go_back=false
-config/icon="res://assets/app/icon.png"
-config/windows_native_icon="res://assets/app/icon.ico"
+config/icon="res://assets/seasonal/icon_newyear.png"
+config/windows_native_icon="res://assets/seasonal/icon_newyear.ico"
 ; New Year boot splash (Dec 25 - Jan 10); original kept at res://assets/app/splash.png
 boot_splash/bg_color=Color(0.0431, 0.0941, 0.1608, 1)
 boot_splash/show_image=true
