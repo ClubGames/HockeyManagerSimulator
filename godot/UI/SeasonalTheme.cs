@@ -121,6 +121,6 @@ internal static class SeasonalTheme
         if (!ResourceLoader.Exists(path)) return;
         var tex = GD.Load<Texture2D>(path);
         var img = tex?.GetImage();
-        if (img != null) DisplayServer.WindowSetIcon(img);
+        if (img != null) DisplayServer.SetIcon(img);
     }
 }
