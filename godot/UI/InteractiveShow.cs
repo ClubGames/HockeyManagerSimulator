@@ -203,6 +203,7 @@ internal partial class InteractivePeriod
     }
     /// <summary>Advance past the empty skate-off/drop prep after a shootout replay so the puck is already centered
     /// and the next shooter is ready the instant the replay finishes.</summary>
+    private const string NeutralPad = "{\"mx\":0,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false,\"pass\":false,\"swap\":false,\"faceoff\":false}";
     private void FastForwardShootoutPrep()
     {
         int prevAttempts = (state["attempts"] as JsonArray)?.Count ?? 0;
@@ -212,7 +213,7 @@ internal partial class InteractivePeriod
             if (so?["live"] != null) break;
             if (so?["next"] == null) break;
             if (((state["attempts"] as JsonArray)?.Count ?? 0) != prevAttempts) break;
-            state = game.Tick(IdlePad);
+            state = game.Tick(Online ? IdlePad : NeutralPad);
         }
         _soAttemptsSeen = (state["attempts"] as JsonArray)?.Count ?? _soAttemptsSeen;
     }

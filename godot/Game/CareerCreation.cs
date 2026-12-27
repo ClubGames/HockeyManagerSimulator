@@ -10,6 +10,13 @@ namespace HockeyManagerSimulator.Game;
 public static class CareerCreation
 {
     private static readonly JsonSerializerOptions JsonOptions=new(){PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
+    private static readonly string[] ClubBudgetKeys = {
+        "salaryBudget", "playerBudget", "playersBudget", "playerSalaryBudget", "budgetPlayers", "payrollLimit", "wageBudget",
+        "salary_budget", "player_budget", "players_budget", "budget_players", "payroll_limit", "wage_budget"
+    };
+    private static readonly string[] ClubCapFallbackKeys = {
+        "salaryCap", "playerSalaryCap", "salaryLimit", "salary_cap", "salary_limit"
+    };
     private static JsonObject O(JsonNode? n)=>n as JsonObject??throw new FormatException("Expected object");
     private static JsonArray A(JsonNode? n)=>n as JsonArray??throw new FormatException("Expected array");
     private static string? S(JsonObject o,string k)=>o[k]?.GetValue<string>();
@@ -66,10 +73,10 @@ public static class CareerCreation
         double leagueCap=N(roster,"salaryCap"),clubCap=0;
         var userFin=user["financials"] as JsonObject;
         double ReadCapKey(JsonObject? o,string k)=>o!=null&&o[k] is JsonValue v&&(v.TryGetValue<double>(out var d)||v.TryGetValue<long>(out var l)&&((d=l)==l))&&double.IsFinite(d)&&d>0?d:0;
-        foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubBudgetKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
-        if(clubCap<=0) foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubBudgetKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
-        if(clubCap<=0) foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubCapFallbackKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
-        if(clubCap<=0) foreach(var key in HockeyManagerSimulator.UI.LegacyCapData.ClubCapFallbackKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
+        foreach(var key in ClubBudgetKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in ClubBudgetKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in ClubCapFallbackKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in ClubCapFallbackKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
         double cap=clubCap>0?(leagueCap>0?Math.Min(leagueCap,clubCap):clubCap):leagueCap;
         double pay=SalaryCap.EffectivePayroll(ids,Contracts(players),N(user,"deadCap"));int newsId=2;
         if(pay>cap)news.Insert(0,new JsonObject{["id"]=newsId++,["day"]=0,["type"]="info",["text"]=clubCap>0&&(leagueCap<=0||clubCap<leagueCap)?$"ДОЛГ ПО З/П {league}: ФОТ «{name}» ({SeasonSettlement.Money(pay)}) превышает бюджет зарплат игроков ({SeasonSettlement.Money(clubCap)}). Текущий долг: {SeasonSettlement.Money(pay-clubCap)}.":$"ВНИМАНИЕ {league}: ФОТ «{name}» превышает потолок зарплат ({SeasonSettlement.Money(pay)} при лимите {SeasonSettlement.Money(cap)})! У вас есть {SalaryCap.GraceDays} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.",["team"]=userTeamId});
