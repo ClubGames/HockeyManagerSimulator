@@ -138,12 +138,15 @@ var HockeyCareerPlay = (() => {
   }
   function salaryDemand(ovr, age, potential) {
     let f = 1;
-    if (age <= 23) f = potential > ovr ? 1.15 : 1;
-    else if (age <= 29) f = 1.05;
-    else if (age <= 32) f = 0.9;
-    else if (age <= 35) f = 0.7;
-    else f = 0.5;
-    return Math.round(fairSalary(ovr) * f / 5e5) * 5e5 || 5e5;
+    if (age <= 20) f = 0.58;
+    else if (age <= 22) f = potential >= ovr + 8 ? 0.8 : 0.72;
+    else if (age <= 24) f = potential >= ovr + 6 ? 0.96 : 0.9;
+    else if (age <= 29) f = 1.06;
+    else if (age <= 32) f = 0.94;
+    else if (age <= 35) f = 0.76;
+    else f = 0.56;
+    const minFloor = ovr >= 64 ? 3e6 : 15e5;
+    return Math.max(minFloor, Math.round(fairSalary(ovr) * f / 5e5) * 5e5);
   }
   function formatMoney(v) {
     const sign = v < 0 ? "\u2212" : "";
