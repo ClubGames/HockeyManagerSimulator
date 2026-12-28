@@ -282,9 +282,9 @@ public partial class CareerManagementPanel : VBoxContainer
             var mSal=new SpinBox{Name="ModalContractSalary",MinValue=0.1,MaxValue=1000,Step=0.1,Value=initSal,SizeFlagsHorizontal=SizeFlags.ExpandFill};
             modal.Body.AddChild(mSal);
             var mSalQuick=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};mSalQuick.AddThemeConstantOverride("h_separation",6);modal.Body.AddChild(mSalQuick);
-            var bm=Button("−5 млн");bm.Pressed+=()=>mSal.Value=Math.Max(0.1,mSal.Value-5);mSalQuick.AddChild(bm);
-            var bp=Button("+5 млн");bp.Pressed+=()=>mSal.Value=Math.Min(1000,mSal.Value+5);mSalQuick.AddChild(bp);
-            var bc=Button("Текущий");bc.Disabled=curSal<=0;bc.Pressed+=()=>mSal.Value=Math.Clamp(curSal/1e6,0.1,1000);mSalQuick.AddChild(bc);
+            var bm=Button("−5 млн");bm.SizeFlagsHorizontal=SizeFlags.ExpandFill;bm.ClipText=true;bm.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;bm.Pressed+=()=>mSal.Value=Math.Max(0.1,mSal.Value-5);mSalQuick.AddChild(bm);
+            var bp=Button("+5 млн");bp.SizeFlagsHorizontal=SizeFlags.ExpandFill;bp.ClipText=true;bp.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;bp.Pressed+=()=>mSal.Value=Math.Min(1000,mSal.Value+5);mSalQuick.AddChild(bp);
+            var bc=Button("Текущий");bc.SizeFlagsHorizontal=SizeFlags.ExpandFill;bc.ClipText=true;bc.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;bc.Disabled=curSal<=0;bc.Pressed+=()=>mSal.Value=Math.Clamp(curSal/1e6,0.1,1000);mSalQuick.AddChild(bc);
             modal.Body.AddChild(Label("Срок, лет",12,Muted));
             var mYears=new SpinBox{Name="ModalContractYears",MinValue=1,MaxValue=5,Step=1,Value=Math.Clamp(curYears>0?curYears:2,1,5),SizeFlagsHorizontal=SizeFlags.ExpandFill};
             modal.Body.AddChild(mYears);
@@ -490,7 +490,7 @@ public partial class CareerManagementPanel : VBoxContainer
         staff.AddChild(Label("Подъёмные тренера, млн",12,Muted));var coachSigning=_coachSigning=new SpinBox{MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(coachSigning);
         staff.AddChild(Label("Бонусы за достижения команды, млн (0 — не включать). Сумма бонусов и подъёмные ограничены 50% оклада каждый.",12,Muted));
         foreach(var (name,key) in CoachBonusKinds){staff.AddChild(Label(name,12,Muted));var amount=new SpinBox{Name="CoachBonus_"+key,MinValue=0,MaxValue=1000,Step=0.1,SizeFlagsHorizontal=SizeFlags.ExpandFill};staff.AddChild(amount);_coachBonusAmounts.Add(amount);}
-        var coachOfferBtn=Button("Предложить тренеру контракт");coachOfferBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;staff.AddChild(coachOfferBtn);
+        var coachOfferBtn=Button("Предложить тренеру контракт");coachOfferBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;coachOfferBtn.ClipText=true;coachOfferBtn.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;coachOfferBtn.CustomMinimumSize=new Vector2(0,36);staff.AddChild(coachOfferBtn);
         coachOfferBtn.Pressed+=()=>{
             var bonuses=new JsonArray();var bonusLines=new List<string>();
             for(int i=0;i<CoachBonusKinds.Length;i++)if(_coachBonusAmounts[i].Value>0){bonuses.Add(new JsonObject{["kind"]=CoachBonusKinds[i].Key,["target"]=0,["amount"]=_coachBonusAmounts[i].Value*1000000});bonusLines.Add($"{CoachBonusKinds[i].Name}: {_coachBonusAmounts[i].Value:0.##} млн");}
@@ -499,12 +499,12 @@ public partial class CareerManagementPanel : VBoxContainer
             ActionModal.Confirm(this,"Предложение тренеру",msg,"Отправить",()=>Send("coachOffer",new JsonObject{["id"]=cid,["role"]=cRole,["salary"]=coachSalary.Value*1000000,["years"]=(int)coachYears.Value,["signing"]=coachSigning.Value*1000000,["bonuses"]=bonuses}));
         };
         var coachPitch=Picker(staff,"Аргумент в переговорах");foreach(var (name,key) in new[]{("Цели клуба","ambition"),("Гарантия полномочий","authority"),("Долгосрочный проект","project"),("Бюджет на штаб · 3 млн","staff")})Add(coachPitch,name,key);
-        var coachPitchBtn=Button("Обсудить с тренером");coachPitchBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;staff.AddChild(coachPitchBtn);
+        var coachPitchBtn=Button("Обсудить с тренером");coachPitchBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;coachPitchBtn.ClipText=true;coachPitchBtn.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;coachPitchBtn.CustomMinimumSize=new Vector2(0,36);staff.AddChild(coachPitchBtn);
         coachPitchBtn.Pressed+=()=>{string cid=Selected(coach),cp=Selected(coachPitch);int cy=(int)coachYears.Value;ActionModal.Confirm(this,"Обсудить с тренером","Гарантия полномочий увеличивает компенсацию при увольнении; бюджет на штаб стоит 3 млн. Применить аргумент?","Применить",()=>Send("coachPitch",new JsonObject{["id"]=cid,["pitch"]=cp,["years"]=cy}));};
-        var coachFireBtn=Button("Уволить тренера на должности");coachFireBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;staff.AddChild(coachFireBtn);
+        var coachFireBtn=Button("Уволить тренера на должности");coachFireBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;coachFireBtn.ClipText=true;coachFireBtn.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;coachFireBtn.CustomMinimumSize=new Vector2(0,36);staff.AddChild(coachFireBtn);
         coachFireBtn.Pressed+=()=>{string cRole=Selected(coachRole);ActionModal.Confirm(this,"Уволить тренера",$"Уволить {(cRole=="head"?"главного тренера":"ассистента")}? Компенсация рассчитывается по контракту.","Уволить",()=>Send("coachFire",new JsonObject{["role"]=cRole}),danger:true);};
         var meetings=new GridContainer{Columns=3,SizeFlagsHorizontal=SizeFlags.ExpandFill};meetings.AddThemeConstantOverride("h_separation",6);meetings.AddThemeConstantOverride("v_separation",6);staff.AddChild(meetings);
-        foreach(var (title,kind) in new[]{("Поддержка","support"),("Требовательный разговор","demand"),("Сплочение","bonding")}){string k=kind,t=title;var mb=Button(t);mb.SizeFlagsHorizontal=SizeFlags.ExpandFill;meetings.AddChild(mb);mb.Pressed+=()=>ActionModal.Confirm(this,$"Собрание команды · {t}","Провести собрание с командой? Возможный эффект зависит от настроя раздевалки.","Провести",()=>Send("meeting",new JsonObject{["kind"]=k}));}
+        foreach(var (title,kind) in new[]{("Поддержка","support"),("Требовательный разговор","demand"),("Сплочение","bonding")}){string k=kind,t=title;var mb=Button(t);mb.SizeFlagsHorizontal=SizeFlags.ExpandFill;mb.ClipText=true;mb.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;mb.CustomMinimumSize=new Vector2(0,36);meetings.AddChild(mb);mb.Pressed+=()=>ActionModal.Confirm(this,$"Собрание команды · {t}","Провести собрание с командой? Возможный эффект зависит от настроя раздевалки.","Провести",()=>Send("meeting",new JsonObject{["kind"]=k}));}
         var scouting=PanelBox(this,"Скаутинг");scouting.Name="ScoutingPanel";
         var scoutState=Get(_state,"scouting");var assignments=Get(scoutState,"assignments");var knowledge=Get(scoutState,"knowledge");
         var scoutFacility=Get(Get(team,"facilities"),"scouting");double scoutLevel=scoutFacility.ValueKind==JsonValueKind.Number?scoutFacility.GetDouble():1;
@@ -559,7 +559,7 @@ public partial class CareerManagementPanel : VBoxContainer
         foreach(var (title,role) in new[]{("Капитан","C"),("Ассистент","A"),("Снять роль","")}) { string r=role; AddAction(roles,title,()=>Send("role",new JsonObject { ["id"]=Selected(_own), ["role"]=r==""?null:r })); }
         var moves=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};moves.AddThemeConstantOverride("h_separation",6);moves.AddThemeConstantOverride("v_separation",6); roster.AddChild(moves);
         foreach(var (title,cmd) in new[]{("В фарм / отказы","farm"),("Вызвать из фарма","recall"),("В ДСБТ","ltir"),("Вывести из ДСБТ","activate"),("Игра с травмой","playHurt")}) { string c=cmd; AddAction(moves,title,()=>Send(c,new JsonObject { ["id"]=Selected(_own) })); }
-        var relBtn=Button("Расторгнуть контракт");relBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;roster.AddChild(relBtn);
+        var relBtn=Button("Расторгнуть контракт");relBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;relBtn.ClipText=true;relBtn.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;relBtn.CustomMinimumSize=new Vector2(0,36);roster.AddChild(relBtn);
         relBtn.Pressed+=()=>{string pid=Selected(_own);string pName=Str(Get(players,pid),"name");ActionModal.Confirm(this,$"Расторгнуть контракт · {pName}","Расторгнуть контракт по регламенту КХЛ (ст. 47)?\n\nОдносторонний: 25% остатка до 1 дек. / в межсезонье, 50% после 1 дек., +20% будущих сезонов и 20% «мёртвых денег» в сезоне.\nДвусторонний: 0% в межсезонье, 25% в сезоне.","Расторгнуть",()=>Send("release",new JsonObject{["id"]=pid}),danger:true);};
     }
     private void BuildPreparationSection(JsonElement team)
@@ -605,7 +605,7 @@ public partial class CareerManagementPanel : VBoxContainer
             var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",3);card.AddChild(col);
             col.AddChild(Label($"{name} · ур. {lvl}/5",13,Ice,true));
             col.AddChild(Label(desc,11,Muted));
-            var upBtn=Button(lvl>=5?"Максимум":"Улучшить");upBtn.Disabled=lvl>=5;upBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;col.AddChild(upBtn);
+            var upBtn=Button(lvl>=5?"Максимум":"Улучшить");upBtn.Disabled=lvl>=5;upBtn.SizeFlagsHorizontal=SizeFlags.ExpandFill;upBtn.ClipText=true;upBtn.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;upBtn.CustomMinimumSize=new Vector2(0,36);col.AddChild(upBtn);
             if(lvl<5)upBtn.Pressed+=()=>ActionModal.Confirm(this,$"Улучшить · {name}",$"Уровень {lvl} → {lvl+1}\n{desc}\n\nСтоимость будет списана из бюджета клуба.","Улучшить",()=>Send("upgrade",new JsonObject{["key"]=k}));
             departments.AddChild(card);
         }
