@@ -371,7 +371,7 @@ var HockeyMods = (() => {
     return Math.max(20, 0.35 * (s.defense ?? 65) + 0.3 * (s.checking ?? 65) + 0.2 * (s.skating ?? 65) + 0.15 * (s.passing ?? 65) - pen);
   }
   function fairSalary(ovr) {
-    return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1e6;
+    return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1e6;
   }
 
   // src/game/defaults.ts

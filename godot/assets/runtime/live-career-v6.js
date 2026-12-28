@@ -106,19 +106,20 @@ var HockeyCareerKernel = (() => {
     return 0.925 + (ovr - 75) * 16e-4;
   }
   function fairSalary(ovr) {
-    return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1e6;
+    return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1e6;
   }
   function salaryDemand(ovr, age, potential) {
+    if (age <= 20) {
+      const f2 = ovr >= 70 ? 0.42 : 0.65;
+      const raw = Math.min(6e6, Math.round(fairSalary(ovr) * f2 / 5e5) * 5e5);
+      return Math.max(ovr <= 65 ? 2e6 : 3e6, raw);
+    }
     let f = 1;
-    if (age <= 20) f = 0.58;
-    else if (age <= 22) f = potential >= ovr + 8 ? 0.8 : 0.72;
-    else if (age <= 24) f = potential >= ovr + 6 ? 0.96 : 0.9;
-    else if (age <= 29) f = 1.06;
-    else if (age <= 32) f = 0.94;
-    else if (age <= 35) f = 0.76;
-    else f = 0.56;
-    const minFloor = ovr >= 64 ? 3e6 : 15e5;
-    return Math.max(minFloor, Math.round(fairSalary(ovr) * f / 5e5) * 5e5);
+    if (age <= 22) f = potential >= ovr + 8 ? 0.65 : 0.58;
+    else if (age <= 24) f = potential >= ovr + 6 ? 0.8 : 0.74;
+    else if (age <= 29) f = 0.96;
+    else f = 1.12;
+    return Math.max(3e6, Math.min(105e6, Math.round(fairSalary(ovr) * f / 5e5) * 5e5));
   }
   function formatMoney(v) {
     const sign = v < 0 ? "\u2212" : "";

@@ -53,17 +53,17 @@ public static class Ratings
     public static double GoalieSavePct(double overall) => .925 + (overall - 75) * .0016;
     public static string OverallColor(double v) => v >= 85 ? "#F2B544" : v >= 80 ? "#E5323E" : v >= 75 ? "#8FD8F0" : v >= 70 ? "#B9C7DA" : "#7F8FA6";
     public static string OverallTier(double v) => v >= 85 ? "Звезда" : v >= 80 ? "Лидер" : v >= 75 ? " Top-4" : v >= 70 ? "Основной" : "Рольевой";
-    public static double FairSalary(double overall) => JsRound(Math.Pow(Math.Max(1, overall - 50), 2) * .045) * 1_000_000;
+    public static double FairSalary(double overall) => Math.Max(1, JsRound(Math.Pow(Math.Max(1, overall - 62), 1.9) * .15)) * 1_000_000;
     public static double SalaryDemand(double overall, double age, double potential) {
-        double factor = age <= 20 ? .58
-            : age <= 22 ? (potential >= overall + 8 ? .8 : .72)
-            : age <= 24 ? (potential >= overall + 6 ? .96 : .9)
-            : age <= 29 ? 1.06
-            : age <= 32 ? .94
-            : age <= 35 ? .76
-            : .56;
-        double minFloor = overall >= 64 ? 3_000_000 : 1_500_000;
-        double result = JsRound(FairSalary(overall) * factor / 500_000) * 500_000;
-        return Math.Max(minFloor, result);
+        if (age <= 20) {
+            double yf = overall >= 70 ? .42 : .65;
+            double raw = Math.Min(6_000_000, JsRound(FairSalary(overall) * yf / 500_000) * 500_000);
+            return Math.Max(overall <= 65 ? 2_000_000 : 3_000_000, raw);
+        }
+        double factor = age <= 22 ? (potential >= overall + 8 ? .65 : .58)
+            : age <= 24 ? (potential >= overall + 6 ? .8 : .74)
+            : age <= 29 ? .96
+            : 1.12;
+        return Math.Max(3_000_000, Math.Min(105_000_000, JsRound(FairSalary(overall) * factor / 500_000) * 500_000));
     }
 }

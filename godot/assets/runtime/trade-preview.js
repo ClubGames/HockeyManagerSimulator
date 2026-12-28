@@ -33,7 +33,7 @@ var HockeyTradePreview = (() => {
   var isGoalie = (p) => p.position === "G";
   var isSkater = (p) => p.position !== "G";
   function fairSalary(ovr) {
-    return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1e6;
+    return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1e6;
   }
   function payroll(team, P) {
     return team.reduce((s, id) => s + (P[id]?.contract.salary ?? 0), 0);
