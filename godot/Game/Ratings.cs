@@ -55,8 +55,15 @@ public static class Ratings
     public static string OverallTier(double v) => v >= 85 ? "Звезда" : v >= 80 ? "Лидер" : v >= 75 ? " Top-4" : v >= 70 ? "Основной" : "Рольевой";
     public static double FairSalary(double overall) => JsRound(Math.Pow(Math.Max(1, overall - 50), 2) * .045) * 1_000_000;
     public static double SalaryDemand(double overall, double age, double potential) {
-        double factor = age <= 23 ? (potential > overall ? 1.15 : 1.0) : age <= 29 ? 1.05 : age <= 32 ? .9 : age <= 35 ? .7 : .5;
+        double factor = age <= 20 ? .58
+            : age <= 22 ? (potential >= overall + 8 ? .8 : .72)
+            : age <= 24 ? (potential >= overall + 6 ? .96 : .9)
+            : age <= 29 ? 1.06
+            : age <= 32 ? .94
+            : age <= 35 ? .76
+            : .56;
+        double minFloor = overall >= 64 ? 3_000_000 : 1_500_000;
         double result = JsRound(FairSalary(overall) * factor / 500_000) * 500_000;
-        return result == 0 ? 500_000 : result;
+        return Math.Max(minFloor, result);
     }
 }
