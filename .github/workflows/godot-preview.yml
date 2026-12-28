@@ -166,12 +166,36 @@ jobs:
           fi
           cat "$RUNNER_TEMP/android-export.log"
           test -s HockeyManager-Android-arm64.apk
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          # Re-sign with the exact same preview keystore using v1 (JAR) + v2 only, WITHOUT v3:
+          # some Vivo/OriginOS/FuntouchOS installers reject the v3 signing block (0xf05368c0) with
+          # "missing developer certificate". Dropping v3 keeps v1 (Android 5-6 / OEM JAR check) and
+          # v2 (Android 7+) with the identical certificate SHA-256 so existing installs update cleanly.
+          if ! "$BT/zipalign" -c -p 4 HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-prealign.txt" 2>&1; then
+            "$BT/zipalign" -p -f 4 HockeyManager-Android-arm64.apk "$RUNNER_TEMP/aligned.apk"
+            mv "$RUNNER_TEMP/aligned.apk" HockeyManager-Android-arm64.apk
+          fi
+          "$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/preview.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled false \
+            --out "$RUNNER_TEMP/resigned.apk" \
+            HockeyManager-Android-arm64.apk
+          mv "$RUNNER_TEMP/resigned.apk" HockeyManager-Android-arm64.apk
           unzip -l HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'Jint.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
-          BT="$ANDROID_HOME/build-tools/34.0.0"
-          "$BT/apksigner" verify --verbose --print-certs HockeyManager-Android-arm64.apk | tee "$RUNNER_TEMP/apk-signature.txt"
+          meta_inf=$(grep 'META-INF/' "$RUNNER_TEMP/apk-files.txt" | awk '{print $4}' | tr '\n' ' ')
+          echo "META-INF entries: $meta_inf"
+          "$BT/apksigner" verify --min-sdk-version 21 --verbose --print-certs HockeyManager-Android-arm64.apk | tee "$RUNNER_TEMP/apk-signature.txt"
+          grep -q 'Verified using v1 scheme (JAR signing): true' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK missing v1 signature::$(cat "$RUNNER_TEMP/apk-signature.txt")"; exit 1; }
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK missing v2 signature::$(cat "$RUNNER_TEMP/apk-signature.txt")"; exit 1; }
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): false' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK still has v3 signature::$(cat "$RUNNER_TEMP/apk-signature.txt")"; exit 1; }
           # the committed preview key, so every release installs over the previous one
           grep -qi 'certificate SHA-256 digest: 3d476d988955d8aff2f6022bde39427db1deca221ec9250a9cda77ffff262386' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK signed with another key::$(grep -i 'digest\|DN' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ' | cut -c1-800)"; exit 1; }
           # aapt exits 1 on some resources it cannot resolve while still printing the badging; report, do not stop
@@ -183,7 +207,7 @@ jobs:
           cat "$RUNNER_TEMP/apk-manifest.txt" "$RUNNER_TEMP/apk-badging2.txt" 2>/dev/null | grep -q 'android.permission.VIBRATE' || { echo "::error title=APK lacks VIBRATE::no android.permission.VIBRATE in the manifest ($(grep -c permission "$RUNNER_TEMP/apk-manifest.txt" || true) permission lines)"; exit 1; }
           align=ok; "$BT/zipalign" -c -p 4 HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1 || align="$(grep -c 'BAD' "$RUNNER_TEMP/apk-align.txt" || true) bad entries"
           stored=$(unzip -v HockeyManager-Android-arm64.apk | awk '/\.so$/ && $2=="Stored"' | wc -l)
-          echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-icon-160|application:)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-900) | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
+          echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-icon-160|application:)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-900) | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | META-INF: $meta_inf | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
       - name: Export x86_64 APK for the emulator run
         if: matrix.platform == 'android'
         run: |

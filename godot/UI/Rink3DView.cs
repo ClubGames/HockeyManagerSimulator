@@ -346,17 +346,17 @@ internal partial class Rink3DView : Control
                 if (Skip(fig, lod && _goalSide < 0 ? benchEvery : 1, nth, true, dt)) continue;
                 fig.Animate(Math.Min(.1, dt + Math.Max(0, fig.SeatDt)), null, false, 0, false); fig.SeatDt = 0; continue;
             }
-            // Hero skaters (carrier, controlled, fighting, faceoff, nearby goalie) pose every frame (up to 120 Hz).
-            // Other skaters stagger at 60 Hz (every 2nd frame on mobile) — matches the 60 Hz physics simulation seamlessly.
-            bool nearGoalie = fig.Goalie && fig.World.DistanceSquaredTo(_puckWorld) < 144f;
+            // Step world position, heading, and fall-tilt for EVERY visible skater on EVERY frame so off-puck players
+            // glide as smoothly as the puck carrier instead of freezing and teleporting on skipped skeleton frames.
+            fig.StepPlacement(dt);
+            bool inView = !lod || InView(fig.World);
+            bool nearGoalie = fig.Goalie && fig.World.DistanceSquaredTo(_puckWorld) < 196f;
             bool important = carrier || fig.Controlled || nearGoalie || fig.Act.Move == "fight" || _faceoff;
             int every = 1;
             if (lod && !important)
             {
-                float d2 = fig.World.DistanceSquaredTo(camPos);
-                if (!InView(fig.World) && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = isMobile ? 10 : 8;
-                else if (d2 > (isMobile ? 324f : 676f)) every = 3; // >18 m on mobile / >26 m desktop
-                else if (isMobile || d2 > 324f) every = 2;         // all non-hero skaters stagger on mobile (~60 Hz)
+                if (!inView && fig.World.DistanceSquaredTo(_puckWorld) > 20.25f) every = isMobile ? 10 : 8;
+                else if (isMobile && fig.World.DistanceSquaredTo(camPos) > 784f) every = 2; // >28 m on mobile only; closer skaters pose every frame
             }
             if (Skip(fig, every, nth, false, dt)) continue;
             float pullU = _pickupT < 1 && !Driven ? (float)(_pickupT * _pickupT * (3 - 2 * _pickupT)) : 1f;
@@ -365,7 +365,7 @@ internal partial class Rink3DView : Control
                 carrier, carrier && fig.Controlled ? (float)charge : 0,
                 _faceoff && fig.World.DistanceTo(_puckWorld) < 1.6f, _puckVel,
                 carrier && _pickupT < 1 && !Driven ? _pickupFrom : null, pullU,
-                !_puckCarried && _puckSpeed < 13, _puckCarried);
+                !_puckCarried && _puckSpeed < 13, _puckCarried, stepPlacement: false);
             fig.SeatDt = 0;
         }
         // Glue carried puck 0.00 mm flush against the stick blade AFTER the carrier rig posed this frame (eliminates
@@ -405,6 +405,7 @@ internal partial class Rink3DView : Control
             foreach (var (id, fig) in _figures)
             {
                 if (!fig.Node.Visible || fig.Seated || fig.Down || fig.SeatDt > 0 || fig.Rig is not PlayerFigure3D rig) continue;
+                if (lod && !InView(fig.World)) continue;
                 for (int s = 0; s < 2; s++) _tracks?.Sample(fig.TrackKey(id, s), rig.BladeWorld(s), _iceClock);
                 var v = rig.Velocity; float sp = v.Length();
                 if (rig.Stopping > .45f && sp > 1.8f) _spray?.Emit(fig.World.X, fig.World.Z, v.X / sp, v.Y / sp, sp, isMobile ? dt * 2 : dt);
@@ -1270,7 +1271,7 @@ internal partial class Rink3DView : Control
             _body.Position = new Vector3(Mathf.Cos(Heading) * fwd + Mathf.Sin(Heading) * right, 0, -Mathf.Sin(Heading) * fwd + Mathf.Cos(Heading) * right);
         }
         internal float PickupReach;
-        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default, Vector3? pickupFrom = null, float pickupPull = 1f, bool looseSlow = false, bool puckCarried = false)
+        internal void StepPlacement(double dt)
         {
             if (_hasTarget && !Seated && dt > 0)
             {
@@ -1279,6 +1280,10 @@ internal partial class Rink3DView : Control
                 Heading = Mathf.LerpAngle(Heading, _targetHeading, (float)(1 - Math.Exp(-dt * 22)));
             }
             Tilt(dt);
+        }
+        internal void Animate(double dt, Vector3? puckWorld, bool carrier, float windup, bool faceoff, Vector2 puckVel = default, Vector3? pickupFrom = null, float pickupPull = 1f, bool looseSlow = false, bool puckCarried = false, bool stepPlacement = true)
+        {
+            if (stepPlacement) StepPlacement(dt);
             if (Rig == null) return;
             if (PickupReach > 0 && dt > 0) PickupReach = Math.Max(0, PickupReach - (float)dt / .26f);
             Vector3? puck = null;
@@ -1343,16 +1348,17 @@ internal partial class Rink3DView : Control
     /// The officials (OfficialCrew): the frame's skaters, puck and whistle, the calls since the last frame (a goal; the
     /// captions' delayed penalty, penalty, icing, offside) → where each one is, which way he faces and his signal.
     /// </summary>
+    private readonly OfficialCrew.Frame _crewFrame = new();
     private void SyncCrew()
     {
         if (_frame == null) { foreach (var o in _crewFigs) if (o != null) o.Node.Visible = false; _crew = new(); return; }
-        var f = new OfficialCrew.Frame
-        {
-            PuckX = _puckWorld.X, PuckZ = _puckWorld.Z, PuckH = _puckWorld.Y, Faceoff = _faceoff,
-            Stopped = _frame["stopped"]?.GetValue<bool>() == true || _faceoff,
-            PsStage = _frame["psStage"] is JsonValue ps && ps.TryGetValue<string>(out var pst) ? pst : null,
-        };
+        var f = _crewFrame;
+        f.PuckX = _puckWorld.X; f.PuckZ = _puckWorld.Z; f.PuckH = _puckWorld.Y; f.Faceoff = _faceoff;
+        f.Stopped = _frame["stopped"]?.GetValue<bool>() == true || _faceoff;
+        f.PsStage = _frame["psStage"] is JsonValue ps && ps.TryGetValue<string>(out var pst) ? pst : null;
         if (_frame["official"] is JsonObject of) { var ow = LiveCameras.ToWorld(D(of["x"], 50), D(of["y"], 50), 0); f.Dot = ((float)ow.X, (float)ow.Z); }
+        else f.Dot = null;
+        f.Skaters.Clear();
         foreach (var (id, fig) in _figures)
             if (fig.Node.Visible && !fig.Seated) f.Skaters.Add(new OfficialCrew.Skater(id, fig.World.X, fig.World.Z, fig.Act.Move, fig.Act.MoveT));
         string? caption = _frame["caption"] is JsonValue cv && cv.TryGetValue<string>(out var ct) ? ct : null;

@@ -8938,14 +8938,21 @@ var HockeyCareerPlay = (() => {
     liveFrame(a, b, u) {
       const flip = this.opts.flip, userSide = this.opts.userSide;
       const same = a === b || u === 0;
-      const index = same ? null : new Map(b.ids.map((id, i) => [id, i]));
+      const bIds = b.ids, bSk = b.sk, bLen = bIds.length;
       const skaters = new Array(a.sk.length);
       for (let i = 0; i < a.sk.length; i++) {
         const s = a.sk[i];
         let x = s.x, y = s.y, fa = s.fa, t = s;
         if (!same) {
-          const j = index.get(s.id);
-          t = j === void 0 ? s : b.sk[j];
+          let j = -1;
+          if (i < bLen && bIds[i] === s.id) j = i;
+          else {
+            for (let k = 0; k < bLen; k++) if (bIds[k] === s.id) {
+              j = k;
+              break;
+            }
+          }
+          t = j < 0 ? s : bSk[j];
           const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
           x = jump ? t.x : s.x + (t.x - s.x) * u;
           y = jump ? t.y : s.y + (t.y - s.y) * u;
@@ -10299,13 +10306,17 @@ var HockeyCareerPlay = (() => {
         this.changes();
       }
       if (this.puck.carrier) this.puck.carrier.ownAt = this.tau;
-      for (const a of this.onIce()) {
+      const agList = this.agentList;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on !== "ice") continue;
         a.manual = false;
         a.protect = false;
         a.boardPlay = false;
         a.keepFa = void 0;
       }
-      for (const x of input) {
+      for (let i = 0; i < input.length; i++) {
+        const x = input[i];
         if (x.z.away) {
           x.z.ctl = null;
           continue;
@@ -10313,7 +10324,10 @@ var HockeyCareerPlay = (() => {
         this.as(x.z, () => this.user(x.pad, x.press, x.release));
       }
       this.think();
-      for (const a of this.onIce()) this.move(a);
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice") this.move(a);
+      }
       this.collide();
       this.acts();
       this.puckStep();
@@ -10336,7 +10350,9 @@ var HockeyCareerPlay = (() => {
     /* ---------------- penalty box, legs, changes ---------------- */
     /** Players called for a penalty skate to their box door (5.5 m/s, easing in), then take a seat. */
     boxWalk() {
-      for (const a of this.agents.values()) {
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
         if (a.on !== "box" || !a.boxGo) continue;
         const door = { x: this.box[a.side].x, y: this.box[a.side].y }, dx = door.x - a.x, dy = door.y - a.y, d = Math.hypot(dx, dy);
         if (d < 0.35) {
@@ -11248,17 +11264,24 @@ var HockeyCareerPlay = (() => {
       const p = this.puck;
       const update = this.tau >= this.aiTick;
       if (update) this.aiTick = this.tau + 0.1;
-      for (const a of this.onIce()) if (a.goalie) this.goalieTarget(a);
+      const agList = this.agentList;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice" && a.goalie) this.goalieTarget(a);
+      }
       if (!update) {
         if (p.carrier && !p.carrier.manual) this.carrierAct(p.carrier, false);
         return;
       }
-      for (const a of this.onIce()) if (a.leaving && !a.manual && !a.goalie) {
-        const o = this.offSpot(a);
-        a.tx = o.x;
-        a.ty = o.y;
-        a.urg = 1;
-        a.back = false;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice" && a.leaving && !a.manual && !a.goalie) {
+          const o = this.offSpot(a);
+          a.tx = o.x;
+          a.ty = o.y;
+          a.urg = 1;
+          a.back = false;
+        }
       }
       const carrier = p.carrier;
       if (carrier && !carrier.manual) this.carrierAct(carrier, true);
@@ -12323,26 +12346,31 @@ var HockeyCareerPlay = (() => {
       }
     }
     collide() {
-      const list = this.onIce();
-      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        const r = (a.goalie ? 0.45 : 0.36) + (b.goalie ? 0.45 : 0.36);
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        if (d >= r || d < 1e-6) continue;
-        const nx = dx / d, ny = dy / d, push = (r - d) / 2;
-        const wa = a.goalie ? 0.2 : 0.5, wb = b.goalie ? 0.2 : 0.5;
-        a.x -= nx * push * (wa / 0.5);
-        a.y -= ny * push * (wa / 0.5);
-        b.x += nx * push * (wb / 0.5);
-        b.y += ny * push * (wb / 0.5);
-        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (vn < 0) {
-          a.vx += nx * vn * 0.5;
-          a.vy += ny * vn * 0.5;
-          b.vx -= nx * vn * 0.5;
-          b.vy -= ny * vn * 0.5;
+      const list = this.agentList, n = list.length;
+      for (let i = 0; i < n; i++) {
+        const a = list[i];
+        if (a.on !== "ice") continue;
+        for (let j = i + 1; j < n; j++) {
+          const b = list[j];
+          if (b.on !== "ice") continue;
+          const r = (a.goalie ? 0.45 : 0.36) + (b.goalie ? 0.45 : 0.36);
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+          if (d >= r || d < 1e-6) continue;
+          const nx = dx / d, ny = dy / d, push = (r - d) / 2;
+          const wa = a.goalie ? 0.2 : 0.5, wb = b.goalie ? 0.2 : 0.5;
+          a.x -= nx * push * (wa / 0.5);
+          a.y -= ny * push * (wa / 0.5);
+          b.x += nx * push * (wb / 0.5);
+          b.y += ny * push * (wb / 0.5);
+          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            a.vx += nx * vn * 0.5;
+            a.vy += ny * vn * 0.5;
+            b.vx -= nx * vn * 0.5;
+            b.vy -= ny * vn * 0.5;
+          }
+          if (a.goalie !== b.goalie && a.side !== b.side && this.mode === "play") this.creaseContact(a.goalie ? a : b, a.goalie ? b : a, -vn);
         }
-        if (a.goalie !== b.goalie && a.side !== b.side && this.mode === "play") this.creaseContact(a.goalie ? a : b, a.goalie ? b : a, -vn);
       }
     }
     creaseContact(g, a, speed) {
