@@ -258,12 +258,12 @@ void fragment() {
         }
         catch { /* headless safety */ }
         Vector2 vp = host != null && host.IsInsideTree() ? host.GetViewportRect().Size
-            : dialog.IsInsideTree() ? dialog.GetViewportRect().Size : new Vector2(1280, 720);
+            : dialog.IsInsideTree() && dialog.GetViewport() is Viewport dvp ? dvp.GetVisibleRect().Size : new Vector2(1280, 720);
         if (vp.X <= 0) vp = new Vector2(1280, 720);
-        int w = (int)Math.Clamp(vp.X - 32, 280, maxWidth);
-        int maxH = (int)Math.Clamp(vp.Y - 64, 180, 560);
+        int w = (int)System.Math.Clamp(vp.X - 32, 280, maxWidth);
+        int maxH = (int)System.Math.Clamp(vp.Y - 64, 180, 560);
         dialog.MaxSize = new Vector2I(w, maxH);
-        dialog.MinSize = new Vector2I(Math.Min(w, 280), 0);
+        dialog.MinSize = new Vector2I(System.Math.Min(w, 280), 0);
         dialog.PopupCentered(new Vector2I(w, 0));
     }
 

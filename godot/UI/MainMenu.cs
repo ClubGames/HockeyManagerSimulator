@@ -609,7 +609,7 @@ void fragment() {
         _fullscreen.FocusMode = FocusModeEnum.All;
         if (_items.Count > 2) _items[2].GrabFocus();
     }
-    private void ShowUnavailable() => PopupSized(_unavailable, this);
+    private void ShowUnavailable() => PreviewUi.PopupSized(_unavailable, this);
     private static bool IsFullscreen => AppWindow.IsFullscreen;
     private void ToggleFullscreen() => AppWindow.Toggle();
     private void FullscreenChanged(bool on) { if (IsInstanceValid(_fullscreen)) _fullscreen.Text = on ? "Обычный режим" : "Во весь экран"; }
