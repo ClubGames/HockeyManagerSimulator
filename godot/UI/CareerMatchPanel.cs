@@ -61,7 +61,7 @@ public partial class CareerMatchPanel : VBoxContainer
             var statusLabel=Label("Подготовка просмотра…",12,Muted);statusLabel.Name="PeriodStatus";box.AddChild(statusLabel);
             var host=new VBoxContainer{Name="PeriodHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(host);
             var skip=Button("Пропустить просмотр");skip.Name="PeriodSkip";box.AddChild(skip);
-            var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>skipConfirm.PopupCentered();skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
+            var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>PopupSized(skipConfirm,this);skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
             double? cursor=journal.TryGetProperty("revealCursor",out var savedCursor)&&savedCursor.TryGetDouble(out double saved)&&double.IsFinite(saved)?saved:null;
             int matchVersion=journal.TryGetProperty("version",out var ver)&&ver.TryGetInt32(out int v)?v:0;bool canCoach=matchVersion is 2 or 3 or 4 or 5 or 6 or 7;
             if(matchVersion is 2 or 3 or 4)box.AddChild(Label("Матч начат в прежней версии. Для совместимости пересчёт использует старый механизм, где состояние вратарей может восстанавливаться неточно.",11,Muted));
@@ -279,7 +279,7 @@ public partial class CareerMatchPanel : VBoxContainer
     private void AddCancel(VBoxContainer box)
     {
         var cancel=Button("Отменить матч");cancel.Name="CareerMatchCancel";box.AddChild(cancel);
-        var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
+        var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>PopupSized(confirm,this);confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
     }
     private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor,bool canCoach,bool advanced,bool canSwapLines,bool userHome)
     {

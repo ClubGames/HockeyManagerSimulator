@@ -229,7 +229,7 @@ public partial class LeagueScreen : Control
         };
         _hint = Label("Выберите клуб, которым будете управлять", 12, Muted); content.AddChild(_hint);
         _createCareer = Button("Создать карьеру"); _createCareer.Name = "StartCareer"; MakePrimary(_createCareer, Accent); _createCareer.CustomMinimumSize = new Vector2(0, 44); _createCareer.Disabled = true; BuildStartBar(_createCareer);
-        _createCareer.Pressed += () => _createCareerConfirm.PopupCentered();
+        _createCareer.Pressed += () => PopupSized(_createCareerConfirm, this);
         _generateSchedule = Button("Посмотреть календарь сезона"); _generateSchedule.Name = "GenerateSchedule"; _generateSchedule.Disabled = true; content.AddChild(_generateSchedule);
         _generateSchedule.Pressed += OpenGeneratedSchedule;
         var list = PanelBox(content, "Выберите клуб"); BuildGrid(list);
@@ -393,10 +393,10 @@ public partial class LeagueScreen : Control
                 if (entry.Damaged && entry.HasBackup)
                 {
                     var restore = Button("Восстановить"); restore.Name = "CareerRestore_" + entry.Id; row.AddChild(restore);
-                    restore.Pressed += () => { _selectedCareer = entry; _restoreCareerConfirm.PopupCentered(); };
+                    restore.Pressed += () => { _selectedCareer = entry; PopupSized(_restoreCareerConfirm, this); };
                 }
                 var delete = Button("Удалить"); delete.Name = "CareerDelete_" + entry.Id; delete.CustomMinimumSize = new Vector2(0, 44); MakeGhost(delete); row.AddChild(delete);
-                delete.Pressed += () => { _selectedCareer = entry; _deleteCareerConfirm.PopupCentered(); };
+                delete.Pressed += () => { _selectedCareer = entry; PopupSized(_deleteCareerConfirm, this); };
             }
         }
         catch (Exception e) when (CopyError(e)) { _careerSlots.AddChild(Label("Не удалось прочитать слоты: " + e.Message, 12, Accent)); }
@@ -598,10 +598,10 @@ public partial class LeagueScreen : Control
                     var promote = PrimaryButton("В карьеру", Accent); promote.Name = "CopyToCareer_" + entry.Id; row.AddChild(promote);
                     promote.Pressed += () => PromoteCopyToCareer(entry.Id, entry.Name);
                     var rename = Button("Переименовать"); rename.Name = "CopyRename_" + entry.Id; row.AddChild(rename);
-                    rename.Pressed += () => { _selectedCopy = entry.Id; _renameText.Text = entry.Name; _renameCopy.PopupCentered(); };
+                    rename.Pressed += () => { _selectedCopy = entry.Id; _renameText.Text = entry.Name; PopupSized(_renameCopy, this); };
                 }
                 var delete = Button("Удалить"); delete.Name = "CopyDelete_" + entry.Id; row.AddChild(delete);
-                delete.Pressed += () => { _selectedCopy = entry.Id; _deleteCopy.PopupCentered(); };
+                delete.Pressed += () => { _selectedCopy = entry.Id; PopupSized(_deleteCopy, this); };
             }
         }
         catch (Exception e) when (CopyError(e)) { _copyList.AddChild(Label("Не удалось прочитать копии: " + e.Message, 12, Accent)); }
@@ -998,7 +998,7 @@ public partial class LeagueScreen : Control
             var scan = Button("Из Загрузок"); scan.Name = "ScanMods"; row.AddChild(scan); scan.Pressed += ScanDeviceMods;
             var browse = Button("Обзор"); browse.Name = "BrowseMods"; row.AddChild(browse); browse.Pressed += OpenFallbackModBrowser;
         }
-        var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; remove.Visible = !LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => _removeModConfirm?.PopupCentered();
+        var remove = Button("Удалить мод"); remove.Name = "RemoveMod"; remove.Disabled = LeagueCatalog.IsBuiltIn; remove.Visible = !LeagueCatalog.IsBuiltIn; row.AddChild(remove); remove.Pressed += () => { if (_removeModConfirm != null) PopupSized(_removeModConfirm, this); };
         var choice = choices.FirstOrDefault(c => c.Id == current);
         if (choice != null)
         {

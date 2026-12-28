@@ -25,7 +25,7 @@ internal partial class CareerOffseasonPanel : VBoxContainer
     {
         var b=Button(title);b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;if(name!=null)b.Name=name;parent.AddChild(b);
         if(warning==null)b.Pressed+=()=>ActionRequested?.Invoke(command,args);
-        else {var d=new ConfirmationDialog{Title="Подтвердите решение",DialogText=warning};AddChild(d);d.Confirmed+=()=>ActionRequested?.Invoke(command,args);b.Pressed+=()=>d.PopupCentered();}
+        else {var d=new ConfirmationDialog{Title="Подтвердите решение",DialogText=warning};AddChild(d);d.Confirmed+=()=>ActionRequested?.Invoke(command,args);b.Pressed+=()=>PopupSized(d,this);}
     }
     public override void _Ready()
     {

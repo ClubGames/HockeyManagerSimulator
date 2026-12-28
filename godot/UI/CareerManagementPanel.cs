@@ -88,7 +88,7 @@ public partial class CareerManagementPanel : VBoxContainer
         if(parent is GridContainer){b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;b.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;b.CustomMinimumSize=new Vector2(0,36);}
         parent.AddChild(b);
         if(confirm == null) b.Pressed += action;
-        else { var dialog=new ConfirmationDialog { Title="Подтвердите действие", DialogText=confirm }; AddChild(dialog); dialog.Confirmed += action; b.Pressed += () => dialog.PopupCentered(); }
+        else { var dialog=new ConfirmationDialog { Title="Подтвердите действие", DialogText=confirm }; AddChild(dialog); dialog.Confirmed += action; b.Pressed += () => PopupSized(dialog,this); }
     }
     public CareerManagementPanel(JsonElement state) { _state=state; }
     public override void _Ready()
@@ -637,7 +637,7 @@ public partial class CareerManagementPanel : VBoxContainer
             style.BorderWidthLeft = 3;
             _contractResultBox.AddThemeStyleboxOverride("panel", style);
             _contractResultText.Text = message;
-            _contractResultText.AddThemeColorOverride("font_color", message.StartsWith("≈ ПОЧТИ", StringComparison.Ordinal) ? Gold : message.StartsWith("✓ ПРИНЯТО", StringComparison.Ordinal) ? Good : Colors.White);
+            _contractResultText.AddThemeColorOverride("font_color", message.StartsWith("≈ ПОЧТИ", StringComparison.Ordinal) ? (UiTheme.IsLight ? Color.FromHtml("#9a6500") : Gold) : message.StartsWith("✓ ПРИНЯТО", StringComparison.Ordinal) ? Good : (UiTheme.IsLight ? Accent : Colors.White));
         }
     }
     private Label _groupTitle=null!; private HBoxContainer _tabsRow=null!; private string _group="manage"; private static string _tab="staff"; // the tab survives the rebuild after a decision

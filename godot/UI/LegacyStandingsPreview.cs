@@ -124,7 +124,7 @@ public partial class LegacyStandingsPreview : Control
             if (phase == "offseason")
             {
                 var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены, а ожидающие оффершиты очищены. Проверьте входящие, переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
-                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => confirm.PopupCentered();
+                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => PopupSized(confirm, this);
             }
             else
             {
@@ -147,7 +147,7 @@ public partial class LegacyStandingsPreview : Control
                     string title = warning.Length>0 ? (confirmSim && open>0 ? "Есть нерешённые задачи" : "Продолжить симуляцию?") : "Симулировать матч?";
                     if(confirmSim && warning.Length==0 && command=="day" && userGameToday) warning = "Результат будет рассчитан по текущим звеньям без просмотра матча.";
                     if(warning.Length==0) b.Pressed += () => CareerAction?.Invoke(command,new JsonObject());
-                    else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
+                    else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => PopupSized(confirm,this); }
                 }
                 BindAdvance(_stepButton,"day");
                 // The main step full width, the two faster jumps as an even pair under it.
@@ -388,7 +388,7 @@ public partial class LegacyStandingsPreview : Control
                 : message.StartsWith("≈ ПОЧТИ", StringComparison.Ordinal) ? "Почти договорились"
                 : message.StartsWith("✕ ОТКАЗ", StringComparison.Ordinal) ? "Отказ — причина"
                 : "Результат решения";
-            var notice=new AcceptDialog { Title=dialogTitle, DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered();
+            ActionModal.Notice(this, dialogTitle, message, danger: dialogTitle.Contains("ОТКАЗ", StringComparison.OrdinalIgnoreCase) || dialogTitle.Contains("Ошиб", StringComparison.OrdinalIgnoreCase));
         }
     }
     internal void SetPage(string page)

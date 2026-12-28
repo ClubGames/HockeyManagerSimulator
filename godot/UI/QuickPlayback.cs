@@ -33,7 +33,7 @@ internal partial class QuickPlayback : Control
         var skip=Button("Пропустить →");skip.Name="QuickPlaybackSkip";skip.CustomMinimumSize=new Vector2(0,42);header.AddChild(skip);
         var titleCard=PanelBox(body,"ПРОСМОТР БЫСТРОЙ СИМУЛЯЦИИ");
         titleCard.AddChild(Label("Матч уже рассчитан. Повторы голов генерируются как короткие физические 3D-эпизоды (боты × боты). Результат не сохраняется.",12,Muted));
-        var confirm=new ConfirmationDialog{Name="QuickPlaybackSkipConfirm",Title="Пропустить просмотр?",DialogText="Все оставшиеся события и итог откроются сразу. Результат не изменится."};AddChild(confirm);skip.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>{request++;ResultRequested?.Invoke();};
+        var confirm=new ConfirmationDialog{Name="QuickPlaybackSkipConfirm",Title="Пропустить просмотр?",DialogText="Все оставшиеся события и итог откроются сразу. Результат не изменится."};AddChild(confirm);skip.Pressed+=()=>PopupSized(confirm,this);confirm.Confirmed+=()=>{request++;ResultRequested?.Invoke();};
         status=Label("",12,Muted);body.AddChild(status);host=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(host);pending=LoadBlock(0);
     }
     private async Task<bool> LoadBlock(int next)

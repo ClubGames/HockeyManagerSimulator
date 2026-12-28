@@ -171,12 +171,15 @@ var HockeyCareerKernel = (() => {
   }
   function salaryDemand(ovr, age, potential) {
     let f = 1;
-    if (age <= 23) f = potential > ovr ? 1.15 : 1;
-    else if (age <= 29) f = 1.05;
-    else if (age <= 32) f = 0.9;
-    else if (age <= 35) f = 0.7;
-    else f = 0.5;
-    return Math.round(fairSalary(ovr) * f / 5e5) * 5e5 || 5e5;
+    if (age <= 20) f = 0.58;
+    else if (age <= 22) f = potential >= ovr + 8 ? 0.8 : 0.72;
+    else if (age <= 24) f = potential >= ovr + 6 ? 0.96 : 0.9;
+    else if (age <= 29) f = 1.06;
+    else if (age <= 32) f = 0.94;
+    else if (age <= 35) f = 0.76;
+    else f = 0.56;
+    const minFloor = ovr >= 64 ? 3e6 : 15e5;
+    return Math.max(minFloor, Math.round(fairSalary(ovr) * f / 5e5) * 5e5);
   }
   function formatMoney(v) {
     const sign = v < 0 ? "\u2212" : "";
@@ -2092,7 +2095,27 @@ var HockeyCareerKernel = (() => {
   }
   function askingSalary(state, p, years, teamId, withNmc = false, twoWay = false) {
     let v = salaryDemand(p.overall, p.age, p.potential);
-    v *= p.age < 30 ? 1 + 0.04 * (years - 1) : 1 - 0.03 * (years - 1);
+    if (p.position === "C") v *= 1.05;
+    else if (p.position === "G") v *= p.overall >= 78 ? 1.06 : 0.9;
+    else if (p.position === "D") v *= p.overall >= 78 ? 1.03 : 0.97;
+    const st = p.stats;
+    if (st && st.gp >= 12) {
+      if (p.position === "G") {
+        if (st.shotsAgainst >= 200) {
+          const svPct = st.saves / st.shotsAgainst;
+          v *= Math.max(0.85, Math.min(1.18, 1 + (svPct - 0.916) * 3.8));
+        }
+      } else {
+        const ppg = (st.goals + st.assists) / st.gp;
+        const expPpg = Math.max(0.12, Math.min(1.05, (p.overall - 58) * 0.025));
+        v *= Math.max(0.84, Math.min(1.24, 1 + (ppg - expPpg) * 0.55));
+      }
+    }
+    if (p.teamId === teamId && p.contract && p.contract.salary >= 1e6) {
+      const blended = v * 0.7 + p.contract.salary * 0.3;
+      v = Math.max(v * 0.78, Math.min(v * 1.32, blended));
+    }
+    v *= p.age <= 26 ? 1 + 0.05 * (years - 1) : p.age <= 30 ? 1 + 0.01 * (years - 1) : 1 - 0.04 * (years - 1);
     if (teamId === state.userTeamId) {
       v *= interestDemandMult(playerInterest(state, p, teamId).score);
     } else {

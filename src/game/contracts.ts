@@ -66,8 +66,32 @@ function confPlace(state: GameState, teamId: string): { place: number; gp: numbe
 /** What the player asks from the given club for a deal of this length. */
 export function askingSalary(state: GameState, p: Player, years: number, teamId: string, withNmc = false, twoWay = false): number {
   let v = salaryDemand(p.overall, p.age, p.potential);
-  // young players charge for selling their best years; veterans give a discount for security
-  v *= p.age < 30 ? 1 + 0.04 * (years - 1) : 1 - 0.03 * (years - 1);
+  // Subtle KHL position market: top-line centers and #1 goalies command modest premiums,
+  // backup goalies and depth defensemen ask slightly less.
+  if (p.position === 'C') v *= 1.05;
+  else if (p.position === 'G') v *= p.overall >= 78 ? 1.06 : 0.9;
+  else if (p.position === 'D') v *= p.overall >= 78 ? 1.03 : 0.97;
+  // Reward/temper demands using actual current-season production once sample size is meaningful.
+  const st = p.stats;
+  if (st && st.gp >= 12) {
+    if (p.position === 'G') {
+      if (st.shotsAgainst >= 200) {
+        const svPct = st.saves / st.shotsAgainst;
+        v *= Math.max(0.85, Math.min(1.18, 1 + (svPct - 0.916) * 3.8));
+      }
+    } else {
+      const ppg = (st.goals + st.assists) / st.gp;
+      const expPpg = Math.max(0.12, Math.min(1.05, (p.overall - 58) * 0.025));
+      v *= Math.max(0.84, Math.min(1.24, 1 + (ppg - expPpg) * 0.55));
+    }
+  }
+  // Anchor re-signing/rewrite talks smoothly to the player's existing contract so demands stay believable.
+  if (p.teamId === teamId && p.contract && p.contract.salary >= 1_000_000) {
+    const blended = v * 0.7 + p.contract.salary * 0.3;
+    v = Math.max(v * 0.78, Math.min(v * 1.32, blended));
+  }
+  // Term curve: young players charge for selling prime years; veterans discount for security.
+  v *= p.age <= 26 ? 1 + 0.05 * (years - 1) : p.age <= 30 ? 1 + 0.01 * (years - 1) : 1 - 0.04 * (years - 1);
   if (teamId === state.userTeamId) {
     // The manager's club: interest (strength, role, coach, morale, pitches) moves the price.
     v *= interestDemandMult(playerInterest(state, p, teamId).score);

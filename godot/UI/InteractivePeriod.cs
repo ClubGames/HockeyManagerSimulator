@@ -325,7 +325,7 @@ internal partial class InteractivePeriod : Control
         pauseReplay = GridBtn("Повтор гола", "PauseReplay", "replay", new Color("ffd54f"), OpenLiveGoalReplay);
         pauseReport = GridBtn("Статистика", "PauseReport", "nav-chart", new Color("81c784"), OpenReport);
         pauseView = GridBtn("Вид: 3D", "PauseViewToggle", "cube", new Color("b39ddb"), () => { ToggleView(); UpdatePauseOverlay(); });
-        pauseSimRest = GridBtn("Досимулир.", "PauseSimRest", "forward", new Color("ffb74d"), () => { if (match && !Ended && !failed && !simBusy && !ModalOpen) simRestConfirm.PopupCentered(); });
+        pauseSimRest = GridBtn("Досимулир.", "PauseSimRest", "forward", new Color("ffb74d"), () => { if (match && !Ended && !failed && !simBusy && !ModalOpen) PopupSized(simRestConfirm, this); });
 
         // Clean subtle footer row: Управление + Выйти из матча.
         var foot = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
@@ -477,7 +477,7 @@ internal partial class InteractivePeriod : Control
         simRestConfirm=new ConfirmationDialog{Name="MatchSimRestConfirm",Title="Досимулировать матч?",OkButtonText="Досимулировать",CancelButtonText="Отмена",
             DialogText="Остаток текущего периода доиграет ИИ за обе команды"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки сохраняются."};
         AddChild(simRestConfirm);simRestConfirm.VisibilityChanged+=UpdatePauseOverlay;GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
-        simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();simRestConfirm.PopupCentered();};
+        simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();PopupSized(simRestConfirm,this);};
         viewButton=IconButton("cube","3D","3D");viewButton.Name="PeriodView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";statsRow.AddChild(viewButton);viewButton.Pressed+=ToggleView;
         benchButton=IconButton("bench","Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
         benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка и тактика",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);

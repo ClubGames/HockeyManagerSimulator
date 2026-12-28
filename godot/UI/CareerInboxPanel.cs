@@ -26,7 +26,7 @@ internal partial class CareerInboxPanel : VBoxContainer
     {
         var b=Button(label); b.Alignment=HorizontalAlignment.Left;b.AutowrapMode=TextServer.AutowrapMode.WordSmart; b.SizeFlagsHorizontal=SizeFlags.ExpandFill; if(name!=null)b.Name=name;parent.AddChild(b);
         if(confirm==null)b.Pressed+=()=>ActionRequested?.Invoke(command,args);
-        else {var dialog=new ConfirmationDialog{Title="Подтвердите решение",DialogText=confirm};AddChild(dialog);dialog.Confirmed+=()=>ActionRequested?.Invoke(command,args);b.Pressed+=()=>dialog.PopupCentered();}
+        else {var dialog=new ConfirmationDialog{Title="Подтвердите решение",DialogText=confirm};AddChild(dialog);dialog.Confirmed+=()=>ActionRequested?.Invoke(command,args);b.Pressed+=()=>PopupSized(dialog,this);}
     }
     public override void _Ready()
     {
