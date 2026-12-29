@@ -16,7 +16,6 @@ internal partial class Rink3DView
     internal bool Driven { get; set; }
     /// <summary>Boost visual skating stride amplitude on synthetic replay clips with slow/sparse keyframes.</summary>
     internal bool ReplayBoost { get; set; }
-    private bool _snapNext = true;
     /// <summary>The replay clock (µs of match time): the puck's speed, its trail and the officials follow it, so a
     /// slow-motion replay or an offline video render shows the same motion as real time.</summary>
     internal ulong? ClockUsec { get; set; }
@@ -49,7 +48,6 @@ internal partial class Rink3DView
         ApplyCamera(Math.Max(0, dt), true);
         if (_arena != null) _arena.View(_camera);
         Animate(Math.Clamp(dt, 0, .1));
-        _snapNext = false;
     }
 
     /// <summary>The coaches and the bench of a replay: the goal of `side` `since` seconds ago (negative: not yet).</summary>
@@ -63,7 +61,6 @@ internal partial class Rink3DView
     internal void ResetMotion()
     {
         _carrier = null; _released = null; _pickupT = 1; _puckAt = 0; _puckVel = Vector2.Zero; _puckSpeed = 0; _trailPts.Clear(); _tracks?.Clear();
-        _snapNext = true;
         foreach (var fig in _figures.Values) fig.Rig?.ResetMotion();
     }
 

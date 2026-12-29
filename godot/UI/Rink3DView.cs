@@ -555,8 +555,11 @@ internal partial class Rink3DView : Control
                 fig.Seated = false; _onIce.Add(id);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
                 var act = ActionOf(o, fig.Heading);
+                // A replay poses exactly the frame it shows (like the web reference's group.rotation.y per frame):
+                // the body faces the frame's own heading at every moment — the start, a pause, a seek, slow motion, a
+                // video frame — instead of lerping a stale heading toward the current one.
                 fig.Place(new Vector3((float)w.X, 0, (float)w.Z), heading, act.Fall, o["ctrl"]?.GetValue<bool>() == true, carrier == id,
-                    act.FallKind, act.FallSide, act.Move == "dive", snap: Driven && _snapNext);
+                    act.FallKind, act.FallSide, act.Move == "dive", snap: Driven);
                 if (fig.Rig != null) fig.Rig.ReplayBoost = ReplayBoost;
                 fig.Act = act;
                 fig.FightWin = act.Move == "fight" && o["fightWin"] is JsonValue fwv && fwv.TryGetValue<bool>(out var fwb) && fwb;

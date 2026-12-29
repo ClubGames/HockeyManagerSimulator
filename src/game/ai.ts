@@ -289,7 +289,7 @@ export function novemberTradeFreeze(state: GameState): [number, number] | null {
   const reg = regularDays(state);
   const events = seasonEvents(state);
   if (events) {
-    const ev = events.find((e) => e.type === 'freeze');
+    const ev = events.find((e) => e.enabled !== false && (e.type === 'freeze' || e.config?.tradeFreeze === true));
     if (!ev) return null;
     const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
     return b > a ? [a, b] : null;
@@ -301,7 +301,7 @@ export function novemberTradeFreeze(state: GameState): [number, number] | null {
 
 /** Name of the moratorium: the event's title or the national-team pause. */
 export function tradeFreezeTitle(state: GameState): string {
-  return seasonEvents(state)?.find((e) => e.type === 'freeze')?.title ?? 'Пауза сборных (мораторий)';
+  return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === 'freeze' || e.config?.tradeFreeze === true))?.title ?? 'Пауза сборных (мораторий)';
 }
 
 export interface TradeWindowPeriod {

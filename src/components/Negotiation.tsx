@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { BonusKind, CoachPitch, CoachRole, ContractBonus, GameState, Player } from '../types';
-import { askingSalary, commitments, maxYears, offerWorth, TALKS, talksLeft } from '../game/contracts';
+import { askingSalary, commitments, maxYears, offerWorth, playerSalaryBounds, TALKS, talksLeft } from '../game/contracts';
 import { getCapSummary } from '../game/cap';
 import { countRosterLegionnaires, countryCode, isLegionnaire, teamForeignLimit } from '../game/legionnaires';
 import { canHaveNmc, canSignTwoWay, hasTwoWayContract, isRfaEligibleAge, offerSheetCompensation } from '../game/khlRules';
@@ -98,7 +98,7 @@ export function PitchList<T extends string>({ items, notes, onPitch, disabled }:
 /** Achievement bonuses: pick the kind, the target and any amount; the realistic chance is shown next to it. */
 export function BonusEditor({ state, kinds, bonuses, onChange, salary, chance }: { state: GameState; kinds: BonusKind[]; bonuses: ContractBonus[]; onChange: (b: ContractBonus[]) => void; salary: number; chance: (b: ContractBonus) => number }) {
   const total = bonuses.reduce((s, b) => s + b.amount, 0);
-  const limit = salary * MAX_BONUS_SHARE;
+  const limit = salary * (state.league.maxBonusShare ?? MAX_BONUS_SHARE);
   const set = (kind: BonusKind, patch: Partial<ContractBonus> | null) => {
     const rest = bonuses.filter((b) => b.kind !== kind);
     if (!patch) return onChange(rest);
@@ -168,6 +168,9 @@ export function NegotiationModal({ id, onClose }: { id: string; onClose: () => v
   const left = talksLeft(s, p);
   const signed = !!answer?.ok;
   const cap = s.league.salaryCap;
+  const salBounds = playerSalaryBounds(s, p);
+  const maxSigningShare = s.league.maxSigningShare ?? MAX_SIGNING_SHARE;
+  const maxBonusShare = s.league.maxBonusShare ?? MAX_BONUS_SHARE;
   const capInfo = getCapSummary(s, U.id);
   const fl = teamForeignLimit(U, s.league.foreignLimit);
   const curLegs = countRosterLegionnaires(U.players, s.players);
@@ -243,15 +246,28 @@ export function NegotiationModal({ id, onClose }: { id: string; onClose: () => v
           </div>
           <div className="grid sm:grid-cols-2 gap-3 mt-3">
             <div>
-              <MoneyField label="Оклад за сезон" testId="neg-salary-input" value={salary} min={500_000} onChange={(v) => { setSalaryInput(v); change(); }} />
+              <MoneyField
+                label="Оклад за сезон"
+                testId="neg-salary-input"
+                value={salary}
+                min={salBounds.min}
+                onChange={(v) => { setSalaryInput(salBounds.max !== null ? Math.min(salBounds.max, v) : v); change(); }}
+                hint={salBounds.configuredMin !== null || salBounds.max !== null
+                  ? `Лимиты лиги: ${formatMoney(salBounds.min)} — ${salBounds.max !== null ? formatMoney(salBounds.max) : 'без лимита'} · бонусы до ${Math.round(maxBonusShare * 100)}%`
+                  : undefined}
+              />
               <div className="flex gap-1 mt-1.5">
                 {([[-0.05, '−5%'], [-0.01, '−1%'], [0, 'Запрос'], [0.01, '+1%'], [0.05, '+5%']] as const).map(([d, lbl]) => (
-                  <button key={lbl} type="button" onClick={() => { setSalaryInput(d === 0 ? null : Math.max(500_000, roundTo(salary * (1 + d)))); change(); }}
+                  <button key={lbl} type="button" onClick={() => {
+                    const next = d === 0 ? null : Math.max(salBounds.min, roundTo(salary * (1 + d)));
+                    setSalaryInput(next !== null && salBounds.max !== null ? Math.min(salBounds.max, next) : next);
+                    change();
+                  }}
                     className={cn('flex-1 py-1 rounded-sm border text-[11px] font-semibold tabular', d === 0 && salaryInput === null ? 'border-ice bg-ice/15 text-ice' : 'border-line bg-panel2 text-muted hover:text-text')}>{lbl}</button>
                 ))}
               </div>
             </div>
-            <MoneyField label="Подъёмные (разово)" testId="neg-signing" value={signing} onChange={(v) => { setSigning(v); change(); }} hint={`Сразу из бюджета, вне потолка; до ${formatMoney(salary * MAX_SIGNING_SHARE)}. Игрок делит их на срок контракта.`} />
+            <MoneyField label="Подъёмные (разово)" testId="neg-signing" value={signing} onChange={(v) => { setSigning(v); change(); }} hint={`Сразу из бюджета, вне потолка; до ${formatMoney(salary * maxSigningShare)}. Игрок делит их на срок контракта.`} />
           </div>
           <div className="mt-4">
             <BonusEditor state={s} kinds={bonusKindsFor(p)} bonuses={bonuses} salary={salary} onChange={(b) => { setBonuses(b); change(); }} chance={(b) => bonusChance(s, b, U.id, p)} />
@@ -383,7 +399,7 @@ export function CoachNegotiationModal({ coachId, role, onClose, onSigned }: { co
         </div>
         <div className="grid sm:grid-cols-2 gap-3 mt-3">
           <MoneyField label="Зарплата за сезон" testId="coach-salary" value={salary} min={500_000} onChange={(v) => { setSalaryInput(v); change(); }} />
-          <MoneyField label="Подъёмные (разово)" testId="coach-signing" value={signing} onChange={(v) => { setSigning(v); change(); }} hint={`До ${formatMoney(salary * MAX_SIGNING_SHARE)}; тренер делит их на срок контракта.`} />
+          <MoneyField label="Подъёмные (разово)" testId="coach-signing" value={signing} onChange={(v) => { setSigning(v); change(); }} hint={`До ${formatMoney(salary * (s.league?.maxSigningShare ?? MAX_SIGNING_SHARE))}; тренер делит их на срок контракта.`} />
         </div>
         <div className="mt-4"><BonusEditor state={s} kinds={bonusKindsFor(null)} bonuses={bonuses} salary={salary} onChange={(b) => { setBonuses(b); change(); }} chance={(b) => bonusChance(s, b, t.id, null)} /></div>
         <div className="mt-3 text-xs space-y-1">

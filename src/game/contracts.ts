@@ -1,6 +1,7 @@
 import type { GameState, Player } from '../types';
 import { fairSalary, formatMoney, salaryDemand } from './ratings';
 import { canHaveNmc, canSignTwoWay } from './khlRules';
+import { isLegionnaire } from './legionnaires';
 import { scoutingDemandMult } from './medical';
 import { extrasError, extrasValue, interestDemandMult, playerInterest, priorityOf, roundUp, type OfferExtras } from './negotiation';
 import { LG } from '../brand';
@@ -31,6 +32,15 @@ export function seeded(seed: string): () => number {
 }
 
 const round = (v: number) => Math.max(1_000_000, Math.round(v / 500_000) * 500_000);
+
+/** Min/max annual player salary defined by the mod's `league` rules (with safe defaults when unset). */
+export function playerSalaryBounds(state: Pick<GameState, 'league'>, p: Pick<Player, 'age'>): { min: number; max: number | null; configuredMin: number | null } {
+  const lg = state.league;
+  const configuredMin = p.age <= 21 && lg.minSalaryU21 !== undefined ? lg.minSalaryU21 : lg.minSalary !== undefined ? lg.minSalary : null;
+  const min = configuredMin ?? 1_000_000;
+  const max = lg.maxSalary !== undefined && lg.maxSalary > 0 ? Math.max(min, lg.maxSalary) : null;
+  return { min, max, configuredMin };
+}
 
 /** Longest deal a player of this age will sign. */
 export const maxYears = (age: number) => (age >= 35 ? 1 : age >= 32 ? 2 : age >= 30 ? 3 : 5);
@@ -102,8 +112,17 @@ export function askingSalary(state: GameState, p: Player, years: number, teamId:
   }
   if (withNmc && canHaveNmc(p) && years >= 2) v *= 0.92;
   if (twoWay && canSignTwoWay(p) && p.age > 22) v *= 1.06;
+  // Imports negotiate net-of-tax contracts plus relocation/limit-scarcity premium (~10% higher ask).
+  if (isLegionnaire(p)) v *= 1.1;
+  if (typeof p.preferences?.demandMult === 'number' && Number.isFinite(p.preferences.demandMult)) {
+    v *= Math.max(0.7, Math.min(1.4, p.preferences.demandMult));
+  }
   v *= scoutingDemandMult(state.teams[teamId]?.facilities?.scouting ?? 1);
-  return round(v);
+  let out = round(v);
+  const bounds = playerSalaryBounds(state, p);
+  if (bounds.configuredMin !== null) out = Math.max(bounds.configuredMin, out);
+  if (bounds.max !== null) out = Math.min(bounds.max, out);
+  return out;
 }
 
 export const talksKey = (state: GameState) => `${state.seasonNumber}-${state.phase === 'offseason' ? 'off' : 'reg'}`;
@@ -152,7 +171,7 @@ export function negotiate(state: GameState, p: Player, salary: number, years: nu
   if (twoWay && !canSignTwoWay(p)) {
     return { accept: false, left, tone: 'low', text: `${p.name} (ОВР ${p.overall}) согласен только на односторонний контракт ${LG()}.` };
   }
-  const err = extrasError(salary, extras);
+  const err = extrasError(salary, extras, state.league);
   if (err) return { accept: false, left, tone: 'low', text: err };
   const floor = floorSalary(state, p, years, teamId, withNmc, twoWay);
   const worth = offerWorth(state, p, salary, years, teamId, extras);

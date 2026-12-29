@@ -242,7 +242,9 @@ var HockeyTradePreview = (() => {
       from: shiftedDay(e.from, years, season),
       to: shiftedDay(e.to, years, season),
       day: shiftedDay(e.date, years, season),
-      index
+      index,
+      ...e.enabled !== void 0 ? { enabled: e.enabled } : {},
+      ...e.config ? { config: e.config } : {}
     }));
     eventsCache.set(list, { key, out });
     return out;
@@ -750,7 +752,7 @@ var HockeyTradePreview = (() => {
     const reg = regularDays(state);
     const events = seasonEvents(state);
     if (events) {
-      const ev = events.find((e) => e.type === "freeze");
+      const ev = events.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true));
       if (!ev) return null;
       const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
       return b > a ? [a, b] : null;
@@ -760,7 +762,7 @@ var HockeyTradePreview = (() => {
     return [start, Math.min(start + 5, tradeDeadline(state) - 10)];
   }
   function tradeFreezeTitle(state) {
-    return seasonEvents(state)?.find((e) => e.type === "freeze")?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
+    return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true))?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
   }
   function getTradeWindowsSchedule(state) {
     const reg = regularDays(state);

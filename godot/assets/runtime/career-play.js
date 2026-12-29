@@ -1298,7 +1298,9 @@ var HockeyCareerPlay = (() => {
       from: shiftedDay(e.from, years, season),
       to: shiftedDay(e.to, years, season),
       day: shiftedDay(e.date, years, season),
-      index
+      index,
+      ...e.enabled !== void 0 ? { enabled: e.enabled } : {},
+      ...e.config ? { config: e.config } : {}
     }));
     eventsCache.set(list, { key, out });
     return out;
@@ -1410,28 +1412,138 @@ var HockeyCareerPlay = (() => {
     return Math.max(12, Math.min(Math.max(12, regularSeasonDays - 8), Math.round(regularSeasonDays * 0.62)));
   }
   function allStarDay(state, regularSeasonDays) {
-    const ev = seasonEvents(state)?.find((e) => e.type === "allstar");
+    const ev = seasonEvents(state)?.find((e) => e.type === "allstar" && e.enabled !== false);
     return ev ? ev.day : allStarTargetDay(regularSeasonDays);
   }
-  function simulateAllStarWeekend(state) {
+  function allStarEvent(state) {
+    return seasonEvents(state)?.find((e) => e.type === "allstar" && e.enabled !== false) ?? null;
+  }
+  function simulateAllStarWeekend(state, event) {
     const P = state.players;
+    const ev = event ?? allStarEvent(state);
+    const cfg = ev?.config;
+    const format = cfg?.format ?? "classic";
+    const rosterTarget = Math.max(8, Math.min(20, cfg?.rosterSize ?? (format === "fourTeams" ? 14 : 12)));
+    const skillsContest = cfg?.skillsContest !== false;
+    const mediaBonusPerPlayer = cfg?.mediaBonusPerPlayer ?? 15e6;
+    const mvpBonus = cfg?.mvpBonus ?? 0;
+    const scoreSkater = (p) => p.stats.goals * 2.2 + p.stats.assists * 1.6 + p.stats.plusMinus * 0.4 + p.overall * 0.65;
+    const scoreGoalie = (p) => {
+      const svPct = p.stats.shotsAgainst > 20 ? p.stats.saves / p.stats.shotsAgainst : 0.91;
+      return p.stats.wins * 2.4 + p.stats.shutouts * 4 + svPct * 60 + p.overall * 0.5;
+    };
+    const activePool = state.teamOrder.flatMap((tid) => state.teams[tid]?.players ?? []).map((pid) => P[pid]).filter((p) => !!p && !p.inVhl && !p.injury && !p.inLtir);
+    const pickRosterFrom = (pool, size, used) => {
+      const avail = used ? pool.filter((p) => !used.has(p.id)) : pool;
+      const gNeed = Math.max(1, Math.min(2, Math.round(size / 7)));
+      const dNeed = Math.max(2, Math.round(size * 0.32));
+      const fNeed = Math.max(3, size - gNeed - dNeed);
+      const forwards = avail.filter((p) => isForward(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, fNeed);
+      const defenders = avail.filter((p) => isDefense(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, dNeed);
+      const goalies = avail.filter((p) => isGoalie(p)).sort((a, b) => scoreGoalie(b) - scoreGoalie(a)).slice(0, gNeed);
+      const picked = [...forwards, ...defenders, ...goalies].map((p) => p.id);
+      if (picked.length < size) {
+        const pickedSet = new Set(picked);
+        for (const extra of avail.sort((a, b) => scoreSkater(b) - scoreSkater(a))) {
+          if (picked.length >= size) break;
+          if (!pickedSet.has(extra.id)) {
+            picked.push(extra.id);
+            pickedSet.add(extra.id);
+          }
+        }
+      }
+      if (used) picked.forEach((id) => used.add(id));
+      return picked;
+    };
+    const avgOvr = (ids) => ids.reduce((s, id) => s + (P[id]?.overall ?? 75), 0) / Math.max(1, ids.length);
+    const playMini = (a, b, baseGoals) => {
+      const adv = (avgOvr(a.roster) - avgOvr(b.roster)) * 0.25;
+      let sa = Math.max(2, Math.round(baseGoals + adv + (Math.random() - 0.5) * 4.5));
+      let sb = Math.max(2, Math.round(baseGoals - adv + (Math.random() - 0.5) * 4.5));
+      if (sa === sb) {
+        if (Math.random() < 0.5) sa += 1;
+        else sb += 1;
+      }
+      return { a: a.name, b: b.name, scoreA: sa, scoreB: sb };
+    };
+    const isRus = (c) => /рос|rus/i.test(c);
+    const isBlr = (c) => /бел|blr|bel/i.test(c);
+    const isMinskClub = (tid) => !!tid && /минск|minsk/i.test(state.teams[tid]?.city ?? state.teams[tid]?.name ?? "");
+    if (format === "fourTeams") {
+      const names = cfg?.teams && cfg.teams.length >= 4 ? cfg.teams.slice(0, 4) : ["KHL BLR Stars", "KHL RUS Stars", "KHL World Stars", "KHL U23 Stars"];
+      const used = /* @__PURE__ */ new Set();
+      const blrPool = activePool.filter((p) => isBlr(p.country) || isMinskClub(p.teamId));
+      const u23Pool = activePool.filter((p) => p.age <= 23);
+      const worldPool = activePool.filter((p) => !isRus(p.country) && !isBlr(p.country));
+      const rusPool = activePool.filter((p) => isRus(p.country));
+      const matchPool = (name) => {
+        if (/blr|бел|minsk|минск/i.test(name)) return blrPool.length >= 6 ? blrPool : activePool;
+        if (/u23|молод|next/i.test(name)) return u23Pool.length >= 6 ? u23Pool : activePool;
+        if (/world|мир|лег|import/i.test(name)) return worldPool.length >= 6 ? worldPool : activePool;
+        if (/rus|рос/i.test(name)) return rusPool.length >= 6 ? rusPool : activePool;
+        return activePool;
+      };
+      const teams = names.map((name) => {
+        let roster = pickRosterFrom(matchPool(name), rosterTarget, used);
+        if (roster.length < 4) roster = pickRosterFrom(activePool, rosterTarget, used);
+        return { name, score: 0, roster };
+      });
+      if (teams.some((t) => t.roster.length < 4)) return null;
+      const sf1 = playMini(teams[0], teams[2], 6);
+      const sf2 = playMini(teams[1], teams[3], 6);
+      const sf1Win = sf1.scoreA > sf1.scoreB ? teams[0] : teams[2];
+      const sf1Lose = sf1.scoreA > sf1.scoreB ? teams[2] : teams[0];
+      const sf2Win = sf2.scoreA > sf2.scoreB ? teams[1] : teams[3];
+      const sf2Lose = sf2.scoreA > sf2.scoreB ? teams[3] : teams[1];
+      const thirdPlace = playMini(sf1Lose, sf2Lose, 5);
+      const finalMatch = playMini(sf1Win, sf2Win, 6);
+      const champion = finalMatch.scoreA > finalMatch.scoreB ? sf1Win : sf2Win;
+      for (const m of [sf1, sf2, thirdPlace, finalMatch]) {
+        const ta = teams.find((x) => x.name === m.a);
+        const tb = teams.find((x) => x.name === m.b);
+        if (ta) ta.score += m.scoreA;
+        if (tb) tb.score += m.scoreB;
+      }
+      const allIds = [...new Set(teams.flatMap((t) => t.roster))];
+      const allParticipants2 = allIds.map((id) => P[id]).filter((p) => !!p);
+      const allSkaters2 = allParticipants2.filter((p) => !isGoalie(p));
+      const champSkaters = champion.roster.map((id) => P[id]).filter((p) => !!p && !isGoalie(p));
+      const mvp2 = champSkaters.sort((a, b) => b.overall + Math.random() * 8 - (a.overall + Math.random() * 8))[0] ?? allParticipants2[0];
+      const fastest2 = [...allSkaters2].sort((a, b) => (b.skills.skating ?? b.overall) - (a.skills.skating ?? a.overall))[0] ?? mvp2;
+      const hardest2 = [...allSkaters2].sort((a, b) => (b.skills.shooting ?? b.overall) - (a.skills.shooting ?? a.overall))[0] ?? mvp2;
+      const userSelectedIds2 = allIds.filter((id) => P[id]?.teamId === state.userTeamId);
+      return {
+        season: state.league.season,
+        day: state.day,
+        westScore: finalMatch.scoreA,
+        eastScore: finalMatch.scoreB,
+        mvpId: mvp2.id,
+        fastestSkaterId: fastest2.id,
+        hardestShotId: hardest2.id,
+        westRoster: sf1Win.roster,
+        eastRoster: sf2Win.roster,
+        userSelectedIds: userSelectedIds2,
+        ...ev?.title ? { title: ev.title } : {},
+        ...cfg?.city ? { city: cfg.city } : {},
+        ...cfg?.arena ? { arena: cfg.arena } : {},
+        format: "fourTeams",
+        teams,
+        semifinals: [sf1, sf2],
+        thirdPlace,
+        final: finalMatch,
+        mediaBonusPerPlayer,
+        ...mvpBonus > 0 ? { mvpBonus } : {},
+        skillsContest
+      };
+    }
     const pickConfRoster = (conf) => {
       const clubIds = state.teamOrder.filter((id) => state.teams[id]?.conference === conf);
       const pool = clubIds.flatMap((tid) => state.teams[tid].players).map((pid) => P[pid]).filter((p) => !!p && !p.inVhl && !p.injury && !p.inLtir);
-      const scoreSkater = (p) => p.stats.goals * 2.2 + p.stats.assists * 1.6 + p.stats.plusMinus * 0.4 + p.overall * 0.65;
-      const scoreGoalie = (p) => {
-        const svPct = p.stats.shotsAgainst > 20 ? p.stats.saves / p.stats.shotsAgainst : 0.91;
-        return p.stats.wins * 2.4 + p.stats.shutouts * 4 + svPct * 60 + p.overall * 0.5;
-      };
-      const forwards = pool.filter((p) => isForward(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, 6);
-      const defenders = pool.filter((p) => isDefense(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, 4);
-      const goalies = pool.filter((p) => isGoalie(p)).sort((a, b) => scoreGoalie(b) - scoreGoalie(a)).slice(0, 2);
-      return [...forwards, ...defenders, ...goalies].map((p) => p.id);
+      return pickRosterFrom(pool, rosterTarget);
     };
     const westRoster = pickConfRoster("\u0417\u0430\u043F\u0430\u0434");
     const eastRoster = pickConfRoster("\u0412\u043E\u0441\u0442\u043E\u043A");
     if (westRoster.length < 4 || eastRoster.length < 4) return null;
-    const avgOvr = (ids) => ids.reduce((s, id) => s + (P[id]?.overall ?? 75), 0) / Math.max(1, ids.length);
     const wAdv = (avgOvr(westRoster) - avgOvr(eastRoster)) * 0.25;
     let westScore = Math.max(4, Math.round(7 + wAdv + (Math.random() - 0.5) * 5));
     let eastScore = Math.max(4, Math.round(7 - wAdv + (Math.random() - 0.5) * 5));
@@ -1457,7 +1569,14 @@ var HockeyCareerPlay = (() => {
       hardestShotId: hardest.id,
       westRoster,
       eastRoster,
-      userSelectedIds
+      userSelectedIds,
+      ...ev?.title ? { title: ev.title } : {},
+      ...cfg?.city ? { city: cfg.city } : {},
+      ...cfg?.arena ? { arena: cfg.arena } : {},
+      format: "classic",
+      mediaBonusPerPlayer,
+      ...mvpBonus > 0 ? { mvpBonus } : {},
+      skillsContest
     };
   }
 
@@ -6424,7 +6543,7 @@ var HockeyCareerPlay = (() => {
     const reg = regularDays(state);
     const events = seasonEvents(state);
     if (events) {
-      const ev = events.find((e) => e.type === "freeze");
+      const ev = events.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true));
       if (!ev) return null;
       const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
       return b > a ? [a, b] : null;
@@ -6434,7 +6553,7 @@ var HockeyCareerPlay = (() => {
     return [start, Math.min(start + 5, tradeDeadline(state) - 10)];
   }
   function tradeFreezeTitle(state) {
-    return seasonEvents(state)?.find((e) => e.type === "freeze")?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
+    return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true))?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
   }
   function tradeWindow(state) {
     if (state.phase === "offseason") {
@@ -7035,6 +7154,59 @@ var HockeyCareerPlay = (() => {
   }
 
   // src/game/state.ts
+  function runAllStarWeekend(state, ev) {
+    const asg = simulateAllStarWeekend(state, ev);
+    if (!asg) return false;
+    state.allStar = asg;
+    const cfg = ev?.config;
+    const starIds = asg.teams ? asg.teams.flatMap((t) => t.roster) : [...asg.westRoster, ...asg.eastRoster];
+    const starSet = new Set(starIds);
+    const moraleGain = cfg?.moraleBoost ?? 8;
+    const fatigueDrop = cfg?.fatigueRelief ?? 18;
+    for (const p of Object.values(state.players)) {
+      if (!p) continue;
+      if (starSet.has(p.id)) {
+        p.morale = clamp(p.morale + moraleGain, 30, 99);
+      } else if (isGoalie(p) && (p.fatigue ?? 0) > 0) {
+        p.fatigue = Math.max(0, (p.fatigue ?? 0) - fatigueDrop);
+      }
+      if (cfg?.injuryRecoveryDays && p.injury && p.injury.days > 0) {
+        p.injury.days = Math.max(0, p.injury.days - cfg.injuryRecoveryDays);
+        if (p.injury.days === 0) p.injury = null;
+      }
+    }
+    if (cfg?.fanBoost) {
+      state.fans = clamp((state.fans ?? 60) + cfg.fanBoost, 0, 100);
+    }
+    const perPlayerBonus = asg.mediaBonusPerPlayer ?? cfg?.mediaBonusPerPlayer ?? 15e6;
+    const mvpExtra = state.players[asg.mvpId]?.teamId === state.userTeamId ? asg.mvpBonus ?? cfg?.mvpBonus ?? 0 : 0;
+    const userBonus = asg.userSelectedIds.length * perPlayerBonus + mvpExtra + (cfg?.budgetBonus ?? 0);
+    if (userBonus > 0) {
+      const ut = state.teams[state.userTeamId];
+      ut.budget += userBonus;
+      ut.seasonGateRevenue = (ut.seasonGateRevenue ?? 0) + userBonus;
+    }
+    const mvpName = state.players[asg.mvpId]?.name ?? "\u2014";
+    const fastName = state.players[asg.fastestSkaterId]?.name ?? "\u2014";
+    const hardName = state.players[asg.hardestShotId]?.name ?? "\u2014";
+    const userNames = asg.userSelectedIds.map((id) => state.players[id]?.name).filter(Boolean);
+    const place = [asg.city, asg.arena].filter(Boolean).join(", ");
+    const placeStr = place ? ` (${place})` : "";
+    const heading = asg.title ?? `\u041D\u0435\u0434\u0435\u043B\u044F \u0417\u0432\u0451\u0437\u0434 ${LG()}`;
+    const scoreStr = asg.final ? `\u0424\u0438\u043D\u0430\u043B: ${asg.final.a} \u2014 ${asg.final.b} ${asg.final.scoreA}:${asg.final.scoreB}` : `\u0417\u0430\u043F\u0430\u0434 \u2014 \u0412\u043E\u0441\u0442\u043E\u043A ${asg.westScore}:${asg.eastScore}`;
+    const skillsStr = asg.skillsContest === false ? "" : `, \u043A\u0440\u0443\u0433 \u043D\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u2014 ${fastName}, \u0441\u0438\u043B\u0430 \u0431\u0440\u043E\u0441\u043A\u0430 \u2014 ${hardName}`;
+    const bonusParts = [];
+    if (moraleGain > 0) bonusParts.push(`+${moraleGain} \u043A \u043C\u043E\u0440\u0430\u043B\u0438`);
+    if (userBonus > 0) bonusParts.push(`\u043C\u0435\u0434\u0438\u0430-\u0431\u043E\u043D\u0443\u0441 +${formatMoney(userBonus)}`);
+    const userTail = userNames.length ? ` \u041E\u0442 \u043D\u0430\u0448\u0435\u0433\u043E \u043A\u043B\u0443\u0431\u0430 \u0441\u044B\u0433\u0440\u0430\u043B\u0438: ${userNames.join(", ")}${bonusParts.length ? ` (${bonusParts.join(", ")})` : ""}.` : "";
+    addNews(
+      state,
+      "milestone",
+      `\u2605 ${heading}${placeStr}: ${scoreStr}! MVP \u2014 ${mvpName}${skillsStr}.${userTail}`,
+      state.userTeamId
+    );
+    return true;
+  }
   var Store = class {
     constructor() {
       __publicField(this, "state", null);
@@ -7509,37 +7681,10 @@ var HockeyCareerPlay = (() => {
         }
       }
     }
-    if (state.phase === "season" && !state.allStar && regLen >= 24 && state.day === allStarDay(state, regLen)) {
-      const asg = simulateAllStarWeekend(state);
-      if (asg) {
-        state.allStar = asg;
-        const starSet = /* @__PURE__ */ new Set([...asg.westRoster, ...asg.eastRoster]);
-        for (const p of Object.values(state.players)) {
-          if (!p) continue;
-          if (starSet.has(p.id)) {
-            p.morale = clamp(p.morale + 8, 30, 99);
-          } else if (isGoalie(p) && (p.fatigue ?? 0) > 0) {
-            p.fatigue = Math.max(0, (p.fatigue ?? 0) - 18);
-          }
-        }
-        const userBonus = asg.userSelectedIds.length * 15e6;
-        if (userBonus > 0) {
-          const ut = state.teams[state.userTeamId];
-          ut.budget += userBonus;
-          ut.seasonGateRevenue = (ut.seasonGateRevenue ?? 0) + userBonus;
-        }
-        const mvpName = state.players[asg.mvpId]?.name ?? "\u2014";
-        const fastName = state.players[asg.fastestSkaterId]?.name ?? "\u2014";
-        const hardName = state.players[asg.hardestShotId]?.name ?? "\u2014";
-        const userNames = asg.userSelectedIds.map((id) => state.players[id]?.name).filter(Boolean);
-        const userTail = userNames.length ? ` \u041E\u0442 \u043D\u0430\u0448\u0435\u0433\u043E \u043A\u043B\u0443\u0431\u0430 \u0441\u044B\u0433\u0440\u0430\u043B\u0438: ${userNames.join(", ")} (+8 \u043A \u043C\u043E\u0440\u0430\u043B\u0438, \u043C\u0435\u0434\u0438\u0430-\u0431\u043E\u043D\u0443\u0441 +${formatMoney(userBonus)}).` : "";
-        addNews(
-          state,
-          "milestone",
-          `\u2605 \u041D\u0435\u0434\u0435\u043B\u044F \u0417\u0432\u0451\u0437\u0434 ${LG()}: \u0417\u0430\u043F\u0430\u0434 \u2014 \u0412\u043E\u0441\u0442\u043E\u043A ${asg.westScore}:${asg.eastScore}! MVP \u2014 ${mvpName}, \u043A\u0440\u0443\u0433 \u043D\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u2014 ${fastName}, \u0441\u0438\u043B\u0430 \u0431\u0440\u043E\u0441\u043A\u0430 \u2014 ${hardName}.${userTail}`,
-          state.userTeamId
-        );
-      }
+    const asgEv = allStarEvent(state);
+    const asgEnabled = !seasonEvents(state)?.some((e) => e.type === "allstar") || !!asgEv;
+    if (state.phase === "season" && !state.allStar && regLen >= 24 && asgEnabled && state.day === allStarDay(state, regLen)) {
+      runAllStarWeekend(state, asgEv);
     }
     if (state.waivers && state.waivers.length > 0) {
       const worstFirst = [...rankAll(state)].reverse();
@@ -7586,10 +7731,67 @@ var HockeyCareerPlay = (() => {
       const events = seasonEvents(state);
       for (const e of events ?? []) {
         const key = `ev:${e.index}`;
-        if (e.type !== "break" && e.type !== "custom" || e.from !== state.day || state.announcedWindows.includes(key)) continue;
+        if (e.enabled === false || e.type !== "break" && e.type !== "custom" || e.from !== state.day || state.announcedWindows.includes(key)) continue;
         state.announcedWindows.push(key);
+        const cfg = e.config;
         const span = e.to > e.from ? ` (\u0434\u043E ${seasonDateOnly(e.to, regularSeasonLength(state.schedule), state.league.season)})` : "";
-        addNews(state, "info", `${e.type === "break" ? "\u041F\u0430\u0443\u0437\u0430 \u0432 \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0430\u0442\u0435" : "\u041A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u044C"} ${LG()}: ${e.title}${span}.${e.note ? " " + e.note : ""}`);
+        const place = [cfg?.city, cfg?.arena].filter(Boolean).join(", ");
+        const placeStr = place ? ` [${place}]` : "";
+        const fx2 = [];
+        if (cfg?.fatigueRelief && cfg.fatigueRelief > 0) {
+          for (const p of Object.values(state.players)) {
+            if (p && (p.fatigue ?? 0) > 0) p.fatigue = Math.max(0, (p.fatigue ?? 0) - cfg.fatigueRelief);
+          }
+          fx2.push(`\u043E\u0442\u0434\u044B\u0445 (\u0443\u0441\u0442\u0430\u043B\u043E\u0441\u0442\u044C -${cfg.fatigueRelief})`);
+        }
+        if (cfg?.injuryRecoveryDays && cfg.injuryRecoveryDays > 0) {
+          for (const p of Object.values(state.players)) {
+            if (p?.injury && p.injury.days > 0) {
+              p.injury.days = Math.max(0, p.injury.days - cfg.injuryRecoveryDays);
+              if (p.injury.days === 0) p.injury = null;
+            }
+          }
+          fx2.push(`\u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0440\u0430\u0432\u043C -${cfg.injuryRecoveryDays} \u0434\u043D.`);
+        }
+        if (cfg?.moraleBoost) {
+          const ut = state.teams[state.userTeamId];
+          for (const pid of ut.players) {
+            const pl = state.players[pid];
+            if (pl) pl.morale = clamp(pl.morale + cfg.moraleBoost, 20, 99);
+          }
+          fx2.push(`\u043C\u043E\u0440\u0430\u043B\u044C ${cfg.moraleBoost > 0 ? "+" : ""}${cfg.moraleBoost}`);
+        }
+        if (cfg?.fanBoost) {
+          state.fans = clamp((state.fans ?? 60) + cfg.fanBoost, 0, 100);
+          fx2.push(`\u0431\u043E\u043B\u0435\u043B\u044C\u0449\u0438\u043A\u0438 ${cfg.fanBoost > 0 ? "+" : ""}${cfg.fanBoost}`);
+        }
+        if (cfg?.budgetBonus) {
+          const ut = state.teams[state.userTeamId];
+          ut.budget += cfg.budgetBonus;
+          fx2.push(`\u0431\u044E\u0434\u0436\u0435\u0442 ${cfg.budgetBonus > 0 ? "+" : ""}${formatMoney(cfg.budgetBonus)}`);
+        }
+        let exhTail = "";
+        if (cfg?.playMode === "exhibition" && cfg.teams && cfg.teams.length >= 2) {
+          const scores = cfg.teams.map((nm) => ({ nm, pts: 0, gf: 0 }));
+          const results = [];
+          for (let i = 0; i < scores.length; i++) {
+            for (let j = i + 1; j < scores.length; j++) {
+              const sa = 1 + Math.floor(Math.random() * 6);
+              let sb = 1 + Math.floor(Math.random() * 6);
+              if (sa === sb) sb += Math.random() < 0.5 ? 1 : -1;
+              const ga = Math.max(0, sa), gb = Math.max(0, sb);
+              scores[i].gf += ga;
+              scores[j].gf += gb;
+              if (ga > gb) scores[i].pts += 2;
+              else scores[j].pts += 2;
+              results.push(`${scores[i].nm} \u2014 ${scores[j].nm} ${ga}:${gb}`);
+            }
+          }
+          scores.sort((a, b) => b.pts - a.pts || b.gf - a.gf);
+          exhTail = ` \u0418\u0442\u043E\u0433\u0438 \u0442\u0443\u0440\u043D\u0438\u0440\u0430: ${results.join(", ")}. \u041F\u043E\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044C \u2014 ${scores[0].nm}!`;
+        }
+        const fxTail = fx2.length ? ` \u042D\u0444\u0444\u0435\u043A\u0442: ${fx2.join(", ")}.` : "";
+        addNews(state, "info", `${e.type === "break" ? "\u041F\u0430\u0443\u0437\u0430 \u0432 \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0430\u0442\u0435" : "\u041A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u044C"} ${LG()}: ${e.title}${placeStr}${span}.${e.note ? " " + e.note : ""}${exhTail}${fxTail}`);
       }
       const w = tradeWindow(state);
       if (w.windowId === "freeze" && !state.announcedWindows.includes("freeze")) {
