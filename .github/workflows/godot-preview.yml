@@ -322,7 +322,7 @@ jobs:
   publish-preview:
     name: Publish stable preview release
     needs: [export, windows-smoke]
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish preview]')
+    if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, '[publish preview]') || startsWith(github.event.head_commit.message, '[publish preview:next]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -345,13 +345,23 @@ jobs:
         run: |
           set -euo pipefail
           trap 'status=$?; echo "::error title=Preview publication failed::Command at line $LINENO failed with exit code $status"; exit "$status"' ERR
-          if [[ "$EVENT_MESSAGE" == *"[publish preview:next]"* ]]; then
-            TAG=godot-preview-next
-            NEW_TITLE="Hockey Manager godot-preview (next)"
-          else
-            TAG=godot-preview
-            NEW_TITLE="Hockey Manager godot-preview (latest)"
-          fi
+          # The marker is the COMMIT MESSAGE's first line: documented markers in the body of the
+          # message must never trigger a publish, so this check is strict on the first line only.
+          FIRST_LINE="$(printf '%s' "$EVENT_MESSAGE" | sed -n '1p' | tr -d '\r')"
+          case "$FIRST_LINE" in
+            "[publish preview:next]"*)
+              TAG=godot-preview-next
+              NEW_TITLE="Hockey Manager godot-preview (next)"
+              ;;
+            "[publish preview]"*)
+              TAG=godot-preview
+              NEW_TITLE="Hockey Manager godot-preview (latest)"
+              ;;
+            *)
+              echo "::error title=No publish marker::commit message first line is not a publish marker: $FIRST_LINE"
+              exit 1
+              ;;
+          esac
           cd preview
           test -s HockeyManager-Windows.zip
           test -s HockeyManager-Android-arm64.apk
