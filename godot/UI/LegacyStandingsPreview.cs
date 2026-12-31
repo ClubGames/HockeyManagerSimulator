@@ -205,11 +205,12 @@ public partial class LegacyStandingsPreview : Control
         _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
         _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster); _roster.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _roster.TeamRequested += id => OpenTeam(id); _roster.PlayerRequested += id => OpenPlayer(id);
-        _calendar = new LegacySchedulePanel(_state); _calendar.TeamRequested += id => OpenTeam(id); page.AddChild(_calendar);
+        _calendar = new LegacySchedulePanel(_state); _calendar.TeamRequested += id => OpenTeam(id); _calendar.SurfaceRequested += w => AddChild(w); page.AddChild(_calendar);
         _club = new LegacyClubPanel(_state); _club.PlayerRequested += id => OpenPlayer(id); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
-        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); _inbox.NavigateRequested+=(view,player)=>{string target=view switch {"lines"=>"lineup","trades" or "tradeCounter"=>"trades","market"=>"market","contracts"=>"contracts","management"=>"manage","dashboard"=>"overview","roster"=>"roster","club"=>"club",_=>"inbox"};SetPage(target);if(view=="decision"&&_inbox.FindChild("InboxDecision_"+player,true,false) is Control decision)Callable.From(()=>_scroll.EnsureControlVisible(decision)).CallDeferred();if(view=="tradeCounter"){_management?.SelectTradeOffer(player);if(_management?.TradeControl is Control tradeTarget)Callable.From(()=>_scroll.EnsureControlVisible(tradeTarget)).CallDeferred();}else if(target is "manage" or "trades" or "market" or "contracts" && player.Length>0){_management?.RestorePlayer(player);if(view is "contracts" or "market")_management?.SelectContract(player);}}; }
-        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _management.PlayerRequested += id => OpenPlayer(id); }
+        _lineup.SurfaceRequested += w => AddChild(w);
+        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); _inbox.SurfaceRequested += w => AddChild(w); _inbox.NavigateRequested+=(view,player)=>{string target=view switch {"lines"=>"lineup","trades" or "tradeCounter"=>"trades","market"=>"market","contracts"=>"contracts","management"=>"manage","dashboard"=>"overview","roster"=>"roster","club"=>"club",_=>"inbox"};SetPage(target);if(view=="decision"&&_inbox.FindChild("InboxDecision_"+player,true,false) is Control decision)Callable.From(()=>_scroll.EnsureControlVisible(decision)).CallDeferred();if(view=="tradeCounter"){_management?.SelectTradeOffer(player);if(_management?.TradeControl is Control tradeTarget)Callable.From(()=>_scroll.EnsureControlVisible(tradeTarget)).CallDeferred();}else if(target is "manage" or "trades" or "market" or "contracts" && player.Length>0){_management?.RestorePlayer(player);if(view is "contracts" or "market")_management?.SelectContract(player);}}; }
+        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _management.PlayerRequested += id => OpenPlayer(id); _management.SurfaceRequested += w => AddChild(w); }
         _leaders=new CareerLeadersPanel(_state); _leaders.PlayerRequested += id => OpenPlayer(id); page.AddChild(_leaders);
         if(_careerSlot){_overview=new CareerOverviewPanel(_state);page.AddChild(_overview);_overview.Navigate+=SetPage;if(_sim!=null){page.RemoveChild(_sim);_overview.Actions.AddChild(_sim);}}
         if (_careerSlot) { _offseason=new CareerOffseasonPanel(_state);page.AddChild(_offseason);_offseason.ActionRequested+=(action,args)=>CareerAction?.Invoke(action,args);_offseason.NegotiateRequested+=id=>{SetPage("contracts");_management?.SelectContract(id);if(_management?.ContractControl is Control target)Callable.From(()=>_scroll.EnsureControlVisible(target)).CallDeferred();}; }
@@ -393,6 +394,8 @@ public partial class LegacyStandingsPreview : Control
     }
     internal void SetPage(string page)
     {
+        // Navigating away closes every open modal window (a page is the surface, not a modal).
+        if (page != _page && page != "") foreach (var w in FindChildren("*", "CareerSurfaceWindow", true, false).OfType<CareerSurfaceWindow>().ToArray()) w.Close();
         if(page=="inbox"&&_inbox!=null)_=_inbox.TasksReady();
         _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "trades" => "ОБМЕНЫ", "market" => "РЫНОК", "contracts" => "КОНТРАКТЫ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) { _management.Visible = page is "manage" or "trades" or "market" or "contracts" or "club"; _management.ShowGroup(page); } if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";if(page is "manage" or "trades")_management?.EnsureTradePreview();
         if (_moreSheet != null) _moreSheet.Visible = false;
@@ -560,17 +563,17 @@ public partial class LegacyStandingsPreview : Control
     /// <summary>After a live coach decision: the rebuilt period continues by itself.</summary>
     internal void ResumeMatchPlayback(){if(FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel)panel.AutoPlay=true;}
     /// <summary>simOpenReport: the report of a game the fast simulation has just played.</summary>
-    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);if(ok&&_calendar.ReportOf(gameId) is Control target)_scroll.EnsureControlVisible(target);return ok;}
+    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);return ok;}
     internal bool GameReportOpenForSmoke(long gameId)=>_page=="schedule"&&_calendar.ReportOf(gameId)!=null;
     internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
-    internal void ScrollReportForSmoke(){if(_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);}
+    internal void ScrollReportForSmoke(){if(FindChild("CalendarReportDetail",true,false) is not Control)throw new Exception("Report did not open");}
     internal void OpenShotMapForSmoke()
     {
-        OpenCalendarReportForSmoke();if(_calendar.FindChild("ShotMapToggle",true,false) is not Button toggle)throw new Exception("Shot map toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(_calendar.FindChild("CareerShotMap",true,false) is not CareerShotMap map||!map.Visible)throw new Exception("Shot map did not open");map.Smoke();
+        OpenCalendarReportForSmoke();if(FindChild("ShotMapToggle",true,false) is not Button toggle)throw new Exception("Shot map toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("CareerShotMap",true,false) is not CareerShotMap map||!map.Visible)throw new Exception("Shot map did not open");map.Smoke();
     }
-    internal void ShowHeatForSmoke(){if(_calendar.FindChild("ShotMode_heat",true,false) is not Button b)throw new Exception("Heat button missing");b.EmitSignal(Godot.Button.SignalName.Pressed);}
-    internal void ScrollShotMapForSmoke(){if(_calendar.FindChild("ShotRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
+    internal void ShowHeatForSmoke(){if(FindChild("ShotMode_heat",true,false) is not Button b)throw new Exception("Heat button missing");b.EmitSignal(Godot.Button.SignalName.Pressed);}
+    internal void ScrollShotMapForSmoke(){if(FindChild("ShotRink",true,false) is not Control)throw new Exception("Shot map missing");}
     internal void ScrollOffseasonForSmoke(bool draft)
     {
         Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();
@@ -579,6 +582,21 @@ public partial class LegacyStandingsPreview : Control
     internal void ShowArchivedReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedReplayForSmoke();}
     internal void ShowArchivedShootoutReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedShootoutReplayForSmoke();}
     internal void ScrollControlForSmoke(string name){if(FindChild(name,true,false) is not Control target)throw new Exception("Capture target missing: "+name);_scroll.EnsureControlVisible(target);}
+    /// <summary>The season desk opens as a window; the smoke flow presses the prep tab and the launcher, then asserts the window is up.</summary>
+    internal bool OpenSeasonDeskForSmoke()
+    {
+        if (FindChild("ManageTab_preparation", true, false) is not Godot.Button prepTab) return false;
+        prepTab.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (FindChild("OpenPreparationDesk", true, false) is not Godot.Button openDoor) return false;
+        openDoor.EmitSignal(Godot.Button.SignalName.Pressed);
+        return FindChild("SeasonDeskWindow", true, false) is CareerSurfaceWindow;
+    }
+    internal CareerSurfaceWindow? SeasonDeskWindow() => FindChild("SeasonDeskWindow", true, false) as CareerSurfaceWindow;
+    internal void ScrollSeasonDeskForSmoke()
+    {
+        if (FindChild("SeasonDeskWindow", true, false) is CareerSurfaceWindow win && win.FindChild("SurfaceWindowScroll", true, false) is ScrollContainer scroll && win.FindChild("SeasonDesk", true, false) is CareerSeasonDesk desk) scroll.EnsureControlVisible(desk);
+    }
+    internal void CloseSeasonDeskForSmoke() => SeasonDeskWindow()?.Close();
     internal void ScrollPeriodControlsForSmoke(){if(FindChild("PeriodCoachSwap",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodForSmoke(){if(FindChild("PeriodRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollReplayForSmoke(){if(FindChild("ReplayPicture",true,false) is Control target)_scroll.EnsureControlVisible(target);}

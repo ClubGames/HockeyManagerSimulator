@@ -27,6 +27,8 @@ internal partial class LegacySchedulePanel : VBoxContainer
     private readonly string _userId, _league;
     /// <summary>TeamInfo.tsx TeamLink: a club name in the game box asks for the club card.</summary>
     internal event Action<string>? TeamRequested;
+    internal event Action<CareerSurfaceWindow>? SurfaceRequested;
+    private readonly Dictionary<long, CareerSurfaceWindow> _reportWindows = new();
     private readonly bool _generated;
     private readonly int _today, _regular, _year, _firstMatch;
     private readonly string _phase;
@@ -95,8 +97,8 @@ internal partial class LegacySchedulePanel : VBoxContainer
     }
     private void Refresh()
     {
+        CloseReportWindows();
         foreach (Node child in _body.GetChildren()) { _body.RemoveChild(child); child.QueueFree(); }
-        _reports.Clear();
         if (_days.Count == 0) { _body.AddChild(Label("В сохранении нет календаря", 13, Muted)); return; }
         DrawWindows(); DrawEvents();
         var views = new GridContainer { Columns = 2, SizeFlagsHorizontal = SizeFlags.ExpandFill }; views.AddThemeConstantOverride("h_separation", 2); _body.AddChild(views);
@@ -196,7 +198,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
                 var strip = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore }; strip.AddThemeStyleboxOverride("panel", UiTheme.Flat(won == true ? new Color(Good, .85f) : won == false ? new Color(CareerChrome.Loss, .85f) : new Color(Bg, .85f), 0, 2, 0));
                 var sl = Label(score, 9, won != null ? Colors.White : Ice, true); sl.HorizontalAlignment = HorizontalAlignment.Center; sl.AutowrapMode = TextServer.AutowrapMode.Off; sl.ClipText = true; strip.AddChild(sl);
                 cell.AddChild(strip); strip.SetAnchorsAndOffsetsPreset(LayoutPreset.BottomWide); strip.OffsetTop = -14; strip.OffsetBottom = 0;
-                cell.TooltipText = $"{(home ? "Дома" : "В гостях")}: {NameOf(opponent)}{(won != null ? " — " + Score(own) : "")}";
+                cell.TooltipText = $"{(home ? "Дома" : "В гостях")}: {NameOf(opponent)}{(won != null ? " — " + Score(own) : "")}{(own.Played ? "\nНажмите на матч ниже, чтобы открыть статистику" : "")}";
             }
             else
             {
@@ -316,20 +318,26 @@ internal partial class LegacySchedulePanel : VBoxContainer
         if (_days[day].Count == 0) { body.AddChild(Label("Матчей нет", 12, Muted)); return; }
         foreach (var g in _days[day]) AddGame(body, g);
     }
+    /// <summary>
+    /// A played match is its own card: pressing anywhere on it opens the match report window.
+    /// The card keeps a real button (the name drives the smoke hooks) so it stays keyboard-focusable.
+    /// </summary>
     private void AddGame(VBoxContainer parent, Game g)
     {
         bool mine = IsMine(g);
+        bool played = g.Played && g.Result.ValueKind == JsonValueKind.Object;
         var card = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         var cs = UiTheme.Flat(new Color(Color.FromHtml(mine ? "#132944" : "#0f1e31"), .86f), 8, 12, 9, mine ? new Color(Ice, .75f) : new Color(1, 1, 1, .10f), 1);
         if (mine) cs.BorderWidthLeft = 3;
-        card.AddThemeStyleboxOverride("panel", cs); parent.AddChild(card);
+        card.AddThemeStyleboxOverride("panel", cs);
+        parent.AddChild(card);
 
-        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; col.AddThemeConstantOverride("separation", 6); card.AddChild(col);
-        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; top.AddThemeConstantOverride("separation", 8); col.AddChild(top);
+        var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }; col.AddThemeConstantOverride("separation", 6); card.AddChild(col);
+        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }; top.AddThemeConstantOverride("separation", 8); col.AddChild(top);
 
-        var awayLogo = CareerChrome.TeamLogo(Member(_teams, g.Away), 28); awayLogo.SizeFlagsVertical = SizeFlags.ShrinkCenter; top.AddChild(awayLogo);
+        var awayLogo = CareerChrome.TeamLogo(Member(_teams, g.Away), 28); awayLogo.SizeFlagsVertical = SizeFlags.ShrinkCenter; awayLogo.MouseFilter = MouseFilterEnum.Ignore; top.AddChild(awayLogo);
         var awayName = Label(ShortOf(g.Away).ToUpperInvariant(), 14, mine && g.Away == _userId ? Colors.White : Text, true);
-        awayName.AutowrapMode = TextServer.AutowrapMode.Off; awayName.ClipText = true; awayName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; awayName.SizeFlagsHorizontal = SizeFlags.ExpandFill; awayName.VerticalAlignment = VerticalAlignment.Center; top.AddChild(awayName);
+        awayName.AutowrapMode = TextServer.AutowrapMode.Off; awayName.ClipText = true; awayName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; awayName.SizeFlagsHorizontal = SizeFlags.ExpandFill; awayName.VerticalAlignment = VerticalAlignment.Center; awayName.MouseFilter = MouseFilterEnum.Ignore; top.AddChild(awayName);
 
         var scoreChip = Chip(Score(g), g.Played ? (mine ? Ice : Text) : Muted, 12);
         scoreChip.CustomMinimumSize = new Vector2(62, 26);
@@ -337,19 +345,30 @@ internal partial class LegacySchedulePanel : VBoxContainer
         scoreChip.SizeFlagsVertical = SizeFlags.ShrinkCenter; top.AddChild(scoreChip);
 
         var homeName = Label(ShortOf(g.Home).ToUpperInvariant(), 14, mine && g.Home == _userId ? Colors.White : Text, true);
-        homeName.AutowrapMode = TextServer.AutowrapMode.Off; homeName.HorizontalAlignment = HorizontalAlignment.Right; homeName.ClipText = true; homeName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; homeName.SizeFlagsHorizontal = SizeFlags.ExpandFill; homeName.VerticalAlignment = VerticalAlignment.Center; top.AddChild(homeName);
-        var homeLogo = CareerChrome.TeamLogo(Member(_teams, g.Home), 28); homeLogo.SizeFlagsVertical = SizeFlags.ShrinkCenter; top.AddChild(homeLogo);
+        homeName.AutowrapMode = TextServer.AutowrapMode.Off; homeName.HorizontalAlignment = HorizontalAlignment.Right; homeName.ClipText = true; homeName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; homeName.SizeFlagsHorizontal = SizeFlags.ExpandFill; homeName.VerticalAlignment = VerticalAlignment.Center; homeName.MouseFilter = MouseFilterEnum.Ignore; top.AddChild(homeName);
+        var homeLogo = CareerChrome.TeamLogo(Member(_teams, g.Home), 28); homeLogo.SizeFlagsVertical = SizeFlags.ShrinkCenter; homeLogo.MouseFilter = MouseFilterEnum.Ignore; top.AddChild(homeLogo);
 
         // Full matchup caption keeps both club names clear and preserves CalendarGameLine layout check.
         var row = Label($"{NameOf(g.Away)}  {Score(g)}  {NameOf(g.Home)}", 11, mine ? Ice : Muted);
-        row.Name = "CalendarGameLine"; row.HorizontalAlignment = HorizontalAlignment.Center; row.SizeFlagsHorizontal = SizeFlags.ExpandFill; col.AddChild(row);
+        row.Name = "CalendarGameLine"; row.HorizontalAlignment = HorizontalAlignment.Center; row.SizeFlagsHorizontal = SizeFlags.ExpandFill; row.MouseFilter = MouseFilterEnum.Ignore; col.AddChild(row);
 
-        if (g.Played && g.Result.ValueKind == JsonValueKind.Object)
+        if (played)
         {
-            var report = new VBoxContainer { Name = "CalendarReportDetail", SizeFlagsHorizontal = SizeFlags.ExpandFill, Visible = false }; col.AddChild(report);
-            if (g.Id is int reportId) _reports[reportId] = report;
-            var open = Button("Протокол"); open.Name = "CalendarReport_" + (g.Id?.ToString() ?? $"{g.Day}_{g.Home}_{g.Away}"); open.CustomMinimumSize = new Vector2(0, 36); col.AddChild(open);
-            open.Pressed += () => { if (report.Visible) { report.Visible = false; return; } foreach (Node child in report.GetChildren()) { report.RemoveChild(child); child.QueueFree(); } DrawReport(report, g); report.Visible = true; };
+            // Whole-card press (with drag-scroll to the scroll container behind it still working),
+            // plus a persistent keyboard-focusable entry point into the match report window.
+            card.MouseFilter = MouseFilterEnum.Stop;
+            card.MouseDefaultCursorShape = CursorShape.PointingHand;
+            card.TooltipText = "Открыть статистику матча и повторы голов";
+            Vector2? pressAt = null;
+            card.GuiInput += e =>
+            {
+                if (e is not InputEventMouseButton { ButtonIndex: MouseButton.Left } b) return;
+                if (b.Pressed) { pressAt = b.GlobalPosition; return; }
+                if (pressAt is { } at && b.GlobalPosition.DistanceTo(at) < 10) OpenReportWindow(g);
+                pressAt = null;
+            };
+            var open = Button("Просмотр матча · статистика и повторы"); open.Name = "CalendarReport_" + (g.Id?.ToString() ?? $"{g.Day}_{g.Home}_{g.Away}"); open.CustomMinimumSize = new Vector2(0, 36); open.TooltipText = "Открыть протокол матча: статистика, голы и повторы"; col.AddChild(open);
+            open.Pressed += () => OpenReportWindow(g);
         }
     }
     // derbies.ts: the line under the title in the game box
@@ -467,6 +486,10 @@ internal partial class LegacySchedulePanel : VBoxContainer
         int rank=0;
         if(stars.ValueKind==JsonValueKind.Array)foreach(var st in stars.EnumerateArray().Where(v=>v.ValueKind==JsonValueKind.String))flow.AddChild(Chip($"★ {++rank}. {Player(st.GetString()??"")}",Gold,12));
         if(rank==0)flow.AddChild(Label("—",12,Muted));
+        if(g.Replays.ValueKind!=JsonValueKind.Array||g.Replays.GetArrayLength()==0)
+        {
+            var note=PanelBox(box,"Повторы голов");note.AddChild(Label("Повторы ключевых моментов этого матча отсутствуют — они создаются для матчей вашей команды.",11,Muted));
+        }
         if(g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)
         {
             var archive=PanelBox(box,g.RinkRecorded?"Записи голов":"Сохранённые повторы голов");archive.AddChild(Label(g.RinkRecorded?"Повторы сыгранного матча.":"Повторы ключевых моментов матча.",11,Muted));
@@ -474,7 +497,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
             foreach(var item in g.Replays.EnumerateArray().Take(30))
             {
                 var ev=Member(item,"event");var clip=Member(item,"clip");if(ev.ValueKind!=JsonValueKind.Object||clip.ValueKind!=JsonValueKind.Object)continue;
-                var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Гол")}");button.Name="ArchivedReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
+                var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Гол")}");button.Name="ArchivedReplayButton";button.Alignment=HorizontalAlignment.Left;button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;button.CustomMinimumSize=new Vector2(0,40);MakeGhost(button);archive.AddChild(button);
                 button.Pressed+=()=>{
                     foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
                     try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Гол")}",true,recorded:g.RinkRecorded,kits:Kits(g),number:ShirtNumber){Broadcast=ReplayBroadcast.FromEvent(ev,g.Home,ShortOf(g.Home),ShortOf(g.Away),Kits(g)[0].Jersey,Kits(g)[1].Jersey,id=>GetText(Member(_players,id),"name","") is {Length:>0} n?n:null,ShirtNumber)};host.AddChild(replay);var close=Button("Закрыть повтор");host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
@@ -490,7 +513,7 @@ internal partial class LegacySchedulePanel : VBoxContainer
             foreach(var item in g.ShootoutReplays.EnumerateArray().Take(30))
             {
                 var ev=Member(item,"event");var clip=Member(item,"clip");if(ev.ValueKind!=JsonValueKind.Object||clip.ValueKind!=JsonValueKind.Object)continue;
-                var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}");button.Name="ArchivedShootoutReplayButton";button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;archive.AddChild(button);
+                var button=Button($"▶ {GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}");button.Name="ArchivedShootoutReplayButton";button.Alignment=HorizontalAlignment.Left;button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;button.CustomMinimumSize=new Vector2(0,40);MakeGhost(button);archive.AddChild(button);
                 button.Pressed+=()=>{
                     foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}
                     try{var replay=new CareerGoalReplay(clip.Clone(),$"{GetText(ev,"time","")} · {GetText(ev,"text","Буллит")}",true,shootout:true,kits:Kits(g),number:ShirtNumber);host.AddChild(replay);var close=Button("Закрыть повтор");close.Name="ArchivedShootoutReplayClose";host.AddChild(close);close.Pressed+=()=>{foreach(Node child in host.GetChildren()){host.RemoveChild(child);child.QueueFree();}};}
@@ -500,15 +523,15 @@ internal partial class LegacySchedulePanel : VBoxContainer
             archive.AddChild(host);
         }
         var shots=Member(g.Result,"shotMap");
-        if(shots.ValueKind==JsonValueKind.Array && shots.GetArrayLength()>0){var toggle=Button("Карта бросков · xG");toggle.Name="ShotMapToggle";box.AddChild(toggle);var map=new VBoxContainer{Name="ShotMapContainer",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false};box.AddChild(map);toggle.Pressed+=()=>{if(map.Visible){map.Visible=false;return;}if(map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots,_players,ShortOf(g.Home),ShortOf(g.Away)));map.Visible=true;};}
+        if(shots.ValueKind==JsonValueKind.Array && shots.GetArrayLength()>0){var toggle=Button("🗺 Карта бросков · xG");toggle.Name="ShotMapToggle";toggle.Alignment=HorizontalAlignment.Left;MakeGhost(toggle);box.AddChild(toggle);var map=new VBoxContainer{Name="ShotMapContainer",SizeFlagsHorizontal=SizeFlags.ExpandFill,Visible=false};box.AddChild(map);toggle.Pressed+=()=>{if(map.Visible){map.Visible=false;return;}if(map.GetChildCount()==0)map.AddChild(new CareerShotMap(shots,_players,ShortOf(g.Home),ShortOf(g.Away)));map.Visible=true;};}
         else box.AddChild(Label("Карта бросков не сохранена; подробные события могли быть сокращены при сохранении.",11,Muted));
     }
     internal void ShowFirstPlayedForSmoke()
     {
         var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Result.ValueKind==JsonValueKind.Object&&g.Id.HasValue);if(game==null)throw new Exception("No report fixture");
         ShowGameForSmoke(game);
-        if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)throw new Exception("Report button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(FindChild("CalendarReportDetail",true,false) is not Control report||!report.Visible)throw new Exception("Report did not open");
+        if(RootSearch("CalendarReport_"+game.Id) is not Button button)throw new Exception("Report button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(RootSearch("CalendarReportDetail") is not Control report||!report.Visible)throw new Exception("Report did not open");
         var texts=report.FindChildren("*","Label",true,false).OfType<Label>().Select(x=>x.Text).ToArray();
         string Txt(string name)=>report.FindChild(name,true,false) is Label l?l.Text:"";
         if(Txt("GameBoxScore")!=$"{game.AwayScore}:{game.HomeScore}"||Txt("GameBoxHome")!=NameOf(game.Home).ToUpperInvariant()||Txt("GameBoxAway")!=NameOf(game.Away).ToUpperInvariant())throw new Exception("Report score or teams differ");
@@ -517,17 +540,48 @@ internal partial class LegacySchedulePanel : VBoxContainer
         var scorers=Member(game.Result,"scorers");
         if(scorers.ValueKind==JsonValueKind.Array&&scorers.GetArrayLength()>0){var scorer=scorers[0];string id=GetText(scorer,"scorer","");string name=GetText(Member(_players,id),"name",id.Length>0?id:"—");if(!report.FindChildren("*GameBoxGoal*","HBoxContainer",true,false).Any(row=>{var t=string.Join(" ",row.FindChildren("*","Label",true,false).OfType<Label>().Select(x=>x.Text));return t.Contains(name)&&t.Contains(GetText(scorer,"time",""));}))throw new Exception("Report scoring play differs");}
     }
-    // Every played game of the shown day has its own detail box (Godot renames same-named siblings), so they are kept by game id.
-    private readonly Dictionary<long,Control> _reports=new();
-    /// <summary>The opened report box of a game, or null.</summary>
-    internal Control? ReportOf(long gameId)=>_reports.TryGetValue(gameId,out var r)&&GodotObject.IsInstanceValid(r)&&r.IsInsideTree()&&r.Visible?r:null;
+    // Every played game opens its own full-screen report window (kept by game id).
+    /// <summary>The opened report window of a game, or null.</summary>
+    internal Control? ReportOf(long gameId)=>_reportWindows.TryGetValue(gameId,out var w)&&GodotObject.IsInstanceValid(w)&&w.IsInsideTree()?w:null;
     internal bool OpenReport(long gameId)
     {
         var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Result.ValueKind==JsonValueKind.Object&&g.Id==gameId);if(game==null)return false;
         ShowGameForSmoke(game);
-        if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)return false;
-        if(ReportOf(gameId)==null)button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(ReportOf(gameId)==null)
+        {
+            if(FindChild("CalendarReport_"+game.Id,true,false) is not Button button)return false;
+            button.EmitSignal(Godot.Button.SignalName.Pressed);
+        }
         return ReportOf(gameId)!=null;
+    }
+    private void OpenReportWindow(Game g)
+    {
+        if (g.Id is not int gameId) return;
+        if (ReportOf(gameId) is not null) return; // already open
+        CloseReportWindows(); // one full-screen report at a time
+        var w = new CareerSurfaceWindow($"Матч · {ShortOf(g.Away)} {Score(g)} {ShortOf(g.Home)}");
+        w.Name = "CalendarReportWindow";
+        var detail = new VBoxContainer { Name = "CalendarReportDetail", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        detail.AddThemeConstantOverride("separation", 10);
+        w.Body.AddChild(detail);
+        DrawReport(detail, g);
+        _reportWindows[gameId] = w;
+        w.Closed += () => _reportWindows.Remove(gameId);
+        SurfaceRequested?.Invoke(w);
+    }
+    /// <summary>Close every open report window (e.g. when navigating away from the calendar).</summary>
+    internal void CloseOpenReportWindows() => CloseReportWindows();
+    private void CloseReportWindows()
+    {
+        foreach (var w in _reportWindows.Values.ToArray()) if (GodotObject.IsInstanceValid(w) && w.IsInsideTree()) w.Close();
+        _reportWindows.Clear();
+    }
+    /// <summary>Search from the hub root, so report windows (children of the root, not of this panel) are found.</summary>
+    private Node? RootSearch(string name)
+    {
+        Node? n = this;
+        while (n is not null && n.GetParent() is not null) n = n.GetParent();
+        return n is not null ? n.FindChild(name, true, false) : null;
     }
     private void ShowGameForSmoke(Game game)
     {
@@ -536,16 +590,16 @@ internal partial class LegacySchedulePanel : VBoxContainer
     internal void ShowArchivedReplayForSmoke()
     {
         var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Id.HasValue&&g.Replays.ValueKind==JsonValueKind.Array&&g.Replays.GetArrayLength()>0)??throw new Exception("No saved goal replay");
-        ShowGameForSmoke(game);if(FindChild("CalendarReport_"+game.Id,true,false) is not Button report)throw new Exception("Archived report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(FindChild("ArchivedReplayButton",true,false) is not Button button)throw new Exception("Archived replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Archived replay failed to open");replay.Smoke();
+        ShowGameForSmoke(game);if(RootSearch("CalendarReport_"+game.Id) is not Button report)throw new Exception("Archived report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(RootSearch("ArchivedReplayButton") is not Button button)throw new Exception("Archived replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(RootSearch("CareerGoalReplay") is not CareerGoalReplay replay)throw new Exception("Archived replay failed to open");replay.Smoke();
     }
     internal void ShowArchivedShootoutReplayForSmoke()
     {
         var game=_days.SelectMany(d=>d).FirstOrDefault(g=>g.Played&&g.Id.HasValue&&g.ShootoutReplays.ValueKind==JsonValueKind.Array&&g.ShootoutReplays.GetArrayLength()>0)??throw new Exception("No saved shootout replay");
-        ShowGameForSmoke(game);if(FindChild("CalendarReport_"+game.Id,true,false) is not Button report)throw new Exception("Archived shootout report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(FindChild("ArchivedShootoutReplayButton",true,false) is not Button button)throw new Exception("Archived shootout replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(FindChild("ArchivedShootoutReplayHost",true,false) is not VBoxContainer host||host.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Archived shootout replay failed to open");replay.Smoke();
+        ShowGameForSmoke(game);if(RootSearch("CalendarReport_"+game.Id) is not Button report)throw new Exception("Archived shootout report missing");report.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(RootSearch("ArchivedShootoutReplayButton") is not Button button)throw new Exception("Archived shootout replay button missing");button.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(RootSearch("ArchivedShootoutReplayHost") is not VBoxContainer host||host.FindChild("CareerGoalReplay",true,false) is not CareerGoalReplay replay)throw new Exception("Archived shootout replay failed to open");replay.Smoke();
         if(host.FindChild("ArchivedShootoutReplayClose",true,false) is not Button close)throw new Exception("Archived shootout close missing");close.EmitSignal(Godot.Button.SignalName.Pressed);if(host.GetChildCount()!=0)throw new Exception("Archived shootout replay did not close");
     }
     private void DrawList()

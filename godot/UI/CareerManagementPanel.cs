@@ -20,6 +20,7 @@ public partial class CareerManagementPanel : VBoxContainer
     private readonly List<SpinBox> _coachBonusAmounts=new();
     private static readonly (string Name,string Key)[] CoachBonusKinds={ ("Выход в плей-офф","playoffs"),("Второй раунд","round2"),("Финал конференции","confFinal"),("Финал Кубка","final"),("Кубок","cup") };
     private Label _status = null!;
+    private CareerSurfaceWindow? _deskWindow;
     private readonly SemaphoreSlim _tradeGate=new(1,1);private int _tradeRequest;private CareerTradePreview? _tradeEngine;private Action? _tradeRefresh;
     internal void EnsureTradePreview()=>_tradeRefresh?.Invoke();
     private OptionButton _tradePartner=null!,_tradeDesired=null!;
@@ -70,6 +71,7 @@ public partial class CareerManagementPanel : VBoxContainer
     internal void RestoreForm(Form? f) { if(f==null)return;Restore(_target,f.Target);if(_target.Selected>=0)_target.EmitSignal(OptionButton.SignalName.ItemSelected,(long)_target.Selected);_salary.Value=f.Salary;_years.Value=f.Years;_nmc.ButtonPressed=f.Nmc;_twoWay.ButtonPressed=f.TwoWay;_signing.Value=f.Signing;if(f.Bonus>=0&&f.Bonus<_bonus.ItemCount)_bonus.Select(f.Bonus);_bonusTarget.Value=f.BonusTarget;_bonusAmount.Value=f.BonusAmount;_bonuses.Clear();_bonuses.AddRange(f.Bonuses);ShowBonuses();Restore(_coach,f.CoachId);Restore(_coachRole,f.CoachRole);_coachSalary.Value=f.CoachSalary;_coachYears.Value=f.CoachYears;_coachSigning.Value=f.CoachSigning;for(int i=0;i<Math.Min(_coachBonusAmounts.Count,f.CoachBonuses.Length);i++)_coachBonusAmounts[i].Value=f.CoachBonuses[i];RestoreTrade(f.Trade); }
     public event Action<string, JsonObject>? ActionRequested;
     public event Action<string>? PlayerRequested;
+    public event Action<CareerSurfaceWindow>? SurfaceRequested;
     public string SelectedPlayer => Selected(_own);
     private static JsonElement Get(JsonElement obj, string key) => obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(key, out var v) ? v : default;
     private static string Str(JsonElement obj, string key) { var v = Get(obj,key); return v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : ""; }
@@ -588,8 +590,10 @@ public partial class CareerManagementPanel : VBoxContainer
         var pull=Picker(pullCol,"Снятие вратаря"); foreach(var (n,id) in new[]{("Обычно","normal"),("Рано","early"),("Никогда","never")})Add(pull,n,id);
         var tactics=Get(team,"tactics"); Restore(fore,Str(tactics,"forecheck")); Restore(style,Str(tactics,"style")); Restore(pull,Str(tactics,"pullGoalie"));
         AddAction(lines,"Применить тактику",()=>Send("tactics",new JsonObject { ["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull) }));
-        // SeasonDesk.tsx: opponent preparation, the training week, chemistry and the decision review
-        var desk=new CareerSeasonDesk(_state,(action,args)=>Send(action,args));lines.AddChild(desk);
+        // SeasonDesk.tsx: opponent preparation, the training week, chemistry and the decision review.
+        // The desk is an interactive sub-surface; the hub opens it as a window instead of a permanent panel.
+        var openDesk=Button("Открыть кабинет подготовки");openDesk.Name="OpenPreparationDesk";MakePrimary(openDesk,Ice);openDesk.SizeFlagsHorizontal=SizeFlags.ExpandFill;openDesk.CustomMinimumSize=new Vector2(0,44);lines.AddChild(openDesk);
+        openDesk.Pressed+=()=>{if(_deskWindow!=null&&GodotObject.IsInstanceValid(_deskWindow)&&_deskWindow.IsInsideTree())return;var w=new CareerSurfaceWindow("Подготовка и раздевалка");w.Name="SeasonDeskWindow";_deskWindow=w;var desk=new CareerSeasonDesk(_state,(action,args)=>Send(action,args));w.Body.AddChild(desk);w.Closed+=()=>_deskWindow=null;SurfaceRequested?.Invoke(w);};
     }
     private void BuildFacilitiesSection(JsonElement team)
     {

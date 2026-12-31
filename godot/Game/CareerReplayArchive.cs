@@ -71,8 +71,8 @@ public static class CareerReplayArchive
         }
         Prune(snapshot,user);
     }
-    /// <summary>Attach clips from the still-unsnapshotted user result, then prune oldest archives. On reconstruction failure the match remains valid.</summary>
-    public static void Attach(JsonObject before,JsonObject raw,JsonObject snapshot,long gameId,string script)
+    /// <summary>Attach clips from the still-unsnapshotted user result, then prune oldest archives. On reconstruction failure the match remains valid. An already-built kernel may be reused across games.</summary>
+    public static void Attach(JsonObject before,JsonObject raw,JsonObject snapshot,long gameId,string script,CareerReplayKernel? kernel=null)
     {
         string user=S(before["userTeamId"]);JsonObject? target=null,source=null;
         foreach(var g in Games(snapshot))if(Id(g["id"],gameId)){target=g;break;}
@@ -82,11 +82,11 @@ public static class CareerReplayArchive
             // Isolated presentation failures cannot roll back an otherwise valid played match.
             try
             {
-                var kernel=new CareerReplayKernel(script);var clips=new JsonArray();string input=before.ToJsonString(),home=S(source["home"]),away=S(source["away"]);
+                var replay=kernel ?? new CareerReplayKernel(script);var clips=new JsonArray();string input=before.ToJsonString(),home=S(source["home"]),away=S(source["away"]);
                 foreach(var node in events)
                 {
                     if(clips.Count>=MaxGoals)break;if(node is not JsonObject goal||S(goal["type"])!="goal")continue;
-                    try {var clip=kernel.Build(input,goal.ToJsonString(),home,away);if(clip!=null)clips.Add(new JsonObject{["event"]=goal.DeepClone(),["clip"]=clip});}catch(Exception){/* skip malformed or unavailable event */}
+                    try {var clip=replay.Build(input,goal.ToJsonString(),home,away);if(clip!=null)clips.Add(new JsonObject{["event"]=goal.DeepClone(),["clip"]=clip});}catch(Exception){/* skip malformed or unavailable event */}
                 }
                 if(clips.Count>0)target["godotGoalReplays"]=clips;
             }

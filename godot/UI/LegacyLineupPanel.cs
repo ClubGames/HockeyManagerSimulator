@@ -21,6 +21,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
     private readonly JsonElement _lineup, _players, _team, _state;
     private readonly bool _careerSlot;
     private CareerLineupEditor? _editor;
+    private CareerSurfaceWindow? _editorWindow;
     private Control? _editorWrap;
     private HBoxContainer? _swapBar;
     private Godot.Label? _swapText;
@@ -32,6 +33,7 @@ internal partial class LegacyLineupPanel : VBoxContainer
     private string _activeSection = "5v5";
 
     internal event Action<string, JsonObject>? ActionRequested;
+    internal event Action<CareerSurfaceWindow>? SurfaceRequested;
     private readonly Dictionary<string, double>? _games, _practice;
     private readonly Dictionary<string, List<string?>> _slots = new();
     private readonly HashSet<string> _dressed5v5 = new();
@@ -228,7 +230,8 @@ internal partial class LegacyLineupPanel : VBoxContainer
             AddLine(special, title, refs, isGoalie: false, isSpecial: true);
         }
 
-        // Legacy fallback editor (collapsed by default so NHL-style board stays clean; keeps LineupPlayer/LineupApply nodes for smoke checks)
+        // Manual fallback editor: the page keeps the NHL board; the manual picker lives behind a window
+        // («Ручной выбор по списку») so the hub never carries a hidden interactive panel.
         if (_careerSlot)
         {
             var toggle = Button("Ручной выбор по списку ▸"); toggle.Name = "LineupManualToggle"; toggle.CustomMinimumSize = new Vector2(0, 34);
@@ -236,9 +239,22 @@ internal partial class LegacyLineupPanel : VBoxContainer
             _editorWrap = new VBoxContainer { Visible = false, SizeFlagsHorizontal = SizeFlags.ExpandFill }; AddChild(_editorWrap);
             _editor = new CareerLineupEditor(_state); _editorWrap.AddChild(_editor);
             _editor.ActionRequested += (action, args) => ActionRequested?.Invoke(action, args);
-            toggle.Pressed += () => { _editorWrap.Visible = !_editorWrap.Visible; toggle.Text = _editorWrap.Visible ? "Скрыть выбор по списку ▾" : "Ручной выбор по списку ▸"; };
+            toggle.Pressed += () => OpenEditorWindow();
             AddSections(even, special, goalies, leaders);
         }
+    }
+
+    /// <summary>The hidden editor doubles as the window body; on close it re-enters the hidden wrap.</summary>
+    private void OpenEditorWindow()
+    {
+        if (_editor == null || _editorWrap == null) return;
+        if (_editorWindow != null && IsInstanceValid(_editorWindow) && _editorWindow.IsInsideTree()) return; // already open
+        var w = new CareerSurfaceWindow("Ручной выбор звеньев");
+        w.Name = "LineupEditorWindow";
+        _editorWindow = w;
+        w.Body.AddChild(_editor);
+        w.Closed += () => { _editorWindow = null; var wrap = _editorWrap; if (wrap != null && IsInstanceValid(wrap) && IsInstanceValid(_editor)) wrap.AddChild(_editor!); };
+        SurfaceRequested?.Invoke(w);
     }
 
     private void BuildSwapBar()
