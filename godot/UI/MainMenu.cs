@@ -266,6 +266,9 @@ void fragment() {
         try
         {
             GD.Print($"Device smoke: menu up, GPU {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterApiVersion()}), {OS.GetName()} {OS.GetVersion()}, {OS.GetProcessorName()}");
+            // The device smoke must exercise the 3D path explicitly — the shipped phones default to 2D (see
+            // PreviewSettingsStore), so the smoke sets 3D itself instead of relying on the default.
+            PreviewSettingsStore.Open().Set("matchView", "3d");
             await ToSignal(GetTree().CreateTimer(2), SceneTreeTimer.SignalName.Timeout);
             if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             foreach (string what in new[] { "match", "period", "shootout" })

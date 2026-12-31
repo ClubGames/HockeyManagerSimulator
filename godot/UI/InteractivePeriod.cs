@@ -824,14 +824,39 @@ internal partial class InteractivePeriod : Control
         showEnabled=settings.Get("matchReplays")=="true";if(!showEnabled)EndShow();
     }
     internal bool View3D=>view3d;
+    /// <summary>
+    /// The 3D view's switch. The arena and its figures are the most expensive thing built at match start (a
+    /// SubViewport of swept meshes, canvas/mipmap textures, several glowing-style materials), so a managed failure
+    /// there must not take the match down: the arrow shows the target text and a fall back to the 2D layer takes
+    /// effect, instead of an unhandled exception in the match-start path. A native failure still dies as it dies;
+    /// the trail records where we got.
+    /// </summary>
     private void SetView3D(bool on)
     {
-        if(!on&&rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
-        if(!on)EndShow(); // (and so are the broadcast's replays)
-        if(!on&&rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
-        view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";ApplyClean();
-        if(on&&state!=null)PushFrame3D();
-        if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
+        if (on)
+        {
+            try
+            {
+                view3d = true; rink3d.Visible = true; rink.Overlay3D = true; viewButton.Text = "2D"; ApplyClean();
+                if (state != null) PushFrame3D();
+                if (state != null && title != null) title.Text = title.Text.Replace("· 2D", "· 3D");
+                return;
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning("3D view off: " + e.Message);
+                SessionTrail.Mark("3D view off: " + e.Message);
+            }
+        }
+        Disable3DView();
+    }
+    private void Disable3DView()
+    {
+        if(rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
+        EndShow(); // (and so are the broadcast's replays)
+        if(rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
+        view3d=false;rink3d.Visible=false;rink.Overlay3D=false;viewButton.Text="3D";ApplyClean();
+        if(state!=null&&title!=null)title.Text=title.Text.Replace("· 3D","· 2D");
     }
     /// <summary>Smoke: the 3D view over the same frame, the 2D layer reduced to HUD + minimap, and back to the chosen view.</summary>
     private void View3DSmoke()

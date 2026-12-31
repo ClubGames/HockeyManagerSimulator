@@ -228,14 +228,36 @@ internal partial class InteractiveShootout : Control
         rink.Minimap = settings.Get("matchMinimap") == "true";
         SetView3D(settings.Get("matchView") == "3d");
     }
+    /// <summary>The guarded switch (see InteractivePeriod for the same reasoning): a 3D failure falls back to 2D.</summary>
     private void SetView3D(bool on)
     {
-        view3d = on;
-        rink3d.Visible = on;
-        rink.Overlay3D = on;
-        viewButton.Text = on ? "2D" : "3D";
-        viewButton.AddThemeColorOverride("icon_normal_color", on ? Ice : Text);
-        if (on && state != null) PushFrame3D();
+        if (on)
+        {
+            try
+            {
+                view3d = true;
+                rink3d.Visible = true;
+                rink.Overlay3D = true;
+                viewButton.Text = "2D";
+                viewButton.AddThemeColorOverride("icon_normal_color", Ice);
+                if (state != null) PushFrame3D();
+                return;
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning("3D view off: " + e.Message);
+                SessionTrail.Mark("3D view off: " + e.Message);
+            }
+        }
+        Disable3DView();
+    }
+    private void Disable3DView()
+    {
+        view3d = false;
+        rink3d.Visible = false;
+        rink.Overlay3D = false;
+        viewButton.Text = "3D";
+        viewButton.AddThemeColorOverride("icon_normal_color", Text);
     }
     private void ToggleView()
     {

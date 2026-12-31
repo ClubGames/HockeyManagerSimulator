@@ -67,7 +67,11 @@ internal sealed class PreviewSettingsStore
             if (spec.Options.Any(x => x.Value == value)) _values[key] = value;
         }
     }
-    internal string Default(string key) => key == "videoHeight" && _mobile ? "720" : Specs[key].Default;
+    internal string Default(string key) => key == "videoHeight" && _mobile ? "720"
+        // The 3D arena is the expensive view (a SubViewport of 3D + many swept meshes, canvas/mipmap textures):
+        // the phone-start crash report puts 3D match start on the table first, so phones default to 2D.
+        // A saved setting (explicitly chosen 3D) still wins.
+        : key == "matchView" && _mobile ? "2d" : Specs[key].Default;
     internal string Get(string key) => _values.TryGetValue(key, out var value) ? value : Default(key);
     internal static PreviewSettingsStore Open() => new(DefaultPath, OS.HasFeature("mobile"));
     internal bool Is(string key, string value) => Get(key) == value;
