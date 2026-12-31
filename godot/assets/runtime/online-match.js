@@ -7455,7 +7455,8 @@ var HockeyOnlineMatch = (() => {
     /** Offside (the puck enters the zone with a teammate already over the line) and zone tracking. */
     zones() {
       const p = this.puck;
-      for (let s = 0; s < 2; s++) {
+      for (let si = 0; si < 2; si++) {
+        const s = si;
         const x = loc(s, p).x;
         if (!this.zoneIn[s] && x > OPP_BLUE + 0.15) {
           const by = p.carrier ?? p.last;

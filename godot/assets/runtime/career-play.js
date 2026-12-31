@@ -5383,7 +5383,8 @@ var HockeyCareerPlay = (() => {
       deadCap,
       totalPayroll,
       cap,
-      ...clubCap !== void 0 ? { leagueCap, clubCap, debt: Math.max(0, totalPayroll - clubCap) } : {},
+      leagueCap: leagueCap ?? 0,
+      ...clubCap !== void 0 ? { clubCap, debt: Math.max(0, totalPayroll - clubCap) } : {},
       space: cap - totalPayroll,
       excess,
       over,
@@ -14324,7 +14325,8 @@ var HockeyCareerPlay = (() => {
     /** Offside (the puck enters the zone with a teammate already over the line) and zone tracking. */
     zones() {
       const p = this.puck;
-      for (let s = 0; s < 2; s++) {
+      for (let si = 0; si < 2; si++) {
+        const s = si;
         const x = loc(s, p).x;
         if (!this.zoneIn[s] && x > OPP_BLUE + 0.15) {
           const by = p.carrier ?? p.last;
