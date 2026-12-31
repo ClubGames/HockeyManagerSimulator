@@ -26,6 +26,8 @@ import { anyGamepad, CAPTURED, COMMAND_KEYS, detectDevice, emptyTouch, gamepadPa
 import { suspendPadNav } from '../gamepadNav';
 import { useCrowdVerdict } from './sound/useMatchSound';
 import { useSilenceMenuMusic } from './sound/menuMusic';
+import { useCommentator, stopCommentary } from './sound/useCommentator';
+import { finalLine, kickoffLine, shootoutGoalLine, goalLine, penaltyLine, type CommentContext } from '../game/commentator';
 import { penLength } from '../game/penalties';
 import { touchBuzz, touchLayout, TOUCH_ALPHA, type Spot } from './touchLayout';
 import { careerOutroInfo, outroSpecOf, type OutroInfo, type OutroSpec } from './matchOutro';
@@ -201,6 +203,9 @@ export function PlayMatchCore({ sim, H, A, P, userIdx, onDone, standalone, onCan
   const [phase, setPhase] = useState<Phase>('intro');
   useSilenceMenuMusic();
   useCrowdVerdict(phase === 'final' || phase === 'outro' || (!!shootoutOnly && phase === 'shootout'), sim.score[0] > sim.score[1]);
+  const { speak } = useCommentator();
+  const commentCtx = useMemo<CommentContext>(() => ({ players: P, home: H, away: A }), [P, H, A]);
+  useEffect(() => () => stopCommentary(), []);
   const [paused, setPaused] = useState(false);
   const [help, setHelp] = useState(false);
   const [coachPlan, setCoachPlan] = useState<CoachPlanId | undefined>(coachPlanOf(sim.tactics[userIdx].forecheck, sim.tactics[userIdx].style));
@@ -246,6 +251,18 @@ export function PlayMatchCore({ sim, H, A, P, userIdx, onDone, standalone, onCan
     window.addEventListener('gamepadconnected', read); window.addEventListener('gamepaddisconnected', read);
     return () => { window.clearInterval(id); window.removeEventListener('gamepadconnected', read); window.removeEventListener('gamepaddisconnected', read); };
   }, [phase, paused]);
+
+  // the commentator's opening line at the start of the match (the period itself runs on the rink)
+  const kickoffSpoke = useRef(false);
+  // the commentator's closing line once the match is over (the 3D outro plays on top of it)
+  const finalSpoke = useRef(false);
+  useEffect(() => {
+    if (sim.status === 'done' && !finalSpoke.current) {
+      finalSpoke.current = true;
+      speak(finalLine([sim.score[0], sim.score[1]], commentCtx));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
 
   // Everyone who may step on the ice in 3D (figures prepared up front).
   const roster3d = useMemo(() => {
@@ -309,6 +326,7 @@ export function PlayMatchCore({ sim, H, A, P, userIdx, onDone, standalone, onCan
     ticker.tau = 0; ticker.sec = 0;
     setPaused(false);
     setPhase('playing');
+    if (!kickoffSpoke.current) { kickoffSpoke.current = true; speak(kickoffLine(commentCtx)); }
   };
 
   /** The rink's events into the books (and on the screen). */
@@ -317,19 +335,29 @@ export function PlayMatchCore({ sim, H, A, P, userIdx, onDone, standalone, onCan
       if (o.type === 'shot') {
         const e = sim.recordPlayed(k.clock, o);
         if (o.outcome === 'goal' && e) {
+          const line = goalLine(e, commentCtx);
+          if (line) speak(line);
           const g = k.goalsFor[k.goalsFor.length - 1];
           goals.current.push({ event: e, tau: g?.tau ?? k.tau, period: sim.period });
           const mine = o.side === userIdx;
           toast(`${spectator ? `ГОЛ! ${(o.side ? A : H).short}` : mine ? 'ГОЛ!' : 'Гол соперника'} ${P[o.shooter]?.name ?? ''}${o.assists.length ? ` (${o.assists.map((a) => P[a]?.name).join(', ')})` : ''}`, 'goal', 3600);
         }
       } else if (o.type === 'penalty' || o.type === 'hit') {
-        sim.recordPlayed(k.clock, o);
-        if (o.type === 'penalty') toast(`${o.kind === 'bench' ? 'Малый скамеечный штраф' : 'Удаление'}: ${P[o.player]?.name ?? ''} — ${o.reason}, ${o.kind ? penLength({ kind: o.kind, plus: o.plus }) : `${o.min} мин`}`, 'pen');
+        if (o.type === 'penalty') {
+          const penEv = sim.recordPlayed(k.clock, o);
+          if (penEv) { const line = penaltyLine(penEv, commentCtx); if (line) speak(line); }
+          toast(`${o.kind === 'bench' ? 'Малый скамеечный штраф' : 'Удаление'}: ${P[o.player]?.name ?? ''} — ${o.reason}, ${o.kind ? penLength({ kind: o.kind, plus: o.plus }) : `${o.min} мин`}`, 'pen');
+        } else sim.recordPlayed(k.clock, o);
       } else if (o.type === 'penaltyShot') {
         sim.recordPlayed(k.clock, o);
         toast(`Штрафной бросок: ${P[o.shooter]?.name ?? ''} — ${o.goal ? 'гол!' : 'не реализован'}`, o.goal ? 'goal' : 'info', 2600);
       } else if (o.type === 'soAttempt') {
         const mine = o.side === userIdx;
+        if (o.goal) {
+          const ev: Parameters<typeof shootoutGoalLine>[0] = { type: 'so_goal', sec: 0, period: sim.period, time: '', team: o.side ? A.id : H.id, player: o.shooter, so: o.so, text: '' };
+          const line = shootoutGoalLine(ev, commentCtx);
+          if (line) speak(line);
+        }
         toast(`${o.round}-й буллит: ${P[o.shooter]?.name ?? ''} — ${o.goal ? 'ГОЛ!' : 'не забил'} · серия ${o.so[0]}:${o.so[1]}`, o.goal ? (mine ? 'goal' : 'info') : 'info', 2600);
       } else if (o.type === 'waived') {
         sim.recordPlayed(k.clock, { type: 'info', side: o.side, text: o.text });

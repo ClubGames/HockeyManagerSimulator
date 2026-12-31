@@ -32,6 +32,8 @@ import { intermissionHints, promoteToPP1, swapInLineup, type CoachHint } from '.
 import { BreakStats } from './BreakStats';
 import { useCrowdVerdict } from './sound/useMatchSound';
 import { useSilenceMenuMusic } from './sound/menuMusic';
+import { useCommentator, stopCommentary } from './sound/useCommentator';
+import { finalLine, kickoffLine, lineForEvent, type CommentContext } from '../game/commentator';
 import { careerOutroInfo, outroSpecOf, type OutroSpec } from './matchOutro';
 
 const RATE: Record<1 | 2 | 4, number> = { 1: 30, 2: 60, 4: 120 };
@@ -87,6 +89,10 @@ export function Match({ game, onFinished, onCancel, onBack }: { game: Game; onFi
   // the home crowd's verdict at the end (joy for a win, boos for a loss)
   useSilenceMenuMusic();
   useCrowdVerdict(status === 'done', sim.score[0] > sim.score[1]);
+  const { speak } = useCommentator();
+  const commentCtx = useMemo<CommentContext>(() => ({ players: P, home: H, away: A }), [P, H, A]);
+  // the match's voice: the goal line and the penalty, at the moment the engine reveals them
+  useEffect(() => () => stopCommentary(), []);
   // after the final siren: the 3D scene (the winners, the losers, the handshakes, the Cup) before the final window
   const [outroInfo] = useState(() => careerOutroInfo(s, game));
   const [outro, setOutro] = useState<OutroSpec | null>(null);
@@ -280,6 +286,8 @@ export function Match({ game, onFinished, onCancel, onBack }: { game: Game; onFi
         const e = evs[idx.current++];
         newly.push({ k: seq.current++, e });
         applyEvent(live.current, e, game.home);
+        const line = lineForEvent(e, commentCtx);
+        if (line) speak(line);
         if (e.score) setScore(e.score);
         if (!ai && e.lines) setCurLines(e.lines);
         if (!ai && e.ice) setCurIce(e.ice);
@@ -352,6 +360,25 @@ export function Match({ game, onFinished, onCancel, onBack }: { game: Game; onFi
   useEffect(() => {
     if (kind === 'so' && status === 'playing') (document.querySelector('[data-shootout]') as HTMLElement | null)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   }, [kind, status]);
+
+  // the commentator's opening line, once the period really starts
+  const kickoffSpoke = useRef(false);
+  useEffect(() => {
+    if (status === 'playing' && !kickoffSpoke.current) {
+      kickoffSpoke.current = true;
+      speak(kickoffLine(commentCtx));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+  // the commentator's closing line, once the match is over
+  const finalSpoke = useRef(false);
+  useEffect(() => {
+    if (status === 'done' && !finalSpoke.current) {
+      finalSpoke.current = true;
+      speak(finalLine([sim.score[0], sim.score[1]], commentCtx));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   // Space toggles pause while the puck is in play.
   useEffect(() => {

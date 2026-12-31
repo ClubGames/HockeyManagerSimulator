@@ -1941,7 +1941,6 @@ export function offerContract(id: string, salary: number, years: number, withNmc
     const extension = own && !isRewrite && p.contract.years === 1;
     if (own && !expired && !extension && !isRewrite) return fail(`Контракт действует ещё ${p.contract.years} сезона — продлевать его можно в последний год`);
     if (own && !isRewrite && p.contract.next) return fail('Контракт этого игрока уже продлён');
-    const cap = teamSalaryCap(state, t.id);
     if (free && activeKhlCount(t.players, P) >= MAX_ROSTER) {
       return fail(
         `В основном составе ${LG()} уже ${MAX_ROSTER} игроков — отправьте игрока в фарм-клуб ${FL()}, переведите травмированного в ДСБТ или освободите место`
