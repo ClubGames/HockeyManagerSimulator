@@ -126,6 +126,12 @@ jobs:
           find "$RUNNER_TEMP/windows" -iname 'hostfxr.dll' -print -quit | grep -q .
           cd "$RUNNER_TEMP/windows"
           zip -qr "$GITHUB_WORKSPACE/HockeyManager-Windows.zip" .
+      - name: Pin Android version to this build
+        if: matrix.platform == 'android'
+        # Every preview must carry a strictly higher versionCode than the installed one,
+        # otherwise the phone refuses the update as an invalid package. The run number is
+        # monotonic and lands inside Android's [1, 2147483647] window.
+        run: python3 godot/tools/pin-android-version.py "$GITHUB_RUN_NUMBER"
       - name: Configure Android SDK and debug signing
         if: matrix.platform == 'android'
         shell: bash
