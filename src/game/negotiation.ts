@@ -27,8 +27,10 @@ export const INTEREST_LABEL: Record<Interest['level'], string> = { high: 'Выс
 
 const level = (score: number): Interest['level'] => (score < REFUSE_BELOW ? 'none' : score < 45 ? 'low' : score < 70 ? 'mid' : 'high');
 
-/** What the player cares about most: a stable trait, biased by age. */
-export function priorityOf(p: Pick<Player, 'id' | 'age'>): Priority {
+/** What the player cares about most: explicit mod preference when present, otherwise a stable trait biased by age. */
+export function priorityOf(p: Pick<Player, 'id' | 'age' | 'preferences'>): Priority {
+  const explicit = p.preferences?.priority;
+  if (explicit === 'money' || explicit === 'winning' || explicit === 'role') return explicit;
   const x = seeded(`${p.id}|priority`)();
   if (p.age >= 31) return x < 0.5 ? 'winning' : x < 0.8 ? 'money' : 'role';
   if (p.age <= 24) return x < 0.5 ? 'role' : x < 0.8 ? 'money' : 'winning';
@@ -78,6 +80,21 @@ export function playerInterest(state: GameState, p: Player, teamId: string): Int
   if (own) {
     add('Привязанность к клубу', 8);
     add(`Мораль ${p.morale}`, (p.morale - 65) / 3);
+  }
+  const prefs = p.preferences;
+  if (prefs) {
+    if (prefs.preferredTeams?.includes(teamId)) add('Желаемый клуб для продолжения карьеры', 12);
+    else if (prefs.avoidTeams?.includes(teamId)) add('Не рассматривает переезд в этот клуб', -12);
+    if (prefs.prefersContender) {
+      if (r <= 0.35) add('Шанс бороться за Кубок', 7);
+      else if (r >= 0.7) add('Слабые шансы на трофей', -6);
+    }
+    if (prefs.prefersBigMarket) {
+      const city = `${t.city ?? ''} ${t.name ?? ''}`.toLowerCase();
+      if (/москв|петербург|спб|казан|омск|екатеринбург|уфа|ярославл|минск|магнитогорск/.test(city)) {
+        add('Крупный хоккейный рынок и город', 6);
+      }
+    }
   }
   add('Личные обстоятельства', (seeded(`${p.id}|${teamId}|fit`)() - 0.5) * 12);
   const talks = playerTalks(state, p);
@@ -149,10 +166,17 @@ export function pitchPlayer(state: GameState, p: Player, teamId: string, pitch: 
 
 export interface OfferExtras { signingBonus?: number; bonuses?: ContractBonus[] }
 /** Bonus limits keep the cap meaningful: achievement bonuses ≤ 50% and the signing bonus ≤ 50% of the salary. */
-export function extrasError(salary: number, extras?: OfferExtras): string | null {
+export interface BonusLimits {
+  maxBonusShare?: number;
+  maxSigningShare?: number;
+}
+
+export function extrasError(salary: number, extras?: OfferExtras, limits?: BonusLimits): string | null {
+  const maxBonus = limits?.maxBonusShare !== undefined && limits.maxBonusShare > 0 ? limits.maxBonusShare : MAX_BONUS_SHARE;
+  const maxSigning = limits?.maxSigningShare !== undefined && limits.maxSigningShare > 0 ? limits.maxSigningShare : MAX_SIGNING_SHARE;
   const bonus = (extras?.bonuses ?? []).reduce((s, b) => s + Math.max(0, b.amount), 0);
-  if (bonus > salary * MAX_BONUS_SHARE + 1) return `Сумма бонусов за достижения не может превышать 50% оклада (${formatMoney(salary * MAX_BONUS_SHARE)})`;
-  if ((extras?.signingBonus ?? 0) > salary * MAX_SIGNING_SHARE + 1) return `Подъёмные не могут превышать 50% годового оклада (${formatMoney(salary * MAX_SIGNING_SHARE)})`;
+  if (bonus > salary * maxBonus + 1) return `Сумма бонусов за достижения не может превышать ${Math.round(maxBonus * 100)}% оклада (${formatMoney(salary * maxBonus)})`;
+  if ((extras?.signingBonus ?? 0) > salary * maxSigning + 1) return `Подъёмные не могут превышать ${Math.round(maxSigning * 100)}% годового оклада (${formatMoney(salary * maxSigning)})`;
   if ((extras?.signingBonus ?? 0) < 0 || (extras?.bonuses ?? []).some((b) => b.amount < 0)) return 'Суммы бонусов не могут быть отрицательными';
   return null;
 }

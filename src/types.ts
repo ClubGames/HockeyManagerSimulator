@@ -148,6 +148,23 @@ export interface StatSplit extends PlayerStats {
   kind: GameKind;
 }
 
+export interface PlayerPreferences {
+  /** Overrides random priority in contract negotiations. */
+  priority?: 'money' | 'winning' | 'role';
+  /** Club IDs the player strongly wants to join (+12 interest). */
+  preferredTeams?: string[];
+  /** Club IDs the player is reluctant to join (-12 interest). */
+  avoidTeams?: string[];
+  /** Strongly prefers title contenders (+7 interest for top third, -6 for bottom third). */
+  prefersContender?: boolean;
+  /** Prefers big-market cities (+6 interest). */
+  prefersBigMarket?: boolean;
+  /** Optional salary demand multiplier (clamped to 0.7..1.4). */
+  demandMult?: number;
+  /** Short Russian note describing the player's free-agency preferences. */
+  note?: string;
+}
+
 export interface Player {
   id: string;
   name: string;
@@ -164,7 +181,9 @@ export interface Player {
   potential: number;
   skills: Skills;
   /** years = seasons left including the current one; twoWay = top-league/VHL two-way deal (free VHL moves without waivers); next = extension */
-  contract: { salary: number; years: number; twoWay?: boolean; bonuses?: ContractBonus[]; next?: { salary: number; years: number; twoWay?: boolean; bonuses?: ContractBonus[] } };
+  contract: { salary: number; years: number; twoWay?: boolean; signingBonus?: number; bonuses?: ContractBonus[]; next?: { salary: number; years: number; twoWay?: boolean; signingBonus?: number; bonuses?: ContractBonus[] } };
+  /** optional free-agency / contract negotiation preferences from a mod roster */
+  preferences?: PlayerPreferences;
   /** negotiation state for the current window: patience, interest won by pitches, pitches already used */
   talks?: { key: string; left: number; boost?: number; pitched?: PlayerPitch[]; promise?: boolean; notes?: string[] };
   /** a role promised at signing (first two lines / pairs, starting goalie); checked at the end of the regular season */
@@ -244,6 +263,19 @@ export interface ClubFacilities {
   scouting: number;
 }
 
+export interface AllStarTeamEntry {
+  name: string;
+  score: number;
+  roster: string[];
+}
+
+export interface AllStarMatchEntry {
+  a: string;
+  b: string;
+  scoreA: number;
+  scoreB: number;
+}
+
 export interface AllStarResult {
   season: string;
   day: number;
@@ -255,6 +287,17 @@ export interface AllStarResult {
   westRoster: string[];
   eastRoster: string[];
   userSelectedIds: string[];
+  title?: string;
+  city?: string;
+  arena?: string;
+  format?: 'classic' | 'fourTeams';
+  teams?: AllStarTeamEntry[];
+  semifinals?: AllStarMatchEntry[];
+  thirdPlace?: AllStarMatchEntry;
+  final?: AllStarMatchEntry;
+  mediaBonusPerPlayer?: number;
+  mvpBonus?: number;
+  skillsContest?: boolean;
 }
 
 export interface UniformColors {
@@ -279,6 +322,8 @@ export interface Team {
   /** Optional custom logo URL or relative path (clubs use built-in logos automatically). */
   logo?: string;
   budget: number;
+  /** Optional separate per-club player payroll budget (salary cap set in the mod, independent of operating budget). */
+  salaryCap?: number;
   players: string[];
   lineup: Lineup;
   record: TeamRecord;
@@ -600,6 +645,22 @@ export interface LeagueInfo {
   season: string;
   gamesPerTeam: number;
   salaryCap: number;
+  /** optional minimum club payroll floor — `league.salaryFloor` */
+  salaryFloor?: number;
+  /** optional minimum annual salary per player (age 22+) — `league.minSalary` */
+  minSalary?: number;
+  /** optional minimum annual salary for young players (age <= 21) — `league.minSalaryU21` */
+  minSalaryU21?: number;
+  /** optional maximum annual salary per player — `league.maxSalary` */
+  maxSalary?: number;
+  /** optional max performance bonus sum relative to base salary (default 0.5) — `league.maxBonusShare` */
+  maxBonusShare?: number;
+  /** optional max signing bonus relative to base salary (default 0.5) — `league.maxSigningShare` */
+  maxSigningShare?: number;
+  /** optional commercial/ad allowance pool outside the cap — `league.commercialPool` */
+  commercialPool?: number;
+  /** optional individual bonus share exempt from cap (e.g. 0.1 = 10%) — `league.bonusCapExemptShare` */
+  bonusCapExemptShare?: number;
   /** max foreign (non-EAEU) players for Russian clubs (default 5) */
   foreignLimit?: number;
 }
@@ -620,6 +681,25 @@ export interface ModRef {
 
 /** Kind of a league calendar event (schedule.json `events[].type`). */
 export type CalendarEventType = 'break' | 'allstar' | 'deadline' | 'freeze' | 'custom';
+/** Optional gameplay & presentation settings for a calendar event (`events[].config` or flat keys). */
+export interface CalendarEventConfig {
+  city?: string;
+  arena?: string;
+  format?: 'classic' | 'fourTeams';
+  teams?: string[];
+  rosterSize?: number;
+  skillsContest?: boolean;
+  playable?: boolean;
+  mediaBonusPerPlayer?: number;
+  mvpBonus?: number;
+  budgetBonus?: number;
+  moraleBoost?: number;
+  fanBoost?: number;
+  fatigueRelief?: number;
+  injuryRecoveryDays?: number;
+  tradeFreeze?: boolean;
+  playMode?: 'exhibition' | 'miniTournament' | 'classic' | 'info';
+}
 /** A league calendar event as the mod gives it: dates are `YYYY-MM-DD`, `from`..`to` inclusive. */
 export interface CalendarEvent {
   type: CalendarEventType;
@@ -629,6 +709,8 @@ export interface CalendarEvent {
   to: string;
   /** the day itself: All-Star game day, last day of trades; for the rest — `from` */
   date: string;
+  enabled?: boolean;
+  config?: CalendarEventConfig;
 }
 
 export interface GameState {

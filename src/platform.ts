@@ -14,6 +14,8 @@ type DesktopBridge = {
   platform: string;
   info: () => Promise<{ version: string; electron: string; chrome: string; gpu: string; portable?: boolean; modsDir?: string }>;
   saveFile: (file: { name: string; data: Uint8Array; kind: FileKind }) => Promise<string | null>;
+  /** Silent atomic write of a career JSON snapshot to Documents/Hockey Simulator Manager/saves for Godot auto-import. */
+  autoExportSave?: (file: { name: string; json: string }) => Promise<string | null>;
   /** Opens the mods folder (next to «Hockey Simulator Manager.exe») in Explorer (apps built before it existed lack it). */
   openModsFolder?: () => Promise<string | null>;
   /** Unpacks a mod archive (.zip) into the mods folder: a dropped file, or the «Open» dialog without one. */

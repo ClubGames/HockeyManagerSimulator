@@ -9,6 +9,8 @@ import { REPLAY_SPEEDS, setSettings, useSettings } from '../game/settings';
 import { Button, Icon, TeamLogo, useClosing } from './ui';
 import { exitFullscreen, fullscreenElement, useFullscreen } from '../fullscreen';
 import { broadcastFor, clockAt, fmtGameClock, ppClockAt, STRENGTH_TEXT, STRENGTH_TITLE, type Broadcast, type BroadcastStrength } from './replayBroadcast';
+import { goalLine, type CommentContext } from '../game/commentator';
+import { useCommentator, stopCommentary } from './sound/useCommentator';
 import { LG } from '../brand';
 
 /** Finished videos of this session: downloading the same replay with the same options again is instant. */
@@ -66,13 +68,24 @@ function BroadcastGraphics({ b, clip, time, home, away, scorer, number, assists,
   </div>;
 }
 
-export function GoalReplay({ event, events, home, away, players, onClose, motionClip, closeLabel = 'Продолжить матч' }: {
+export function GoalReplay({ event, events, home, away, players, onClose, motionClip, closeLabel = 'Продолжить матч', commentary = 'none' }: {
   event: GameEvent; home: Team; away: Team; players: Record<string, Player>; onClose: () => void; motionClip?: ReplayClip;
   /** the game's play-by-play (the penalty clock of the score bug); optional */
   events?: GameEvent[];
   /** label of the button that closes the replay (the match goes on / back to the report) */
   closeLabel?: string;
+  /** the commentator's voice: 'replay' — speak the goal line once when the replay opens (report-driven); 'none' — the live match speaks itself */
+  commentary?: 'none' | 'replay';
 }) {
+  // the broadcast voice over the 3D replay (report-driven only: in the live match the event speaks itself)
+  const { speak: speakComment } = useCommentator();
+  useEffect(() => {
+    if (commentary !== 'replay') return;
+    speakComment(goalLine(event, { players, home, away } as CommentContext) ?? '');
+    return () => stopCommentary();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commentary, event]);
+
   const clip = useMemo(() => motionClip ?? buildReplayClip(event, home, away, players), [motionClip, event, home, away, players]);
   const impact = useMemo(() => clip ? goalImpact(clip) : null, [clip]);
   const reduced = useRef(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches).current;

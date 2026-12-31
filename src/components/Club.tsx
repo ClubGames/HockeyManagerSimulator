@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { getCapSummary } from '../game/cap';
 import {
   allStarDay,
+  allStarEvent,
   canPlaceInLtir,
   canPlayThroughInjury,
   computeHomeGateRevenue,
@@ -19,6 +20,7 @@ import { regularSeasonLength, seasonDateOnly } from '../game/schedule';
 import {
   activatePlayerFromLtir,
   placePlayerInLtir,
+  playAllStarWeekend,
   togglePlayThroughInjury,
   upgradeClubFacility,
   useGame,
@@ -283,83 +285,142 @@ export function Club() {
       </Panel>
 
       {/* All-Star Weekend (Неделя Звёзд) */}
-      <Panel
-        title={`★ Неделя Звёзд ${LG()} (Запад vs Восток)`}
-        right={
-          s.allStar ? (
-            <Tag color="#F2B544">
-              Запад {s.allStar.westScore}:{s.allStar.eastScore} Восток
-            </Tag>
-          ) : (
-            <Tag color="#8FD8F0">Запланирована на {seasonDateOnly(targetAsgDay, regLen, s.league.season)}</Tag>
-          )
-        }
-      >
-        {!s.allStar ? (
-          <div className="text-xs text-text/85 leading-relaxed">
-            В середине регулярного чемпионата ({seasonDateOnly(targetAsgDay, regLen, s.league.season)}) лучшие бомбардиры и вратари{' '}
-            <b>Запада</b> и <b>Востока</b> встретятся в Матче Звёзд {LG()} и Мастер-шоу. Каждый вызванный игрок вашего клуба получит{' '}
-            <b className="text-ok">+8 к морали</b> и принесёт <b className="text-gold">+15,0 млн ₽</b> медиа-бонуса в бюджет клуба, а остальные вратари лиги дополнительно восстановят свежесть.
-          </div>
-        ) : (
-          <div className="space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-gold/30 bg-gold/10 px-3 py-2.5">
-              <div>
-                <span className="font-display text-base uppercase text-gold">
-                  Сборная Запада {s.allStar.westScore} : {s.allStar.eastScore} Сборная Востока
-                </span>
-                <div className="text-text/85 mt-0.5">
-                  MVP матча:{' '}
-                  <button onClick={() => ui.openPlayer(s.allStar!.mvpId)} className="font-semibold text-ice hover:underline">
-                    {P[s.allStar.mvpId]?.name ?? '—'}
-                  </button>{' '}
-                  · Круг на скорость:{' '}
-                  <button onClick={() => ui.openPlayer(s.allStar!.fastestSkaterId)} className="font-semibold hover:underline">
-                    {P[s.allStar.fastestSkaterId]?.name ?? '—'}
-                  </button>{' '}
-                  · Сила броска:{' '}
-                  <button onClick={() => ui.openPlayer(s.allStar!.hardestShotId)} className="font-semibold hover:underline">
-                    {P[s.allStar.hardestShotId]?.name ?? '—'}
-                  </button>
+      {(() => {
+        const asgEv = allStarEvent(s);
+        const asgCfg = asgEv?.config;
+        const asg = s.allStar;
+        const title = asg?.title ?? asgEv?.title ?? `Неделя Звёзд ${LG()} (Запад vs Восток)`;
+        const place = [asg?.city ?? asgCfg?.city, asg?.arena ?? asgCfg?.arena].filter(Boolean).join(', ');
+        const mediaBonus = asg?.mediaBonusPerPlayer ?? asgCfg?.mediaBonusPerPlayer ?? 15_000_000;
+        const moraleGain = asgCfg?.moraleBoost ?? 8;
+        const rosterSides = asg?.teams && asg.teams.length > 0
+          ? asg.teams.map((t) => ({ label: `${t.name} (${t.score})`, ids: t.roster }))
+          : asg
+            ? [
+                { label: 'Сборная Запада', ids: asg.westRoster },
+                { label: 'Сборная Востока', ids: asg.eastRoster },
+              ]
+            : [];
+        const headline = asg
+          ? asg.final
+            ? `${asg.final.a} ${asg.final.scoreA}:${asg.final.scoreB} ${asg.final.b}`
+            : `Запад ${asg.westScore}:${asg.eastScore} Восток`
+          : '';
+        return (
+          <Panel
+            title={`★ ${title}${place ? ` · ${place}` : ''}`}
+            right={
+              asg ? (
+                <Tag color="#F2B544">{headline}</Tag>
+              ) : (
+                <Tag color="#8FD8F0">Запланирована на {seasonDateOnly(targetAsgDay, regLen, s.league.season)}</Tag>
+              )
+            }
+          >
+            {!asg ? (
+              <div className="space-y-3 text-xs text-text/85 leading-relaxed">
+                <div>
+                  Дата проведения: <b>{seasonDateOnly(targetAsgDay, regLen, s.league.season)}</b>
+                  {place ? <> · Площадка: <b>{place}</b></> : null}.{' '}
+                  {asgCfg?.format === 'fourTeams' && asgCfg.teams?.length === 4 ? (
+                    <>Формат: мини-турнир 4 команд (<b>{asgCfg.teams.join(', ')}</b>) — полуфиналы, матч за 3-е место и финал.</>
+                  ) : (
+                    <>Лучшие бомбардиры и вратари <b>Запада</b> и <b>Востока</b> встретятся в Матче Звёзд {LG()}.</>
+                  )}{' '}
+                  Каждый вызванный игрок вашего клуба получит <b className="text-ok">+{moraleGain} к морали</b> и принесёт{' '}
+                  <b className="text-gold">+{formatMoney(mediaBonus)}</b> медиа-бонуса в бюджет клуба.
+                </div>
+                {s.phase === 'season' && asgCfg?.playable !== false && (
+                  <div>
+                    <Button size="sm" variant="ice" onClick={() => playAllStarWeekend()}>
+                      ★ Провести Неделю Звёзд сейчас
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-gold/30 bg-gold/10 px-3 py-2.5">
+                  <div>
+                    <span className="font-display text-base uppercase text-gold">
+                      {asg.final
+                        ? `Финал: ${asg.final.a} ${asg.final.scoreA} : ${asg.final.scoreB} ${asg.final.b}`
+                        : `Сборная Запада ${asg.westScore} : ${asg.eastScore} Сборная Востока`}
+                    </span>
+                    <div className="text-text/85 mt-0.5">
+                      MVP матча:{' '}
+                      <button onClick={() => ui.openPlayer(asg.mvpId)} className="font-semibold text-ice hover:underline">
+                        {P[asg.mvpId]?.name ?? '—'}
+                      </button>
+                      {asg.skillsContest !== false && (
+                        <>
+                          {' '}· Круг на скорость:{' '}
+                          <button onClick={() => ui.openPlayer(asg.fastestSkaterId)} className="font-semibold hover:underline">
+                            {P[asg.fastestSkaterId]?.name ?? '—'}
+                          </button>{' '}
+                          · Сила броска:{' '}
+                          <button onClick={() => ui.openPlayer(asg.hardestShotId)} className="font-semibold hover:underline">
+                            {P[asg.hardestShotId]?.name ?? '—'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  {asg.userSelectedIds.length > 0 && (
+                    <Tag tone="good">
+                      От «{U.short}»: {asg.userSelectedIds.length} игр. (+{formatMoney(asg.userSelectedIds.length * mediaBonus)})
+                    </Tag>
+                  )}
+                </div>
+
+                {asg.semifinals && asg.semifinals.length > 0 && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    {asg.semifinals.map((m, i) => (
+                      <div key={i} className="rounded-sm border border-line bg-panel2/50 px-2.5 py-2 flex items-center justify-between gap-2">
+                        <span className="text-muted">ПФ {i + 1}:</span>
+                        <span className="font-semibold tabular">{m.a} {m.scoreA}:{m.scoreB} {m.b}</span>
+                      </div>
+                    ))}
+                    {asg.thirdPlace && (
+                      <div className="rounded-sm border border-line bg-panel2/50 px-2.5 py-2 flex items-center justify-between gap-2">
+                        <span className="text-muted">3-е место:</span>
+                        <span className="font-semibold tabular">{asg.thirdPlace.a} {asg.thirdPlace.scoreA}:{asg.thirdPlace.scoreB} {asg.thirdPlace.b}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {rosterSides.map((side) => (
+                    <div key={side.label} className="rounded-sm border border-line bg-panel2/40 p-2.5">
+                      <div className="font-display uppercase tracking-wider text-xs text-muted mb-1.5">{side.label}</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {side.ids.map((pid) => {
+                          const pl = P[pid];
+                          if (!pl) return null;
+                          const isMine = pl.teamId === U.id;
+                          return (
+                            <button
+                              key={pid}
+                              onClick={() => ui.openPlayer(pid)}
+                              className={cn(
+                                'px-2 py-0.5 rounded-sm border text-[11px] hover:border-ice transition-colors',
+                                isMine ? 'border-gold/60 bg-gold/15 text-gold font-semibold' : 'border-line bg-panel text-text/90'
+                              )}
+                            >
+                              {pl.name} ({pl.teamId ? s.teams[pl.teamId]?.short : '—'})
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-              {s.allStar.userSelectedIds.length > 0 && (
-                <Tag tone="good">От «{U.short}»: {s.allStar.userSelectedIds.length} игр. (+{formatMoney(s.allStar.userSelectedIds.length * 15_000_000)})</Tag>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {[
-                { label: 'Сборная Запада', ids: s.allStar.westRoster },
-                { label: 'Сборная Востока', ids: s.allStar.eastRoster },
-              ].map((side) => (
-                <div key={side.label} className="rounded-sm border border-line bg-panel2/40 p-2.5">
-                  <div className="font-display uppercase tracking-wider text-xs text-muted mb-1.5">{side.label}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {side.ids.map((pid) => {
-                      const pl = P[pid];
-                      if (!pl) return null;
-                      const isMine = pl.teamId === U.id;
-                      return (
-                        <button
-                          key={pid}
-                          onClick={() => ui.openPlayer(pid)}
-                          className={cn(
-                            'px-2 py-0.5 rounded-sm border text-[11px] hover:border-ice transition-colors',
-                            isMine ? 'border-gold/60 bg-gold/15 text-gold font-semibold' : 'border-line bg-panel text-text/90'
-                          )}
-                        >
-                          {pl.name} ({pl.teamId ? s.teams[pl.teamId]?.short : '—'})
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </Panel>
+            )}
+          </Panel>
+        );
+      })()}
     </div>
   );
 }

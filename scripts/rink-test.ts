@@ -34,11 +34,16 @@ test('six shot types have distinct paths, labels and elevated shots', () => {
   assert.ok(clip({ shotType: 'slap' }).puck.some(k => k.h > .3));
 });
 test('assists meet moving recipients; unassisted carrier owns the puck until release', () => {
+  // Reconstruction appends a 3.4 s goal tail without retiming the original
+  // eight-second action; normalized action instants are scaled to the new duration.
+  const same = (a: { x: number; y: number; h: number }, b: { x: number; y: number; h: number }) => {
+    for (const key of ['x', 'y', 'h'] as const) assert.ok(Math.abs(a[key] - b[key]) < 1e-9, `${key}: ${a[key]} != ${b[key]}`);
+  };
   const c = clip({ players: [] });
-  for (const t of [0, .12, .32, .45, .54, .66]) assert.deepEqual(samplePath(c.puck, t), samplePath(c.tracks[0].keys, t));
-  const assisted = clip();
-  assert.deepEqual(samplePath(assisted.puck, .29), samplePath(assisted.tracks.find(t => t.id === h[1])!.keys, .29));
-  assert.deepEqual(samplePath(assisted.puck, .56), samplePath(assisted.tracks[0].keys, .56));
+  for (const t of [0, .12, .32, .45, .54, .66]) same(samplePath(c.puck, t * (8 / c.duration)), samplePath(c.tracks[0].keys, t * (8 / c.duration)));
+  const assisted = clip(), scale = 8 / assisted.duration;
+  same(samplePath(assisted.puck, .29 * scale), samplePath(assisted.tracks.find(t => t.id === h[1])!.keys, .29 * scale));
+  same(samplePath(assisted.puck, .56 * scale), samplePath(assisted.tracks[0].keys, .56 * scale));
 });
 test('away attacks left and crosses the opposite goal line', () => {
   const c = clip({ team: away.id, player: a[0], players: [a[1]], goalie: home.lineup.starterG, x: 18 });

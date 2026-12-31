@@ -37,11 +37,15 @@ assert.equal(liveReception({ ...source, frames: [] }, 'b', 2.06), 0);
 assert.equal(liveReception({ ...source, frameAt: t => ({ ...source.frameAt(t), faceoff: true }) }, 'b', 2.06), 0);
 assert.equal(liveReception({ ...source, frameAt: t => ({ ...source.frameAt(t), puck: { x: 50, y: 50, h: 0 } }) }, 'b', 2.06), 0, 'resting puck is not a fast pass');
 assert.equal(liveReception({ ...source, frameAt: t => ({ ...source.frameAt(t), puck: { ...source.frameAt(t).puck, h: 1 } }) }, 'b', 2.06), 0, 'high puck needs another receiving technique');
-for (const input of [{ protection: 1 }, { receiving: 1 }]) {
+// Supported grips retain both hands, but their authored spacing is no longer
+// wider than carry. Verify the actual complete profile and the intended change.
+for (const [type, input] of [['protection', { protection: 1 }], ['receiving', { receiving: 1 }]] as const) {
   const p = sampleStickGrip(input);
-  assert.ok(p.gap > STICK_GRIPS.carry.gap && p.lowerWrap > .9);
+  assert.deepEqual(p, STICK_GRIPS[type]);
+  assert.ok(p.gap <= STICK_GRIPS.carry.gap && p.lowerWrap > .9);
 }
-assert.ok(STICK_GRIPS.pass.gap > STICK_GRIPS.carry.gap);
+assert.ok(STICK_GRIPS.receiving.gap < STICK_GRIPS.carry.gap);
+assert.ok(STICK_GRIPS.pass.gap < STICK_GRIPS.carry.gap);
 for (const kind of ['wrist', 'snap', 'slap', 'pass'] as const) for (const load of [true, false]) {
   let previous = sampleStickGrip({ kind });
   for (let i = 1; i <= 1000; i++) {

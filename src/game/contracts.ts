@@ -1,6 +1,7 @@
 import type { GameState, Player } from '../types';
 import { fairSalary, formatMoney, salaryDemand } from './ratings';
 import { canHaveNmc, canSignTwoWay } from './khlRules';
+import { isLegionnaire } from './legionnaires';
 import { scoutingDemandMult } from './medical';
 import { extrasError, extrasValue, interestDemandMult, playerInterest, priorityOf, roundUp, type OfferExtras } from './negotiation';
 import { LG } from '../brand';
@@ -31,6 +32,15 @@ export function seeded(seed: string): () => number {
 }
 
 const round = (v: number) => Math.max(1_000_000, Math.round(v / 500_000) * 500_000);
+
+/** Min/max annual player salary defined by the mod's `league` rules (with safe defaults when unset). */
+export function playerSalaryBounds(state: Pick<GameState, 'league'>, p: Pick<Player, 'age'>): { min: number; max: number | null; configuredMin: number | null } {
+  const lg = state.league;
+  const configuredMin = p.age <= 21 && lg.minSalaryU21 !== undefined ? lg.minSalaryU21 : lg.minSalary !== undefined ? lg.minSalary : null;
+  const min = configuredMin ?? 1_000_000;
+  const max = lg.maxSalary !== undefined && lg.maxSalary > 0 ? Math.max(min, lg.maxSalary) : null;
+  return { min, max, configuredMin };
+}
 
 /** Longest deal a player of this age will sign. */
 export const maxYears = (age: number) => (age >= 35 ? 1 : age >= 32 ? 2 : age >= 30 ? 3 : 5);
@@ -66,8 +76,32 @@ function confPlace(state: GameState, teamId: string): { place: number; gp: numbe
 /** What the player asks from the given club for a deal of this length. */
 export function askingSalary(state: GameState, p: Player, years: number, teamId: string, withNmc = false, twoWay = false): number {
   let v = salaryDemand(p.overall, p.age, p.potential);
-  // young players charge for selling their best years; veterans give a discount for security
-  v *= p.age < 30 ? 1 + 0.04 * (years - 1) : 1 - 0.03 * (years - 1);
+  // Subtle KHL position market: top-line centers and #1 goalies command modest premiums,
+  // backup goalies and depth defensemen ask slightly less.
+  if (p.position === 'C') v *= 1.05;
+  else if (p.position === 'G') v *= p.overall >= 78 ? 1.06 : 0.9;
+  else if (p.position === 'D') v *= p.overall >= 78 ? 1.03 : 0.97;
+  // Reward/temper demands using actual current-season production once sample size is meaningful.
+  const st = p.stats;
+  if (st && st.gp >= 12) {
+    if (p.position === 'G') {
+      if (st.shotsAgainst >= 200) {
+        const svPct = st.saves / st.shotsAgainst;
+        v *= Math.max(0.85, Math.min(1.18, 1 + (svPct - 0.916) * 3.8));
+      }
+    } else {
+      const ppg = (st.goals + st.assists) / st.gp;
+      const expPpg = Math.max(0.12, Math.min(1.05, (p.overall - 58) * 0.025));
+      v *= Math.max(0.84, Math.min(1.24, 1 + (ppg - expPpg) * 0.55));
+    }
+  }
+  // Anchor re-signing/rewrite talks smoothly to the player's existing contract so demands stay believable.
+  if (p.teamId === teamId && p.contract && p.contract.salary >= 1_000_000) {
+    const blended = v * 0.7 + p.contract.salary * 0.3;
+    v = Math.max(v * 0.78, Math.min(v * 1.32, blended));
+  }
+  // Term curve: young players charge for selling prime years; veterans discount for security.
+  v *= p.age <= 26 ? 1 + 0.05 * (years - 1) : p.age <= 30 ? 1 + 0.01 * (years - 1) : 1 - 0.04 * (years - 1);
   if (teamId === state.userTeamId) {
     // The manager's club: interest (strength, role, coach, morale, pitches) moves the price.
     v *= interestDemandMult(playerInterest(state, p, teamId).score);
@@ -78,8 +112,17 @@ export function askingSalary(state: GameState, p: Player, years: number, teamId:
   }
   if (withNmc && canHaveNmc(p) && years >= 2) v *= 0.92;
   if (twoWay && canSignTwoWay(p) && p.age > 22) v *= 1.06;
+  // Imports negotiate net-of-tax contracts plus relocation/limit-scarcity premium (~10% higher ask).
+  if (isLegionnaire(p)) v *= 1.1;
+  if (typeof p.preferences?.demandMult === 'number' && Number.isFinite(p.preferences.demandMult)) {
+    v *= Math.max(0.7, Math.min(1.4, p.preferences.demandMult));
+  }
   v *= scoutingDemandMult(state.teams[teamId]?.facilities?.scouting ?? 1);
-  return round(v);
+  let out = round(v);
+  const bounds = playerSalaryBounds(state, p);
+  if (bounds.configuredMin !== null) out = Math.max(bounds.configuredMin, out);
+  if (bounds.max !== null) out = Math.min(bounds.max, out);
+  return out;
 }
 
 export const talksKey = (state: GameState) => `${state.seasonNumber}-${state.phase === 'offseason' ? 'off' : 'reg'}`;
@@ -128,22 +171,33 @@ export function negotiate(state: GameState, p: Player, salary: number, years: nu
   if (twoWay && !canSignTwoWay(p)) {
     return { accept: false, left, tone: 'low', text: `${p.name} (ОВР ${p.overall}) согласен только на односторонний контракт ${LG()}.` };
   }
-  const err = extrasError(salary, extras);
+  const err = extrasError(salary, extras, state.league);
   if (err) return { accept: false, left, tone: 'low', text: err };
   const floor = floorSalary(state, p, years, teamId, withNmc, twoWay);
   const worth = offerWorth(state, p, salary, years, teamId, extras);
   const ratio = worth.total / floor;
-  if (ratio >= 1) return { accept: true, left, tone: 'ok', text: `${p.name} согласен.`, generous: ratio >= 1.15 };
+  if (ratio >= 1) return { accept: true, left, tone: 'ok', text: ratio >= 1.15 ? `${p.name} с радостью согласен (щедрое предложение, мораль +6).` : `${p.name} согласен на ваши условия.`, generous: ratio >= 1.15 };
   const insult = ratio < 0.8;
   left = Math.max(0, left - (insult ? 2 : 1));
   const prev = p.talks && p.talks.key === key ? p.talks : undefined;
   p.talks = { ...prev, key, left, ...(insult ? { boost: (prev?.boost ?? 0) - 4 } : {}) };
   const counter = left > 0 ? roundUp(floor - worth.signing - worth.bonuses) : undefined;
+  const gapPct = Math.max(1, Math.round((1 - ratio) * 100));
+  const offerParts = [`оклад ${formatMoney(salary)}`];
+  if (worth.signing > 0) offerParts.push(`подъёмные ${formatMoney(worth.signing)}/г.`);
+  if (worth.bonuses > 0) offerParts.push(`бонусы ${formatMoney(worth.bonuses)}/г.`);
+  const offerSummary = `Ценность предложения: ${formatMoney(worth.total)}/г. (${offerParts.join(', ')}) — не хватает ~${gapPct}% (~${formatMoney(roundUp(floor - worth.total))}).`;
+  let whyStr = '';
+  if (teamId === state.userTeamId) {
+    const interest = playerInterest(state, p, teamId);
+    const neg = interest.factors.filter((f) => f.value < 0 && f.label).sort((a, b) => a.value - b.value).slice(0, 2).map((f) => f.label.toLowerCase());
+    if (neg.length) whyStr = ` Факторы, повысившие запрос: ${neg.join(', ')}.`;
+  }
   const offerTail = counter ? ` Готов подписать за ${formatMoney(counter)} за сезон.` : '';
   const tail = left > 0 ? ` Осталось попыток: ${left}.` : ' Игрок прервал переговоры.';
-  if (insult) return { accept: false, left, tone: 'insult', text: `${p.name} считает предложение неуважительным.${tail}`, counter };
-  if (ratio >= 0.95) return { accept: false, left, tone: 'close', text: `${p.name} отказал, но стороны очень близки.${offerTail}${tail}`, counter };
-  return { accept: false, left, tone: 'low', text: `${p.name} отказал: предложение заметно ниже ожиданий.${offerTail}${tail}`, counter };
+  if (insult) return { accept: false, left, tone: 'insult', text: `${p.name} считает предложение неуважительным. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
+  if (ratio >= 0.95) return { accept: false, left, tone: 'close', text: `${p.name} отказал, но стороны очень близки. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
+  return { accept: false, left, tone: 'low', text: `${p.name} отказал: предложение заметно ниже ожиданий. ${offerSummary}${whyStr}${offerTail}${tail}`, counter };
 }
 
 /** Seasons of salary still owed on the contract (the current season counts only for its unplayed part). */
@@ -159,9 +213,30 @@ export function remainingValue(state: GameState, p: Player): number {
   return c.salary * seasons + (c.next ? c.next.salary * c.next.years : 0);
 }
 
-/** Severance for terminating a contract: a simplified game rule — one third of what is still owed. */
+/** KHL Правовой регламент (ст. 47) severance for club-initiated contract termination:
+ *  - Two-way contract: 0 in offseason, 25% of remaining current season in-season (no future-year penalty).
+ *  - One-way contract: 25% of remaining current season before Dec 1 / in offseason, 50% from Dec 1 / playoffs,
+ *    plus 20% of guaranteed subsequent seasons. */
 export function buyoutCost(state: GameState, p: Player): number {
-  return Math.round(remainingValue(state, p) / 3 / 100_000) * 100_000;
+  const c = p.contract;
+  if (!c || c.years <= 0) return 0;
+  const twoWay = !!c.twoWay;
+  if (state.phase === 'offseason') {
+    if (twoWay) return 0;
+    const firstYear = c.salary * 0.25;
+    const futureYears = Math.max(0, c.years - 1) * c.salary * 0.2 + (c.next ? c.next.salary * c.next.years * 0.2 : 0);
+    return Math.round((firstYear + futureYears) / 100_000) * 100_000;
+  }
+  const reg = state.schedule.findIndex((d) => d.length > 0 && d[0].kind === 'playoff');
+  const total = Math.max(1, reg < 0 ? state.schedule.length : reg);
+  const frac = state.phase === 'season' ? Math.max(0, 1 - state.day / total) : 0;
+  const afterDec1 = state.phase !== 'season' || state.day >= Math.floor(total * 0.5);
+  const curRate = twoWay ? 0.25 : afterDec1 ? 0.5 : 0.25;
+  const curPart = c.salary * frac * curRate;
+  const futurePart = twoWay
+    ? 0
+    : Math.max(0, c.years - 1) * c.salary * 0.2 + (c.next ? c.next.salary * c.next.years * 0.2 : 0);
+  return Math.round((curPart + futurePart) / 100_000) * 100_000;
 }
 
 /** Salary commitments of a roster for this season and the following ones. */

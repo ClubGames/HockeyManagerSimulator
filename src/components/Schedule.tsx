@@ -247,7 +247,7 @@ export function GameBox({ gameId, onClose }: { gameId: number; onClose: () => vo
           </div>
         </>
       )}
-      {replay && <GoalReplay event={replay} motionClip={playedClips?.[goalClipKey(replay)]} events={r?.events} home={H} away={A} players={P} onClose={() => setReplay(null)} closeLabel="Закрыть повтор" />}
+      {replay && <GoalReplay event={replay} motionClip={playedClips?.[goalClipKey(replay)]} events={r?.events} home={H} away={A} players={P} commentary="replay" onClose={() => setReplay(null)} closeLabel="Закрыть повтор" />}
     </Modal>
   );
 }

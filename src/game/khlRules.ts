@@ -5,6 +5,10 @@ import { FL, LG } from '../brand';
 
 /** KHL Unrestricted Free Agent age threshold (28+ = НСА, < 28 = ОСА). */
 export const UFA_MIN_AGE = 28;
+const clubCapOf = (t: Team, leagueCap: number) =>
+  typeof t.salaryCap === 'number' && Number.isFinite(t.salaryCap) && t.salaryCap > 0
+    ? (leagueCap > 0 ? Math.min(leagueCap, t.salaryCap) : t.salaryCap)
+    : leagueCap;
 /** Maximum KHL cap relief per player assigned to the VHL farm club. */
 export const MAX_VHL_RELIEF_PER_PLAYER = 35_000_000;
 /** Share of salary relieved under KHL cap while in VHL. */
@@ -107,7 +111,7 @@ export function aiShouldMatchOfferSheet(
 ): boolean {
   if (activeKhlCount(rightsTeam.players, state.players) >= 30) return false;
   if (rightsTeam.budget < salary) return false;
-  if (currentTeamPayroll + salary > state.league.salaryCap) return false;
+  if (currentTeamPayroll + salary > clubCapOf(rightsTeam, state.league.salaryCap)) return false;
   const fl = teamForeignLimit(rightsTeam, state.league.foreignLimit);
   if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(rightsTeam.players, state.players) >= fl) return false;
   const fair = fairSalary(p.overall);
@@ -136,7 +140,7 @@ export function maybeGenerateAiRfaOffer(state: GameState, nextOfferId: number): 
     .filter((t) => {
       if (t.players.length >= 28 || t.budget < salary * 1.5) return false;
       const pay = t.players.reduce((s, id) => s + ((P[id]?.contract.years ?? 0) > 0 ? P[id].contract.salary : 0), 0);
-      if (pay + salary > state.league.salaryCap - 15_000_000) return false;
+      if (pay + salary > clubCapOf(t, state.league.salaryCap) - 15_000_000) return false;
       const fl = teamForeignLimit(t, state.league.foreignLimit);
       if (fl !== null && isLegionnaire(target) && countRosterLegionnaires(t.players, P) >= fl) return false;
       return true;
@@ -180,9 +184,10 @@ export function processDailyWaivers(
       if (cand.id === w.fromTeamId || cand.id === state.userTeamId) continue;
       if (cand.players.length >= 29) continue;
       if (p.overall < 73) continue;
-      if (effectivePayrollFn(cand) + p.contract.salary > state.league.salaryCap) continue;
+      const candCap = clubCapOf(cand, state.league.salaryCap);
+      if (effectivePayrollFn(cand) + p.contract.salary > candCap) continue;
       const rawPay = cand.players.reduce((s, id) => s + ((P[id]?.contract.years ?? 0) > 0 ? P[id].contract.salary : 0), 0);
-      if (rawPay + p.contract.salary > state.league.salaryCap) continue;
+      if (rawPay + p.contract.salary > candCap) continue;
       const fl = teamForeignLimit(cand, state.league.foreignLimit);
       if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(cand.players, P) >= fl) continue;
       const fair = fairSalary(p.overall);

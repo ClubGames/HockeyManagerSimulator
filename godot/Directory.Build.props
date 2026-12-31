@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <!-- One Jint for the game and every test project (the PackageReference in each takes this version).
+         JintFramework picks which build in the package is compiled against and shipped; see
+         Directory.Build.targets. CI may override both through the environment. -->
+    <JintVersion Condition="'$(JintVersion)' == ''">4.18.2</JintVersion>
+    <JintFramework Condition="'$(JintFramework)' == ''">netstandard2.1</JintFramework>
+    <!-- Jint's parser, the version Jint 4.18.2 depends on (excluding Jint's assets also drops its dependency's) -->
+    <AcornimaVersion Condition="'$(AcornimaVersion)' == ''">1.9.1</AcornimaVersion>
+  </PropertyGroup>
+</Project>
