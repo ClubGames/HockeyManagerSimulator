@@ -89,6 +89,8 @@ internal partial class CareerSurfaceWindow : Control
 
     internal void Close()
     {
+        // Detach synchronously so stale nodes are never matched by later lookups; freeing still runs at frame end.
+        if (IsInstanceValid(this) && GetParent() is Node parent) parent.RemoveChild(this, true);
         Closed?.Invoke();
         if (IsInstanceValid(this)) QueueFree();
     }
