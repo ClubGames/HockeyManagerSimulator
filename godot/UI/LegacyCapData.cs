@@ -55,6 +55,6 @@ internal static class LegacyCapData
         }
         var record=Member(team,"record");var info=new CapManagement.Team(GetText(team,"id",teamId),GetText(team,"city",""),GetText(team,"name",""),members,
             Number(team,"deadCap")??0,Int(team,"capViolationDays")??0,Int(team,"capViolationGames")??0,Number(record,"capPenaltyPoints")??0,Number(team,"capFinesTotal")??0);
-        return CapManagement.GetSummary(info,pp,phase,day.Value,cap.Value);
+        return CapManagement.GetSummary(info,pp,phase,day.Value,cap.Value,leagueCap??0,clubCap);
     }
 }

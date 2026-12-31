@@ -75,7 +75,7 @@ public static class ResultAccounting
             var capPlayers=CapPlayers(players);double cap=N(league,"salaryCap");
             foreach(var (id,t) in new[]{(homeId,home),(awayId,away)})
             {
-                var summary=CapManagement.GetSummary(CapTeam(t),capPlayers,phase,day,cap);
+                var summary=CapManagement.GetSummary(CapTeam(t),capPlayers,phase,day,cap,cap);
                 if(!summary.SanctionsActive)continue;int count=(int)N(t,"capViolationGames")+1;t["capViolationGames"]=count;
                 if(count%SalaryCap.GamesPerPointDeduction!=0)continue;
                 var r=O(t["record"]);double penalty=N(r,"capPenaltyPoints")+2;r["capPenaltyPoints"]=penalty;

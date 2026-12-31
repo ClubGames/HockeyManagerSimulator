@@ -126,8 +126,8 @@ export interface CapSummary {
   totalPayroll: number;
   cap: number;
   leagueCap: number;
-  clubCap?: number;
-  debt?: number;
+  clubCap: number | null;
+  debt: number;
   space: number;
   excess: number;
   over: boolean;
@@ -164,7 +164,8 @@ export function getCapSummary(state: GameState, teamId: string): CapSummary {
     totalPayroll,
     cap,
     leagueCap: leagueCap ?? 0,
-    ...(clubCap !== undefined ? { clubCap, debt: Math.max(0, totalPayroll - clubCap) } : {}),
+    clubCap: clubCap ?? null,
+    debt: clubCap !== undefined ? Math.max(0, totalPayroll - clubCap) : 0,
     space: cap - totalPayroll,
     excess,
     over,
