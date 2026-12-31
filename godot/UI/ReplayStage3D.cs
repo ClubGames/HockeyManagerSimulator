@@ -360,7 +360,15 @@ internal partial class ReplayStage3D : Control
                     }
                 }
             }
-            if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
+            // A stationary player with no usable motion anywhere and no visible puck must still face the
+            // clip's attack direction: a frame without dir would leave the player at the rink's identity
+            // (facing sideways) and could freeze him at an arbitrary stale angle.
+            if (!_heading.TryGetValue(tr.Id, out var h))
+            {
+                h = new Vector2((float)Clip.AttackDir, 0);
+                _heading[tr.Id] = h;
+            }
+            o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
             if (synthetic)
             {
                 if (tr.Goalie && tr.Side != Clip.Attacking && t >= Clip.Release && t <= goalTime + .45 / dur)

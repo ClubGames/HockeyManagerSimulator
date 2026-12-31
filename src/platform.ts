@@ -38,6 +38,8 @@ export const isApp = () => platform() !== 'web';
 
 /** Players send their mods (a .zip attached to a GitHub issue form, see .github/ISSUE_TEMPLATE/mod.yml). */
 export const MOD_SUBMIT_URL = 'https://github.com/ClubGames/KHL_Manager/issues/new?template=mod.yml';
+/** The browser-based mod editor: build and edit a mod without code, then download the finished .zip. */
+export const MOD_EDITOR_URL = 'https://clubgames.github.io/HockeyManager_modEditor/';
 /**
  * Where the Windows app looks for the player's own mods: the «mods» folder next to the game («Hockey Simulator Manager.exe» or the
  * portable exe; Documents\\Hockey Simulator Manager\\mods when the game folder is read-only). Updates keep it.

@@ -281,7 +281,7 @@ public partial class LeagueScreen : Control
             int day=Enumerable.Range(0,schedule.Count).First(i=>schedule[i]!.AsArray().Any(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user));
             slot.State["day"]=day;slot.State["preseason"]!["done"]=true;slot.State["godotSimulationRandom"]=12345;slot=_careers.Save(slot.Id,slot.Revision,slot.State);
             var game=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!;
-            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");string liveSource=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"",live6Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"):"",live7Source=pending?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"):"";var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,"",liveSource,live3Source,live4Source,live5Source,live6Source,live7Source);
+            string source=RuntimeAssets.Read("res://assets/runtime/career-kernel.js");string liveSource=pending?RuntimeAssets.Read("res://assets/runtime/live-career-kernel.js"):"",live3Source=pending?RuntimeAssets.Read("res://assets/runtime/live-career-v3.js"):"",live4Source=pending?RuntimeAssets.Read("res://assets/runtime/live-career-v4.js"):"",live5Source=pending?RuntimeAssets.Read("res://assets/runtime/live-career-v5.js"):"",live6Source=pending?RuntimeAssets.Read("res://assets/runtime/live-career-v6.js"):"",live7Source=pending?RuntimeAssets.Read("res://assets/runtime/live-career-v7.js"):"";var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,"",liveSource,live3Source,live4Source,live5Source,live6Source,live7Source);
             slot=session.Start(slot.Id,slot.Revision,game["id"]!.GetValue<long>(),1700000000000);
             JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
             slot=session.Advance(slot.Id,slot.Revision,Decision());if(!pending)slot=session.Reveal(slot.Id,slot.Revision);
@@ -303,7 +303,7 @@ public partial class LeagueScreen : Control
             int day=Enumerable.Range(0,schedule.Count).First(i=>schedule[i]!.AsArray().Any(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user));
             slot.State["day"]=day;slot.State["preseason"]!["done"]=true;slot.State["godotSimulationRandom"]=12345;slot=_careers.Save(slot.Id,slot.Revision,slot.State);
             long id=schedule[day]!.AsArray().First(g=>g!["home"]!.GetValue<string>()==user||g["away"]!.GetValue<string>()==user)!["id"]!.GetValue<long>();
-            string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),replaySource=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js");
+            string source=RuntimeAssets.Read("res://assets/runtime/career-kernel.js"),replaySource=RuntimeAssets.Read("res://assets/runtime/replay-kernel.js");
             var session=new CareerMatchSession(_careers,new CareerSimulationKernel(source),source,replaySource);
             JsonObject Decision()=>new(){["forecheck"]="balanced",["style"]="balanced",["pullGoalie"]="normal",["shortBench"]=false,["emptyNet"]=false,["timeout"]=false,["swapGoalie"]=false,["shooters"]=new JsonArray()};
             slot=session.Start(slot.Id,slot.Revision,id,1700000000000);slot=session.Advance(slot.Id,slot.Revision,Decision());
@@ -426,13 +426,13 @@ public partial class LeagueScreen : Control
     {
         if (_careerBusy) return;
         if (action == "matchPlay") { _ = RunCareerPlay(slot, view, args); return; }
-        string source = Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
+        string source = RuntimeAssets.Read("res://assets/runtime/career-kernel.js");
         if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок симуляции не найден."); return; }
         _careerBusy = true; view.SetCareerBusy(true, "Выполнение и сохранение… Это может занять время.");
         var repository = _careers;
-        string inboxSource=action=="dismissInbox"?Godot.FileAccess.GetFileAsString("res://assets/runtime/inbox-kernel.js"):"";
-        string replaySource=action is "day" or "days"?Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"):"";
-        string liveSource=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"):"",live4Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"):"",live5Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"):"",live6Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"):"",live7Source=action.StartsWith("match",StringComparison.Ordinal)?Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"):"";
+        string inboxSource=action=="dismissInbox"?RuntimeAssets.Read("res://assets/runtime/inbox-kernel.js"):"";
+        string replaySource=action is "day" or "days"?RuntimeAssets.Read("res://assets/runtime/replay-kernel.js"):"";
+        string liveSource=action.StartsWith("match",StringComparison.Ordinal)?RuntimeAssets.Read("res://assets/runtime/live-career-kernel.js"):"",live3Source=action.StartsWith("match",StringComparison.Ordinal)?RuntimeAssets.Read("res://assets/runtime/live-career-v3.js"):"",live4Source=action.StartsWith("match",StringComparison.Ordinal)?RuntimeAssets.Read("res://assets/runtime/live-career-v4.js"):"",live5Source=action.StartsWith("match",StringComparison.Ordinal)?RuntimeAssets.Read("res://assets/runtime/live-career-v5.js"):"",live6Source=action.StartsWith("match",StringComparison.Ordinal)?RuntimeAssets.Read("res://assets/runtime/live-career-v6.js"):"",live7Source=action.StartsWith("match",StringComparison.Ordinal)?RuntimeAssets.Read("res://assets/runtime/live-career-v7.js"):"";
         _ = JsThread.Run(()=>
         {
             CareerSimulationService.Step? step = null; string? error = null;
@@ -510,7 +510,7 @@ public partial class LeagueScreen : Control
             ["periodMinutes"]=_careerPlayFixture?1:int.Parse(settings.Get("playPeriod"),CultureInfo.InvariantCulture),
             ["penaltyClock"]=penalty is "2" or "4"?JsonValue.Create(int.Parse(penalty,CultureInfo.InvariantCulture)):JsonValue.Create(penalty),
             ["autoSwitch"]=settings.Get("playAutoSwitch")=="true"};
-        string source = Godot.FileAccess.GetFileAsString("res://assets/runtime/career-play.js");
+        string source = RuntimeAssets.Read("res://assets/runtime/career-play.js");
         if (string.IsNullOrWhiteSpace(source)) { view.SetCareerBusy(false, "Движок матча не найден."); return false; }
         _careerBusy = true; view.SetCareerBusy(true, "Подготовка льда… Это может занять несколько секунд.");
         var repository = _careers; string text = request.ToJsonString(); uint seed = _quickSmokeSeed ?? CareerSimulationKernel.NewSeed();
@@ -1284,7 +1284,7 @@ public partial class LeagueScreen : Control
         var shooters=new JsonArray();foreach(string id in _shooters)shooters.Add(id);
         var request=repeatRequest==null?new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["difficulty"]=PreviewSettingsStore.Open().Get("playDifficulty"),["shooters"]=shooters}:JsonNode.Parse(repeatRequest)!.AsObject();
         int side=request["side"]!.GetValue<int>();
-        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
+        string source=RuntimeAssets.Read("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text="Подготовка льда…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
         SessionTrail.Say($"Shootout start: engine {source.Length} chars");
@@ -1306,7 +1306,7 @@ public partial class LeagueScreen : Control
             ["penaltyClock"]=penalty is "2" or "4"?JsonValue.Create(int.Parse(penalty,CultureInfo.InvariantCulture)):JsonValue.Create(penalty),
             ["autoSwitch"]=settings.Get("playAutoSwitch")=="true"};
         if(match&&_spectator)request["spectator"]=true;
-        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
+        string source=RuntimeAssets.Read("res://assets/runtime/interactive-shootout.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),text=request.ToJsonString();
         uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();_quickBusy=true;RefreshSelection();_hint.Text=match?"Подготовка матча…":"Подготовка периода…";
         InteractiveShootoutKernel? kernel=null;JsonObject? metadata=null,initial=null;string? error=null;
         SessionTrail.Say($"Match start: {(match?"match":"period")}, engine {source.Length} chars, roster {roster.Length} chars");
@@ -1333,7 +1333,7 @@ public partial class LeagueScreen : Control
         if(_quickBusy||_mine==null||_opponent==null)return false;
         var shooters=new JsonArray();if(_kind==ScreenKind.Shootout)foreach(string id in _shooters)shooters.Add(id);
         var request=new JsonObject{["mine"]=_mine.Id,["theirs"]=_opponent.Id,["side"]=_away?1:0,["kind"]=_kind==ScreenKind.Shootout?"so":"match",["shooters"]=shooters};
-        string source=Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
+        string source=RuntimeAssets.Read("res://assets/runtime/quick-simulation.js"),roster=LeagueCatalog.NormalizedRoster().ToJsonString(),input=request.ToJsonString();uint seed=_quickSmokeSeed??CareerSimulationKernel.NewSeed();
         _quickBusy=true;if(_interactiveStart!=null)_interactiveStart.Disabled=true;if(_quickSimulate!=null)_quickSimulate.Disabled=true;if(_quickWatch!=null)_quickWatch.Disabled=true;_hint.Text="Расчёт матча…";JsonObject? output=null;string? error=null;
         try{output=await JsThread.Run(()=>QuickSimulationKernel.Run(source,roster,input,seed));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
@@ -2018,7 +2018,7 @@ public partial class LeagueScreen : Control
                 if (_careers.List().Count != 1 || _saveView == null) throw new Exception("Career draft creation failed: " + _hint.Text);
                 CloseSaveView(); var created = _careers.List()[0];
                 var active = _careers.Load(created.Id); active.State["preseason"]!["done"] = true; active = _careers.Save(active.Id, active.Revision, active.State);
-                string code = Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
+                string code = RuntimeAssets.Read("res://assets/runtime/career-kernel.js");
                 var service = new CareerSimulationService(_careers, new CareerSimulationKernel(code));
                 var advanced = service.Advance(active.Id, active.Revision, "day", 1700000000000);
                 if (advanced.Slot.State["day"]!.GetValue<int>() != 1 || _careers.Load(created.Id).Revision != advanced.Slot.Revision) throw new Exception("Career day did not persist");

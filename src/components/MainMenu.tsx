@@ -4,7 +4,7 @@
 // second level go back to the first.
 import { useEffect, useRef, useState } from 'react';
 import { listSaves, loadCareer, type SaveMeta } from '../game/state';
-import { APP_RELEASE, platform } from '../platform';
+import { APP_RELEASE, MOD_EDITOR_URL, platform } from '../platform';
 import { GAME_NAME_EN, GAME_NAME_RU } from '../brand';
 import { cn } from '../utils/cn';
 import { FullscreenButton } from './FullscreenButton';
@@ -55,6 +55,7 @@ function Tile({ title, sub, icon, onClick, tone = 'line', busy, id, badge }: {
 }
 
 export function MainMenu({ onPlay, onOnline }: { onPlay: (mode: PlayMode) => void; onOnline: () => void }) {
+  const openModEditor = () => window.open(MOD_EDITOR_URL, '_blank', 'noopener,noreferrer');
   const ui = useUI();
   const [level, setLevel] = useState<Level>('main');
   const [latest, setLatest] = useState<SaveMeta | null>(null);
@@ -147,6 +148,7 @@ export function MainMenu({ onPlay, onOnline }: { onPlay: (mode: PlayMode) => voi
                 title="Играть" sub="Карьера, буллиты, товарищеский матч" />
               <Tile id="online" tone="ice" icon="⇄" onClick={onOnline} title="Онлайн" sub="Матч с другом по Wi-Fi — телефон или компьютер" />
               <Tile id="settings" icon={<Icon name="settings" className="w-5 h-5" />} onClick={() => ui.openSettings()} title="Настройки" sub="Графика, звук, управление" />
+              <Tile id="mod-editor" tone="ice" icon={<Icon name="code" className="w-5 h-5" />} onClick={openModEditor} title="Редактор модов" sub="Создайте свою лигу в браузере" />
               {err && <div className="text-xs text-accent px-1" role="alert">{err}</div>}
             </>
           ) : (

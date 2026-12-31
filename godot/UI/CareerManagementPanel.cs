@@ -415,7 +415,7 @@ public partial class CareerManagementPanel : VBoxContainer
         var verdict=Label("Выберите игроков, чтобы оценить предложение.",12,Muted);verdict.Name="TradeVerdict";
         var verdictBox=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};var vs=UiTheme.Flat(new Color(1,1,1,.035f),3,10,8,Ice,0);vs.BorderWidthLeft=3;verdictBox.AddThemeStyleboxOverride("panel",vs);verdictBox.AddChild(verdict);trade.AddChild(verdictBox);
         var propose=Button("Предложить сделку");propose.Name="TradePropose";MakePrimary(propose,Accent);propose.Disabled=true;trade.AddChild(propose);
-        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/trade-preview.js"),stateText=_state.GetRawText();
+        string script=RuntimeAssets.Read("res://assets/runtime/trade-preview.js"),stateText=_state.GetRawText();
         JsonObject Offer(){var a=new JsonArray();var b=new JsonArray();foreach(string id in giving)a.Add(id);foreach(string id in getting)b.Add(id);return new JsonObject{["partner"]=Selected(partner),["give"]=a,["get"]=b,["cash"]=cash.Value*1000000};}
         void RefreshVerdict()
         {
