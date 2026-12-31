@@ -211,7 +211,8 @@ Godot-сборок под этими именами** нужно создать 
 
 В `export_presets.cfg` заготовлены отдельные тестовые экспорты Windows x86-64 и
 Android arm64. `.github/workflows/godot-preview.yml` выполняет экспорт в Actions;
-сборка публикуется в отдельном prerelease по запросу через сообщение коммита и не затрагивает релиз `app`. Имя приложения
+сборка публикуется в stable prerelease `godot-preview` по запросу через сообщение
+коммита и не затрагивает релиз `app`. Имя приложения
 и каталог Godot `HockeyManagerSimulatorGodotPreview` отдельные; Android package ID
 `com.clubgames.hockeymanager.godotpreview` отличается от `com.clubgames.khlgm`.
 Android APK подписан временным debug-ключом: следующая сборка с другим ключом не
@@ -241,9 +242,14 @@ Windows ZIP нужно распаковать целиком. Экспорт н�
 читает и не изменяет настройки или сохранения оригинала. Полный интерфейс,
 визуальное совпадение, играбельность и быстродействие ещё не подтверждены.
 
-Для единичной публикации из ветки переноса workflow создаёт отдельный prerelease
-`godot-preview-<run_id>` только если сообщение push-коммита содержит
-`[publish preview]` и оба экспорта успешно прошли. Он не перезаписывает `app`.
+Для единичной публикации из ветки переноса workflow обновляет единственный stable
+prerelease `godot-preview` только если сообщение push-коммита содержит
+`[publish preview]` и оба экспорта успешно прошли. Файлы релиза перезаписываются
+(`--clobber`), тело релиза несёт cookie `godot-preview-build: <run> <time> <sha>`,
+по которой меню игры сравнивает сборки. Не путайте с одним per-run релизом: вечные
+ссылки — `releases/tag/godot-preview`, `releases/download/godot-preview/HockeyManager-Windows.zip`
+и `releases/download/godot-preview/HockeyManager-Android-arm64.apk` — всегда указывают
+на самую свежую сборку. Релиз `app` не затрагивается.
 
 ### Проверка экспортов
 
