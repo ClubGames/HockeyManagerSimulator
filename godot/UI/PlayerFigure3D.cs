@@ -647,7 +647,7 @@ internal sealed class PlayerFigure3D
         _phase += dt * Math.Max(.6, speed) / cycle * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f || (walkW > 0 && speed > .2f) ? 1 : 0) * (walkW > 0 ? 1 : rate);
         _release = Math.Max(0, _release - dt / .45f);
         if (puckChar is Vector3 pc && pc.Y < .2f && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f) { _lastCarry = pc; _carrySince = 0; } else _carrySince += dt;
-        _bank += (Mathf.Clamp(-_turn * speed * .05f, -.32f, .32f) - _bank) * Math.Min(1, dt * 4);
+        _bank += (Mathf.Clamp(-_turn * speed * .045f, -.4f, .4f) - _bank) * Math.Min(1, dt * 4);
         // (knocked sideways: the body goes with the hit)
         float jw = _act.JoltK > 0 ? C01(_act.JoltK) * Smooth(C01(_act.Stagger * 1.8f)) : 0;
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank + _act.Jolt.X * jw * .34f), Vector3.Zero);

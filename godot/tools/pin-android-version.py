@@ -35,7 +35,7 @@ def main() -> None:
     text = re.sub(r'version/code\s*=\s*\d+\r?\n', "", text)
     text = re.sub(r'version/name\s*=\s*"[^"]*"\r?\n', "", text)
 
-    inject = f'version/code={code}\nversion/name="1.0.{code}"\n'
+    inject = f'version/code={code}\nversion/name="1.1.2"\n'
     lines = text.splitlines(keepends=True)
     out = []
     android_preset = False
@@ -56,7 +56,7 @@ def main() -> None:
         sys.exit("no Android preset found in " + path)
     with open(path, "w", encoding="utf-8") as f:
         f.write("".join(out))
-    print(f"pinned versionCode={code} (version_name=1.0.{code}) into {injected} Android preset(s)")
+    print(f"pinned versionCode={code} (version_name=1.1.2) into {injected} Android preset(s)")
 
 
 if __name__ == "__main__":

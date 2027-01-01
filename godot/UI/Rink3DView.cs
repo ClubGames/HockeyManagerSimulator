@@ -28,6 +28,43 @@ internal partial class Rink3DView : Control
     private readonly HashSet<string> _seen = new();
     /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
     private OfficialCrew _crew = new();
+    /// <summary>The nearest deciding referee to `at` (a penalty broadcast cameras him): he is the one the rink
+    /// signals. Null before the first frame.</summary>
+    internal (float X, float Z, float Heading)? RefNearWorld(Vector3 at)
+    {
+        float bd = float.MaxValue; OfficialCrew.Official? best = null;
+        foreach (var o in _crew.Crew)
+        { if (o.Role != OfficialCrew.Role.Ref) continue; float d = MathF.Sqrt((o.X - at.X) * (o.X - at.X) + (o.Z - at.Z) * (o.Z - at.Z)); if (d < bd) { bd = d; best = o; } }
+        return best == null ? null : (best.X, best.Z, best.Heading);
+    }
+    /// <summary>The crew index of the deciding referee nearest `at` (0…3, −1: none).</summary>
+    internal int RefIndexNearWorld(Vector3 at)
+    {
+        float bd = float.MaxValue; int k = -1;
+        for (int i = 0; i < _crew.Crew.Length; i++)
+        {
+            var o = _crew.Crew[i];
+            if (o.Role != OfficialCrew.Role.Ref) continue;
+            float d = MathF.Sqrt((o.X - at.X) * (o.X - at.X) + (o.Z - at.Z) * (o.Z - at.Z));
+            if (d < bd) { bd = d; k = i; }
+        }
+        return k;
+    }
+    /// <summary>The referee's announcement of an infraction during the held call: the arm up, the signal of the
+    /// infraction, the point to the box (the officials are otherwise frozen — the rink is held).</summary>
+    internal void AnnouncePenalty(int refIndex, double t, string signalGesture, float boxX, float boxZ)
+    {
+        if (refIndex < 0 || refIndex >= _crewFigs.Length) return;
+        var fig = _crewFigs[refIndex]; if (fig is null || fig.Node is null || !fig.Node.Visible) return;
+        var a = LiveShow.PenaltyAnnounce(t);
+        string gesture = a.Phase == "armUp" ? "armUp" : a.Phase == "signal" ? signalGesture : "point";
+        Vector3? aim = a.Phase == "point" ? PlayerFigure3D.ToCharSpace(new Vector3(boxX, 1.2f, boxZ) - fig.World, fig.Heading) : null;
+        fig.Act = new PlayerFigure3D.Action { Gesture = gesture, GestureT = (float)a.T, Aim = aim };
+    }
+    /// <summary>The penalised man's world position (null: not on the ice).</summary>
+    internal Vector3? PlayerPos(string id) => _figures.TryGetValue(id, out var f) && f.Node.Visible ? f.World : null;
+    /// <summary>The penalised man seated in the box.</summary>
+    internal bool PlayerSeated(string id) => _figures.TryGetValue(id, out var f) && f.Seated;
     private Arena3D? _arena; private Arena3D.Club _homeClub = Arena3D.DefaultHome, _awayClub = Arena3D.DefaultAway;
     private readonly List<Node3D> _boardsNear = new(), _boardsFar = new(), _boardsLeft = new(), _boardsRight = new();
     private MeshInstance3D? _curbNear, _curbFar;
@@ -74,6 +111,83 @@ internal partial class Rink3DView : Control
     private JsonObject? _frame, _aimMarker;
     private Vector2 _focus = Vector2.Zero, _lastPuck = Vector2.Zero; private double _speed; private bool _hasFocus, _puckCarried;
     internal string CameraMode { get; set; } = "broadcast";
+
+    /* ---- the faceoff camera ----
+       While the players arrive at the circle the camera hovers above it (~10 s), then returns smoothly over ~2 s
+       to the live camera (LiveScene3D's faceoffCamera/mixCam), edited down in the 60 fps 3D build. */
+    private const double FaceoffHoverSeconds = 10.0;
+    private const double FaceoffReturnSeconds = 2.0;
+    private const double FaceoffStartGraceSeconds = .5;
+    private bool _prevFaceoff;
+    private double? _foStart; private double? _foReturnStart; private Vector3 _foDot; private bool _foHoverSpent;
+
+    private Vector3 FaceoffDotWorld()
+    {
+        var dot = _frame?["dot"] as JsonObject;
+        if (dot != null && double.IsFinite(D(dot["x"], double.NaN)) && double.IsFinite(D(dot["y"], double.NaN)))
+        {
+            var w = LiveCameras.ToWorld(D(dot["x"]), D(dot["y"]), 0); return new Vector3((float)w.X, 0, (float)w.Z);
+        }
+        return new Vector3(_focus.X, 0, _focus.Y);
+    }
+
+    private static double Smooth01(double v) { double t = Math.Clamp(v, 0, 1); return t * t * (3 - 2 * t); }
+
+    private static LiveCameras.Pose FaceoffHoverPose(Vector3 dot) => new(
+        new(dot.X, 17, dot.Z + .05),
+        new(dot.X, 0, dot.Z),
+        46);
+
+    private static LiveCameras.Pose BlendPose(LiveCameras.Pose a, LiveCameras.Pose b, double k)
+    {
+        double u = Math.Clamp(k, 0, 1);
+        return new LiveCameras.Pose(
+            new(a.Pos.X + (b.Pos.X - a.Pos.X) * u, a.Pos.Y + (b.Pos.Y - a.Pos.Y) * u, a.Pos.Z + (b.Pos.Z - a.Pos.Z) * u),
+            new(a.Look.X + (b.Look.X - a.Look.X) * u, a.Look.Y + (b.Look.Y - a.Look.Y) * u, a.Look.Z + (b.Look.Z - a.Look.Z) * u),
+            a.Fov + (b.Fov - a.Fov) * u);
+    }
+
+    private LiveCameras.Pose ApplyFaceoffCamera(LiveCameras.Pose pose)
+    {
+        // A replay or any own camera wins; the faceoff camera rides the live one.
+        if (Driven || PoseOverride != null || CelebrationOf != null) return pose;
+        double now = Now() / 1e6;
+        bool justBecame = _faceoff && !_prevFaceoff; _prevFaceoff = _faceoff;
+        if (justBecame) { _foStart = now; _foReturnStart = null; _foHoverSpent = false; }
+        if (_faceoff)
+        {
+            _foDot = FaceoffDotWorld();
+            if (_foStart != null)
+            {
+                double holding = now - _foStart.Value;
+                if (holding >= FaceoffStartGraceSeconds && !_foHoverSpent && holding < FaceoffHoverSeconds)
+                {
+                    var hover = FaceoffHoverPose(_foDot);
+                    // glide (~0.8 s) up from the live pose into the hover
+                    return BlendPose(pose, hover, Smooth01(holding / .8));
+                }
+                if (holding >= FaceoffStartGraceSeconds && !_foHoverSpent)
+                {
+                    // the ~10 s hover spent — the return starts now, even if the stoppage holds
+                    _foHoverSpent = true;
+                    if (_foReturnStart == null) _foReturnStart = now;
+                }
+            }
+        }
+        else if (_foStart != null)
+        {
+            // the play resumed — the camera comes back to the live one over ~2 s
+            if (now - _foStart.Value >= FaceoffStartGraceSeconds && _foReturnStart == null) _foReturnStart = now;
+            _foStart = null;
+        }
+        if (_foReturnStart != null)
+        {
+            double k = (now - _foReturnStart.Value) / FaceoffReturnSeconds;
+            if (k >= 1) { _foReturnStart = null; _foStart = null; return pose; }
+            return BlendPose(FaceoffHoverPose(_foDot), pose, Smooth01(k));
+        }
+        return pose;
+    }
     internal double Zoom { get; set; } = 1;
     /// <summary>The way the manager's team attacks (+1 toward +x): the vertical camera looks up the ice with it.</summary>
     internal int Attack { get; set; } = 1;
@@ -748,6 +862,7 @@ internal partial class Rink3DView : Control
                     pose.Fov);
             }
         }
+        pose = ApplyFaceoffCamera(pose);
         LastPose = pose;
         float fovBoost = !Driven && PoseOverride == null ? (float)Math.Clamp((_speed - 10) * .12, 0, 3.2) : 0f;
         _camera.Fov = (float)pose.Fov + fovBoost;

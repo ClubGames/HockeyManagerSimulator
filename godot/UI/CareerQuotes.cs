@@ -26,7 +26,7 @@ internal static class CareerQuotes
     internal static Task<System.Text.Json.Nodes.JsonObject> Desk(JsonElement state, int index)
     {
         string json = state.GetRawText();
-        _source ??= Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
+        _source ??= RuntimeAssets.Read("res://assets/runtime/career-kernel.js");
         string source = _source;
         return JsThread.Run(() =>
         {
@@ -40,7 +40,7 @@ internal static class CareerQuotes
         string json = state.GetRawText(); var list = ids.Distinct().Take(400).ToArray();
         string key = json.Length + ":" + json.GetHashCode() + ":" + string.Join(",", list);
         if (_key == key && _pending != null && !_pending.IsFaulted) return _pending;
-        _source ??= Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js");
+        _source ??= RuntimeAssets.Read("res://assets/runtime/career-kernel.js");
         string source = _source;
         _key = key;
         return _pending = JsThread.Run<IReadOnlyDictionary<string, Quote>>(() =>

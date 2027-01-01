@@ -401,6 +401,8 @@ export interface GameEvent {
   ejected?: boolean;
   /** the penalty's length as the scoreboard writes it ("2 мин", "2+2 мин", "5 мин + ДдКМ", "2+10 мин", "ДдКМ") */
   penLen?: string;
+  /** the infraction the referee called ("подножка", "атака в голову или шею", ...) */
+  penReason?: string;
   /** how the puck went in — classified by the engine from the shooter's context (visual variety for the 3D replay) */
   shotType?: 'wrist' | 'slap' | 'snap' | 'backhand' | 'tip' | 'rebound';
   /** penalty: it gives the opponent a power play; goal: it was scored on the power play (also into an empty net) */

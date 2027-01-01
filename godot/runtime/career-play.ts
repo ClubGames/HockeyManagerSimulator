@@ -31,7 +31,8 @@ export function compactClip(clip: ReplayClip | null): ReplayClip | null {
   if (!clip) return null;
   const near = (t: number) => Math.abs(t - clip.release) < .005 || Math.abs(t - clip.goal) < .005;
   const thin = (keys: Key[], every: number, digits: number) => keys.filter((k, i) => i === 0 || i === keys.length - 1 || i % every === 0 || near(k.t))
-    .map(k => ({ t: round(k.t, 5), x: round(k.x, digits), y: round(k.y, digits), h: round(k.h ?? 0, 2) }));
+    .map(k => ({ t: round(k.t, 5), x: round(k.x, digits), y: round(k.y, digits), h: round(k.h ?? 0, 2),
+      ...(k.dir ? { dir: { x: round(k.dir.x, 2), y: round(k.dir.y, 2) } } : {}) }));
   return { ...clip, tracks: clip.tracks.map(tr => ({ ...tr, keys: thin(tr.keys, 5, 1) })), puck: thin(clip.puck, 2, 2) };
 }
 

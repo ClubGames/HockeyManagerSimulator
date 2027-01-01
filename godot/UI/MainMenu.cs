@@ -11,6 +11,9 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 public partial class MainMenu : Control
 {
+    /// <summary>The browser-based mod editor: build and edit a mod without code, then download the finished .zip.</summary>
+    internal const string ModEditorUrl = "https://clubgames.github.io/HockeyManager_modEditor/";
+
     private static Color Bg => PreviewUi.Bg;
     private static Color Panel => PreviewUi.Panel;
     private static Color Panel2 => PreviewUi.Panel2;
@@ -225,8 +228,8 @@ void fragment() {
             GcMark("catalog loaded");
             string roster = LeagueCatalog.NormalizedRoster().ToJsonString();
             GcMark("roster normalized");
-            string rink = Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
-            string quick = Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js");
+            string rink = RuntimeAssets.Read("res://assets/runtime/interactive-shootout.js");
+            string quick = RuntimeAssets.Read("res://assets/runtime/quick-simulation.js");
             GcMark("scripts read");
             string request = new System.Text.Json.Nodes.JsonObject { ["mine"] = teams[0].Id, ["theirs"] = teams[1].Id, ["side"] = 0, ["difficulty"] = "pro", ["periodMinutes"] = 1, ["penaltyClock"] = "period", ["autoSwitch"] = true }.ToJsonString();
             foreach (bool bigStack in new[] { false, true })
@@ -357,6 +360,9 @@ void fragment() {
         _arena.Scale = new Vector2(scale, scale);
         _arena.Position = new Vector2(Mathf.Lerp(-.012f, .012f, progress) * Size.X, -.01f * progress * Size.Y);
     }
+    /// <summary>Open the browser-based mod editor (the link that lives in the game, like the web menu's).</summary>
+    internal static void OpenModEditor() => OS.ShellOpen(ModEditorUrl);
+
     private void Layout()
     {
         float w = Size.X, h = Size.Y;
@@ -374,7 +380,8 @@ void fragment() {
         float leftWidth = columns ? Math.Max(80, content - navWidth - gap) : content;
         float logoSize = landscape ? 64 : w >= 768 ? 160 : w >= 640 ? 112 : 80;
         float brandHeight = columns ? (landscape ? 185 : 370) : 160;
-        float navHeight = (_play ? 35 : 0) + 3 * (landscape ? 66 : 82) + 2 * (landscape ? 8 : 10);
+        int navTiles = _play ? 3 : 4;
+        float navHeight = (_play ? 35 : 0) + navTiles * (landscape ? 66 : 82) + (navTiles - 1) * (landscape ? 8 : 10);
         float brandY = columns ? Math.Max(12, (h - brandHeight) / 2) : Math.Max(45, (h - brandHeight - navHeight - 28) / 2);
         float navY = columns ? Math.Max(12, (h - navHeight) / 2) : brandY + brandHeight + 28;
         _brand.Position = new Vector2(x, brandY); _brand.Size = new Vector2(leftWidth, brandHeight);
@@ -418,7 +425,8 @@ void fragment() {
         {
             Tile("play", "ИГРАТЬ", "Карьера, буллиты и матчи", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
             Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi", "online", Ice, y, width, height, OpenOnline); y += height + gap;
-            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
+            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings); y += height + gap;
+            Tile("mod-editor", "РЕДАКТОР МОДОВ", "Создайте свою лигу в браузере", "cube", Ice, y, width, height, OpenModEditor);
         }
         for (int i = 0; i < _items.Count; i++)
         {
@@ -480,7 +488,7 @@ void fragment() {
             ? UiTheme.Flat(Accent, 3, 0, 0, new Color(1, 1, 1, .22f), 1)
             : UiTheme.Flat(tone == Line ? (light ? new Color(0, 0.1f, 0.2f, .07f) : new Color(1, 1, 1, .06f)) : new Color(tone, .14f), 3, 0, 0, new Color(tone == Line ? (light ? Text : Colors.White) : tone, .28f), 1));
         button.AddChild(square);
-        if (icon is "play" or "settings" or "trophy" or "online")
+        if (icon is "play" or "settings" or "trophy" or "online" or "cube")
         {
             float g = iconBox * .44f;
             var image = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
@@ -682,7 +690,7 @@ void fragment() {
     private async void RunStartupSmoke()
     {
         await ToSignal(GetTree().CreateTimer(3), SceneTreeTimer.SignalName.Timeout);
-        if (_items.Count != 3 || _items[0].Name.ToString() != "play")
+        if (_items.Count != 4 || _items[0].Name.ToString() != "play")
         {
             GD.PushError("Startup smoke: main menu missing"); GetTree().Quit(1); return;
         }
@@ -954,7 +962,7 @@ void fragment() {
     private async Task GamepadMenuSmoke()
     {
         for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (_play || _items.Count != 3) throw new Exception("Gamepad smoke needs the top menu");
+        if (_play || _items.Count != 4) throw new Exception("Gamepad smoke needs the top menu");
         GetViewport().GuiReleaseFocus(); await PadForSmoke(JoyButton.DpadDown);
         if (GetViewport().GuiGetFocusOwner() != _items[0]) throw new Exception("D-pad did not restore focus to the first menu item");
         int translated = _gamepad.Translated;
@@ -1002,7 +1010,7 @@ void fragment() {
             var coachData = System.Text.Json.Nodes.JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json")) as System.Text.Json.Nodes.JsonObject;
             if (coachData?["staff"] is not System.Text.Json.Nodes.JsonObject staff || staff.Count == 0)
                 throw new Exception("Coach resource missing or empty");
-            if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
+            if (_items.Count != 4 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
             UpdateBanner.Smoke(); if (FindChild("UpdateBanner", false, false) is not UpdateBanner) throw new Exception("Update banner missing");
             if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             _items[0].EmitSignal(Button.SignalName.Pressed);
@@ -1022,7 +1030,7 @@ void fragment() {
             SetLevel(false);
             _items[1].EmitSignal(Button.SignalName.Pressed);
             if (_screen is not OnlineScreen online || !online.SmokeMenu()) throw new Exception("Online screen did not open"); CloseScreen(); await OnlineScreen.PairSmoke(this);
-            if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
+            if (_play || _items.Count != 4 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
             _items[2].EmitSignal(Button.SignalName.Pressed);
             if (_settings == null) throw new Exception("Settings did not open");
             _settings.Smoke(); CloseSettings();

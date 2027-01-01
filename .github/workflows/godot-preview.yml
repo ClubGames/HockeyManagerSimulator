@@ -211,7 +211,14 @@ jobs:
           "$BT/aapt" dump xmltree HockeyManager-Android-arm64.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest.txt" || true
           # the touch controls vibrate (Input.VibrateHandheld): without the permission Android kills the app at the first touch
           cat "$RUNNER_TEMP/apk-manifest.txt" "$RUNNER_TEMP/apk-badging2.txt" 2>/dev/null | grep -q 'android.permission.VIBRATE' || { echo "::error title=APK lacks VIBRATE::no android.permission.VIBRATE in the manifest ($(grep -c permission "$RUNNER_TEMP/apk-manifest.txt" || true) permission lines)"; exit 1; }
-          align=ok; "$BT/zipalign" -c -p 4 HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1 || align="$(grep -c 'BAD' "$RUNNER_TEMP/apk-align.txt" || true) bad entries"
+          # Alignment must be a hard check: an unaligned .so is what makes some installers (incl. Infinix
+          # hot devices) refuse the package outright. jarsigner's order-of-signed-entries warnings are NOT
+          # Android's check -- apksigner above is the source of truth; keep alignment failing here.
+          if ! "$BT/zipalign" -c -p 4 HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1; then
+            echo "::error title=APK alignment failed::$(grep -iE 'BAD|misaligned' "$RUNNER_TEMP/apk-align.txt" | head -10 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          fi
+          align=ok
           stored=$(unzip -v HockeyManager-Android-arm64.apk | awk '/\.so$/ && $2=="Stored"' | wc -l)
           echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-icon-160|application:)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-900) | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | META-INF: $meta_inf | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
       - name: Export x86_64 APK for the emulator run

@@ -2873,7 +2873,7 @@ var HockeyCareerPlay = (() => {
       if (out) note += " \u0423\u0434\u0430\u043B\u0451\u043D \u0434\u043E \u043A\u043E\u043D\u0446\u0430 \u043C\u0430\u0442\u0447\u0430.";
       if (kind === "bench") note += " \u041E\u0442\u0431\u044B\u0432\u0430\u0435\u0442 \u0448\u0442\u0440\u0430\u0444 \u043F\u043E \u0443\u043A\u0430\u0437\u0430\u043D\u0438\u044E \u0442\u0440\u0435\u043D\u0435\u0440\u0430.";
       const name = this.P[p]?.name ?? "";
-      this.push({ type: "penalty", team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), ejected: out || void 0, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) \u2014 ${call.reason}${note ? `.${note}` : ""}` });
+      this.push({ type: "penalty", team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), penReason: call.reason, ejected: out || void 0, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) \u2014 ${call.reason}${note ? `.${note}` : ""}` });
     }
     /** A penalty shot (буллит): the shooter alone against the goalie; a goal counts like any other. */
     penaltyShot(r, iceFoul = [], iceShoot = []) {
@@ -2957,7 +2957,7 @@ var HockeyCareerPlay = (() => {
           this.stats[i].pim += min;
           this.pens[i] = this.pens[i].filter((x) => x.end > this.sec);
           this.pens[i].push({ player: r.player, min, start: this.sec, end: this.sec + min * 60, coin: true });
-          this.push({ type: "penalty", team: teamId, player: r.player, pim: min, pp: false, penKind: "major", penLen: `${min} \u043C\u0438\u043D`, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0448\u0442\u0440\u0430\u0444 (${min} \u043C\u0438\u043D): ${this.P[r.player]?.name ?? ""} (${this.label(i)}) \u2014 ${r.reason} (\u0432\u0437\u0430\u0438\u043C\u043D\u044B\u0439)` });
+          this.push({ type: "penalty", team: teamId, player: r.player, pim: min, pp: false, penKind: "major", penLen: `${min} \u043C\u0438\u043D`, penReason: r.reason, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0448\u0442\u0440\u0430\u0444 (${min} \u043C\u0438\u043D): ${this.P[r.player]?.name ?? ""} (${this.label(i)}) \u2014 ${r.reason} (\u0432\u0437\u0430\u0438\u043C\u043D\u044B\u0439)` });
           return this.events[this.events.length - 1];
         }
         const kind = r.kind ?? (min >= 5 ? "major" : min === 4 ? "double" : "minor");
@@ -9254,11 +9254,15 @@ var HockeyCareerPlay = (() => {
       if (frames.length < 3) return null;
       const at = frames.find((f) => f.tau >= e.tau - 1e-9) ?? frames[frames.length - 1];
       const duration = Math.max(0.5, endAt - startAt), norm3 = (t) => clamp2((t - startAt) / duration, 0, 1);
+      const flip = this.opts.flip;
       const tracks = at.sk.filter((s) => !s.box).map((s) => {
         const keys = [];
         for (const f of frames) {
           const q = f.sk.find((x) => x.id === s.id);
-          if (q && !q.box) keys.push({ t: norm3(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0 });
+          if (q && !q.box) {
+            const cf = Math.cos(q.fa);
+            keys.push({ t: norm3(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0, dir: { x: flip ? -cf : cf, y: Math.sin(q.fa) } });
+          }
         }
         if (!keys.length) return null;
         if (keys[0].t > 0) keys.unshift({ ...keys[0], t: 0 });
@@ -14973,7 +14977,13 @@ var HockeyCareerPlay = (() => {
   function compactClip(clip) {
     if (!clip) return null;
     const near = (t) => Math.abs(t - clip.release) < 5e-3 || Math.abs(t - clip.goal) < 5e-3;
-    const thin = (keys, every, digits) => keys.filter((k, i) => i === 0 || i === keys.length - 1 || i % every === 0 || near(k.t)).map((k) => ({ t: round(k.t, 5), x: round(k.x, digits), y: round(k.y, digits), h: round(k.h ?? 0, 2) }));
+    const thin = (keys, every, digits) => keys.filter((k, i) => i === 0 || i === keys.length - 1 || i % every === 0 || near(k.t)).map((k) => ({
+      t: round(k.t, 5),
+      x: round(k.x, digits),
+      y: round(k.y, digits),
+      h: round(k.h ?? 0, 2),
+      ...k.dir ? { dir: { x: round(k.dir.x, 2), y: round(k.dir.y, 2) } } : {}
+    }));
     return { ...clip, tracks: clip.tracks.map((tr) => ({ ...tr, keys: thin(tr.keys, 5, 1) })), puck: thin(clip.puck, 2, 2) };
   }
   function createCareerMatch(stateText, requestText, seed) {

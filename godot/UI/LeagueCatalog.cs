@@ -17,7 +17,7 @@ internal static class LeagueCatalog
     internal const string BuiltInName = "ХЛ — Хоккейная Лига 2026/27";
     internal sealed record Choice(string Id, string Name, string? Description, string? Author, string? Version, bool BuiltIn);
     private static ModKernel? _kernel; private static ModLibrary? _library;
-    internal static ModKernel Kernel => _kernel ??= new ModKernel(FileAccess.GetFileAsString("res://assets/runtime/mod-kernel.js"));
+    internal static ModKernel Kernel => _kernel ??= new ModKernel(RuntimeAssets.Read("res://assets/runtime/mod-kernel.js"));
     internal static ModLibrary Library => _library ??= new ModLibrary(ProjectSettings.GlobalizePath("user://mods"), Kernel);
     private const string SelectionFile = "user://league.cfg";
     private static string? _current;

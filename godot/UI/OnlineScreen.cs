@@ -76,7 +76,7 @@ public partial class OnlineScreen : Control
         var cfg = new ConfigFile(); cfg.Load(ConfigPath);
         _name = cfg.GetValue("online", "name", OS.HasFeature("mobile") ? "Игрок с телефона" : "Игрок с ПК").AsString().Trim();
         if (_name.Length > 24) _name = _name[..24];
-        try { _source = Godot.FileAccess.GetFileAsString("res://assets/runtime/online-match.js"); } catch (Exception) { _source = ""; }
+        try { _source = RuntimeAssets.Read("res://assets/runtime/online-match.js"); } catch (Exception) { _source = ""; }
         try { _choices = LeagueCatalog.Choices(); } catch (Exception) { _choices = new(); }
         Resized += LayoutPage; LayoutPage();
         ShowMenu();

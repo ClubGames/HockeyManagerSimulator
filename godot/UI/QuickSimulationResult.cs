@@ -68,7 +68,7 @@ internal partial class QuickSimulationResult : Control
     }
     private async Task<bool> OpenReplay(JsonElement goal,string homeId,string awayId)
     {
-        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),microScript=Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
+        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=RuntimeAssets.Read("res://assets/runtime/replay-kernel.js"),microScript=RuntimeAssets.Read("res://assets/runtime/interactive-shootout.js");
         var teams=new JsonObject{[homeId]=JsonNode.Parse(data.GetProperty("home").GetRawText()),[awayId]=JsonNode.Parse(data.GetProperty("away").GetRawText())};
         var state=new JsonObject{["teams"]=teams,["players"]=JsonNode.Parse(data.GetProperty("players").GetRawText())};string stateText=state.ToJsonString(),eventText=goal.GetRawText();replayStatus.Text="Готовим физический 3D-повтор (боты × боты)…";JsonObject? clip=null;string? error=null;
         bool shootout=TextOf(goal,"type") is "so_goal" or "so_miss";

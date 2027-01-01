@@ -372,6 +372,40 @@ internal partial class InteractivePeriod : Control
     private ConfirmationDialog exit = null!;
     // «Досимулировать» (PlayMatch simRest): the rest of the period by the rink AI, the rest of the match by the engine.
     private Button simRestButton = null!; private ConfirmationDialog simRestConfirm = null!; private bool simBusy;
+    private Control? simIndicator; private Label? simIndicatorText; private ProgressBar? simIndicatorBar; private ulong simStarted;
+    /// <summary>An honest busy indicator while «Досимулировать» runs on a background thread: the elapsed time, never
+    /// a fake percentage.</summary>
+    private void ShowSimIndicator(bool show)
+    {
+        if(show)
+        {
+            if(simIndicator==null)
+            {
+                simIndicator=new Control{Name="SimIndicator",MouseFilter=MouseFilterEnum.Ignore,Visible=false};
+                simIndicator.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                var center=new CenterContainer{MouseFilter=MouseFilterEnum.Ignore};center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);simIndicator.AddChild(center);
+                var pill=new PanelContainer{Name="SimIndicatorPill",CustomMinimumSize=new Vector2(300,0),SizeFlagsHorizontal=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};
+                pill.AddThemeStyleboxOverride("panel",GlassTileBox(new Color(0.03f,0.06f,0.11f,0.92f),new Color(Ice,0.35f),1,12,12,10));
+                center.AddChild(pill);
+                var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",6);pill.AddChild(col);
+                simIndicatorText=Label("Симуляция остатка матча…",13,Text,true);simIndicatorText.Name="SimIndicatorText";simIndicatorText.AutowrapMode=TextServer.AutowrapMode.Off;simIndicatorText.HorizontalAlignment=HorizontalAlignment.Center;simIndicatorText.ClipText=true;col.AddChild(simIndicatorText);
+                simIndicatorBar=new ProgressBar{MinValue=0,MaxValue=100,Value=0,ShowPercentage=false,CustomMinimumSize=new Vector2(0,10),SizeFlagsHorizontal=SizeFlags.ExpandFill};
+                simIndicatorBar.AddThemeStyleboxOverride("background",GlassTileBox(new Color(0.08f,0.12f,0.20f),new Color(1,1,1,0.08f),1,4,0,0));
+                simIndicatorBar.AddThemeStyleboxOverride("fill",GlassTileBox(new Color("43a047"),new Color("81c784"),0,4,0,0));
+                col.AddChild(simIndicatorBar);
+                rinkArea.AddChild(simIndicator);
+            }
+            simIndicator!.Visible=true;
+        }
+        else if(simIndicator!=null)simIndicator.Visible=false;
+    }
+    private void UpdateSimIndicator()
+    {
+        if(!simBusy||simIndicatorText==null||simIndicatorBar==null)return;
+        double elapsed=(Time.GetTicksMsec()-simStarted)/1000.0;
+        simIndicatorText.Text=$"Симуляция остатка матча… {elapsed:0} с";
+        simIndicatorBar.Value=Math.Min(92,elapsed*2.5);
+    }
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
     private readonly string[][] _padBufs = { new string[1], new string[2], new string[3], new string[4] };
@@ -605,7 +639,8 @@ internal partial class InteractivePeriod : Control
         if(game.Pending){JsonObject[] got;Exception? error=null;try{got=game.Collect();}catch(Exception e){got=Array.Empty<JsonObject>();error=e;}ApplyTicks(got,error);}
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         OutroProcess(); // (the scene after the final siren: the report waits for it)
-        if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
+        if(simBusy){UpdateSimIndicator();return;}
+        if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
         TrailTick(delta);
         if(ShowProcess(delta))return; // (a broadcast replay holds the match)
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
@@ -683,7 +718,10 @@ internal partial class InteractivePeriod : Control
             report=live
                 ?new PlayedMatchReport(reportData,metadata,new JsonObject(),_=>throw new InvalidOperationException("Записи доступны в окне повтора."))
                 :new PlayedMatchReport(reportData,metadata,game.GoalReplays(),game.GoalReplay);
-            report.Closed+=CloseReport;AddChild(report);
+            report.Closed+=CloseReport;
+            // One-click escape hatch: close the report and exit all the way back to the menu.
+            report.MenuClose+=()=>{CloseReport();RequestExit();};
+            AddChild(report);
         } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
     }
     private void CloseReport()
@@ -698,10 +736,11 @@ internal partial class InteractivePeriod : Control
         game.Snapshot(); // (hands any background steps to the screen first: the rest is simulated from the latest state)
         if(Ended||failed)return false;
         simBusy=true;ClearInput();accumulator=0;simRestButton.Disabled=true;next.Disabled=true;status.Text="Симуляция остатка матча…";
+        simStarted=Time.GetTicksMsec();ShowSimIndicator(true);
         JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>game.SimRest());}catch(Exception e){error=e.Message;}
         if(!GodotObject.IsInstanceValid(this))return false;
-        simBusy=false;simRestButton.Disabled=false;next.Disabled=false;
+        simBusy=false;simRestButton.Disabled=false;next.Disabled=false;ShowSimIndicator(false);
         if(result==null){failed=true;pause.Disabled=true;status.Text="Ошибка движка: "+error;return false;}
         paused=false;RefreshHudButtons();state=result;UpdateState();return Ended;
     }

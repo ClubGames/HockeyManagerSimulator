@@ -5,7 +5,9 @@ import { endsSwitched, FACEOFF_SPOTS, pctX, pctY, RINK } from './rinkGeometry';
 // Presentation only. The engine records shot locations, not tracking data.
 // Deterministic motion is prepared privately; scores, names and outcomes are revealed only by Match at event.sec.
 export type Point = { x: number; y: number; h: number };
-export type Key = Point & { t: number };
+/** `dir`: the skater's facing at this key (unit vector, metres: x along the rink, y across) — recorded players
+ *  store it so a replay can turn them exactly as the match played them, not by motion averaging. */
+export type Key = Point & { t: number; dir?: { x: number; y: number } };
 export type Track = { id: string; side: 0 | 1; goalie?: boolean; keys: Key[] };
 /** `bodies`: track positions are skater bodies (agent simulation), not stick blades (legacy reconstruction).
  *  `dir`: the attacked net is at +x (1) or -x (-1); teams switch ends between periods. */

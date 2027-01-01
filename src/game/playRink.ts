@@ -978,9 +978,10 @@ export class PlayRink {
     if (frames.length < 3) return null;
     const at = frames.find(f => f.tau >= e.tau - 1e-9) ?? frames[frames.length - 1];
     const duration = Math.max(0.5, endAt - startAt), norm = (t: number) => clamp((t - startAt) / duration, 0, 1);
+    const flip = this.opts.flip;
     const tracks: Track[] = at.sk.filter(s => !s.box).map(s => {
       const keys: Key[] = [];
-      for (const f of frames) { const q = f.sk.find(x => x.id === s.id); if (q && !q.box) keys.push({ t: norm(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0 }); }
+      for (const f of frames) { const q = f.sk.find(x => x.id === s.id); if (q && !q.box) { const cf = Math.cos(q.fa); keys.push({ t: norm(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0, dir: { x: flip ? -cf : cf, y: Math.sin(q.fa) } }); } }
       if (!keys.length) return null;
       if (keys[0].t > 0) keys.unshift({ ...keys[0], t: 0 });
       if (keys[keys.length - 1].t < 1) keys.push({ ...keys[keys.length - 1], t: 1 });

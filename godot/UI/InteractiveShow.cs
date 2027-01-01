@@ -36,9 +36,24 @@ internal partial class InteractivePeriod
         internal int Side; internal string? Scorer;
         internal double Fx, Fz; internal bool FocusInit;
         internal LiveCameras.Pose Pose;
+        /// <summary>The ruling from the penalty (the referee's decision: name, reason and length).</summary>
+        internal (string Name, string Reason)? PenaltyCaption;
+        /// <summary>The deciding referee of the penalty (a broadcast camera tracks him).</summary>
+        internal (float X, float Z, float Heading)? Ref;
+        /// <summary>A penalty shot (the caption and the ruling card treat it differently).</summary>
+        internal bool PenaltyShot;
+        /// <summary>The crew index of the deciding referee (the broadcast cameras and announces him).</summary>
+        internal int RefIndex = -1;
+        /// <summary>The infraction's signal (the referee's gesture during the call).</summary>
+        internal string Gesture = "fist";
+        /// <summary>The point the referee points at (centre ice for a penalty shot, else the penalty box).</summary>
+        internal float BoxX; internal float BoxZ = 15.6f;
+        /// <summary>The moment the penalised man first sat down in the box (s into the box phase).</summary>
+        internal double? SeatedAt;
     }
     private Tv? tv;
     private double lastMomentClock = double.NegativeInfinity, stopSeen = double.NaN; private bool stopChecked;
+    private readonly HashSet<double> shownPenalty = new();
     private Control? showOverlay; private Label? showChip, showName, showSub; private PanelContainer? showCard; private StyleBoxFlat? showCardStyle; private Godot.Button? showSkip;
     internal bool ShowRunning => tv != null;
     internal string? ShowPhase => tv?.Phase;
@@ -113,7 +128,8 @@ internal partial class InteractivePeriod
                     if (Math.Abs(o.Tau - pt) < 1e-9 && o.Kind == kind && o.Text == text) { dup = true; break; }
                 }
                 if (dup) continue;
-                showPlays.Add(new LiveShow.Play(pt, kind, text, player));
+                int? side = q["side"] is JsonValue sv && sv.TryGetValue<int>(out int si) && si is 0 or 1 ? si : null;
+                showPlays.Add(new LiveShow.Play(pt, kind, text, player, side));
             }
         while (showPlays.Count > 0 && tau - showPlays[0].Tau > ShowKeep + 10) showPlays.RemoveAt(0);
     }
@@ -235,6 +251,7 @@ internal partial class InteractivePeriod
     {
         if (tv != null && !ShowWanted()) EndShow();
         double dt = Math.Clamp(delta, 0, .1), liveTau = LiveTau;
+        if (tv == null && ShowWanted() && CleanByDefaultOrSmoke && Str(state["kind"]) != "so") MaybePenalty(liveTau);
         if (tv == null && ShowWanted() && CleanByDefaultOrSmoke && Str(state["kind"]) != "so") MaybeMoment(liveTau);
         if (tv == null) return false;
         tv.Real += dt;
@@ -243,8 +260,45 @@ internal partial class InteractivePeriod
             if (liveTau >= tv.GoalTau + LiveShow.GoalCelebrate || tv.Real > 7) StartReplay();
             else return false;
         }
+        if (tv.Phase == "call")
+        {
+            // the referee's ruling on camera (the clock held): the arm up, the signal of the infraction, the point
+            // at the box — then the infraction's replay.
+            var cur = rink3d.RefNearWorld(new Vector3((float)tv.Fx, 0, (float)tv.Fz));
+            var r = (cur ?? tv.Ref) ?? ((float)tv.Fx, (float)tv.Fz, 0f);
+            tv.Pose = LiveShow.PenaltyCallPose(r.X, r.Z, r.Heading, tv.Real);
+            rink3d.PoseOverride = _ => tv.Pose;
+            rink3d.AnnouncePenalty(tv.RefIndex, tv.Real, tv.Gesture, tv.BoxX, tv.BoxZ);
+            UpdateShowOverlay();
+            if (tv.Real >= LiveShow.PenaltyAnnounceLength) StartReplay();
+            return true; // (the match is held during the call)
+        }
+        if (tv.Phase == "box")
+        {
+            // the man skates to the box (the clock runs): the camera follows him
+            var p = tv.Scorer is string pid && rink3d.PlayerPos(pid) is Vector3 pos ? pos : new Vector3(tv.BoxX, 0, tv.BoxZ);
+            double k = 1 - Math.Exp(-dt * 3.5);
+            if (!tv.FocusInit) { tv.Fx = p.X; tv.Fz = p.Z; tv.FocusInit = true; }
+            else { tv.Fx += (p.X - tv.Fx) * k; tv.Fz += (p.Z - tv.Fz) * k; }
+            tv.Pose = LiveShow.BoxCameraPose(tv.Fx, tv.Fz);
+            rink3d.PoseOverride = _ => tv.Pose;
+            UpdateShowOverlay();
+            if (tv.Scorer is string sp && rink3d.PlayerSeated(sp)) tv.SeatedAt ??= tv.Real;
+            if (tv.SeatedAt is double sat && tv.Real - sat > 0.7 || tv.Real >= 8.0) { EndShow(); return false; }
+            return false; // (the match runs in the box phase)
+        }
         double len = LiveShow.Length(tv.Spec);
-        if (tv.Real >= len || showFrames.Count == 0) { EndShow(); return false; }
+        if (tv.Real >= len || showFrames.Count == 0)
+        {
+            if (tv.Kind == "penalty" && !tv.PenaltyShot)
+            {
+                // the man skates to the box (the clock runs): the camera follows him
+                tv.Phase = "box"; tv.Real = 0; tv.FocusInit = false; tv.SeatedAt = null; tv.PrevTau = double.NaN;
+                UpdateShowOverlay();
+                return false;
+            }
+            EndShow(); return false;
+        }
         double tau = LiveShow.Tau(tv.Spec, tv.Real);
         var frame = ShowFrameAt(tau);
         if (frame == null) { EndShow(); return false; }
@@ -259,6 +313,47 @@ internal partial class InteractivePeriod
         rink.SetFrame(frame, null);
         UpdateShowOverlay();
         return true;
+    }
+
+    /// <summary>The referee's ruling broadcast: on a penalty, the deciding referee on camera (the match runs on, the
+    /// officials signal live), a ruling card above the picture, then the infraction's replay. One penalty per call.</summary>
+    private void MaybePenalty(double liveTau)
+    {
+        for (int i = showPlays.Count - 1; i >= 0; i--)
+        {
+            var p = showPlays[i];
+            if (liveTau - p.Tau > 1.5) return;
+            if (p.Kind != "penalty" || p.Text.StartsWith("Отложенный", StringComparison.Ordinal) || p.Tau > liveTau) continue;
+            if (shownPenalty.Contains(Math.Round(p.Tau, 3))) continue;
+            double? inf = null;
+            for (int j = i - 1; j >= 0 && showPlays[j].Tau > p.Tau - 40; j--)
+            { var q = showPlays[j]; if (q.Kind == "penalty" && q.Text.StartsWith("Отложенный", StringComparison.Ordinal) && q.Player == p.Player) { inf = q.Tau; break; } }
+            bool ps = p.Text.StartsWith("Штрафной бросок", StringComparison.Ordinal);
+            shownPenalty.Add(Math.Round(p.Tau, 3));
+            Vector3 anchor = Vector3.Zero;
+            var frame = ShowFrameAt(p.Tau);
+            if (frame is JsonObject fr)
+            {
+                JsonNode? at = null;
+                if (p.Player is string pid && fr["skaters"] is JsonArray sk)
+                    foreach (var s in sk) { if (Str(s?["id"]) == pid) { at = s?["pos"]; break; } }
+                at ??= fr["puck"];
+                var w = WorldOf(at); anchor = new Vector3((float)w.X, 0, (float)w.Z);
+            }
+            int refIndex = rink3d.RefIndexNearWorld(anchor);
+            tv = new Tv
+            {
+                Kind = "penalty", Phase = "call", GoalTau = p.Tau, Side = p.Side ?? 0, Scorer = p.Player,
+                Fx = anchor.X, Fz = anchor.Z,
+                Spec = LiveShow.PenaltyReplay(p.Tau, inf, p.Text, p.Player),
+                PenaltyCaption = ps ? LiveShow.PenaltyShotCaption(p.Text) : LiveShow.PenaltyCaption(p.Text),
+                Ref = rink3d.RefNearWorld(anchor), RefIndex = refIndex,
+                Gesture = OfficialCrew.PenaltyGesture(p.Text),
+                BoxX = ps ? 0f : (p.Side == 1 ? 2.6f : -2.6f), BoxZ = ps ? 0f : 15.6f, PenaltyShot = ps,
+            };
+            BuildShowOverlay(); UpdateShowOverlay();
+            return;
+        }
     }
 
     /// <summary>A stoppage (the frames' `stopped`) after a moment worth it, at most every 150 s of the game clock.</summary>
@@ -276,7 +371,9 @@ internal partial class InteractivePeriod
         if (m == null)
         {
             // Also offer slow-motion TV replays of penalties when no bigger chance occurred right before the whistle.
-            var pen = showPlays.LastOrDefault(p => p.Tau > stopSeen - 9 && p.Tau <= stopSeen + .3 && p.Kind == "penalty");
+            // (One already shown as the referee's call in the same stretch is not re-shown as a moment.)
+            var pen = showPlays.LastOrDefault(p => p.Tau > stopSeen - 9 && p.Tau <= stopSeen + .3 && p.Kind == "penalty"
+                && !shownPenalty.Contains(Math.Round(p.Tau, 3)));
             if (pen != null) m = new LiveShow.Moment(pen, "penalty", 2.0);
         }
         if (m == null || ShowFrameAt(m.Play.Tau - 3.8) == null || showFrames[0].Tau > m.Play.Tau - 2) return;
@@ -329,6 +426,16 @@ internal partial class InteractivePeriod
         string number = who?["number"] is JsonValue nv ? nv.ToJsonString().Trim('"') : "";
         string? named = who == null ? null : (number.Length > 0 && number != "null" ? "#" + number + " " : "") + Str(who["name"], "Игрок");
         var team = metadata[tv.Side == 1 ? "away" : "home"];
+        if (tv.Kind == "penalty")
+        {
+            // the referee's ruling card: whose call, the ruling (length / ДдКМ / матч-штраф)
+            showChip!.Text = tv.Phase == "box" ? "ШТРАФНАЯ СКАМЬЯ" : tv.PenaltyShot ? "ШТРАФНОЙ БРОСОК" : "УДАЛЕНИЕ";
+            showName!.Text = tv.PenaltyCaption?.Name ?? named ?? "";
+            showSub!.Text = tv.PenaltyCaption?.Reason ?? "";
+            showCard!.Visible = true;
+            showCardStyle!.BorderColor = new Color(.72f, .11f, .11f);
+            return;
+        }
         if (tv.Phase == "celebrate")
         {
             showChip.Text = "ГОЛ!";
@@ -441,7 +548,21 @@ internal partial class InteractivePeriod
             if (frame != null && !wasStopped) frame.Remove("stopped");
             if (tv?.Kind != "moment" || tv.Spec.Kind != "post" || showChip!.Text.Contains("ШТАНГА") != true) throw new Exception("Show: the post's replay did not start");
             SkipShow();
-            return $"{showFrames.Count} frames kept over {span:0.0} s, goal replay {frames} frames ({slowSeen} slow)";
+            // a penalty: the referee's call (the match held, the referee announces), then the infraction's replay,
+            // then the man's skate to the box (the clock runs).
+            showPlays.Add(new LiveShow.Play(LiveTau - .2, "penalty", "Удаление: Тест — толчок локтем, 2 мин", null, null));
+            MaybePenalty(LiveTau);
+            if (tv?.Kind != "penalty" || tv.Phase != "call" || tv.Gesture != "elbow" || showChip?.Text != "УДАЛЕНИЕ") throw new Exception("Show: the penalty call did not start");
+            if (!ShowProcess(1 / 60.0)) throw new Exception("Show: the call did not hold the match");
+            int ca = 0;
+            while (tv != null && tv.Phase == "call" && ca < 400) { if (!ShowProcess(1 / 60.0)) throw new Exception("Show: the call did not hold"); ca++; }
+            if (tv?.Phase != "replay") throw new Exception("Show: the call did not hand to the replay");
+            int pr = 0;
+            while (tv != null && tv.Phase != "box" && pr < 1200) { ShowProcess(1 / 60.0); pr++; }
+            if (tv?.Phase != "box") throw new Exception("Show: the replay did not hand to the box");
+            SkipShow();
+            if (tv != null) throw new Exception("Show: the box phase was not skipped");
+            return $"{showFrames.Count} frames kept over {span:0.0} s, goal replay {frames} frames ({slowSeen} slow), penalty call+box";
         }
         finally { EndShow(); showSmoke = false; showEnabled = enabled; SetView3D(was); }
     }

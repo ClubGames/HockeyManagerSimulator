@@ -15,17 +15,19 @@ namespace HockeyManagerSimulator.Game;
 /// </summary>
 public sealed class ModKernel
 {
-    private readonly Engine engine;
+    private readonly string _script; private readonly string _key; private readonly TimeSpan _ts = TimeSpan.FromSeconds(60);
     public ModKernel(string script)
     {
         if (string.IsNullOrWhiteSpace(script)) throw new ArgumentException("Не найден загрузчик модов.");
-        engine = new Engine(o => o.TimeoutInterval(TimeSpan.FromSeconds(60)).LimitRecursion(4000));
-        V8Math.Install(engine); engine.Execute(script);
+        _script = script; _key = EngineCache.Key(script, _ts, 4000, true);
     }
     private string Call(string expr, params (string Name, object? Value)[] args)
     {
-        foreach (var (name, value) in args) engine.SetValue(name, value);
-        return engine.Evaluate(expr).AsString();
+        return EngineCache.Run(_key, _script, _ts, 4000, true, engine =>
+        {
+            foreach (var (name, value) in args) engine.SetValue(name, value);
+            return engine.Evaluate(expr).AsString();
+        });
     }
     public JsonObject Manifest(string id, string? modJson) =>
         JsonNode.Parse(Call("HockeyMods.manifest(__id,__text)", ("__id", id), ("__text", modJson)))!.AsObject();

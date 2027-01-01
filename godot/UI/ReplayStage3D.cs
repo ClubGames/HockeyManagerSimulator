@@ -272,6 +272,33 @@ internal partial class ReplayStage3D : Control
         if (_broadcast?.Before is { } before) View.SetScoreboard(before.H, before.A, "ПОВТОР");
     }
     private static double Sm(double v) { double x = Math.Clamp(v, 0, 1); return x * x * (3 - 2 * x); }
+    /// <summary>The exact facing recorded at clip time `t` (the player as the match had him, not a motion estimate).</summary>
+    private static Vector2? RecordedHeading(IReadOnlyList<ReplayPaths.Key> keys, double t)
+    {
+        int n = keys.Count;
+        if (n == 0) return null;
+        Vector2? N((double X, double Y)? d)
+        {
+            if (d is not { } x) return null;
+            var v = new Vector2((float)x.X, (float)x.Y);
+            double m = v.Length();
+            return m > 1e-4 ? v / (float)m : null;
+        }
+        if (t <= keys[0].T) return N(keys[0].Dir);
+        if (t >= keys[n - 1].T) return N(keys[n - 1].Dir);
+        int i = 1;
+        while (i < n - 1 && t > keys[i].T) i++;
+        var p1 = keys[i - 1]; var p2 = keys[i];
+        var d1 = N(p1.Dir); var d2 = N(p2.Dir);
+        if (d1 != null && d2 != null)
+        {
+            double u = Math.Clamp((t - p1.T) / Math.Max(1e-9, p2.T - p1.T), 0, 1);
+            var v = d1.Value * (float)(1 - u) + d2.Value * (float)u;
+            double m = v.Length();
+            return m > 1e-4 ? v / (float)m : (d1 ?? d2);
+        }
+        return d1 ?? d2;
+    }
 
     /// <summary>Picture quality (ReplayScene QUALITY): «standard» — the light setup for phones; «high» — 4× MSAA;
     /// «ultra» — 8× MSAA and supersampled.</summary>
@@ -328,39 +355,62 @@ internal partial class ReplayStage3D : Control
             }
             var o = new JsonObject { ["id"] = tr.Id, ["side"] = tr.Side, ["pos"] = new JsonObject { ["x"] = p.X, ["y"] = p.Y } };
             if (tr.Goalie) o["goalie"] = true;
-            double dx = (b.X - a.X) * .6, dy = (b.Y - a.Y) * .3;
-            // Goalies in simulated reconstructions always track the puck instead of staring sideways when stationary.
-            if (tr.Goalie)
+            // A clip that recorded each player's facing shows exactly that facing: the player turns exactly
+            // as the match had him (slipped-into reset, dive, celebration), not a motion estimate.
+            Vector2? recorded = RecordedHeading(tr.Keys, t);
+            if (recorded != null)
             {
-                double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
-                if (pdx * pdx + pdy * pdy > .01) { dx = pdx; dy = pdy; }
+                _heading[tr.Id] = recorded.Value;
             }
-            else if (synthetic && t > goalTime && scorerPos is ReplayPaths.Point sp2 && tr.Id != Clip.Scorer)
-            {
-                double sdx = (sp2.X - p.X) * .6, sdy = (sp2.Y - p.Y) * .3;
-                if (sdx * sdx + sdy * sdy > .01) { dx = sdx; dy = sdy; }
-            }
-            // Always store a unit-length heading so Rink3DView never rejects slow-moving skaters' headings.
-            if (dx * dx + dy * dy > .0002)
-                _heading[tr.Id] = new Vector2((float)dx, (float)dy).Normalized();
             else
             {
-                // Fall back to facing the puck so stationary skaters stay visually engaged instead of frozen sideways.
-                double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
-                if (pdx * pdx + pdy * pdy > .0004)
-                    _heading[tr.Id] = new Vector2((float)pdx, (float)pdy).Normalized();
-                else if (!_heading.ContainsKey(tr.Id))
+                double dx = (b.X - a.X) * .6, dy = (b.Y - a.Y) * .3;
+                // Goalies in simulated reconstructions always track the puck instead of staring sideways when stationary.
+                if (tr.Goalie)
                 {
-                    for (double step = look; step <= 1.0; step += Math.Max(look, .04))
+                    double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
+                    if (pdx * pdx + pdy * pdy > .01) { dx = pdx; dy = pdy; }
+                }
+                else if (synthetic && t > goalTime && scorerPos is ReplayPaths.Point sp2 && tr.Id != Clip.Scorer)
+                {
+                    double sdx = (sp2.X - p.X) * .6, sdy = (sp2.Y - p.Y) * .3;
+                    if (sdx * sdx + sdy * sdy > .01) { dx = sdx; dy = sdy; }
+                }
+                // Always store a unit-length heading so Rink3DView never rejects slow-moving skaters' headings.
+                if (dx * dx + dy * dy > .0002)
+                    _heading[tr.Id] = new Vector2((float)dx, (float)dy).Normalized();
+                else
+                {
+                    // Fall back to facing the puck so stationary skaters stay visually engaged instead of frozen sideways.
+                    double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
+                    if (pdx * pdx + pdy * pdy > .0004)
+                        _heading[tr.Id] = new Vector2((float)pdx, (float)pdy).Normalized();
+                    else if (!_heading.ContainsKey(tr.Id))
                     {
-                        var fA = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t - step, 0, 1));
-                        var fB = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t + step, 0, 1));
-                        double sdx = (fB.X - fA.X) * .6, sdy = (fB.Y - fA.Y) * .3;
-                        if (sdx * sdx + sdy * sdy > .0004) { _heading[tr.Id] = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
+                        for (double step = look; step <= 1.0; step += Math.Max(look, .04))
+                        {
+                            var fA = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t - step, 0, 1));
+                            var fB = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t + step, 0, 1));
+                            double sdx = (fB.X - fA.X) * .6, sdy = (fB.Y - fA.Y) * .3;
+                            if (sdx * sdx + sdy * sdy > .0004) { _heading[tr.Id] = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
+                        }
                     }
                 }
+                // A stationary player with no usable motion anywhere and no visible puck must still face the
+                // clip's attack direction: a frame without dir would leave the player at the rink's identity
+                // (facing sideways) and could freeze him at an arbitrary stale angle.
+                if (!_heading.TryGetValue(tr.Id, out var hF))
+                {
+                    hF = new Vector2((float)Clip.AttackDir, 0);
+                    _heading[tr.Id] = hF;
+                }
             }
-            if (_heading.TryGetValue(tr.Id, out var h)) o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
+            if (!_heading.TryGetValue(tr.Id, out var h))
+            {
+                h = new Vector2((float)Clip.AttackDir, 0);
+                _heading[tr.Id] = h;
+            }
+            o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
             if (synthetic)
             {
                 if (tr.Goalie && tr.Side != Clip.Attacking && t >= Clip.Release && t <= goalTime + .45 / dur)
