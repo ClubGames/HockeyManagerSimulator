@@ -319,7 +319,7 @@ internal partial class InteractivePeriod
     /// officials signal live), a ruling card above the picture, then the infraction's replay. One penalty per call.</summary>
     private void MaybePenalty(double liveTau)
     {
-        foreach (int i = showPlays.Count - 1; i >= 0; i--)
+        for (int i = showPlays.Count - 1; i >= 0; i--)
         {
             var p = showPlays[i];
             if (liveTau - p.Tau > 1.5) return;
