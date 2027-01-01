@@ -134,17 +134,17 @@ internal partial class PlayedMatchReport : Control
             var parts=new System.Collections.Generic.List<string>();
             for(int i=0;i<periods.Count;i++)
             {
-                var p=periods[i];int home=Int(p?[0]),away=Int(p?[1]);
+                var p=periods[i];int homeP=Int(p?[0]),awayP=Int(p?[1]);
                 string label=shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ";
-                parts.Add($"{label} {home}:{away}");
+                parts.Add($"{label} {homeP}:{awayP}");
                 var pChip=new PanelContainer();
-                int winner=home>away?0:away>home?1:-1;
+                int winner=homeP>awayP?0:awayP>homeP?1:-1;
                 Color winnerAccent=winner==0?hAccent:winner==1?aAccent:Ice;
                 var pSb=new StyleBoxFlat{BgColor=new Color(winner>-1?winnerAccent:Color.FromHtml("#1e293b"),0.14f),BorderColor=new Color(winnerAccent,winner>-1?0.55f:0.30f),ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=2,ContentMarginBottom=2};
                 pSb.SetCornerRadiusAll(999);pSb.SetBorderWidthAll(1);pChip.AddThemeStyleboxOverride("panel",pSb);
                 var col=new VBoxContainer();col.AddThemeConstantOverride("separation",0);pChip.AddChild(col);
                 col.AddChild(Label($"{label} · {(winner==0?"Х":winner==1?"Г":"—")}",8,new Color(0.86f,0.92f,0.98f),true));
-                col.AddChild(Label($"{home}:{away}",13,winner==0?hAccent:winner==1?aAccent:Colors.White,true));
+                col.AddChild(Label($"{homeP}:{awayP}",13,winner==0?hAccent:winner==1?aAccent:Colors.White,true));
                 pills.AddChild(pChip);
             }
             string winnerLine=done ? (hTotal>aTotal?" · Х выиграл":aTotal>hTotal?" · Г выиграл":" · ничья") : " · текущий отрезок не завершён";

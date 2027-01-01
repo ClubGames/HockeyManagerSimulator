@@ -381,8 +381,9 @@ internal partial class InteractivePeriod : Control
         {
             if(simIndicator==null)
             {
-                simIndicator=new Control{Name="SimIndicator",MouseFilter=MouseFilterEnum.Ignore,Visible=false,SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect)};
-                var center=new CenterContainer{MouseFilter=MouseFilterEnum.Ignore,SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect)};simIndicator.AddChild(center);
+                simIndicator=new Control{Name="SimIndicator",MouseFilter=MouseFilterEnum.Ignore,Visible=false};
+                simIndicator.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                var center=new CenterContainer{MouseFilter=MouseFilterEnum.Ignore};center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);simIndicator.AddChild(center);
                 var pill=new PanelContainer{Name="SimIndicatorPill",CustomMinimumSize=new Vector2(300,0),SizeFlagsHorizontal=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};
                 pill.AddThemeStyleboxOverride("panel",GlassTileBox(new Color(0.03f,0.06f,0.11f,0.92f),new Color(Ice,0.35f),1,12,12,10));
                 center.AddChild(pill);

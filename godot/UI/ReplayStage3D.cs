@@ -293,9 +293,9 @@ internal partial class ReplayStage3D : Control
         if (d1 != null && d2 != null)
         {
             double u = Math.Clamp((t - p1.T) / Math.Max(1e-9, p2.T - p1.T), 0, 1);
-            var v = d1.Value * (1 - u) + d2.Value * u;
+            var v = d1.Value * (float)(1 - u) + d2.Value * (float)u;
             double m = v.Length();
-            return m > 1e-4 ? v / m : (d1 ?? d2);
+            return m > 1e-4 ? v / (float)m : (d1 ?? d2);
         }
         return d1 ?? d2;
     }

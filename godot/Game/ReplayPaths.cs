@@ -18,7 +18,7 @@ public static class ReplayPaths
             double N(string k){if(!e.TryGetProperty(k,out var n)||!n.TryGetDouble(out double value)||!double.IsFinite(value))throw new FormatException("Некорректная точка повтора.");return value;}
             (double X,double Y)? dir=null;
             if(e.TryGetProperty("dir",out var d)&&d.ValueKind==JsonValueKind.Object)
-            {double? dx=null,dy=null;if(d.TryGetProperty("x",out var dn)&&dn.TryGetDouble(out var x)&&double.IsFinite(x))dx=x;if(d.TryGetProperty("y",out var dy)&&dy.TryGetDouble(out var y)&&double.IsFinite(y))dy=y;if(dx!=null&&dy!=null&&(dx.Value!=0||dy.Value!=0))dir=(dx.Value,dy.Value);}
+            {double? dx=null,dy=null;if(d.TryGetProperty("x",out var dxp)&&dxp.TryGetDouble(out var x)&&double.IsFinite(x))dx=x;if(d.TryGetProperty("y",out var dyp)&&dyp.TryGetDouble(out var y)&&double.IsFinite(y))dy=y;if(dx!=null&&dy!=null&&(dx.Value!=0||dy.Value!=0))dir=(dx.Value,dy.Value);}
             var p=new Key(N("t"),N("x"),N("y"),N("h"),dir);if(p.T<previous)throw new FormatException("Нарушен порядок точек повтора.");previous=p.T;list.Add(p);
         }
         return list;
