@@ -1,7 +1,7 @@
 {
   "name": "khl-gm-desktop",
   "productName": "Hockey Simulator Manager",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "description": "Хоккейный Симулятор Менеджера – Hockey Simulator Manager, приложение для Windows",
   "author": "ClubGames",
   "private": true,

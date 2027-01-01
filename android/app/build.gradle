@@ -9,7 +9,7 @@ android {
         targetSdkVersion rootProject.ext.targetSdkVersion
         // CI passes -PkhlVersionCode=<run number> -PkhlVersionName=1.0.<run>: every build installs over the last one.
         versionCode((project.findProperty('khlVersionCode') ?: '1') as Integer)
-        versionName((project.findProperty('khlVersionName') ?: '1.0.0') as String)
+        versionName((project.findProperty('khlVersionName') ?: '1.1.1') as String)
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61

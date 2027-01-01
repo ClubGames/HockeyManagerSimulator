@@ -17,6 +17,8 @@ internal partial class PlayedMatchReport : Control
     private Button back = null!;
     private CareerGoalReplay? activeReplay;
     internal event Action? Closed;
+    /// <summary>Raised when the user asks to leave the report and return all the way to the menu.</summary>
+    internal event Action? MenuClose;
     internal PlayedMatchReport(JsonObject data, JsonObject metadata, JsonObject replayInfo, Func<int,JsonObject> loadReplay)
     { this.data=data;this.metadata=metadata;this.replayInfo=replayInfo;this.loadReplay=loadReplay;Name="PlayedMatchReport"; }
     private static string Str(JsonNode? n,string fallback="") => n is JsonValue v&&v.TryGetValue<string>(out var s)?s:fallback;
@@ -90,16 +92,21 @@ internal partial class PlayedMatchReport : Control
         scroll=new ScrollContainer{Name="PlayedReportScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         scroll.OffsetLeft=14;scroll.OffsetTop=10;scroll.OffsetRight=-14;scroll.OffsetBottom=-10;
         var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",10);scroll.AddChild(body);
-        // Header row: back button + phase badge
+        // Header row: back button + phase badge + clear escape to the menu
         var topRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};topRow.AddThemeConstantOverride("separation",10);body.AddChild(topRow);
-        back=Button("← Назад к матчу",true);back.Name="PlayedReportBack";topRow.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        back=Button("← Назад к матчу");MakeGhost(back);back.Name="PlayedReportBack";back.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;topRow.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
         bool done=Str(data["phase"])=="done",live=Str(data["phase"])=="playing";
-        var phasePill=new PanelContainer{SizeFlagsVertical=SizeFlags.ShrinkCenter};
+        var spacer=new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill};topRow.AddChild(spacer);
+        var phasePill=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ShrinkEnd,SizeFlagsVertical=SizeFlags.ShrinkCenter};
         Color phaseCol=done?Color.FromHtml("#34d399"):live?Color.FromHtml("#fbbf24"):Ice;
         var ppSb=new StyleBoxFlat{BgColor=new Color(phaseCol,0.16f),BorderColor=new Color(phaseCol,0.45f),ContentMarginLeft=10,ContentMarginRight=10,ContentMarginTop=3,ContentMarginBottom=3};
         ppSb.SetCornerRadiusAll(999);ppSb.SetBorderWidthAll(1);phasePill.AddThemeStyleboxOverride("panel",ppSb);
-        phasePill.AddChild(Label(done?"ИТОГ МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",10,phaseCol,true));
+        phasePill.AddChild(Label(done?"ИТОГИ МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",10,phaseCol,true));
         topRow.AddChild(phasePill);
+        var menuButton=Button("В меню");menuButton.Name="PlayedReportMenu";menuButton.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;
+        menuButton.TooltipText="Завершить и выйти в меню";
+        menuButton.Pressed+=()=>MenuClose?.Invoke();
+        topRow.AddChild(menuButton);
 
         // Hero Match Center Scoreboard Card
         var kits=RinkPainter.KitsFrom(metadata);
@@ -107,15 +114,16 @@ internal partial class PlayedMatchReport : Control
         Color aAccent=kits.Length>1?(kits[1].Jersey.Luminance>0.82f?kits[1].Trim:kits[1].Jersey):Color.FromHtml("#f43f5e");
         var score=data["score"] as JsonArray;string home=Str(metadata["home"]?["short"],"Хозяева"),away=Str(metadata["away"]?["short"],"Гости");
         var hero=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        hero.AddThemeStyleboxOverride("panel",CardBox(new Color(0.04f,0.075f,0.135f,0.96f),new Color(0.49f,0.91f,1f,0.20f),14,16,12));
-        var heroCol=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroCol.AddThemeConstantOverride("separation",8);hero.AddChild(heroCol);
+        hero.AddThemeStyleboxOverride("panel",CardBox(new Color(0.055f,0.085f,0.14f,0.9f),new Color(0.49f,0.91f,1f,0.14f),12,14,12));
+        var heroCol=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroCol.AddThemeConstantOverride("separation",10);hero.AddChild(heroCol);
         var heroRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroRow.AddThemeConstantOverride("separation",10);heroCol.AddChild(heroRow);
-        heroRow.AddChild(new ColorRect{Color=hAccent,CustomMinimumSize=new Vector2(5,36),SizeFlagsVertical=SizeFlags.ShrinkCenter});
-        var hLbl=Label(home,16,Colors.White,true);hLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroRow.AddChild(hLbl);
+        var hLbl=Label(home,17,Colors.White,true);hLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroRow.AddChild(hLbl);
         var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",26,Colors.White,true);scoreLabel.Name="PlayedReportScore";scoreLabel.Visible=false;heroCol.AddChild(scoreLabel);
-        var bigScore=Label($"{Int(score?[0])} : {Int(score?[1])}",30,Ice,true);bigScore.AutowrapMode=TextServer.AutowrapMode.Off;bigScore.HorizontalAlignment=HorizontalAlignment.Center;heroRow.AddChild(bigScore);
-        var aLbl=Label(away,16,Colors.White,true);aLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;aLbl.HorizontalAlignment=HorizontalAlignment.Right;heroRow.AddChild(aLbl);
-        heroRow.AddChild(new ColorRect{Color=aAccent,CustomMinimumSize=new Vector2(5,36),SizeFlagsVertical=SizeFlags.ShrinkCenter});
+        var bigScore=Label($"{Int(score?[0])} : {Int(score?[1])}",34,Colors.White,true);bigScore.AutowrapMode=TextServer.AutowrapMode.Off;bigScore.HorizontalAlignment=HorizontalAlignment.Center;heroRow.AddChild(bigScore);
+        var aLbl=Label(away,17,Colors.White,true);aLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;aLbl.HorizontalAlignment=HorizontalAlignment.Right;heroRow.AddChild(aLbl);
+        var accentBar=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};accentBar.AddThemeConstantOverride("separation",4);heroCol.AddChild(accentBar);
+        accentBar.AddChild(new ColorRect{Color=hAccent,CustomMinimumSize=new Vector2(0,4),SizeFlagsHorizontal=SizeFlags.ExpandFill});
+        accentBar.AddChild(new ColorRect{Color=aAccent,CustomMinimumSize=new Vector2(0,4),SizeFlagsHorizontal=SizeFlags.ExpandFill});
 
         var periods=data["periodScores"] as JsonArray;bool shootout=data["shootout"] is JsonArray;
         if(periods!=null)
@@ -129,7 +137,7 @@ internal partial class PlayedMatchReport : Control
                 pSb.SetCornerRadiusAll(999);pSb.SetBorderWidthAll(1);pChip.AddThemeStyleboxOverride("panel",pSb);
                 pChip.AddChild(Label(part,11,new Color(0.86f,0.92f,0.98f),true));pills.AddChild(pChip);
             }
-            var line=Label("По отрезкам: "+string.Join(" · ",parts)+(live?" · текущий отрезок не завершён":""),11,Muted);line.Name="PlayedReportPeriods";heroCol.AddChild(line);
+            var line=Label("По отрезкам: "+string.Join(" · ",parts)+(live?" · текущий отрезок не завершён":""),11,Muted);line.Name="PlayedReportPeriods";line.AutowrapMode=TextServer.AutowrapMode.WordSmart;line.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroCol.AddChild(line);
         }
         if(shootout){var so=(JsonArray)data["shootout"]!;heroCol.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])} · победителю добавлена одна шайба.",11,Muted));}
         heroCol.AddChild(Label("Только сыгранные события · время до конца периода · вне карьеры.",10,Muted));
@@ -171,10 +179,17 @@ internal partial class PlayedMatchReport : Control
                 int index=i;var entry=info!=null&&i<info.Count?info[i]:null;
                 bool available=entry?["available"]?.GetValue<bool>()==true;
                 var rowCard=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
-                rowCard.AddThemeStyleboxOverride("panel",CardBox(new Color(0.08f,0.125f,0.20f,0.72f),new Color(1,1,1,0.08f),9,10,7,3));
-                var row=new VBoxContainer{Name=$"PlayedGoalReplayRow_{i}",SizeFlagsHorizontal=SizeFlags.ExpandFill};row.AddThemeConstantOverride("separation",4);rowCard.AddChild(row);section.AddChild(rowCard);
-                var summary=Label($"Гол {i+1} · {goals[i]}",12,Text);summary.Name=$"PlayedGoalReplaySummary_{i}";row.AddChild(summary);
-                var open=Button(available?"▶ Смотреть запись":"Нет записи");open.Name=$"PlayedGoalReplay_{i}";open.Disabled=!available;row.AddChild(open);
+                rowCard.AddThemeStyleboxOverride("panel",CardBox(new Color(0.08f,0.125f,0.20f,0.66f),new Color(1,1,1,0.075f),10,12,8,0));
+                var row=new HBoxContainer{Name=$"PlayedGoalReplayRow_{i}",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ShrinkCenter};row.AddThemeConstantOverride("separation",12);row.AddThemeConstantOverride("alignment",0);rowCard.AddChild(row);section.AddChild(rowCard);
+                var badge=Label((i+1).ToString(CultureInfo.InvariantCulture),15,Colors.White,true);
+                badge.HorizontalAlignment=HorizontalAlignment.Center;badge.VerticalAlignment=VerticalAlignment.Center;
+                badge.CustomMinimumSize=new Vector2(38,38);badge.SizeFlagsVertical=SizeFlags.ShrinkCenter;badge.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;
+                var badgeSb=new StyleBoxFlat{BgColor=new Color(Ice,0.16f),BorderColor=new Color(Ice,0.5f),ContentMarginLeft=0,ContentMarginRight=0,ContentMarginTop=0,ContentMarginBottom=0};
+                badgeSb.SetCornerRadiusAll(999);badgeSb.SetBorderWidthAll(1);badge.AddThemeStyleboxOverride("normal",badgeSb);
+                row.AddChild(badge);
+                var middle=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};middle.AddThemeConstantOverride("separation",3);row.AddChild(middle);
+                var summary=Label($"Гол {i+1} · {goals[i]}",12,Text);summary.Name=$"PlayedGoalReplaySummary_{i}";summary.AutowrapMode=TextServer.AutowrapMode.WordSmart;summary.SizeFlagsHorizontal=SizeFlags.ExpandFill;middle.AddChild(summary);
+                var open=Button(available?"▶ Смотреть":"Нет записи");open.Name=$"PlayedGoalReplay_{i}";open.Disabled=!available;open.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;open.SizeFlagsVertical=SizeFlags.ShrinkCenter;open.CustomMinimumSize=new Vector2(150,34);row.AddChild(open);
                 string note=Str(entry?["reason"])=="limit"?"Запись удалена из памяти: лимит 20 голов.":"Запись недоступна.";
                 if(available)
                 {
@@ -196,7 +211,7 @@ internal partial class PlayedMatchReport : Control
                         Callable.From(()=>{if(GodotObject.IsInstanceValid(this)&&GodotObject.IsInstanceValid(host)&&IsInsideTree()&&host.IsInsideTree())scroll.EnsureControlVisible(host);}).CallDeferred();
                     };
                 }
-                if(note.Length>0){var label=Label(note,11,Muted);label.Name=$"PlayedGoalReplayNote_{i}";row.AddChild(label);}
+                if(note.Length>0){var label=Label(note,11,Muted);label.Name=$"PlayedGoalReplayNote_{i}";label.AutowrapMode=TextServer.AutowrapMode.WordSmart;label.SizeFlagsHorizontal=SizeFlags.ExpandFill;middle.AddChild(label);}
             }
             section.AddChild(host);
         }

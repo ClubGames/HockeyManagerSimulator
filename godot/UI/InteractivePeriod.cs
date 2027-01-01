@@ -683,7 +683,10 @@ internal partial class InteractivePeriod : Control
             report=live
                 ?new PlayedMatchReport(reportData,metadata,new JsonObject(),_=>throw new InvalidOperationException("Записи доступны в окне повтора."))
                 :new PlayedMatchReport(reportData,metadata,game.GoalReplays(),game.GoalReplay);
-            report.Closed+=CloseReport;AddChild(report);
+            report.Closed+=CloseReport;
+            // One-click escape hatch: close the report and exit all the way back to the menu.
+            report.MenuClose+=()=>{CloseReport();RequestExit();};
+            AddChild(report);
         } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
     }
     private void CloseReport()
