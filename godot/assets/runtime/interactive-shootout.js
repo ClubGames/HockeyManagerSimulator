@@ -4724,7 +4724,7 @@ var HockeyInteractiveShootout = (() => {
             a.tx = sp2.x;
             a.ty = sp2.y;
             const d2 = Math.hypot(sp2.x - a.x, sp2.y - a.y);
-            a.urg = d2 > 5 ? 1 : 0.8;
+            a.urg = d2 > 8 ? 0.85 : 0.6;
             if (d2 > 0.6) ready = false;
             const by = d2 > 0.6 ? this.inTheWay(a, sp2) : null;
             if (by) {
@@ -4754,7 +4754,7 @@ var HockeyInteractiveShootout = (() => {
         }
         fo.gather = false;
         fo.setAt = this.tau;
-        fo.drop = this.tau + 0.6 + this.rand() * 0.35;
+        fo.drop = this.tau + 1.1 + this.rand() * 0.5;
         return;
       }
       this.seats().forEach((z, i) => {

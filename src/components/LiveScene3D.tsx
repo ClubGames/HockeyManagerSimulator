@@ -1094,7 +1094,7 @@ export function LiveScene3D(props: Props) {
           a.group.updateMatrixWorld(true);
           const h1 = Math.atan2(-(b.z - b2.z), b.x - b2.x), h2 = motionDir;
           const turn = moved > .3 ? angleDiff(h1, h2) / .1 : 0;
-          const bank = clamp(turn * speed * .045, -.4, .4);
+          const bank = clamp(turn * speed * .03, -.4, .4);
           const amp = clamp(speed / 7, 0, 1) * (1 - .4 * (rel?.aim ?? 0) - .45 * turnAway);
           const shot = rel && rel.s >= -1 && rel.s <= 1.9 ? rel.s : undefined;
           // the way he skates (a start, crossovers, a stop, backwards, a shuffle, one hand off the stick) from his motion

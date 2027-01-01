@@ -26,7 +26,7 @@ internal partial class Rink3DView : Control
     private MeshInstance3D _trail = null!; private readonly ImmediateMesh _trailMesh = new();
     private readonly List<(ulong T, Vector3 P)> _trailPts = new();
     private readonly HashSet<string> _seen = new();
-    /// <summary>The officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
+    /// <summary>The four officials (OfficialCrew): referee +x, referee −x, linesman +x, linesman −x; their figures.</summary>
     private OfficialCrew _crew = new();
     /// <summary>The nearest deciding referee to `at` (a penalty broadcast cameras him): he is the one the rink
     /// signals. Null before the first frame.</summary>
@@ -118,7 +118,7 @@ internal partial class Rink3DView : Control
     private const double FaceoffHoverSeconds = 10.0;
     private const double FaceoffReturnSeconds = 2.0;
     private const double FaceoffStartGraceSeconds = .5;
-    private bool _prevFaceoff, _stopped;
+    private bool _prevFaceoff;
     private double? _foStart; private double? _foReturnStart; private Vector3 _foDot; private bool _foHoverSpent;
 
     private Vector3 FaceoffDotWorld()
@@ -134,7 +134,7 @@ internal partial class Rink3DView : Control
     private static double Smooth01(double v) { double t = Math.Clamp(v, 0, 1); return t * t * (3 - 2 * t); }
 
     private static LiveCameras.Pose FaceoffHoverPose(Vector3 dot) => new(
-        new(dot.X, 15.8f, dot.Z + 6.4f),
+        new(dot.X, 17, dot.Z + .05),
         new(dot.X, 0, dot.Z),
         46);
 
@@ -149,12 +149,12 @@ internal partial class Rink3DView : Control
 
     private LiveCameras.Pose ApplyFaceoffCamera(LiveCameras.Pose pose)
     {
-        // A replay, an own camera or a celebration wins; the faceoff camera rides the live one.
-        if (Driven || PoseOverride != null || CelebrationOf != null || CelebrateCamera) return pose;
+        // A replay or any own camera wins; the faceoff camera rides the live one.
+        if (Driven || PoseOverride != null || CelebrationOf != null) return pose;
         double now = Now() / 1e6;
-        bool justBecame = _stopped && !_prevFaceoff; _prevFaceoff = _stopped;
+        bool justBecame = _faceoff && !_prevFaceoff; _prevFaceoff = _faceoff;
         if (justBecame) { _foStart = now; _foReturnStart = null; _foHoverSpent = false; }
-        if (_stopped)
+        if (_faceoff)
         {
             _foDot = FaceoffDotWorld();
             if (_foStart != null)
@@ -704,7 +704,6 @@ internal partial class Rink3DView : Control
         }
         bool faceoff = _frame?["faceoff"]?.GetValue<bool>() == true;
         bool faceoffStart = faceoff && !_faceoff; _faceoff = faceoff;
-        _stopped = _frame?["stopped"]?.GetValue<bool>() == true || faceoff;
         if (_frame?["puck"] is JsonObject puck)
         {
             var pw = LiveCameras.ToWorld(D(puck["x"], 50), D(puck["y"], 50), Math.Max(0, D(puck["h"])));

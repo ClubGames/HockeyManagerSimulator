@@ -118,7 +118,8 @@ internal partial class PlayedMatchReport : Control
         var heroCol=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroCol.AddThemeConstantOverride("separation",10);hero.AddChild(heroCol);
         var heroRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroRow.AddThemeConstantOverride("separation",10);heroCol.AddChild(heroRow);
         var hLbl=Label(home,17,Colors.White,true);hLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroRow.AddChild(hLbl);
-        var bigScore=Label($"{Int(score?[0])} : {Int(score?[1])}",34,Colors.White,true);bigScore.AutowrapMode=TextServer.AutowrapMode.Off;bigScore.HorizontalAlignment=HorizontalAlignment.Center;bigScore.Name="PlayedReportScore";heroRow.AddChild(bigScore);
+        var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",26,Colors.White,true);scoreLabel.Name="PlayedReportScore";scoreLabel.Visible=false;heroCol.AddChild(scoreLabel);
+        var bigScore=Label($"{Int(score?[0])} : {Int(score?[1])}",34,Colors.White,true);bigScore.AutowrapMode=TextServer.AutowrapMode.Off;bigScore.HorizontalAlignment=HorizontalAlignment.Center;heroRow.AddChild(bigScore);
         var aLbl=Label(away,17,Colors.White,true);aLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;aLbl.HorizontalAlignment=HorizontalAlignment.Right;heroRow.AddChild(aLbl);
         var accentBar=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};accentBar.AddThemeConstantOverride("separation",4);heroCol.AddChild(accentBar);
         accentBar.AddChild(new ColorRect{Color=hAccent,CustomMinimumSize=new Vector2(0,4),SizeFlagsHorizontal=SizeFlags.ExpandFill});

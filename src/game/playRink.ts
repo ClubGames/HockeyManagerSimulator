@@ -1599,7 +1599,7 @@ export class PlayRink {
         const sp = fo.spots.get(a.id);
         if (!sp) { if (a.goalie) this.goalieTarget(a); else { a.tx = a.x; a.ty = a.y; a.urg = 0.3; } }
         else {
-          a.tx = sp.x; a.ty = sp.y; const d = Math.hypot(sp.x - a.x, sp.y - a.y); a.urg = d > 5 ? 1 : 0.8; if (d > 0.6) ready = false;
+          a.tx = sp.x; a.ty = sp.y; const d = Math.hypot(sp.x - a.x, sp.y - a.y); a.urg = d > 8 ? 0.85 : 0.6; if (d > 0.6) ready = false;
           // a man already set in the way (an opponent on the line): around him, not into him
           const by = d > 0.6 ? this.inTheWay(a, sp) : null;
           if (by) { a.tx = by.x; a.ty = by.y; }
@@ -1613,7 +1613,7 @@ export class PlayRink {
       if (!ready && this.tau < fo.until) return;
       // the last few centimetres are set straight (anybody still far off after the wait stays where he is: nobody is seen jumping)
       for (const a of this.onIce()) { const sp = fo.spots.get(a.id); if (sp && Math.hypot(sp.x - a.x, sp.y - a.y) < 1.2) { a.x = sp.x; a.y = sp.y; } a.vx = 0; a.vy = 0; if (!a.goalie || sp) a.fa = a.side ? Math.PI : 0; a.tx = a.x; a.ty = a.y; }
-      fo.gather = false; fo.setAt = this.tau; fo.drop = this.tau + 0.6 + this.rand() * 0.35;
+      fo.gather = false; fo.setAt = this.tau; fo.drop = this.tau + 1.1 + this.rand() * 0.5;
       return;
     }
     this.seats().forEach((z, i) => { const press = presses[i]; if (press && (press.faceoff || press.shoot || press.pass) && z.foPress < 0) { z.foPress = this.tau; z.foBtn = press.faceoff; } });
