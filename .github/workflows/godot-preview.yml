@@ -2,7 +2,7 @@ name: Godot experimental preview exports
 
 on:
   push:
-    branches: [arena/83bd66e9-hockeymanagersimulator]
+    branches: [arena/83bd66e9-hockeymanagersimulator, arena/2292ed0a-hockeymanagersimulator]
     paths: ['godot/**', '.github/workflows/godot-preview.yml', '!godot/tools/captures-run.txt']
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build stamp for the update check
-        # UpdateBanner.cs: the build compares this run id with the newest godot-preview-<run> release
+        # UpdateBanner.cs: the build compares this run id with the stable godot-preview release
         run: echo "{\"build\":${{ github.run_id }},\"time\":$(date +%s),\"sha\":\"${GITHUB_SHA::7}\"}" > godot/build-stamp.json && cat godot/build-stamp.json
       - uses: actions/setup-dotnet@v4
         with:
@@ -117,15 +117,21 @@ jobs:
         if: matrix.platform == 'windows'
         run: |
           mkdir -p "$RUNNER_TEMP/windows"
-          "$GODOT" --headless --path godot --export-debug 'Windows Preview' "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
-          test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.exe"
-          test -s "$RUNNER_TEMP/windows/HockeyManagerGodotPreview.pck"
+          "$GODOT" --headless --path godot --export-debug 'Windows Preview' "$RUNNER_TEMP/windows/HockeyManager.exe"
+          test -s "$RUNNER_TEMP/windows/HockeyManager.exe"
+          test -s "$RUNNER_TEMP/windows/HockeyManager.pck"
           # The .NET export plugin is disabled when the solution is missing; an EXE
           # and PCK alone are not a usable C# game.
           find "$RUNNER_TEMP/windows" -name 'HockeyManagerSimulator.dll' -print -quit | grep -q .
           find "$RUNNER_TEMP/windows" -iname 'hostfxr.dll' -print -quit | grep -q .
           cd "$RUNNER_TEMP/windows"
-          zip -qr "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Windows.zip" .
+          zip -qr "$GITHUB_WORKSPACE/HockeyManager-Windows.zip" .
+      - name: Pin Android version to this build
+        if: matrix.platform == 'android'
+        # Every preview must carry a strictly higher versionCode than the installed one,
+        # otherwise the phone refuses the update as an invalid package. The run number is
+        # monotonic and lands inside Android's [1, 2147483647] window.
+        run: python3 godot/tools/pin-android-version.py "$GITHUB_RUN_NUMBER"
       - name: Configure Android SDK and debug signing
         if: matrix.platform == 'android'
         shell: bash
@@ -159,31 +165,62 @@ jobs:
         if: matrix.platform == 'android'
         run: |
           trap 'echo "::error title=Android export step failed::line $LINENO: $BASH_COMMAND"' ERR
-          if ! "$GODOT" --headless --path godot --export-release 'Android Preview' "$GITHUB_WORKSPACE/HockeyManagerGodotPreview-Android-arm64.apk" > "$RUNNER_TEMP/android-export.log" 2>&1; then
+          if ! "$GODOT" --headless --path godot --export-release 'Android Preview' "$GITHUB_WORKSPACE/HockeyManager-Android-arm64.apk" > "$RUNNER_TEMP/android-export.log" 2>&1; then
             cat "$RUNNER_TEMP/android-export.log"
             echo "::error title=Android export failed::$(grep -iE 'error|fail|sign|keystore' "$RUNNER_TEMP/android-export.log" | tail -15 | tr '\n' ' ' | cut -c1-1500)"
             exit 1
           fi
           cat "$RUNNER_TEMP/android-export.log"
-          test -s HockeyManagerGodotPreview-Android-arm64.apk
-          unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
+          test -s HockeyManager-Android-arm64.apk
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          # Re-sign with the exact same preview keystore using v1 (JAR) + v2 only, WITHOUT v3:
+          # some Vivo/OriginOS/FuntouchOS installers reject the v3 signing block (0xf05368c0) with
+          # "missing developer certificate". Dropping v3 keeps v1 (Android 5-6 / OEM JAR check) and
+          # v2 (Android 7+) with the identical certificate SHA-256 so existing installs update cleanly.
+          if ! "$BT/zipalign" -c -p 4 HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-prealign.txt" 2>&1; then
+            "$BT/zipalign" -p -f 4 HockeyManager-Android-arm64.apk "$RUNNER_TEMP/aligned.apk"
+            mv "$RUNNER_TEMP/aligned.apk" HockeyManager-Android-arm64.apk
+          fi
+          "$BT/apksigner" sign \
+            --ks "$RUNNER_TEMP/preview.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled false \
+            --out "$RUNNER_TEMP/resigned.apk" \
+            HockeyManager-Android-arm64.apk
+          mv "$RUNNER_TEMP/resigned.apk" HockeyManager-Android-arm64.apk
+          unzip -l HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'Jint.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
-          BT="$ANDROID_HOME/build-tools/34.0.0"
-          "$BT/apksigner" verify --verbose --print-certs HockeyManagerGodotPreview-Android-arm64.apk | tee "$RUNNER_TEMP/apk-signature.txt"
+          meta_inf=$(grep 'META-INF/' "$RUNNER_TEMP/apk-files.txt" | awk '{print $4}' | tr '\n' ' ')
+          echo "META-INF entries: $meta_inf"
+          "$BT/apksigner" verify --min-sdk-version 21 --verbose --print-certs HockeyManager-Android-arm64.apk | tee "$RUNNER_TEMP/apk-signature.txt"
+          grep -q 'Verified using v1 scheme (JAR signing): true' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK missing v1 signature::$(cat "$RUNNER_TEMP/apk-signature.txt")"; exit 1; }
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK missing v2 signature::$(cat "$RUNNER_TEMP/apk-signature.txt")"; exit 1; }
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): false' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK still has v3 signature::$(cat "$RUNNER_TEMP/apk-signature.txt")"; exit 1; }
           # the committed preview key, so every release installs over the previous one
           grep -qi 'certificate SHA-256 digest: 3d476d988955d8aff2f6022bde39427db1deca221ec9250a9cda77ffff262386' "$RUNNER_TEMP/apk-signature.txt" || { echo "::error title=APK signed with another key::$(grep -i 'digest\|DN' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ' | cut -c1-800)"; exit 1; }
           # aapt exits 1 on some resources it cannot resolve while still printing the badging; report, do not stop
-          "$BT/aapt" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging.txt" 2>&1 || echo "::warning title=aapt badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
-          "$BT/aapt2" dump badging HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-badging2.txt" 2>&1 || echo "::warning title=aapt2 badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging2.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
+          "$BT/aapt" dump badging HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-badging.txt" 2>&1 || echo "::warning title=aapt badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
+          "$BT/aapt2" dump badging HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-badging2.txt" 2>&1 || echo "::warning title=aapt2 badging reported errors::$(grep -iE 'error|warn' "$RUNNER_TEMP/apk-badging2.txt" | head -8 | tr '\n' ' ' | cut -c1-900)"
           grep -q "package: name='com.clubgames.hockeymanager.godotpreview'" "$RUNNER_TEMP/apk-badging.txt"
-          "$BT/aapt" dump xmltree HockeyManagerGodotPreview-Android-arm64.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest.txt" || true
+          "$BT/aapt" dump xmltree HockeyManager-Android-arm64.apk AndroidManifest.xml > "$RUNNER_TEMP/apk-manifest.txt" || true
           # the touch controls vibrate (Input.VibrateHandheld): without the permission Android kills the app at the first touch
           cat "$RUNNER_TEMP/apk-manifest.txt" "$RUNNER_TEMP/apk-badging2.txt" 2>/dev/null | grep -q 'android.permission.VIBRATE' || { echo "::error title=APK lacks VIBRATE::no android.permission.VIBRATE in the manifest ($(grep -c permission "$RUNNER_TEMP/apk-manifest.txt" || true) permission lines)"; exit 1; }
-          align=ok; "$BT/zipalign" -c -p 4 HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1 || align="$(grep -c 'BAD' "$RUNNER_TEMP/apk-align.txt" || true) bad entries"
-          stored=$(unzip -v HockeyManagerGodotPreview-Android-arm64.apk | awk '/\.so$/ && $2=="Stored"' | wc -l)
-          echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-icon-160|application:)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-900) | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
+          # Alignment must be a hard check: an unaligned .so is what makes some installers (incl. Infinix
+          # hot devices) refuse the package outright. jarsigner's order-of-signed-entries warnings are NOT
+          # Android's check -- apksigner above is the source of truth; keep alignment failing here.
+          if ! "$BT/zipalign" -c -p 4 HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-align.txt" 2>&1; then
+            echo "::error title=APK alignment failed::$(grep -iE 'BAD|misaligned' "$RUNNER_TEMP/apk-align.txt" | head -10 | tr '\n' ' ' | cut -c1-1500)"
+            exit 1
+          fi
+          align=ok
+          stored=$(unzip -v HockeyManager-Android-arm64.apk | awk '/\.so$/ && $2=="Stored"' | wc -l)
+          echo "::notice title=Android APK::$(grep -E "^(package|sdkVersion|targetSdkVersion|native-code|application-icon-160|application:)" "$RUNNER_TEMP/apk-badging.txt" | tr '\n' ' ' | cut -c1-900) | schemes: $(grep -E 'Verified using v[0-9]' "$RUNNER_TEMP/apk-signature.txt" | tr '\n' ' ') | META-INF: $meta_inf | extractNativeLibs: $(grep -o 'extractNativeLibs[^)]*)[^ ]*' "$RUNNER_TEMP/apk-manifest.txt" | head -1) | stored .so: $stored | page alignment: $align"
       - name: Export x86_64 APK for the emulator run
         if: matrix.platform == 'android'
         run: |
@@ -197,22 +234,45 @@ jobs:
         continue-on-error: true
         run: |
           JintFramework=package "$GODOT" --headless --path godot --export-debug 'Android Emulator Test' "$RUNNER_TEMP/emulator/jint-net8.apk" || echo "::warning title=Jint net8.0 export failed::see the log"
-      - name: Enable KVM for the emulator
+      - name: Stage APKs for emulator job
         if: matrix.platform == 'android'
+        run: cp HockeyManager-Android-arm64.apk "$RUNNER_TEMP/emulator/"
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'android'
+        with:
+          name: godot-emulator-apks
+          path: ${{ runner.temp }}/emulator/*.apk
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: godot-preview-${{ matrix.platform }}
+          path: HockeyManager-*
+          if-no-files-found: error
+          retention-days: 30
+
+  android-emulator:
+    name: Run Android build in emulator
+    needs: export
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: godot-emulator-apks
+          path: ${{ runner.temp }}/emulator
+      - name: Enable KVM for the emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      # The APK started in an Android emulator: menu, a Jint probe, then match, period and shootout. It does not
-      # block the export (continue-on-error); its verdict is in the annotations and the step's colour.
       - name: Run Android build in emulator
-        if: matrix.platform == 'android'
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         env:
           X86_APK: ${{ runner.temp }}/emulator/HockeyManagerGodotEmulator-x86_64.apk
           ALT_APKS: ${{ runner.temp }}/emulator
-          ARM_APK: HockeyManagerGodotPreview-Android-arm64.apk
+          ARM_APK: ${{ runner.temp }}/emulator/HockeyManager-Android-arm64.apk
         with:
           api-level: 30
           target: google_apis
@@ -222,18 +282,11 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: bash godot/tools/android-emulator-ci.sh
       - name: Android emulator verdict
-        if: matrix.platform == 'android'
         continue-on-error: true
         run: |
           cat "$RUNNER_TEMP/android-status" || true
           grep -q '^x86_64=0$' "$RUNNER_TEMP/android-status"
           grep -q '^arm64-install=0$' "$RUNNER_TEMP/android-status"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: godot-preview-${{ matrix.platform }}
-          path: HockeyManagerGodotPreview-*
-          if-no-files-found: error
-          retention-days: 30
 
   windows-smoke:
     name: Run exported Windows build
@@ -248,17 +301,17 @@ jobs:
       - name: Unpack and start actual EXE
         shell: pwsh
         run: |
-          Expand-Archive preview/HockeyManagerGodotPreview-Windows.zip "$env:RUNNER_TEMP/game"
-          $exe = "$env:RUNNER_TEMP/game/HockeyManagerGodotPreview.exe"
+          Expand-Archive preview/HockeyManager-Windows.zip "$env:RUNNER_TEMP/game"
+          $exe = "$env:RUNNER_TEMP/game/HockeyManager.exe"
           foreach ($mode in @('headless-menu', 'windowed-startup')) {
             $out = "$env:RUNNER_TEMP/$mode.out"
             $err = "$env:RUNNER_TEMP/$mode.err"
             $arguments = if ($mode -eq 'headless-menu') { '--headless -- --menu-smoke' } else { '-- --startup-smoke' }
             $expected = if ($mode -eq 'headless-menu') { 'Main menu smoke passed' } else { 'Exported startup smoke passed' }
             $p = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
-            # The headless flow now includes complete played matches and the
-            # post-overtime shooter picker; Jint is slower on Windows runners.
-            if (!$p.WaitForExit(300000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
+            # The headless flow now includes complete played matches, micro-episode
+            # replays and the post-overtime shooter picker; Jint is slower on Windows runners.
+            if (!$p.WaitForExit(420000)) { Stop-Process -Id $p.Id -Force; throw "$mode timed out" }
             $p.Refresh()
             $stdout = Get-Content $out -Raw -ErrorAction SilentlyContinue
             $stderr = Get-Content $err -Raw -ErrorAction SilentlyContinue
@@ -274,12 +327,16 @@ jobs:
           }
 
   publish-preview:
-    name: Publish isolated prerelease
+    name: Publish stable preview release
     needs: [export, windows-smoke]
-    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[publish preview]')
+    if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, '[publish preview]') || startsWith(github.event.head_commit.message, '[publish preview:next]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Two channels, chosen by the commit message (the publish step re-reads it):
+    #   [publish preview]      → godot-preview    — small fixes; the stable link and the in-app banner point here.
+    #   [publish preview:next] → godot-preview-next — big updates/experimental builds; NOT offered in-game.
+    # The tag is one of two fixed names so the in-app banner (built against the stable tag) never offers a big update.
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -290,17 +347,57 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: godot-preview-${{ github.run_id }}
           TARGET: ${{ github.sha }}
+          EVENT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           set -euo pipefail
           trap 'status=$?; echo "::error title=Preview publication failed::Command at line $LINENO failed with exit code $status"; exit "$status"' ERR
+          # The marker is the COMMIT MESSAGE's first line: documented markers in the body of the
+          # message must never trigger a publish, so this check is strict on the first line only.
+          FIRST_LINE="$(printf '%s' "$EVENT_MESSAGE" | sed -n '1p' | tr -d '\r')"
+          case "$FIRST_LINE" in
+            "[publish preview:next]"*)
+              TAG=godot-preview-next
+              NEW_TITLE="Hockey Manager godot-preview (next)"
+              ;;
+            "[publish preview]"*)
+              TAG=godot-preview
+              NEW_TITLE="Hockey Manager godot-preview (latest)"
+              ;;
+            *)
+              echo "::error title=No publish marker::commit message first line is not a publish marker: $FIRST_LINE"
+              exit 1
+              ;;
+          esac
           cd preview
-          test -s HockeyManagerGodotPreview-Windows.zip
-          test -s HockeyManagerGodotPreview-Android-arm64.apk
-          unzip -l HockeyManagerGodotPreview-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
+          test -s HockeyManager-Windows.zip
+          test -s HockeyManager-Android-arm64.apk
+          unzip -l HockeyManager-Android-arm64.apk > "$RUNNER_TEMP/apk-files.txt"
           grep -q 'HockeyManagerSimulator.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'Jint.dll' "$RUNNER_TEMP/apk-files.txt"
           grep -q 'lib/arm64-v8a/libmonosgen-2.0.so' "$RUNNER_TEMP/apk-files.txt"
-          sha256sum HockeyManagerGodotPreview-* > SHA256SUMS.txt
-          gh release create "$TAG" --target "$TARGET" --prerelease --title "Godot preview $TAG" --notes 'Android: previews are now signed with one fixed public test key. If a preview built before this change is installed, uninstall it once (Settings → Apps) — the phone refuses a different signature as an update; later previews install over each other. Experimental, incomplete Godot migration: an isolated built-in career offers partial management and coached matches; standalone experimental interactive 2D shootouts, a single period, and a friendly match use original PlayRink physics, keyboard, multi-touch including a skill stick, and simplified gamepad controls; the friendly has three periods, overtime and shootouts with score and penalty carryover, and a read-only report of played goals, penalties, totals, shot map and shootout attempts at breaks and full time, plus live penalty clocks and in-memory 2D recordings of up to 20 recent on-ice goals; up to 20 recent goals can also be selected for replay during play or after the single-period horn, pausing the game; only already-recorded frames are shown; shortened or unavailable recordings are marked and shootout attempts are separate; recorded scorer, puck possession intervals, attack direction and named celebrations are displayed where available, without inventing missing data or animating gestures; A and the D-pad also control live replay playback; the playable period and match show on-ice skater energy and allow bench requests for line changes, forecheck and breakout cycles, pulling or returning the goalie, and a timeout, with tactical and timeout carryover and the original rink rules; the user can choose the first three shootout shooters at the post-overtime break; the period and friendly help text is scrollable and pauses play; no career effects or saved result; the original pre-error aim marker, an in-memory bounded history of real attempt recordings and exit confirmation; automated matches and shootouts offer unsaved reports and sequential 2D event reconstructions; revealed shootout attempts can be replayed with illustrative paths, with a bounded archive for coached careers (replay paths are not recorded tracking). The playable matches can also be shown in an experimental 3D arena (the original rigged player model, simplified procedural skating and two-handed stick grip; dekes, hits, falls and celebrations are not animated); 3D replays are not available. User league mods can be installed from the same .zip as the original (career and quick games). Bench decisions, full on-screen interactive match reports, networking and some career decisions remain incomplete. Playback speeds, interactive difficulty, touch visibility, handedness and the touch skill-stick toggle are connected to preview settings; period length, penalty clock and auto-switch also apply to the playable period and friendly; other settings are not. The simplified gamepad mapping includes original right-stick wrist shots, slap shots and dekes but is not the full NHL control scheme; it has not been tested on hardware. Windows ZIP must be extracted. Android arm64 APK uses a distinct package ID and a temporary debug signing key; a future build signed with another key cannot update it in place. No physical touchscreen or gamepad testing, device performance or visual parity is claimed. The original app release is unchanged.' HockeyManagerGodotPreview-Windows.zip HockeyManagerGodotPreview-Android-arm64.apk SHA256SUMS.txt 2> "$RUNNER_TEMP/release-error.txt" || { echo "::error title=Release creation failed::$(head -c 800 "$RUNNER_TEMP/release-error.txt" | tr '\n' ' ')"; exit 1; }
+          sha256sum HockeyManager-* > SHA256SUMS.txt
+          if [ "$TAG" = "godot-preview" ]; then
+            NOTES_BODY=$(cat <<'PREVIEW_NOTES'
+          STABLE LINK — always the newest preview build (Windows ZIP + Android arm64 APK). The "app" release stays unchanged; this tag replaces it for the Godot preview only. Small fixes only: big updates are published under godot-preview-next and are not offered in this channel.
+
+          Android: previews are signed with one fixed public test key. If a preview built before this change is installed, uninstall it once (Settings → Apps) — the phone refuses a different signature as an update; later previews install over each other (each build carries a strictly higher versionCode). Experimental, incomplete Godot migration: an isolated built-in career offers partial management and coached matches; standalone experimental interactive 2D shootouts, a single period, and a friendly match use original PlayRink physics, keyboard, multi-touch including a skill stick, and simplified gamepad controls; the friendly has three periods, overtime and shootouts with score and penalty carryover, and a read-only report of played goals, penalties, totals, shot map and shootout attempts at breaks and full time, plus live penalty clocks and in-memory 2D recordings of up to 20 recent on-ice goals; up to 20 recent goals can also be selected for replay during play or after the single-period horn, pausing the game; only already-recorded frames are shown; shortened or unavailable recordings are marked and shootout attempts are separate; recorded scorer, puck possession intervals, attack direction and named celebrations are displayed where available, without inventing missing data or animating gestures; A and the D-pad also control live replay playback; the playable period and match show on-ice skater energy and allow bench requests for line changes, forecheck and breakout cycles, pulling or returning the goalie, and a timeout, with tactical and timeout carryover and the original rink rules; the user can choose the first three shootout shooters at the post-overtime break; the period and friendly help text is scrollable and pauses play; no career effects or saved result; the original pre-error aim marker, an in-memory bounded history of real attempt recordings and exit confirmation; automated matches and shootouts offer unsaved reports and sequential 2D event reconstructions; revealed shootout attempts can be replayed with illustrative paths, with a bounded archive for coached careers (replay paths are not recorded tracking). The playable matches can also be shown in an experimental 3D arena (the original rigged player model, simplified procedural skating and two-handed stick grip; dekes, hits, falls and celebrations are not animated); 3D replays are not available. User league mods can be installed from the same .zip as the original (career and quick games). Bench decisions, full on-screen interactive match reports, networking and some career decisions remain incomplete. Playback speeds, interactive difficulty, touch visibility, handedness and the touch skill-stick toggle are connected to preview settings; period length, penalty clock and auto-switch also apply to the playable period and friendly; other settings are not. The simplified gamepad mapping includes original right-stick wrist shots, slap shots and dekes but is not the full NHL control scheme; it has not been tested on hardware. Windows ZIP must be extracted. Android arm64 APK uses a distinct package ID and a temporary debug signing key; a future build signed with another key cannot update it in place. No physical touchscreen or gamepad testing, device performance or visual parity is claimed. The original app release is unchanged.
+          PREVIEW_NOTES
+          )
+          else
+            NOTES_BODY=$(cat <<'PREVIEW_NOTES_NEXT'
+          NEXT — experimental next-build channel (Windows ZIP + Android arm64 APK). Not the stable / main link: big updates go here; the stable link stays on small fixes only and is never offered as the stable channel. The "app" release stays unchanged.
+          PREVIEW_NOTES_NEXT
+          )
+          fi
+          {
+            echo "$NOTES_BODY"
+            echo ""
+            echo "<!-- godot-preview-build: ${{ github.run_id }} $(date +%s) ${{ github.sha }} -->"
+          } > notes.md
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" HockeyManager-Windows.zip HockeyManager-Android-arm64.apk SHA256SUMS.txt --clobber
+            gh release edit "$TAG" --title "$NEW_TITLE" --notes-file notes.md
+          else
+            gh release create "$TAG" --prerelease --target "$TARGET" --title "$NEW_TITLE" --notes-file notes.md HockeyManager-Windows.zip HockeyManager-Android-arm64.apk SHA256SUMS.txt 2> "$RUNNER_TEMP/release-error.txt" || { echo "::error title=Release creation failed::$(head -c 800 "$RUNNER_TEMP/release-error.txt" | tr '\n' ' ')"; exit 1; }
+          fi

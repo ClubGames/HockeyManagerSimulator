@@ -39,7 +39,7 @@ internal partial class Rink3DView
     /// </summary>
     internal bool BeginIntro(JsonObject? roster)
     {
-        if (_viewport == null || _frame == null || roster?["roster"] is not JsonArray list) return false;
+        if (_world == null || _frame == null || roster?["roster"] is not JsonArray list) return false;
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
         var starts = new Dictionary<string, (Vector3 W, int Side, bool Goalie)>();
         if (_frame["skaters"] is JsonArray frameSkaters)
@@ -152,7 +152,7 @@ internal partial class Rink3DView
                 y = (float)(v.From + (v.To - v.From) * MatchIntro.Smooth((u - .5) / .4)) + .62f * Mathf.Sin(Mathf.Pi * Math.Clamp((u - .08f) / .84f, 0, 1));
             }
             fig.Seated = p.Sit;
-            fig.Place(new Vector3((float)p.X, y, (float)p.Z), Dir(p.Heading), 0, false, false);
+            fig.Place(new Vector3((float)p.X, y, (float)p.Z), Dir(p.Heading), 0, false, false, snap: true);
             fig.Act = new PlayerFigure3D.Action
             {
                 Sit = p.Sit, Look = (float)p.Look, Wave = (float)p.Wave, Shake = (float)p.Shake, Walk = (float)p.Walk, Idle = (float)p.Idle,
@@ -167,7 +167,7 @@ internal partial class Rink3DView
         {
             var (p, shaking) = crew[i]; var fig = _crewFigs[i]!;
             fig.Node.Visible = p.Visible; if (!p.Visible) continue;
-            fig.Place(new Vector3((float)p.X, 0, (float)p.Z), Dir(p.Heading), 0, false, false);
+            fig.Place(new Vector3((float)p.X, 0, (float)p.Z), Dir(p.Heading), 0, false, false, snap: true);
             fig.Act = new PlayerFigure3D.Action { Gesture = shaking ? "shake" : null, GestureT = (float)t, Walk = (float)p.Walk, T = (float)t };
             fig.Animate(dt, null, false, 0, false);
         }

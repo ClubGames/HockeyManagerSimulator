@@ -29,6 +29,7 @@ public static class OnlinePacker
             var e = EngineFor(source);
             e.SetValue("__r", roster); e.SetValue("__t", teamId); e.SetValue("__m", mod); e.SetValue("__l", logo);
             try { return e.Evaluate("HockeyOnlineMatch.packClub(__r, __t, __m, __l)").AsString(); }
+            catch { _engine = null; throw; }
             finally { e.SetValue("__r", ""); e.SetValue("__l", ""); }
         }
     }

@@ -39,13 +39,14 @@ internal partial class LiveGoalReplay : Control
         scroll=new ScrollContainer{Name="LiveGoalReplayScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         scroll.OffsetLeft=12;scroll.OffsetTop=8;scroll.OffsetRight=-12;scroll.OffsetBottom=-8;
         var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",8);scroll.AddChild(body);
-        back=Button(finished?"← К итогу периода":"← К игре · пауза",true);back.Name="LiveGoalReplayBack";body.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
-        body.AddChild(Label("ПОВТОРЫ ГОЛОВ",20,Ice,true));
-        var nav=new HBoxContainer{Name="LiveGoalReplayNavigation"};nav.AddThemeConstantOverride("separation",4);body.AddChild(nav);
-        previous=Button("← Ранее");previous.Name="LiveGoalReplayPrevious";nav.AddChild(previous);previous.Pressed+=()=>Select(index-1);
-        position=Label("",12,Ice);position.Name="LiveGoalReplayPosition";position.SizeFlagsHorizontal=SizeFlags.ExpandFill;position.HorizontalAlignment=HorizontalAlignment.Center;position.AutowrapMode=TextServer.AutowrapMode.Off;position.ClipText=true;nav.AddChild(position);
-        next=Button("Позже →");next.Name="LiveGoalReplayNext";nav.AddChild(next);next.Pressed+=()=>Select(index+1);
-        listToggle=Button("Список голов ↓");listToggle.Name="LiveGoalReplayListToggle";listToggle.Visible=count>1;body.AddChild(listToggle);
+        var topBar=new HBoxContainer();topBar.AddThemeConstantOverride("separation",8);body.AddChild(topBar);
+        back=Button(finished?"← К итогу":"← К игре",true);back.Name="LiveGoalReplayBack";topBar.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        var heading=Label("ПОВТОРЫ ГОЛОВ",18,Ice,true);heading.SizeFlagsHorizontal=SizeFlags.ExpandFill;heading.SizeFlagsVertical=SizeFlags.ShrinkCenter;topBar.AddChild(heading);
+        var nav=new HBoxContainer{Name="LiveGoalReplayNavigation"};nav.AddThemeConstantOverride("separation",4);topBar.AddChild(nav);
+        previous=Button("←");previous.Name="LiveGoalReplayPrevious";nav.AddChild(previous);previous.Pressed+=()=>Select(index-1);
+        position=Label("",12,Ice);position.Name="LiveGoalReplayPosition";position.CustomMinimumSize=new Vector2(72,0);position.HorizontalAlignment=HorizontalAlignment.Center;position.AutowrapMode=TextServer.AutowrapMode.Off;position.ClipText=true;nav.AddChild(position);
+        next=Button("→");next.Name="LiveGoalReplayNext";nav.AddChild(next);next.Pressed+=()=>Select(index+1);
+        listToggle=Button("Список ↓");listToggle.Name="LiveGoalReplayListToggle";listToggle.Visible=count>1;topBar.AddChild(listToggle);
         goalList=new VBoxContainer{Name="LiveGoalReplayList",Visible=false,SizeFlagsHorizontal=SizeFlags.ExpandFill};goalList.AddThemeConstantOverride("separation",4);body.AddChild(goalList);
         for(int i=0;i<count;i++){
             int selected=i;var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);goalList.AddChild(row);
@@ -55,7 +56,6 @@ internal partial class LiveGoalReplay : Control
         }
         listToggle.Pressed+=()=>{SetControlMode(false);ShowList(!goalList.Visible);if(!goalList.Visible)back.GrabFocus();};
         if(omitted>0){var omittedLabel=Label($"Показаны последние {count} голов; ещё {omitted} за пределами списка.",11,Muted);omittedLabel.Name="LiveGoalReplayOmitted";body.AddChild(omittedLabel);}
-        body.AddChild(Label((finished?"Период завершён. Запись не сохраняется.":"Игра остановлена. После закрытия нажмите «Продолжить».")+" Время гола — как на табло; в протоколе может отличаться на секунду. Пробел/A — пауза повтора, стрелки или крестовина влево/вправо — перемотка; I/O или вверх/вниз на крестовине — выбор гола. G/Y открывает список; в фокусе списка крестовина перемещает фокус, A выбирает. X на геймпаде переключает управление кнопками повтора: вверх/вниз — выбор кнопки, A — нажать, влево/вправо — перемотка. B/Start — закрыть.",12,Muted));
         controlModeLabel=Label("",12,Ice);controlModeLabel.Name="LiveGoalReplayControlMode";controlModeLabel.Visible=false;body.AddChild(controlModeLabel);
         content=new VBoxContainer{Name="LiveGoalReplayContent",SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddChild(content);
         // Leave space below the last wrapped control for focus-follow scrolling.
@@ -64,7 +64,7 @@ internal partial class LiveGoalReplay : Control
     }
     private void ShowList(bool visible)
     {
-        goalList.Visible=visible;listToggle.Text=visible?"Скрыть список ↑":"Список голов ↓";
+        goalList.Visible=visible;listToggle.Text=visible?"Скрыть ↑":"Список ↓";
     }
     private void Select(int selected)
     {

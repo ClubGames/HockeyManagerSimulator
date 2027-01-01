@@ -33,7 +33,7 @@ var HockeyTradePreview = (() => {
   var isGoalie = (p) => p.position === "G";
   var isSkater = (p) => p.position !== "G";
   function fairSalary(ovr) {
-    return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1e6;
+    return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1e6;
   }
   function payroll(team, P) {
     return team.reduce((s, id) => s + (P[id]?.contract.salary ?? 0), 0);
@@ -242,7 +242,9 @@ var HockeyTradePreview = (() => {
       from: shiftedDay(e.from, years, season),
       to: shiftedDay(e.to, years, season),
       day: shiftedDay(e.date, years, season),
-      index
+      index,
+      ...e.enabled !== void 0 ? { enabled: e.enabled } : {},
+      ...e.config ? { config: e.config } : {}
     }));
     eventsCache.set(list, { key, out });
     return out;
@@ -377,6 +379,25 @@ var HockeyTradePreview = (() => {
       match: (a, b) => pair(a, b, ["torpedo", "\u0442\u043E\u0440\u043F\u0435\u0434\u043E", "\u043D\u0438\u0436\u043D\u0438\u0439 \u043D\u043E\u0432\u0433\u043E\u0440\u043E\u0434"], ["lokomotiv", "\u043B\u043E\u043A\u043E\u043C\u043E\u0442\u0438\u0432", "lada", "\u043B\u0430\u0434\u0430"]) || pair(a, b, ["lada", "\u043B\u0430\u0434\u0430", "\u0442\u043E\u043B\u044C\u044F\u0442\u0442\u0438"], ["akbars", "\u0430\u043A \u0431\u0430\u0440\u0441"])
     }
   ];
+
+  // src/game/cap.ts
+  function clubPayrollBudget(state, teamId) {
+    const clubCap = state.teams[teamId]?.salaryCap;
+    return typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+  }
+  function signingHardCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    if (clubPayrollBudget(state, teamId) !== null) return leagueCap > 0 ? leagueCap : Number.POSITIVE_INFINITY;
+    return leagueCap;
+  }
+  function teamSalaryCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    const clubCap = clubPayrollBudget(state, teamId);
+    if (clubCap !== null) {
+      return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
+    }
+    return leagueCap;
+  }
 
   // src/game/fictionalNames.ts
   var RU_FIRST = [
@@ -731,7 +752,7 @@ var HockeyTradePreview = (() => {
     const reg = regularDays(state);
     const events = seasonEvents(state);
     if (events) {
-      const ev = events.find((e) => e.type === "freeze");
+      const ev = events.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true));
       if (!ev) return null;
       const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
       return b > a ? [a, b] : null;
@@ -741,7 +762,7 @@ var HockeyTradePreview = (() => {
     return [start, Math.min(start + 5, tradeDeadline(state) - 10)];
   }
   function tradeFreezeTitle(state) {
-    return seasonEvents(state)?.find((e) => e.type === "freeze")?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
+    return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true))?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
   }
   function getTradeWindowsSchedule(state) {
     const reg = regularDays(state);
@@ -944,7 +965,7 @@ var HockeyTradePreview = (() => {
     const afterRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(after, P);
     const beforePay = Math.max(0, payroll(t.players, P) - beforeRelief + dead);
     const afterPay = Math.max(0, payroll(after, P) - afterRelief + dead);
-    const cap = state.league.salaryCap;
+    const cap = teamSalaryCap(state, teamId);
     if (afterPay > cap) {
       const isUserDump = teamId === state.userTeamId && beforePay > cap && afterPay <= beforePay - 5e6;
       if (!isUserDump) return `\xAB${t.name}\xBB \u043D\u0435 \u0443\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u0432 \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u0437\u0430\u0440\u043F\u043B\u0430\u0442`;
@@ -1230,13 +1251,13 @@ var HockeyTradePreview = (() => {
     const { state, a, give, get } = input(inputText, raw);
     return JSON.stringify(read(() => {
       const user = state.teams[state.userTeamId], partner = state.teams[a.partner], P = state.players, after = user.players.filter((id) => !give.includes(id)).concat(get);
-      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = state.league.salaryCap;
-      const salaryDump = beforePayroll > cap && afterPayroll <= beforePayroll - 5e6, capBlocked = afterPayroll > cap && !salaryDump;
+      const dead = state.phase === "offseason" ? 0 : user.deadCap ?? 0, beforePayroll = payroll(user.players, P) + dead, afterPayroll = payroll(after, P) + dead, cap = teamSalaryCap(state, user.id), hard = signingHardCap(state, user.id), clubCap = clubPayrollBudget(state, user.id);
+      const salaryDump = beforePayroll > hard && afterPayroll <= beforePayroll - 5e6, capBlocked = afterPayroll > hard && !salaryDump;
       const foreignLimit = teamForeignLimit(user, state.league.foreignLimit), beforeForeign = countRosterLegionnaires(user.players, P), afterForeign = countRosterLegionnaires(after, P);
       const foreignBlocked = foreignLimit !== null && afterForeign > foreignLimit && (afterForeign > beforeForeign || get.some((id) => isLegionnaire(P[id])));
       const giveValue = give.reduce((n, id) => n + tradeValue(P[id]), 0) + Math.max(0, a.cash) / CASH_PER_VALUE;
       const getValue = get.reduce((n, id) => n + tradeValue(asScouted(state, P[id])), 0) + Math.max(0, -a.cash) / CASH_PER_VALUE;
-      return { window: tradeWindow(state), windows: getTradeWindowsSchedule(state), beforePayroll, afterPayroll, cap, salaryDump, capBlocked, foreignLimit, beforeForeign, afterForeign, foreignBlocked, giveValue, getValue, userBudget: user.budget, partnerBudget: partner.budget };
+      return { window: tradeWindow(state), windows: getTradeWindowsSchedule(state), beforePayroll, afterPayroll, cap, ...clubCap !== null ? { clubDebt: Math.max(0, afterPayroll - clubCap) } : {}, salaryDump, capBlocked, foreignLimit, beforeForeign, afterForeign, foreignBlocked, giveValue, getValue, userBudget: user.budget, partnerBudget: partner.budget };
     }));
   }
   return __toCommonJS(trade_preview_exports);

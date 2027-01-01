@@ -14,6 +14,8 @@ internal partial class Rink3DView
     internal Func<double, LiveCameras.Pose>? PoseOverride { get; set; }
     /// <summary>The picture is driven frame by frame (<see cref="Drive"/>), not by the engine's process clock.</summary>
     internal bool Driven { get; set; }
+    /// <summary>Boost visual skating stride amplitude on synthetic replay clips with slow/sparse keyframes.</summary>
+    internal bool ReplayBoost { get; set; }
     /// <summary>The replay clock (µs of match time): the puck's speed, its trail and the officials follow it, so a
     /// slow-motion replay or an offline video render shows the same motion as real time.</summary>
     internal ulong? ClockUsec { get; set; }
@@ -28,12 +30,13 @@ internal partial class Rink3DView
     internal Camera3D? CameraNode => _camera;
 
     /// <summary>The kits and numbers without a match's metadata (career and quick-match replays).</summary>
-    internal void SetKits(RinkPainter.Kit[] kits, Func<string, string?>? number)
+    internal void SetKits(RinkPainter.Kit[] kits, Func<string, string?>? number, string? homeShort = null, string? awayShort = null, Color? homeColor = null, Color? awayColor = null)
     {
         if (kits.Length != 2) return;
         _kits = kits; _numbers.Clear(); _hands.Clear(); _numberOf = number;
         _kits3d = new[] { Kit3D.From(null, kits[0]), Kit3D.From(null, kits[1]) };
-        var homeClub = Arena3D.DefaultHome with { Primary = kits[0].Jersey }; var awayClub = Arena3D.DefaultAway with { Primary = kits[1].Jersey };
+        var homeClub = Arena3D.DefaultHome with { Name = homeShort ?? Arena3D.DefaultHome.Name, Short = homeShort ?? Arena3D.DefaultHome.Short, Primary = homeColor ?? kits[0].Jersey, Secondary = kits[0].Trim };
+        var awayClub = Arena3D.DefaultAway with { Name = awayShort ?? Arena3D.DefaultAway.Name, Short = awayShort ?? Arena3D.DefaultAway.Short, Primary = awayColor ?? kits[1].Jersey, Secondary = kits[1].Trim };
         if (homeClub != _homeClub || awayClub != _awayClub) { _homeClub = homeClub; _awayClub = awayClub; _arena?.Dress(_homeClub, _awayClub); }
         ClearFigures();
     }
@@ -41,7 +44,7 @@ internal partial class Rink3DView
     /// <summary>One drawn frame of a driven picture: `dt` seconds of match time (0 while paused: the bodies hold).</summary>
     internal void Drive(double dt)
     {
-        if (_viewport == null) return;
+        if (_world == null) return;
         ApplyCamera(Math.Max(0, dt), true);
         if (_arena != null) _arena.View(_camera);
         Animate(Math.Clamp(dt, 0, .1));
@@ -57,7 +60,8 @@ internal partial class Rink3DView
     /// <summary>Forget the bodies' motion (a replay jumped): the next frames start them afresh.</summary>
     internal void ResetMotion()
     {
-        _carrier = null; _released = null; _puckAt = 0; _puckVel = Vector2.Zero; _puckSpeed = 0; _trailPts.Clear(); _tracks?.Clear();
+        _carrier = null; _released = null; _pickupT = 1; _puckAt = 0; _puckVel = Vector2.Zero; _puckSpeed = 0; _trailPts.Clear(); _tracks?.Clear();
+        foreach (var fig in _figures.Values) fig.Rig?.ResetMotion();
     }
 
     /* ---------- the goal's close-up in the played match (liveShow.ts: the scorer's celebration) ---------- */

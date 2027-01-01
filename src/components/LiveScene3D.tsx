@@ -83,9 +83,9 @@ type Trip = { fx: number; fz: number; t0: number; hop: boolean; dur: number; /**
 const VAULT_MS = 1000;
 const HW3 = RINK.width / 2;
 /** Distance LOD: a rigged figure beyond this many metres from the camera falls back to the
- * capsule stand-in (one or two meshes instead of a skinned rig's dozen) — the costliest part
- * of the heavy scene is the figures, and the distant ones read as capsules at that range. */
-const FIGURE_LOD_DIST = 28;
+ * capsule stand-in (one or two meshes instead of a skinned rig's dozen). It only applies on weak
+ * devices (a coarse pointer): on a desktop every rigged figure is worth its cost. */
+const FIGURE_LOD_DIST = 40;
 /** Over the boards at x in front of a bench: within its front, near where he comes from. */
 const vaultX = (side: 0 | 1, x: number, near: number, span: number) => clamp(clamp(x, near - span, near + span), BENCH.x[side] - 3, BENCH.x[side] + 3);
 /** A man's pick of the door or the boards at a whistle (most use the door) — a hash, the same on every replay of it. */
@@ -1094,7 +1094,7 @@ export function LiveScene3D(props: Props) {
           a.group.updateMatrixWorld(true);
           const h1 = Math.atan2(-(b.z - b2.z), b.x - b2.x), h2 = motionDir;
           const turn = moved > .3 ? angleDiff(h1, h2) / .1 : 0;
-          const bank = clamp(turn * speed * .03, -.4, .4);
+          const bank = clamp(turn * speed * .045, -.4, .4);
           const amp = clamp(speed / 7, 0, 1) * (1 - .4 * (rel?.aim ?? 0) - .45 * turnAway);
           const shot = rel && rel.s >= -1 && rel.s <= 1.9 ? rel.s : undefined;
           // the way he skates (a start, crossovers, a stop, backwards, a shuffle, one hand off the stick) from his motion
@@ -1389,14 +1389,18 @@ export function LiveScene3D(props: Props) {
         frustum.setFromProjectionMatrix(projView.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
         if (!(introWanted && !introStarted)) actors.forEach(a => { if (a.seat) { seatBall.center.set(a.group.position.x, .8, a.group.position.z); a.group.visible = frustum.intersectsSphere(seatBall); } });
         // Distance LOD for the on-ice figures (steady play only: the entrance/post-match show
-        // and the broadcast replays keep the rigged figures, whatever the cost).
-        if (!intro && !outro && !tv) {
+        // and the broadcast replays keep the rigged figures, whatever the cost). Only weak devices
+        // (coarse pointer) get the fallback: the field players stay rigged on a desktop.
+        if (!desktop && !intro && !outro && !tv) {
           const cp = camera.position;
           actors.forEach(a => {
             if (!a.figure || a.seat) return;
             const far = cp.distanceTo(a.group.position) > FIGURE_LOD_DIST;
             if (far !== a.lod) { a.lod = far; a.figure.root.visible = !far; a.standIn.visible = far; }
           });
+        } else {
+          // LoD off: whatever capsule state an earlier frame left behind must be cleared.
+          actors.forEach(a => { if (a.lod) { a.lod = false; if (a.figure) a.figure.root.visible = true; a.standIn.visible = false; } });
         }
         sun.position.set(pose.look.x + 8, 25, pose.look.z + 12); sun.target.position.set(pose.look.x, 0, pose.look.z); sun.target.updateMatrixWorld();
         camera.updateMatrixWorld();

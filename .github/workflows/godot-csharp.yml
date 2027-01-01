@@ -29,6 +29,8 @@ jobs:
           "$RUNNER_TEMP/bench-mono/RinkBench"
       - name: Synthesized sound
         run: bash godot/tests/annotate.sh dotnet run --project godot/tests/sound/Sound.csproj
+      - name: Legacy save importer & auto-migration
+        run: bash godot/tests/annotate.sh dotnet run --project godot/tests/legacy-import/LegacyImport.csproj
       - name: Replay video encoder (H.264/MP4, bit-exact against FFmpeg)
         run: |
           dotnet run --project godot/tests/h264/H264.csproj -- "$RUNNER_TEMP/h264"

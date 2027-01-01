@@ -42,10 +42,11 @@ public partial class CareerMatchPanel : VBoxContainer
                 box.AddChild(Label("Тренер: решения до игры, в перерывах и по ходу просмотра, периоды рассчитываются целиком. Или выйдите на лёд и сыграйте матч сами.",12,Muted));
                 if(state.TryGetProperty("press",out var press)&&press.ValueKind==JsonValueKind.Object)box.AddChild(Label("До матча проверьте пресс-конференцию во входящих.",12,Accent));
                 long id=game.GetProperty("id").GetInt64();
+                SeasonalTheme.AddVenuePicker(box,"CareerVenuePicker");
                 var choices=new VBoxContainer{Name="CareerMatchChoices"};choices.AddThemeConstantOverride("separation",6);box.AddChild(choices);
                 var start=Button("Начать матч · тренер");start.Name="CareerMatchStart";start.SizeFlagsHorizontal=SizeFlags.ExpandFill;choices.AddChild(start);start.Pressed+=()=>ActionRequested?.Invoke("matchStart",new JsonObject{["gameId"]=id});
                 var play=Button("Сыграть самому · 2D",true);play.Name="CareerMatchPlay2D";play.SizeFlagsHorizontal=SizeFlags.ExpandFill;choices.AddChild(play);play.Pressed+=()=>ActionRequested?.Invoke("matchPlay",new JsonObject{["gameId"]=id});
-                box.AddChild(Label("«Сыграть самому» — вы управляете хоккеистом на льду, остальных ведёт ИИ оригинала. Результат записывается в сезон после финальной сирены; выход до сирены оставляет матч несыгранным.",11,Muted));
+                box.AddChild(Label("«Сыграть самому» — вы управляете хоккеистом на льду, остальных ведёт ИИ. Результат записывается после финальной сирены.",11,Muted));
                 return;
             }
             box.AddChild(Label("Сегодня матч вашей команды не запланирован.",12,Muted));return;
@@ -60,7 +61,7 @@ public partial class CareerMatchPanel : VBoxContainer
             var statusLabel=Label("Подготовка просмотра…",12,Muted);statusLabel.Name="PeriodStatus";box.AddChild(statusLabel);
             var host=new VBoxContainer{Name="PeriodHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};box.AddChild(host);
             var skip=Button("Пропустить просмотр");skip.Name="PeriodSkip";box.AddChild(skip);
-            var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>skipConfirm.PopupCentered();skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
+            var skipConfirm=new ConfirmationDialog{Title="Пропустить просмотр?",DialogText="События и итог текущего отрезка откроются сразу. Результат не изменится."};AddChild(skipConfirm);skip.Pressed+=()=>PopupSized(skipConfirm,this);skipConfirm.Confirmed+=()=>ActionRequested?.Invoke("matchReveal",new JsonObject());
             double? cursor=journal.TryGetProperty("revealCursor",out var savedCursor)&&savedCursor.TryGetDouble(out double saved)&&double.IsFinite(saved)?saved:null;
             int matchVersion=journal.TryGetProperty("version",out var ver)&&ver.TryGetInt32(out int v)?v:0;bool canCoach=matchVersion is 2 or 3 or 4 or 5 or 6 or 7;
             if(matchVersion is 2 or 3 or 4)box.AddChild(Label("Матч начат в прежней версии. Для совместимости пересчёт использует старый механизм, где состояние вратарей может восстанавливаться неточно.",11,Muted));
@@ -99,8 +100,8 @@ public partial class CareerMatchPanel : VBoxContainer
         var replayEvents=goalEvents.ValueKind==JsonValueKind.Array?goalEvents.EnumerateArray().Where(e=>(S(e,"type") is "goal" or "so_goal" or "so_miss")&&S(e,"player").Length>0).ToArray():Array.Empty<JsonElement>();
         if(replayEvents.Length>0)
         {
-            var replayBox=PanelBox(box,"Повторы голов и буллитов");replayBox.AddChild(Label("Доступны события текущего журнала; ограниченное число повторов голов и буллитов сохраняется в протоколе. Буллиты показаны условно, без записи траекторий.",11,Muted));
-            foreach(var e in replayEvents){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name=S(e,"type")=="goal"?"CareerGoalReplayButton":"CareerShootoutReplayButton";b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
+            var replayBox=PanelBox(box,"Повторы голов и буллитов");replayBox.AddChild(Label("Голы генерируются как короткие физические микро-эпизоды (боты × боты) на движке матча. Буллиты показаны условно, без записи траекторий.",11,Muted));
+            foreach(var e in replayEvents){var b=Button($"▶ {S(e,"time")} · {S(e,"text")}");b.Name=S(e,"type")=="goal"?"CareerGoalReplayButton":"CareerShootoutReplayButton";b.CustomMinimumSize=new Vector2(0,42);b.AutowrapMode=TextServer.AutowrapMode.WordSmart;b.Alignment=HorizontalAlignment.Left;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;replayBox.AddChild(b);b.Pressed+=()=>{replayPending=OpenReplay(e);};}
             replayStatus=Label("",11,Muted);replayStatus.Name="ReplayStatus";replayBox.AddChild(replayStatus);replayHost=new VBoxContainer{Name="ReplayHost",SizeFlagsHorizontal=SizeFlags.ExpandFill};replayBox.AddChild(replayHost);
         }
         if((status is "so" or "done")&&view.GetProperty("period").GetInt32()>0)
@@ -118,20 +119,22 @@ public partial class CareerMatchPanel : VBoxContainer
                 adviceHost.AddChild(Label("По раскрытым событиям матча. Вбрасывания в этой реконструкции не учитываются; выбор применяется к следующему отрезку.",11,Muted));
                 adviceStatus=Label("Подготовка рекомендаций…",11,Muted);adviceHost.AddChild(adviceStatus);
             }
+            var tacticsCard=PanelBox(box,"Тактика на следующий отрезок");
             var tactics=view.GetProperty("tactics");
             OptionButton Choice(string label,string current,params (string key,string text)[] choices)
             {
-                box.AddChild(Label(label,12,Muted));var option=new OptionButton { SizeFlagsHorizontal=SizeFlags.ExpandFill, FitToLongestItem=false, ClipText=true };box.AddChild(option);
+                tacticsCard.AddChild(Label(label,12,Muted));var option=new OptionButton { SizeFlagsHorizontal=SizeFlags.ExpandFill, CustomMinimumSize=new Vector2(0,40), FitToLongestItem=false, ClipText=true };tacticsCard.AddChild(option);
                 for(int i=0;i<choices.Length;i++){option.AddItem(choices[i].text);option.SetItemMetadata(i,choices[i].key);if(choices[i].key==current)option.Select(i);}return option;
             }
             string Selected(OptionButton b)=>b.GetItemMetadata(b.Selected).AsString();
             var fore=Choice("Форчек",S(tactics,"forecheck"),("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));
             var style=Choice("Атака",S(tactics,"style"),("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
             var pull=Choice("Автоматическое снятие вратаря",S(tactics,"pullGoalie"),("normal","Обычное"),("early","Раннее"),("never","Не снимать"));
-            CheckButton Check(string text,bool on=false,bool disabled=false){var c=new CheckButton{Text=text,ButtonPressed=on,Disabled=disabled};box.AddChild(c);return c;}
-            var shortBench=Check("Играть в три звена",B(view,"shortBench"));var empty=Check("Снять вратаря",B(view,"emptyNet"));
-            box.AddChild(Label("Снятие действует в следующем игровом отрезке.",11,Muted));
-            var timeout=Check("Взять тайм-аут",false,B(view,"timeoutUsed"));var swap=Check("Поменять вратаря",false,backup.Length==0);
+            var toggles=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};toggles.AddThemeConstantOverride("h_separation",10);toggles.AddThemeConstantOverride("v_separation",6);tacticsCard.AddChild(toggles);
+            CheckButton Check(string text,bool on=false,bool disabled=false){var c=new CheckButton{Text=text,ButtonPressed=on,Disabled=disabled,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,38)};toggles.AddChild(c);return c;}
+            var shortBench=Check("В три звена",B(view,"shortBench"));var empty=Check("Снять вратаря",B(view,"emptyNet"));
+            var timeout=Check("Тайм-аут",false,B(view,"timeoutUsed"));var swap=Check("Смена вратаря",false,backup.Length==0);
+            tacticsCard.AddChild(Label("Снятие вратаря действует в следующем игровом отрезке.",11,Muted));
             var shooters=new System.Collections.Generic.List<OptionButton>();
             if(status=="so"&&view.TryGetProperty("shootoutCandidates",out var candidates))
             {
@@ -146,11 +149,11 @@ public partial class CareerMatchPanel : VBoxContainer
                 clear.Pressed+=()=>{pendingPp=null;pending.Text="Перестановка большинства не выбрана. Изменение действует только в этом матче.";clear.Disabled=true;};
                 var swapPending=Label("Перестановка игроков не выбрана. Изменения действуют только в матче.",11,Muted);swapPending.Name="IntermissionSwapPending";swapPending.Visible=journalVersion>=7;adviceHost.AddChild(swapPending);
                 var clearSwap=Button("Отменить перестановку игроков");clearSwap.Name="IntermissionSwapClear";clearSwap.Disabled=true;clearSwap.Visible=journalVersion>=7;adviceHost.AddChild(clearSwap);
-                void StageSwap(string a,string b){pendingSwap=new JsonObject{["a"]=a,["b"]=b};swapPending.Text=$"На следующий отрезок: {Player(a)} ↔ {Player(b)}. Спецбригады меняются по правилу оригинала.";clearSwap.Disabled=false;}
+                void StageSwap(string a,string b){pendingSwap=new JsonObject{["a"]=a,["b"]=b};swapPending.Text=$"На следующий отрезок: {Player(a)} ↔ {Player(b)}. Спецбригады обновятся автоматически.";clearSwap.Disabled=false;}
                 clearSwap.Pressed+=()=>{pendingSwap=null;swapPending.Text="Перестановка игроков не выбрана. Изменения действуют только в матче.";clearSwap.Disabled=true;};
                 advicePending=PrepareAdvice(adviceHost,adviceStatus,statsHost,statsStatus,Team(home),Team(away),fore,style,shortBench,swap,journalVersion>=6,StagePp,journalVersion>=7,StageSwap);
             }
-            var next=Button(status=="so"?"Провести буллиты":status=="ot"?"Играть овертайм":"Играть период");next.Name="CareerMatchAdvance";box.AddChild(next);
+            var next=Button(status=="so"?"Провести буллиты":status=="ot"?"Играть овертайм":"Играть период",true);next.Name="CareerMatchAdvance";MakePrimary(next);next.CustomMinimumSize=new Vector2(0,46);next.SizeFlagsHorizontal=SizeFlags.ExpandFill;box.AddChild(next);
             next.Pressed+=()=>{var list=new JsonArray();foreach(var shooter in shooters)list.Add(Selected(shooter));var step=new JsonObject{["forecheck"]=Selected(fore),["style"]=Selected(style),["pullGoalie"]=Selected(pull),["shortBench"]=shortBench.ButtonPressed,["emptyNet"]=empty.ButtonPressed,["timeout"]=timeout.ButtonPressed,["swapGoalie"]=swap.ButtonPressed,["shooters"]=list};if(pendingPp!=null)step["ppChange"]=pendingPp.DeepClone();if(pendingSwap!=null)step["swapChange"]=pendingSwap.DeepClone();ActionRequested?.Invoke("matchAdvance",step);};
         }
         else {var finish=Button("Подтвердить результат");finish.Name="CareerMatchCommit";box.AddChild(finish);finish.Pressed+=()=>ActionRequested?.Invoke("matchCommit",new JsonObject());}
@@ -211,7 +214,7 @@ public partial class CareerMatchPanel : VBoxContainer
     }
     private async Task<bool> PrepareAdvice(VBoxContainer host,Label status,VBoxContainer statsHost,Label statsStatus,string homeName,string awayName,OptionButton fore,OptionButton style,CheckButton shortBench,CheckButton swap,bool allowPp,Action<string,string> stagePp,bool allowSwap,Action<string,string> stageSwap)
     {
-        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),live3Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),live4Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),live5Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),live6Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),live7Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
+        string script=RuntimeAssets.Read("res://assets/runtime/match-timeline.js"),career=RuntimeAssets.Read("res://assets/runtime/career-kernel.js"),liveSource=RuntimeAssets.Read("res://assets/runtime/live-career-kernel.js"),live3Source=RuntimeAssets.Read("res://assets/runtime/live-career-v3.js"),live4Source=RuntimeAssets.Read("res://assets/runtime/live-career-v4.js"),live5Source=RuntimeAssets.Read("res://assets/runtime/live-career-v5.js"),live6Source=RuntimeAssets.Read("res://assets/runtime/live-career-v6.js"),live7Source=RuntimeAssets.Read("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await JsThread.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,adviceOnly:true,live6Source:live6Source,live7Source:live7Source));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
@@ -237,7 +240,7 @@ public partial class CareerMatchPanel : VBoxContainer
     }
     private async Task<bool> PrepareStats(VBoxContainer host,Label status,string homeName,string awayName)
     {
-        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),live=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),v3=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),v4=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),v5=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),v6=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),v7=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
+        string script=RuntimeAssets.Read("res://assets/runtime/match-timeline.js"),career=RuntimeAssets.Read("res://assets/runtime/career-kernel.js"),live=RuntimeAssets.Read("res://assets/runtime/live-career-kernel.js"),v3=RuntimeAssets.Read("res://assets/runtime/live-career-v3.js"),v4=RuntimeAssets.Read("res://assets/runtime/live-career-v4.js"),v5=RuntimeAssets.Read("res://assets/runtime/live-career-v5.js"),v6=RuntimeAssets.Read("res://assets/runtime/live-career-v6.js"),v7=RuntimeAssets.Read("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await JsThread.Run(()=>CareerTimelineKernel.Prepare(script,career,input,live,v3,v4,v5,live6Source:v6,statsOnly:true,live7Source:v7));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||!IsInsideTree()||IsQueuedForDeletion()){done.TrySetResult(false);return;}
@@ -276,11 +279,11 @@ public partial class CareerMatchPanel : VBoxContainer
     private void AddCancel(VBoxContainer box)
     {
         var cancel=Button("Отменить матч");cancel.Name="CareerMatchCancel";box.AddChild(cancel);
-        var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>confirm.PopupCentered();confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
+        var confirm=new ConfirmationDialog{Title="Отменить матч?",DialogText="Счёт и периоды не будут учтены, но использованная случайность сохраняется. Игровой день не продвинется."};AddChild(confirm);cancel.Pressed+=()=>PopupSized(confirm,this);confirm.Confirmed+=()=>ActionRequested?.Invoke("matchCancel",new JsonObject());
     }
     private async Task<bool> PreparePeriod(VBoxContainer host,Label status,string home,string away,string homeKey,string awayKey,double? cursor,bool canCoach,bool advanced,bool canSwapLines,bool userHome)
     {
-        string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/match-timeline.js"),career=Godot.FileAccess.GetFileAsString("res://assets/runtime/career-kernel.js"),liveSource=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-kernel.js"),live3Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v3.js"),live4Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v4.js"),live5Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v5.js"),live6Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v6.js"),live7Source=Godot.FileAccess.GetFileAsString("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
+        string script=RuntimeAssets.Read("res://assets/runtime/match-timeline.js"),career=RuntimeAssets.Read("res://assets/runtime/career-kernel.js"),liveSource=RuntimeAssets.Read("res://assets/runtime/live-career-kernel.js"),live3Source=RuntimeAssets.Read("res://assets/runtime/live-career-v3.js"),live4Source=RuntimeAssets.Read("res://assets/runtime/live-career-v4.js"),live5Source=RuntimeAssets.Read("res://assets/runtime/live-career-v5.js"),live6Source=RuntimeAssets.Read("res://assets/runtime/live-career-v6.js"),live7Source=RuntimeAssets.Read("res://assets/runtime/live-career-v7.js"),input=state.GetRawText();JsonObject? result=null;string? error=null;
         try{result=await JsThread.Run(()=>CareerTimelineKernel.Prepare(script,career,input,liveSource,live3Source,live4Source,live5Source,live6Source:live6Source,live7Source:live7Source));}catch(Exception e){error=e.Message;}
         var done=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)){done.TrySetResult(false);return;}
@@ -316,10 +319,11 @@ public partial class CareerMatchPanel : VBoxContainer
     }
     private async Task<bool> OpenReplay(JsonElement goal)
     {
-        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=Godot.FileAccess.GetFileAsString("res://assets/runtime/replay-kernel.js"),stateText=state.GetRawText(),eventText=goal.GetRawText();
-        replayStatus.Text="Подготовка повтора…";string? error=null;JsonObject? result=null;
+        if(replayHost==null||replayStatus==null)return false;int request=++replayRequest;string script=RuntimeAssets.Read("res://assets/runtime/replay-kernel.js"),microScript=RuntimeAssets.Read("res://assets/runtime/interactive-shootout.js"),stateText=state.GetRawText(),eventText=goal.GetRawText();
+        replayStatus.Text="Готовим физический 3D-повтор (боты × боты)…";string? error=null;JsonObject? result=null;
         bool shootout=S(goal,"type") is "so_goal" or "so_miss";
-        try{result=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,state.GetProperty("players"),homeId,awayId):CareerReplayKernel.Create(script,stateText,eventText,homeId,awayId));}catch(Exception e){error=e.Message;}
+        uint microSeed=(uint)System.Random.Shared.Next(1,int.MaxValue);
+        try{result=await JsThread.Run(()=>shootout?ShootoutReplay.Create(goal,state.GetProperty("players"),homeId,awayId):CareerReplayKernel.CreateOrMicro(microScript,script,stateText,eventText,homeId,awayId,microSeed));}catch(Exception e){error=e.Message;}
         var completion=new TaskCompletionSource<bool>();Callable.From(()=>{
             if(!GodotObject.IsInstanceValid(this)||request!=replayRequest){completion.TrySetResult(false);return;}
             try
@@ -360,7 +364,7 @@ public partial class CareerMatchPanel : VBoxContainer
     private static Control MatchScoreboard(JsonElement teams,string home,string away,int hs,int @as,string stage,string periods,string status)
     {
         var card=new PanelContainer{Name="MatchScoreboard",SizeFlagsHorizontal=SizeFlags.ExpandFill};
-        var style=UiTheme.Flat(new Color(Bg,.7f),UiTheme.Radius,12,10,new Color(Ice,.25f),1);card.AddThemeStyleboxOverride("panel",style);
+        var style=UiTheme.Flat(new Color("090e17",.94f),3,12,10,new Color(Ice,.35f),1);style.BorderWidthTop=2;card.AddThemeStyleboxOverride("panel",style);
         var v=new VBoxContainer();v.AddThemeConstantOverride("separation",6);card.AddChild(v);
         var row=new HBoxContainer{Alignment=BoxContainer.AlignmentMode.Center};row.AddThemeConstantOverride("separation",10);v.AddChild(row);
         Control Side(string id)
@@ -389,8 +393,8 @@ public partial class CareerMatchPanel : VBoxContainer
         var right=Label(b.ToString(),12,lowerBetter?(b<a?Good:Text):(b>a?Good:Text),true);right.AutowrapMode=TextServer.AutowrapMode.Off;head.AddChild(right);
         var bar=new HBoxContainer{CustomMinimumSize=new Vector2(0,5)};bar.AddThemeConstantOverride("separation",2);v.AddChild(bar);
         float total=Math.Max(1,a+b);
-        var l=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,a/total),CustomMinimumSize=new Vector2(0,5)};l.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Ice,3,0,0));bar.AddChild(l);
-        var r=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,b/total),CustomMinimumSize=new Vector2(0,5)};r.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Accent,3,0,0));bar.AddChild(r);
+        var l=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,a/total),CustomMinimumSize=new Vector2(0,5)};l.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Ice,0,0,0));bar.AddChild(l);
+        var r=new Panel{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsStretchRatio=Math.Max(.02f,b/total),CustomMinimumSize=new Vector2(0,5)};r.AddThemeStyleboxOverride("panel",UiTheme.Flat(a+b==0?Line:Accent,0,0,0));bar.AddChild(r);
     }
     /// <summary>A journal line: the time as a pill, a goal in gold with a green edge, a penalty in red.</summary>
     private static Control EventRow(string time,string text,string type)

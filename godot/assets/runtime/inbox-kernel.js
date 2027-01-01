@@ -99,7 +99,9 @@ var HockeyInboxKernel = (() => {
       from: shiftedDay(e.from, years, season),
       to: shiftedDay(e.to, years, season),
       day: shiftedDay(e.date, years, season),
-      index
+      index,
+      ...e.enabled !== void 0 ? { enabled: e.enabled } : {},
+      ...e.config ? { config: e.config } : {}
     }));
     eventsCache.set(list2, { key, out });
     return out;
@@ -155,10 +157,22 @@ var HockeyInboxKernel = (() => {
     const ltirRelief = phase === "offseason" ? 0 : teamLtirCapRelief(team.players, P);
     return Math.max(0, base - vhlRelief - ltirRelief + (phase === "offseason" ? 0 : team.deadCap ?? 0));
   }
+  function clubPayrollBudget(state, teamId) {
+    const clubCap = state.teams[teamId]?.salaryCap;
+    return typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+  }
+  function teamSalaryCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    const clubCap = clubPayrollBudget(state, teamId);
+    if (clubCap !== null) {
+      return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
+    }
+    return leagueCap;
+  }
   function capExcess(state, teamId) {
     const t = state.teams[teamId];
     if (!t) return 0;
-    return Math.max(0, effectivePayroll(t, state.players, state.phase) - state.league.salaryCap);
+    return Math.max(0, effectivePayroll(t, state.players, state.phase) - teamSalaryCap(state, teamId));
   }
   function dailyCapFine(excess) {
     if (excess <= 0) return 0;
@@ -186,7 +200,9 @@ var HockeyInboxKernel = (() => {
   }
   function getCapSummary(state, teamId) {
     const t = state.teams[teamId];
-    const cap = state.league.salaryCap;
+    const leagueCap = state.league.salaryCap;
+    const clubCap = typeof t.salaryCap === "number" && Number.isFinite(t.salaryCap) && t.salaryCap > 0 ? t.salaryCap : void 0;
+    const cap = teamSalaryCap(state, teamId);
     const basePayroll = teamBasePayroll(t.players, state.players, state.phase);
     const vhlRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(t.players, state.players);
     const ltirRelief = state.phase === "offseason" ? 0 : teamLtirCapRelief(t.players, state.players);
@@ -204,6 +220,9 @@ var HockeyInboxKernel = (() => {
       deadCap,
       totalPayroll,
       cap,
+      leagueCap: leagueCap ?? 0,
+      clubCap: clubCap ?? null,
+      debt: clubCap !== void 0 ? Math.max(0, totalPayroll - clubCap) : 0,
       space: cap - totalPayroll,
       excess,
       over,
@@ -620,7 +639,7 @@ var HockeyInboxKernel = (() => {
     const reg = regularDays(state);
     const events = seasonEvents(state);
     if (events) {
-      const ev = events.find((e) => e.type === "freeze");
+      const ev = events.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true));
       if (!ev) return null;
       const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
       return b > a ? [a, b] : null;
@@ -630,7 +649,7 @@ var HockeyInboxKernel = (() => {
     return [start, Math.min(start + 5, tradeDeadline(state) - 10)];
   }
   function tradeFreezeTitle(state) {
-    return seasonEvents(state)?.find((e) => e.type === "freeze")?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
+    return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true))?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
   }
   function tradeWindow(state) {
     if (state.phase === "offseason") {

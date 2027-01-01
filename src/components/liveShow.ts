@@ -126,8 +126,8 @@ export function celebrateCamera(t: number, scorer: { x: number; z: number }): Ca
 export const FACEOFF_CAM = { descend: 3.2, handover: 1.1, after: 1.1 };
 export function faceoffCamera(dot: { x: number; z: number }, k: number): Cam {
   const u = clamp(k, 0, 1), e = u * u * (3 - 2 * u);
-  // a slight tilt from the near side (≈ 80° down) gives the players some depth; the look stays on the dot
-  const pos = { x: dot.x, y: 17 + (12.5 - 17) * e, z: dot.z + .05 + 2.1 * e };
+  // a tilted camera above the dot (≈ 20° off perpendicular) gives the players depth; the look stays on the dot
+  const pos = { x: dot.x, y: 17 + (12.5 - 17) * e, z: dot.z + 5.5 + (4.6 - 5.5) * e };
   return { pos, look: { x: dot.x, y: 0, z: dot.z }, fov: 46 - 4 * e };
 }
 export const mixCam = (a: Cam, b: Cam, k: number): Cam => {

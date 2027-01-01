@@ -2,7 +2,7 @@ import type { GameState, Lineup, NewsItem, Phase, Player, PosCode, Team, TradeBl
 import { attackRating, clamp, defenseRating, fairSalary, isDefense, isForward, isGoalie, isSkater, payroll, POS_RU } from './ratings';
 import { emptyLineup } from './defaults';
 import { countRosterLegionnaires, isLegionnaire, teamForeignLimit } from './legionnaires';
-import { capSuspendedPlayers } from './cap';
+import { capSuspendedPlayers, teamSalaryCap } from './cap';
 import { ensureCaptains, goalieFreshness } from './chemistry';
 import { isU20DefenseLimiter, isU20ForwardLimiter } from './dynasty';
 import { activeKhlCount, teamVhlCapRelief } from './khlRules';
@@ -289,7 +289,7 @@ export function novemberTradeFreeze(state: GameState): [number, number] | null {
   const reg = regularDays(state);
   const events = seasonEvents(state);
   if (events) {
-    const ev = events.find((e) => e.type === 'freeze');
+    const ev = events.find((e) => e.enabled !== false && (e.type === 'freeze' || e.config?.tradeFreeze === true));
     if (!ev) return null;
     const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
     return b > a ? [a, b] : null;
@@ -301,7 +301,7 @@ export function novemberTradeFreeze(state: GameState): [number, number] | null {
 
 /** Name of the moratorium: the event's title or the national-team pause. */
 export function tradeFreezeTitle(state: GameState): string {
-  return seasonEvents(state)?.find((e) => e.type === 'freeze')?.title ?? 'Пауза сборных (мораторий)';
+  return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === 'freeze' || e.config?.tradeFreeze === true))?.title ?? 'Пауза сборных (мораторий)';
 }
 
 export interface TradeWindowPeriod {
@@ -542,7 +542,7 @@ function sideProblem(state: GameState, teamId: string, gives: string[], gets: st
   const afterRelief = state.phase === 'offseason' ? 0 : teamVhlCapRelief(after, P);
   const beforePay = Math.max(0, payroll(t.players, P) - beforeRelief + dead);
   const afterPay = Math.max(0, payroll(after, P) - afterRelief + dead);
-  const cap = state.league.salaryCap;
+  const cap = teamSalaryCap(state, teamId);
   if (afterPay > cap) {
     const isUserDump = teamId === state.userTeamId && beforePay > cap && afterPay <= beforePay - 5_000_000;
     if (!isUserDump) return `«${t.name}» не укладывается в потолок зарплат`;

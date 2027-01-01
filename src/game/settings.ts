@@ -90,6 +90,8 @@ export type Settings = {
   soundCrowd: 'off' | 'quiet' | 'normal' | 'loud';
   /** the arena organ at stoppages and after home goals */
   soundOrgan: boolean;
+  /** the match commentator: a voice of the broadcast (synthesized by the browser's speech synthesis) */
+  commentator: boolean;
   /** a played match: the clock while one side is short-handed — like the period, real time, or real time ×2 / ×4 */
   playPenaltyClock: PenaltyClock;
   /** the music of the menus (synthesized, not in the match screens): off / quiet / normal */
@@ -111,7 +113,7 @@ export function defaultSettings(): Settings {
     matchSpeed: 2, matchRink2d: true, matchView: '3d', matchCamera: 'broadcast', matchZoom: 1, matchMinimap: true, matchIntro: true, matchReplays: true, matchOutro: true, matchAdvice: true, simOpenReport: true, simConfirm: true,
     playPeriod: 5, playDifficulty: 'pro', playAutoSwitch: true, playTouch: 'auto', playPenaltyClock: 'period',
     touchSize: 1, touchAlpha: 'normal', touchLefty: false, touchStick: 'float', touchSkill: true, touchHaptics: true, touchShiftX: 0, touchShiftY: 0,
-    sound: true, soundVolume: .8, soundCrowd: 'normal', soundOrgan: true,
+    sound: true, soundVolume: .8, soundCrowd: 'normal', soundOrgan: true, commentator: true,
     musicVolume: .6, uiSounds: true,
     controls: {},
   };
@@ -167,7 +169,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     touchSize: one('touchSize', TOUCH_SIZES), touchAlpha: one('touchAlpha', ['faint', 'normal', 'solid'] as const), touchLefty: bool('touchLefty'),
     touchStick: one('touchStick', ['float', 'fixed'] as const), touchSkill: bool('touchSkill'), touchHaptics: bool('touchHaptics'),
     touchShiftX: px('touchShiftX', TOUCH_SHIFT.x), touchShiftY: px('touchShiftY', TOUCH_SHIFT.y), playPenaltyClock: one('playPenaltyClock', ['period', 'real', 2, 4] as const),
-    sound: bool('sound'), soundVolume: volume(r.soundVolume, d.soundVolume), soundCrowd: one('soundCrowd', ['off', 'quiet', 'normal', 'loud'] as const), soundOrgan: bool('soundOrgan'),
+    sound: bool('sound'), soundVolume: volume(r.soundVolume, d.soundVolume), soundCrowd: one('soundCrowd', ['off', 'quiet', 'normal', 'loud'] as const), soundOrgan: bool('soundOrgan'), commentator: bool('commentator'),
     musicVolume: typeof r.musicVolume === 'number' ? volume(r.musicVolume, d.musicVolume) : typeof r.menuMusic === 'string' && r.menuMusic in OLD_MUSIC ? OLD_MUSIC[r.menuMusic] : d.musicVolume,
     uiSounds: bool('uiSounds'),
     controls: sanitizeControls(r.controls),

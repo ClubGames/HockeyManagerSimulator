@@ -1,6 +1,8 @@
 import { FL } from '../brand';
 import type {
+  AllStarMatchEntry,
   AllStarResult,
+  AllStarTeamEntry,
   ClubFacilities,
   FacilityKey,
   GameState,
@@ -10,6 +12,7 @@ import type {
   Player,
   Team,
 } from '../types';
+import type { SeasonEvent } from './schedule';
 import { seasonDateObj, seasonEvents } from './schedule';
 import { isDefense, isForward, isGoalie } from './ratings';
 
@@ -280,46 +283,164 @@ export function allStarTargetDay(regularSeasonDays: number): number {
 
 /** All-Star day of the career: the `allstar` event of the mod's calendar, otherwise ~62% of the regular season. */
 export function allStarDay(state: Pick<GameState, 'calendarEvents' | 'calendarEventsSeason' | 'league'>, regularSeasonDays: number): number {
-  const ev = seasonEvents(state)?.find((e) => e.type === 'allstar');
+  const ev = seasonEvents(state)?.find((e) => e.type === 'allstar' && e.enabled !== false);
   return ev ? ev.day : allStarTargetDay(regularSeasonDays);
 }
 
-export function simulateAllStarWeekend(state: GameState): AllStarResult | null {
+/** Active All-Star calendar event definition, if the mod provides one (and didn't disable it). */
+export function allStarEvent(state: Pick<GameState, 'calendarEvents' | 'calendarEventsSeason' | 'league'>): SeasonEvent | null {
+  return seasonEvents(state)?.find((e) => e.type === 'allstar' && e.enabled !== false) ?? null;
+}
+
+export function simulateAllStarWeekend(state: GameState, event?: SeasonEvent | null): AllStarResult | null {
   const P = state.players;
+  const ev = event ?? allStarEvent(state);
+  const cfg = ev?.config;
+  const format = cfg?.format ?? 'classic';
+  const rosterTarget = Math.max(8, Math.min(20, cfg?.rosterSize ?? (format === 'fourTeams' ? 14 : 12)));
+  const skillsContest = cfg?.skillsContest !== false;
+  const mediaBonusPerPlayer = cfg?.mediaBonusPerPlayer ?? 15_000_000;
+  const mvpBonus = cfg?.mvpBonus ?? 0;
+
+  const scoreSkater = (p: Player) =>
+    (p.stats.goals * 2.2 + p.stats.assists * 1.6 + p.stats.plusMinus * 0.4) + p.overall * 0.65;
+  const scoreGoalie = (p: Player) => {
+    const svPct = p.stats.shotsAgainst > 20 ? p.stats.saves / p.stats.shotsAgainst : 0.91;
+    return p.stats.wins * 2.4 + p.stats.shutouts * 4 + svPct * 60 + p.overall * 0.5;
+  };
+  const activePool = state.teamOrder
+    .flatMap((tid) => state.teams[tid]?.players ?? [])
+    .map((pid) => P[pid])
+    .filter((p): p is Player => !!p && !p.inVhl && !p.injury && !p.inLtir);
+
+  const pickRosterFrom = (pool: Player[], size: number, used?: Set<string>): string[] => {
+    const avail = used ? pool.filter((p) => !used.has(p.id)) : pool;
+    const gNeed = Math.max(1, Math.min(2, Math.round(size / 7)));
+    const dNeed = Math.max(2, Math.round(size * 0.32));
+    const fNeed = Math.max(3, size - gNeed - dNeed);
+    const forwards = avail.filter((p) => isForward(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, fNeed);
+    const defenders = avail.filter((p) => isDefense(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, dNeed);
+    const goalies = avail.filter((p) => isGoalie(p)).sort((a, b) => scoreGoalie(b) - scoreGoalie(a)).slice(0, gNeed);
+    const picked = [...forwards, ...defenders, ...goalies].map((p) => p.id);
+    if (picked.length < size) {
+      const pickedSet = new Set(picked);
+      for (const extra of avail.sort((a, b) => scoreSkater(b) - scoreSkater(a))) {
+        if (picked.length >= size) break;
+        if (!pickedSet.has(extra.id)) {
+          picked.push(extra.id);
+          pickedSet.add(extra.id);
+        }
+      }
+    }
+    if (used) picked.forEach((id) => used.add(id));
+    return picked;
+  };
+
+  const avgOvr = (ids: string[]) => ids.reduce((s, id) => s + (P[id]?.overall ?? 75), 0) / Math.max(1, ids.length);
+  const playMini = (a: AllStarTeamEntry, b: AllStarTeamEntry, baseGoals: number): AllStarMatchEntry => {
+    const adv = (avgOvr(a.roster) - avgOvr(b.roster)) * 0.25;
+    let sa = Math.max(2, Math.round(baseGoals + adv + (Math.random() - 0.5) * 4.5));
+    let sb = Math.max(2, Math.round(baseGoals - adv + (Math.random() - 0.5) * 4.5));
+    if (sa === sb) {
+      if (Math.random() < 0.5) sa += 1;
+      else sb += 1;
+    }
+    return { a: a.name, b: b.name, scoreA: sa, scoreB: sb };
+  };
+
+  const isRus = (c: string) => /рос|rus/i.test(c);
+  const isBlr = (c: string) => /бел|blr|bel/i.test(c);
+  const isMinskClub = (tid: string | null) => !!tid && /минск|minsk/i.test(state.teams[tid]?.city ?? state.teams[tid]?.name ?? '');
+
+  if (format === 'fourTeams') {
+    const names = cfg?.teams && cfg.teams.length >= 4
+      ? cfg.teams.slice(0, 4)
+      : ['KHL BLR Stars', 'KHL RUS Stars', 'KHL World Stars', 'KHL U23 Stars'];
+    const used = new Set<string>();
+    const blrPool = activePool.filter((p) => isBlr(p.country) || isMinskClub(p.teamId));
+    const u23Pool = activePool.filter((p) => p.age <= 23);
+    const worldPool = activePool.filter((p) => !isRus(p.country) && !isBlr(p.country));
+    const rusPool = activePool.filter((p) => isRus(p.country));
+
+    const matchPool = (name: string): Player[] => {
+      if (/blr|бел|minsk|минск/i.test(name)) return blrPool.length >= 6 ? blrPool : activePool;
+      if (/u23|молод|next/i.test(name)) return u23Pool.length >= 6 ? u23Pool : activePool;
+      if (/world|мир|лег|import/i.test(name)) return worldPool.length >= 6 ? worldPool : activePool;
+      if (/rus|рос/i.test(name)) return rusPool.length >= 6 ? rusPool : activePool;
+      return activePool;
+    };
+
+    const teams: AllStarTeamEntry[] = names.map((name) => {
+      let roster = pickRosterFrom(matchPool(name), rosterTarget, used);
+      if (roster.length < 4) roster = pickRosterFrom(activePool, rosterTarget, used);
+      return { name, score: 0, roster };
+    });
+    if (teams.some((t) => t.roster.length < 4)) return null;
+
+    const sf1 = playMini(teams[0], teams[2], 6);
+    const sf2 = playMini(teams[1], teams[3], 6);
+    const sf1Win = sf1.scoreA > sf1.scoreB ? teams[0] : teams[2];
+    const sf1Lose = sf1.scoreA > sf1.scoreB ? teams[2] : teams[0];
+    const sf2Win = sf2.scoreA > sf2.scoreB ? teams[1] : teams[3];
+    const sf2Lose = sf2.scoreA > sf2.scoreB ? teams[3] : teams[1];
+    const thirdPlace = playMini(sf1Lose, sf2Lose, 5);
+    const finalMatch = playMini(sf1Win, sf2Win, 6);
+    const champion = finalMatch.scoreA > finalMatch.scoreB ? sf1Win : sf2Win;
+
+    for (const m of [sf1, sf2, thirdPlace, finalMatch]) {
+      const ta = teams.find((x) => x.name === m.a);
+      const tb = teams.find((x) => x.name === m.b);
+      if (ta) ta.score += m.scoreA;
+      if (tb) tb.score += m.scoreB;
+    }
+
+    const allIds = [...new Set(teams.flatMap((t) => t.roster))];
+    const allParticipants = allIds.map((id) => P[id]).filter((p): p is Player => !!p);
+    const allSkaters = allParticipants.filter((p) => !isGoalie(p));
+    const champSkaters = champion.roster.map((id) => P[id]).filter((p): p is Player => !!p && !isGoalie(p));
+    const mvp = champSkaters.sort((a, b) => b.overall + Math.random() * 8 - (a.overall + Math.random() * 8))[0] ?? allParticipants[0];
+    const fastest = [...allSkaters].sort((a, b) => (b.skills.skating ?? b.overall) - (a.skills.skating ?? a.overall))[0] ?? mvp;
+    const hardest = [...allSkaters].sort((a, b) => (b.skills.shooting ?? b.overall) - (a.skills.shooting ?? a.overall))[0] ?? mvp;
+    const userSelectedIds = allIds.filter((id) => P[id]?.teamId === state.userTeamId);
+
+    return {
+      season: state.league.season,
+      day: state.day,
+      westScore: finalMatch.scoreA,
+      eastScore: finalMatch.scoreB,
+      mvpId: mvp.id,
+      fastestSkaterId: fastest.id,
+      hardestShotId: hardest.id,
+      westRoster: sf1Win.roster,
+      eastRoster: sf2Win.roster,
+      userSelectedIds,
+      ...(ev?.title ? { title: ev.title } : {}),
+      ...(cfg?.city ? { city: cfg.city } : {}),
+      ...(cfg?.arena ? { arena: cfg.arena } : {}),
+      format: 'fourTeams',
+      teams,
+      semifinals: [sf1, sf2],
+      thirdPlace,
+      final: finalMatch,
+      mediaBonusPerPlayer,
+      ...(mvpBonus > 0 ? { mvpBonus } : {}),
+      skillsContest,
+    };
+  }
+
   const pickConfRoster = (conf: 'Запад' | 'Восток'): string[] => {
     const clubIds = state.teamOrder.filter((id) => state.teams[id]?.conference === conf);
     const pool = clubIds
       .flatMap((tid) => state.teams[tid].players)
       .map((pid) => P[pid])
       .filter((p): p is Player => !!p && !p.inVhl && !p.injury && !p.inLtir);
-
-    const scoreSkater = (p: Player) =>
-      (p.stats.goals * 2.2 + p.stats.assists * 1.6 + p.stats.plusMinus * 0.4) + p.overall * 0.65;
-    const scoreGoalie = (p: Player) => {
-      const svPct = p.stats.shotsAgainst > 20 ? p.stats.saves / p.stats.shotsAgainst : 0.91;
-      return p.stats.wins * 2.4 + p.stats.shutouts * 4 + svPct * 60 + p.overall * 0.5;
-    };
-
-    const forwards = pool
-      .filter((p) => isForward(p))
-      .sort((a, b) => scoreSkater(b) - scoreSkater(a))
-      .slice(0, 6);
-    const defenders = pool
-      .filter((p) => isDefense(p))
-      .sort((a, b) => scoreSkater(b) - scoreSkater(a))
-      .slice(0, 4);
-    const goalies = pool
-      .filter((p) => isGoalie(p))
-      .sort((a, b) => scoreGoalie(b) - scoreGoalie(a))
-      .slice(0, 2);
-    return [...forwards, ...defenders, ...goalies].map((p) => p.id);
+    return pickRosterFrom(pool, rosterTarget);
   };
 
   const westRoster = pickConfRoster('Запад');
   const eastRoster = pickConfRoster('Восток');
   if (westRoster.length < 4 || eastRoster.length < 4) return null;
 
-  const avgOvr = (ids: string[]) => ids.reduce((s, id) => s + (P[id]?.overall ?? 75), 0) / Math.max(1, ids.length);
   const wAdv = (avgOvr(westRoster) - avgOvr(eastRoster)) * 0.25;
   let westScore = Math.max(4, Math.round(7 + wAdv + (Math.random() - 0.5) * 5));
   let eastScore = Math.max(4, Math.round(7 - wAdv + (Math.random() - 0.5) * 5));
@@ -354,5 +475,12 @@ export function simulateAllStarWeekend(state: GameState): AllStarResult | null {
     westRoster,
     eastRoster,
     userSelectedIds,
+    ...(ev?.title ? { title: ev.title } : {}),
+    ...(cfg?.city ? { city: cfg.city } : {}),
+    ...(cfg?.arena ? { arena: cfg.arena } : {}),
+    format: 'classic',
+    mediaBonusPerPlayer,
+    ...(mvpBonus > 0 ? { mvpBonus } : {}),
+    skillsContest,
   };
 }

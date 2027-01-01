@@ -21,14 +21,15 @@ internal sealed partial class CareerTeamCard : Control
     private readonly JsonElement _state, _team, _teams, _players;
     private readonly string _id, _userId;
     private readonly Action<string>? _navigate;
+    private readonly Action<string>? _openPlayer;
     private PanelContainer _panel = null!;
     private VBoxContainer _body = null!;
     private string _tab = "overview";
     private readonly Dictionary<string, Button> _tabs = new();
 
-    internal CareerTeamCard(JsonElement state, string teamId, Action<string>? navigate)
+    internal CareerTeamCard(JsonElement state, string teamId, Action<string>? navigate, Action<string>? openPlayer = null)
     {
-        _state = state; _id = teamId; _navigate = navigate; _userId = GetText(state, "userTeamId", "");
+        _state = state; _id = teamId; _navigate = navigate; _openPlayer = openPlayer; _userId = GetText(state, "userTeamId", "");
         _teams = Member(state, "teams"); _players = Member(state, "players"); _team = Member(_teams, teamId);
         Name = "TeamCard"; MouseFilter = MouseFilterEnum.Stop;
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -58,7 +59,9 @@ internal sealed partial class CareerTeamCard : Control
         var dim = new ColorRect { Color = new Color(0, 0, 0, .62f), MouseFilter = MouseFilterEnum.Stop }; dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); AddChild(dim);
         dim.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) Close(); };
         _panel = new PanelContainer { Name = "TeamCardPanel" };
-        _panel.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, UiTheme.Radius, 0, 0, Line, 1)); AddChild(_panel);
+        var cardClubColor = Color.FromString(S(_team, "primaryColor"), Ice); if (cardClubColor.Luminance < 0.08f) cardClubColor = Ice;
+        var cardStyle = UiTheme.Flat(new Color(Color.FromHtml("#0c1828"), .97f), 12, 0, 0, new Color(1, 1, 1, .14f), 1); cardStyle.BorderWidthTop = 3; cardStyle.BorderColor = cardClubColor;
+        _panel.AddThemeStyleboxOverride("panel", cardStyle); AddChild(_panel);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }; _panel.AddChild(scroll);
         var margin = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
         foreach (string side in new[] { "left", "right", "top", "bottom" }) margin.AddThemeConstantOverride("margin_" + side, 16);
@@ -210,8 +213,18 @@ internal sealed partial class CareerTeamCard : Control
         Fact("Средний возраст", main.Count > 0 ? (Math.Round(main.Average(x => N(x.P, "age")) * 10, MidpointRounding.AwayFromZero) / 10).ToString("0.#", CultureInfo.InvariantCulture) : "0");
         Fact("Молодёжь U23", main.Count(x => N(x.P, "age") <= 23).ToString());
         Fact("Легионеры", main.Count(x => NationalityRules.IsLegionnaire(S(x.P, "country"))).ToString());
-        double salaryCap = N(Member(_state, "league"), "salaryCap"); var cap = LegacyCapData.Read(_state, _id);
-        if (cap != null) Fact("ФОТ", CareerChrome.Money(cap.TotalPayroll) + (salaryCap > 0 ? " / " + CareerChrome.Money(salaryCap) : ""), salaryCap > 0 && cap.TotalPayroll > salaryCap ? Accent : Text);
+        var cap = LegacyCapData.Read(_state, _id);
+        double? clubCapVal = LegacyCapData.ClubCap(_state, _id);
+        double clubOrLeagueCap = cap?.Cap ?? N(Member(_state, "league"), "salaryCap");
+        if (cap != null)
+        {
+            double shownCap = clubCapVal ?? (clubOrLeagueCap > 0 ? clubOrLeagueCap : cap.Cap);
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            Fact(clubCapVal != null ? "Бюджет на игроков" : "ФОТ", CareerChrome.Money(cap.TotalPayroll) + (shownCap > 0 ? " / " + CareerChrome.Money(shownCap) : ""), shownCap > 0 && over ? Accent : Text);
+            if (clubCapVal != null)
+                Fact(over ? "Долг по з/п" : "Свободно (з/п)", (over ? "−" : "") + CareerChrome.Money(Math.Abs(diff)), over ? Accent : Good);
+        }
         Fact("Бюджет", CareerChrome.Money(N(_team, "budget")));
         string captain = S(_team, "captainId"); if (captain.Length > 0 && Member(_players, captain).ValueKind == JsonValueKind.Object) Fact("Капитан", S(Member(_players, captain), "name"));
         var fac = Member(_team, "facilities");
@@ -249,8 +262,19 @@ internal sealed partial class CareerTeamCard : Control
     private Control PlayerLine(string id, JsonElement p, string sub)
     {
         var row = new HBoxContainer { Name = "TeamCardPlayer" }; row.AddThemeConstantOverride("separation", 8);
-        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; info.AddThemeConstantOverride("separation", 0); row.AddChild(info);
+        var info = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore }; info.AddThemeConstantOverride("separation", 0);
         info.AddChild(Fill(S(p, "name"), 13, Farm(p) ? Muted : Text)); info.AddChild(Fill(sub, 11, Muted));
+        if (_openPlayer != null)
+        {
+            var hit = new Godot.Button { Flat = true, FocusMode = FocusModeEnum.All, SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 38) };
+            hit.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(0, 0, 0, 0), 4, 2, 2));
+            hit.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(1, 1, 1, .06f), 4, 2, 2));
+            hit.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .14f), 4, 2, 2));
+            hit.AddChild(info); info.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+            string pid = id; hit.Pressed += () => { var open = _openPlayer; Close(); open(pid); };
+            row.AddChild(hit);
+        }
+        else row.AddChild(info);
         row.AddChild(CareerPlayerList.PosBadge(S(p, "position")));
         var ov = Cell(RatingOf(id, p), 13, Ice, true); ov.CustomMinimumSize = new Vector2(48, 0); ov.VerticalAlignment = VerticalAlignment.Center; row.AddChild(ov);
         return row;

@@ -1,4 +1,4 @@
-import type { CalendarEvent, CalendarEventType, Game, GameState } from '../types';
+import type { CalendarEvent, CalendarEventConfig, CalendarEventType, Game, GameState } from '../types';
 
 export const WEEKDAY_CAP_RU = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'] as const;
 export const WEEKDAY_SHORT_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'] as const;
@@ -308,13 +308,15 @@ export interface ScheduleFile {
  * - `freeze`   trade moratorium `from`..`to`;
  * - `custom`   anything else to show in the calendar and the news.
  */
-export interface ScheduleFileEvent {
+export interface ScheduleFileEvent extends Partial<CalendarEventConfig> {
   type: CalendarEventType;
   date?: string;
   from?: string;
   to?: string;
   title?: string;
   note?: string;
+  enabled?: boolean;
+  config?: CalendarEventConfig;
 }
 
 const DAY_MS = 86400000;
@@ -377,7 +379,31 @@ export function parseCalendarEvents(json: unknown, season: string): { events?: C
     const note = typeof e?.note === 'string' && e.note.trim() ? e.note.trim() : undefined;
     // an All-Star game given by its day alone takes the usual three-day pause
     const span = type === 'allstar' && e?.from === undefined && e?.to === undefined ? [scheduleDayToDate(d - 1, season), scheduleDayToDate(d + 1, season)] : [from, to];
-    events.push({ type, title, ...(note ? { note } : {}), from: span[0], to: span[1], date: day });
+    const enabled = typeof e?.enabled === 'boolean' ? e.enabled : undefined;
+    const rawCfg = e?.config && typeof e.config === 'object' && !Array.isArray(e.config) ? e.config : {};
+    const cfgPick = (k: string) => (rawCfg[k] !== undefined ? rawCfg[k] : e?.[k]);
+    const cfg: CalendarEventConfig = {};
+    const city = cfgPick('city'); if (typeof city === 'string' && city.trim()) cfg.city = city.trim();
+    const arena = cfgPick('arena'); if (typeof arena === 'string' && arena.trim()) cfg.arena = arena.trim();
+    const format = cfgPick('format'); if (format === 'classic' || format === 'fourTeams') cfg.format = format;
+    const teams = cfgPick('teams'); if (Array.isArray(teams)) { const list = teams.filter((x: unknown) => typeof x === 'string' && x.trim()).map((x: string) => x.trim()); if (list.length) cfg.teams = list; }
+    const rosterSize = cfgPick('rosterSize'); if (typeof rosterSize === 'number' && Number.isFinite(rosterSize) && rosterSize >= 4 && rosterSize <= 30) cfg.rosterSize = Math.round(rosterSize);
+    const skillsContest = cfgPick('skillsContest'); if (typeof skillsContest === 'boolean') cfg.skillsContest = skillsContest;
+    const playable = cfgPick('playable'); if (typeof playable === 'boolean') cfg.playable = playable;
+    const mediaBonusPerPlayer = cfgPick('mediaBonusPerPlayer'); if (typeof mediaBonusPerPlayer === 'number' && Number.isFinite(mediaBonusPerPlayer) && mediaBonusPerPlayer >= 0) cfg.mediaBonusPerPlayer = Math.round(mediaBonusPerPlayer);
+    const mvpBonus = cfgPick('mvpBonus'); if (typeof mvpBonus === 'number' && Number.isFinite(mvpBonus) && mvpBonus >= 0) cfg.mvpBonus = Math.round(mvpBonus);
+    const budgetBonus = cfgPick('budgetBonus'); if (typeof budgetBonus === 'number' && Number.isFinite(budgetBonus)) cfg.budgetBonus = Math.round(budgetBonus);
+    const moraleBoost = cfgPick('moraleBoost'); if (typeof moraleBoost === 'number' && Number.isFinite(moraleBoost)) cfg.moraleBoost = Math.round(moraleBoost);
+    const fanBoost = cfgPick('fanBoost'); if (typeof fanBoost === 'number' && Number.isFinite(fanBoost)) cfg.fanBoost = Math.round(fanBoost);
+    const fatigueRelief = cfgPick('fatigueRelief'); if (typeof fatigueRelief === 'number' && Number.isFinite(fatigueRelief) && fatigueRelief >= 0) cfg.fatigueRelief = Math.round(fatigueRelief);
+    const injuryRecoveryDays = cfgPick('injuryRecoveryDays'); if (typeof injuryRecoveryDays === 'number' && Number.isFinite(injuryRecoveryDays) && injuryRecoveryDays >= 0) cfg.injuryRecoveryDays = Math.round(injuryRecoveryDays);
+    const tradeFreeze = cfgPick('tradeFreeze'); if (typeof tradeFreeze === 'boolean') cfg.tradeFreeze = tradeFreeze;
+    const playMode = cfgPick('playMode'); if (playMode === 'exhibition' || playMode === 'miniTournament' || playMode === 'classic' || playMode === 'info') cfg.playMode = playMode;
+    events.push({
+      type, title, ...(note ? { note } : {}), from: span[0], to: span[1], date: day,
+      ...(enabled !== undefined ? { enabled } : {}),
+      ...(Object.keys(cfg).length ? { config: cfg } : {}),
+    });
   });
   for (const t of ['allstar', 'deadline', 'freeze'] as const) if (events.filter((e) => e.type === t).length > 1) warnings.push(`Календарь: событий «${t}» несколько — используется первое`);
   return { events, warnings };
@@ -395,6 +421,8 @@ export interface SeasonEvent {
   day: number;
   /** position in `calendarEvents` */
   index: number;
+  enabled?: boolean;
+  config?: CalendarEventConfig;
 }
 
 /** Day of `iso` moved by `years` (29 February → 28 February) for `season`. */
@@ -420,6 +448,8 @@ export function seasonEvents(state: Pick<GameState, 'calendarEvents' | 'calendar
   const out = list.map((e, index) => ({
     type: e.type, title: e.title, ...(e.note ? { note: e.note } : {}),
     from: shiftedDay(e.from, years, season), to: shiftedDay(e.to, years, season), day: shiftedDay(e.date, years, season), index,
+    ...(e.enabled !== undefined ? { enabled: e.enabled } : {}),
+    ...(e.config ? { config: e.config } : {}),
   }));
   eventsCache.set(list, { key, out });
   return out;

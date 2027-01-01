@@ -134,16 +134,20 @@ var HockeyCareerPlay = (() => {
     return 0.925 + (ovr - 75) * 16e-4;
   }
   function fairSalary(ovr) {
-    return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1e6;
+    return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1e6;
   }
   function salaryDemand(ovr, age, potential) {
+    if (age <= 20) {
+      const f2 = ovr >= 70 ? 0.42 : 0.65;
+      const raw = Math.min(6e6, Math.round(fairSalary(ovr) * f2 / 5e5) * 5e5);
+      return Math.max(ovr <= 65 ? 2e6 : 3e6, raw);
+    }
     let f = 1;
-    if (age <= 23) f = potential > ovr ? 1.15 : 1;
-    else if (age <= 29) f = 1.05;
-    else if (age <= 32) f = 0.9;
-    else if (age <= 35) f = 0.7;
-    else f = 0.5;
-    return Math.round(fairSalary(ovr) * f / 5e5) * 5e5 || 5e5;
+    if (age <= 22) f = potential >= ovr + 8 ? 0.65 : 0.58;
+    else if (age <= 24) f = potential >= ovr + 6 ? 0.8 : 0.74;
+    else if (age <= 29) f = 0.96;
+    else f = 1.12;
+    return Math.max(3e6, Math.min(105e6, Math.round(fairSalary(ovr) * f / 5e5) * 5e5));
   }
   function formatMoney(v) {
     const sign = v < 0 ? "\u2212" : "";
@@ -1148,6 +1152,7 @@ var HockeyCareerPlay = (() => {
 
   // src/game/khlRules.ts
   var UFA_MIN_AGE = 28;
+  var clubCapOf = (t, leagueCap) => typeof t.salaryCap === "number" && Number.isFinite(t.salaryCap) && t.salaryCap > 0 ? leagueCap > 0 ? Math.min(leagueCap, t.salaryCap) : t.salaryCap : leagueCap;
   var MAX_VHL_RELIEF_PER_PLAYER = 35e6;
   var VHL_RELIEF_SHARE = 0.6;
   var MAX_VHL_PLAYERS = 10;
@@ -1211,9 +1216,10 @@ var HockeyCareerPlay = (() => {
         if (cand2.id === w.fromTeamId || cand2.id === state.userTeamId) continue;
         if (cand2.players.length >= 29) continue;
         if (p.overall < 73) continue;
-        if (effectivePayrollFn(cand2) + p.contract.salary > state.league.salaryCap) continue;
+        const candCap = clubCapOf(cand2, state.league.salaryCap);
+        if (effectivePayrollFn(cand2) + p.contract.salary > candCap) continue;
         const rawPay = cand2.players.reduce((s, id) => s + ((P[id]?.contract.years ?? 0) > 0 ? P[id].contract.salary : 0), 0);
-        if (rawPay + p.contract.salary > state.league.salaryCap) continue;
+        if (rawPay + p.contract.salary > candCap) continue;
         const fl = teamForeignLimit(cand2, state.league.foreignLimit);
         if (fl !== null && isLegionnaire(p) && countRosterLegionnaires(cand2.players, P) >= fl) continue;
         const fair = fairSalary(p.overall);
@@ -1292,7 +1298,9 @@ var HockeyCareerPlay = (() => {
       from: shiftedDay(e.from, years, season),
       to: shiftedDay(e.to, years, season),
       day: shiftedDay(e.date, years, season),
-      index
+      index,
+      ...e.enabled !== void 0 ? { enabled: e.enabled } : {},
+      ...e.config ? { config: e.config } : {}
     }));
     eventsCache.set(list, { key, out });
     return out;
@@ -1404,28 +1412,138 @@ var HockeyCareerPlay = (() => {
     return Math.max(12, Math.min(Math.max(12, regularSeasonDays - 8), Math.round(regularSeasonDays * 0.62)));
   }
   function allStarDay(state, regularSeasonDays) {
-    const ev = seasonEvents(state)?.find((e) => e.type === "allstar");
+    const ev = seasonEvents(state)?.find((e) => e.type === "allstar" && e.enabled !== false);
     return ev ? ev.day : allStarTargetDay(regularSeasonDays);
   }
-  function simulateAllStarWeekend(state) {
+  function allStarEvent(state) {
+    return seasonEvents(state)?.find((e) => e.type === "allstar" && e.enabled !== false) ?? null;
+  }
+  function simulateAllStarWeekend(state, event) {
     const P = state.players;
+    const ev = event ?? allStarEvent(state);
+    const cfg = ev?.config;
+    const format = cfg?.format ?? "classic";
+    const rosterTarget = Math.max(8, Math.min(20, cfg?.rosterSize ?? (format === "fourTeams" ? 14 : 12)));
+    const skillsContest = cfg?.skillsContest !== false;
+    const mediaBonusPerPlayer = cfg?.mediaBonusPerPlayer ?? 15e6;
+    const mvpBonus = cfg?.mvpBonus ?? 0;
+    const scoreSkater = (p) => p.stats.goals * 2.2 + p.stats.assists * 1.6 + p.stats.plusMinus * 0.4 + p.overall * 0.65;
+    const scoreGoalie = (p) => {
+      const svPct = p.stats.shotsAgainst > 20 ? p.stats.saves / p.stats.shotsAgainst : 0.91;
+      return p.stats.wins * 2.4 + p.stats.shutouts * 4 + svPct * 60 + p.overall * 0.5;
+    };
+    const activePool = state.teamOrder.flatMap((tid) => state.teams[tid]?.players ?? []).map((pid) => P[pid]).filter((p) => !!p && !p.inVhl && !p.injury && !p.inLtir);
+    const pickRosterFrom = (pool, size, used) => {
+      const avail = used ? pool.filter((p) => !used.has(p.id)) : pool;
+      const gNeed = Math.max(1, Math.min(2, Math.round(size / 7)));
+      const dNeed = Math.max(2, Math.round(size * 0.32));
+      const fNeed = Math.max(3, size - gNeed - dNeed);
+      const forwards = avail.filter((p) => isForward(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, fNeed);
+      const defenders = avail.filter((p) => isDefense(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, dNeed);
+      const goalies = avail.filter((p) => isGoalie(p)).sort((a, b) => scoreGoalie(b) - scoreGoalie(a)).slice(0, gNeed);
+      const picked = [...forwards, ...defenders, ...goalies].map((p) => p.id);
+      if (picked.length < size) {
+        const pickedSet = new Set(picked);
+        for (const extra of avail.sort((a, b) => scoreSkater(b) - scoreSkater(a))) {
+          if (picked.length >= size) break;
+          if (!pickedSet.has(extra.id)) {
+            picked.push(extra.id);
+            pickedSet.add(extra.id);
+          }
+        }
+      }
+      if (used) picked.forEach((id) => used.add(id));
+      return picked;
+    };
+    const avgOvr = (ids) => ids.reduce((s, id) => s + (P[id]?.overall ?? 75), 0) / Math.max(1, ids.length);
+    const playMini = (a, b, baseGoals) => {
+      const adv = (avgOvr(a.roster) - avgOvr(b.roster)) * 0.25;
+      let sa = Math.max(2, Math.round(baseGoals + adv + (Math.random() - 0.5) * 4.5));
+      let sb = Math.max(2, Math.round(baseGoals - adv + (Math.random() - 0.5) * 4.5));
+      if (sa === sb) {
+        if (Math.random() < 0.5) sa += 1;
+        else sb += 1;
+      }
+      return { a: a.name, b: b.name, scoreA: sa, scoreB: sb };
+    };
+    const isRus = (c) => /рос|rus/i.test(c);
+    const isBlr = (c) => /бел|blr|bel/i.test(c);
+    const isMinskClub = (tid) => !!tid && /минск|minsk/i.test(state.teams[tid]?.city ?? state.teams[tid]?.name ?? "");
+    if (format === "fourTeams") {
+      const names = cfg?.teams && cfg.teams.length >= 4 ? cfg.teams.slice(0, 4) : ["KHL BLR Stars", "KHL RUS Stars", "KHL World Stars", "KHL U23 Stars"];
+      const used = /* @__PURE__ */ new Set();
+      const blrPool = activePool.filter((p) => isBlr(p.country) || isMinskClub(p.teamId));
+      const u23Pool = activePool.filter((p) => p.age <= 23);
+      const worldPool = activePool.filter((p) => !isRus(p.country) && !isBlr(p.country));
+      const rusPool = activePool.filter((p) => isRus(p.country));
+      const matchPool = (name) => {
+        if (/blr|бел|minsk|минск/i.test(name)) return blrPool.length >= 6 ? blrPool : activePool;
+        if (/u23|молод|next/i.test(name)) return u23Pool.length >= 6 ? u23Pool : activePool;
+        if (/world|мир|лег|import/i.test(name)) return worldPool.length >= 6 ? worldPool : activePool;
+        if (/rus|рос/i.test(name)) return rusPool.length >= 6 ? rusPool : activePool;
+        return activePool;
+      };
+      const teams = names.map((name) => {
+        let roster = pickRosterFrom(matchPool(name), rosterTarget, used);
+        if (roster.length < 4) roster = pickRosterFrom(activePool, rosterTarget, used);
+        return { name, score: 0, roster };
+      });
+      if (teams.some((t) => t.roster.length < 4)) return null;
+      const sf1 = playMini(teams[0], teams[2], 6);
+      const sf2 = playMini(teams[1], teams[3], 6);
+      const sf1Win = sf1.scoreA > sf1.scoreB ? teams[0] : teams[2];
+      const sf1Lose = sf1.scoreA > sf1.scoreB ? teams[2] : teams[0];
+      const sf2Win = sf2.scoreA > sf2.scoreB ? teams[1] : teams[3];
+      const sf2Lose = sf2.scoreA > sf2.scoreB ? teams[3] : teams[1];
+      const thirdPlace = playMini(sf1Lose, sf2Lose, 5);
+      const finalMatch = playMini(sf1Win, sf2Win, 6);
+      const champion = finalMatch.scoreA > finalMatch.scoreB ? sf1Win : sf2Win;
+      for (const m of [sf1, sf2, thirdPlace, finalMatch]) {
+        const ta = teams.find((x) => x.name === m.a);
+        const tb = teams.find((x) => x.name === m.b);
+        if (ta) ta.score += m.scoreA;
+        if (tb) tb.score += m.scoreB;
+      }
+      const allIds = [...new Set(teams.flatMap((t) => t.roster))];
+      const allParticipants2 = allIds.map((id) => P[id]).filter((p) => !!p);
+      const allSkaters2 = allParticipants2.filter((p) => !isGoalie(p));
+      const champSkaters = champion.roster.map((id) => P[id]).filter((p) => !!p && !isGoalie(p));
+      const mvp2 = champSkaters.sort((a, b) => b.overall + Math.random() * 8 - (a.overall + Math.random() * 8))[0] ?? allParticipants2[0];
+      const fastest2 = [...allSkaters2].sort((a, b) => (b.skills.skating ?? b.overall) - (a.skills.skating ?? a.overall))[0] ?? mvp2;
+      const hardest2 = [...allSkaters2].sort((a, b) => (b.skills.shooting ?? b.overall) - (a.skills.shooting ?? a.overall))[0] ?? mvp2;
+      const userSelectedIds2 = allIds.filter((id) => P[id]?.teamId === state.userTeamId);
+      return {
+        season: state.league.season,
+        day: state.day,
+        westScore: finalMatch.scoreA,
+        eastScore: finalMatch.scoreB,
+        mvpId: mvp2.id,
+        fastestSkaterId: fastest2.id,
+        hardestShotId: hardest2.id,
+        westRoster: sf1Win.roster,
+        eastRoster: sf2Win.roster,
+        userSelectedIds: userSelectedIds2,
+        ...ev?.title ? { title: ev.title } : {},
+        ...cfg?.city ? { city: cfg.city } : {},
+        ...cfg?.arena ? { arena: cfg.arena } : {},
+        format: "fourTeams",
+        teams,
+        semifinals: [sf1, sf2],
+        thirdPlace,
+        final: finalMatch,
+        mediaBonusPerPlayer,
+        ...mvpBonus > 0 ? { mvpBonus } : {},
+        skillsContest
+      };
+    }
     const pickConfRoster = (conf) => {
       const clubIds = state.teamOrder.filter((id) => state.teams[id]?.conference === conf);
       const pool = clubIds.flatMap((tid) => state.teams[tid].players).map((pid) => P[pid]).filter((p) => !!p && !p.inVhl && !p.injury && !p.inLtir);
-      const scoreSkater = (p) => p.stats.goals * 2.2 + p.stats.assists * 1.6 + p.stats.plusMinus * 0.4 + p.overall * 0.65;
-      const scoreGoalie = (p) => {
-        const svPct = p.stats.shotsAgainst > 20 ? p.stats.saves / p.stats.shotsAgainst : 0.91;
-        return p.stats.wins * 2.4 + p.stats.shutouts * 4 + svPct * 60 + p.overall * 0.5;
-      };
-      const forwards = pool.filter((p) => isForward(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, 6);
-      const defenders = pool.filter((p) => isDefense(p)).sort((a, b) => scoreSkater(b) - scoreSkater(a)).slice(0, 4);
-      const goalies = pool.filter((p) => isGoalie(p)).sort((a, b) => scoreGoalie(b) - scoreGoalie(a)).slice(0, 2);
-      return [...forwards, ...defenders, ...goalies].map((p) => p.id);
+      return pickRosterFrom(pool, rosterTarget);
     };
     const westRoster = pickConfRoster("\u0417\u0430\u043F\u0430\u0434");
     const eastRoster = pickConfRoster("\u0412\u043E\u0441\u0442\u043E\u043A");
     if (westRoster.length < 4 || eastRoster.length < 4) return null;
-    const avgOvr = (ids) => ids.reduce((s, id) => s + (P[id]?.overall ?? 75), 0) / Math.max(1, ids.length);
     const wAdv = (avgOvr(westRoster) - avgOvr(eastRoster)) * 0.25;
     let westScore = Math.max(4, Math.round(7 + wAdv + (Math.random() - 0.5) * 5));
     let eastScore = Math.max(4, Math.round(7 - wAdv + (Math.random() - 0.5) * 5));
@@ -1451,7 +1569,14 @@ var HockeyCareerPlay = (() => {
       hardestShotId: hardest.id,
       westRoster,
       eastRoster,
-      userSelectedIds
+      userSelectedIds,
+      ...ev?.title ? { title: ev.title } : {},
+      ...cfg?.city ? { city: cfg.city } : {},
+      ...cfg?.arena ? { arena: cfg.arena } : {},
+      format: "classic",
+      mediaBonusPerPlayer,
+      ...mvpBonus > 0 ? { mvpBonus } : {},
+      skillsContest
     };
   }
 
@@ -2748,7 +2873,7 @@ var HockeyCareerPlay = (() => {
       if (out) note += " \u0423\u0434\u0430\u043B\u0451\u043D \u0434\u043E \u043A\u043E\u043D\u0446\u0430 \u043C\u0430\u0442\u0447\u0430.";
       if (kind === "bench") note += " \u041E\u0442\u0431\u044B\u0432\u0430\u0435\u0442 \u0448\u0442\u0440\u0430\u0444 \u043F\u043E \u0443\u043A\u0430\u0437\u0430\u043D\u0438\u044E \u0442\u0440\u0435\u043D\u0435\u0440\u0430.";
       const name = this.P[p]?.name ?? "";
-      this.push({ type: "penalty", team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), ejected: out || void 0, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) \u2014 ${call.reason}${note ? `.${note}` : ""}` });
+      this.push({ type: "penalty", team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), penReason: call.reason, ejected: out || void 0, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) \u2014 ${call.reason}${note ? `.${note}` : ""}` });
     }
     /** A penalty shot (буллит): the shooter alone against the goalie; a goal counts like any other. */
     penaltyShot(r, iceFoul = [], iceShoot = []) {
@@ -2832,7 +2957,7 @@ var HockeyCareerPlay = (() => {
           this.stats[i].pim += min;
           this.pens[i] = this.pens[i].filter((x) => x.end > this.sec);
           this.pens[i].push({ player: r.player, min, start: this.sec, end: this.sec + min * 60, coin: true });
-          this.push({ type: "penalty", team: teamId, player: r.player, pim: min, pp: false, penKind: "major", penLen: `${min} \u043C\u0438\u043D`, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0448\u0442\u0440\u0430\u0444 (${min} \u043C\u0438\u043D): ${this.P[r.player]?.name ?? ""} (${this.label(i)}) \u2014 ${r.reason} (\u0432\u0437\u0430\u0438\u043C\u043D\u044B\u0439)` });
+          this.push({ type: "penalty", team: teamId, player: r.player, pim: min, pp: false, penKind: "major", penLen: `${min} \u043C\u0438\u043D`, penReason: r.reason, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0448\u0442\u0440\u0430\u0444 (${min} \u043C\u0438\u043D): ${this.P[r.player]?.name ?? ""} (${this.label(i)}) \u2014 ${r.reason} (\u0432\u0437\u0430\u0438\u043C\u043D\u044B\u0439)` });
           return this.events[this.events.length - 1];
         }
         const kind = r.kind ?? (min >= 5 ? "major" : min === 4 ? "double" : "minor");
@@ -5191,10 +5316,22 @@ var HockeyCareerPlay = (() => {
     const ltirRelief = phase === "offseason" ? 0 : teamLtirCapRelief(team.players, P);
     return Math.max(0, base - vhlRelief - ltirRelief + (phase === "offseason" ? 0 : team.deadCap ?? 0));
   }
+  function clubPayrollBudget(state, teamId) {
+    const clubCap = state.teams[teamId]?.salaryCap;
+    return typeof clubCap === "number" && Number.isFinite(clubCap) && clubCap > 0 ? clubCap : null;
+  }
+  function teamSalaryCap(state, teamId) {
+    const leagueCap = state.league.salaryCap;
+    const clubCap = clubPayrollBudget(state, teamId);
+    if (clubCap !== null) {
+      return leagueCap > 0 ? Math.min(leagueCap, clubCap) : clubCap;
+    }
+    return leagueCap;
+  }
   function capExcess(state, teamId) {
     const t = state.teams[teamId];
     if (!t) return 0;
-    return Math.max(0, effectivePayroll(t, state.players, state.phase) - state.league.salaryCap);
+    return Math.max(0, effectivePayroll(t, state.players, state.phase) - teamSalaryCap(state, teamId));
   }
   function dailyCapFine(excess) {
     if (excess <= 0) return 0;
@@ -5226,7 +5363,9 @@ var HockeyCareerPlay = (() => {
   }
   function getCapSummary(state, teamId) {
     const t = state.teams[teamId];
-    const cap = state.league.salaryCap;
+    const leagueCap = state.league.salaryCap;
+    const clubCap = typeof t.salaryCap === "number" && Number.isFinite(t.salaryCap) && t.salaryCap > 0 ? t.salaryCap : void 0;
+    const cap = teamSalaryCap(state, teamId);
     const basePayroll = teamBasePayroll(t.players, state.players, state.phase);
     const vhlRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(t.players, state.players);
     const ltirRelief = state.phase === "offseason" ? 0 : teamLtirCapRelief(t.players, state.players);
@@ -5244,6 +5383,9 @@ var HockeyCareerPlay = (() => {
       deadCap,
       totalPayroll,
       cap,
+      leagueCap: leagueCap ?? 0,
+      clubCap: clubCap ?? null,
+      debt: clubCap !== void 0 ? Math.max(0, totalPayroll - clubCap) : 0,
       space: cap - totalPayroll,
       excess,
       over,
@@ -6403,7 +6545,7 @@ var HockeyCareerPlay = (() => {
     const reg = regularDays(state);
     const events = seasonEvents(state);
     if (events) {
-      const ev = events.find((e) => e.type === "freeze");
+      const ev = events.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true));
       if (!ev) return null;
       const a = Math.max(1, ev.from), b = Math.min(ev.to + 1, tradeDeadline(state));
       return b > a ? [a, b] : null;
@@ -6413,7 +6555,7 @@ var HockeyCareerPlay = (() => {
     return [start, Math.min(start + 5, tradeDeadline(state) - 10)];
   }
   function tradeFreezeTitle(state) {
-    return seasonEvents(state)?.find((e) => e.type === "freeze")?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
+    return seasonEvents(state)?.find((e) => e.enabled !== false && (e.type === "freeze" || e.config?.tradeFreeze === true))?.title ?? "\u041F\u0430\u0443\u0437\u0430 \u0441\u0431\u043E\u0440\u043D\u044B\u0445 (\u043C\u043E\u0440\u0430\u0442\u043E\u0440\u0438\u0439)";
   }
   function tradeWindow(state) {
     if (state.phase === "offseason") {
@@ -6544,7 +6686,7 @@ var HockeyCareerPlay = (() => {
     const afterRelief = state.phase === "offseason" ? 0 : teamVhlCapRelief(after, P);
     const beforePay = Math.max(0, payroll(t.players, P) - beforeRelief + dead);
     const afterPay = Math.max(0, payroll(after, P) - afterRelief + dead);
-    const cap = state.league.salaryCap;
+    const cap = teamSalaryCap(state, teamId);
     if (afterPay > cap) {
       const isUserDump = teamId === state.userTeamId && beforePay > cap && afterPay <= beforePay - 5e6;
       if (!isUserDump) return `\xAB${t.name}\xBB \u043D\u0435 \u0443\u043A\u043B\u0430\u0434\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u0432 \u043F\u043E\u0442\u043E\u043B\u043E\u043A \u0437\u0430\u0440\u043F\u043B\u0430\u0442`;
@@ -6958,9 +7100,9 @@ var HockeyCareerPlay = (() => {
       }
       delete p.talks;
     }
-    const cap = state.league.salaryCap;
     const expiring = [];
     for (const t of Object.values(state.teams)) {
+      const cap = teamSalaryCap(state, t.id);
       t.deadCap = 0;
       t.capViolationDays = 0;
       t.capViolationGames = 0;
@@ -7014,6 +7156,59 @@ var HockeyCareerPlay = (() => {
   }
 
   // src/game/state.ts
+  function runAllStarWeekend(state, ev) {
+    const asg = simulateAllStarWeekend(state, ev);
+    if (!asg) return false;
+    state.allStar = asg;
+    const cfg = ev?.config;
+    const starIds = asg.teams ? asg.teams.flatMap((t) => t.roster) : [...asg.westRoster, ...asg.eastRoster];
+    const starSet = new Set(starIds);
+    const moraleGain = cfg?.moraleBoost ?? 8;
+    const fatigueDrop = cfg?.fatigueRelief ?? 18;
+    for (const p of Object.values(state.players)) {
+      if (!p) continue;
+      if (starSet.has(p.id)) {
+        p.morale = clamp(p.morale + moraleGain, 30, 99);
+      } else if (isGoalie(p) && (p.fatigue ?? 0) > 0) {
+        p.fatigue = Math.max(0, (p.fatigue ?? 0) - fatigueDrop);
+      }
+      if (cfg?.injuryRecoveryDays && p.injury && p.injury.days > 0) {
+        p.injury.days = Math.max(0, p.injury.days - cfg.injuryRecoveryDays);
+        if (p.injury.days === 0) p.injury = null;
+      }
+    }
+    if (cfg?.fanBoost) {
+      state.fans = clamp((state.fans ?? 60) + cfg.fanBoost, 0, 100);
+    }
+    const perPlayerBonus = asg.mediaBonusPerPlayer ?? cfg?.mediaBonusPerPlayer ?? 15e6;
+    const mvpExtra = state.players[asg.mvpId]?.teamId === state.userTeamId ? asg.mvpBonus ?? cfg?.mvpBonus ?? 0 : 0;
+    const userBonus = asg.userSelectedIds.length * perPlayerBonus + mvpExtra + (cfg?.budgetBonus ?? 0);
+    if (userBonus > 0) {
+      const ut = state.teams[state.userTeamId];
+      ut.budget += userBonus;
+      ut.seasonGateRevenue = (ut.seasonGateRevenue ?? 0) + userBonus;
+    }
+    const mvpName = state.players[asg.mvpId]?.name ?? "\u2014";
+    const fastName = state.players[asg.fastestSkaterId]?.name ?? "\u2014";
+    const hardName = state.players[asg.hardestShotId]?.name ?? "\u2014";
+    const userNames = asg.userSelectedIds.map((id) => state.players[id]?.name).filter(Boolean);
+    const place = [asg.city, asg.arena].filter(Boolean).join(", ");
+    const placeStr = place ? ` (${place})` : "";
+    const heading = asg.title ?? `\u041D\u0435\u0434\u0435\u043B\u044F \u0417\u0432\u0451\u0437\u0434 ${LG()}`;
+    const scoreStr = asg.final ? `\u0424\u0438\u043D\u0430\u043B: ${asg.final.a} \u2014 ${asg.final.b} ${asg.final.scoreA}:${asg.final.scoreB}` : `\u0417\u0430\u043F\u0430\u0434 \u2014 \u0412\u043E\u0441\u0442\u043E\u043A ${asg.westScore}:${asg.eastScore}`;
+    const skillsStr = asg.skillsContest === false ? "" : `, \u043A\u0440\u0443\u0433 \u043D\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u2014 ${fastName}, \u0441\u0438\u043B\u0430 \u0431\u0440\u043E\u0441\u043A\u0430 \u2014 ${hardName}`;
+    const bonusParts = [];
+    if (moraleGain > 0) bonusParts.push(`+${moraleGain} \u043A \u043C\u043E\u0440\u0430\u043B\u0438`);
+    if (userBonus > 0) bonusParts.push(`\u043C\u0435\u0434\u0438\u0430-\u0431\u043E\u043D\u0443\u0441 +${formatMoney(userBonus)}`);
+    const userTail = userNames.length ? ` \u041E\u0442 \u043D\u0430\u0448\u0435\u0433\u043E \u043A\u043B\u0443\u0431\u0430 \u0441\u044B\u0433\u0440\u0430\u043B\u0438: ${userNames.join(", ")}${bonusParts.length ? ` (${bonusParts.join(", ")})` : ""}.` : "";
+    addNews(
+      state,
+      "milestone",
+      `\u2605 ${heading}${placeStr}: ${scoreStr}! MVP \u2014 ${mvpName}${skillsStr}.${userTail}`,
+      state.userTeamId
+    );
+    return true;
+  }
   var Store = class {
     constructor() {
       __publicField(this, "state", null);
@@ -7488,37 +7683,10 @@ var HockeyCareerPlay = (() => {
         }
       }
     }
-    if (state.phase === "season" && !state.allStar && regLen >= 24 && state.day === allStarDay(state, regLen)) {
-      const asg = simulateAllStarWeekend(state);
-      if (asg) {
-        state.allStar = asg;
-        const starSet = /* @__PURE__ */ new Set([...asg.westRoster, ...asg.eastRoster]);
-        for (const p of Object.values(state.players)) {
-          if (!p) continue;
-          if (starSet.has(p.id)) {
-            p.morale = clamp(p.morale + 8, 30, 99);
-          } else if (isGoalie(p) && (p.fatigue ?? 0) > 0) {
-            p.fatigue = Math.max(0, (p.fatigue ?? 0) - 18);
-          }
-        }
-        const userBonus = asg.userSelectedIds.length * 15e6;
-        if (userBonus > 0) {
-          const ut = state.teams[state.userTeamId];
-          ut.budget += userBonus;
-          ut.seasonGateRevenue = (ut.seasonGateRevenue ?? 0) + userBonus;
-        }
-        const mvpName = state.players[asg.mvpId]?.name ?? "\u2014";
-        const fastName = state.players[asg.fastestSkaterId]?.name ?? "\u2014";
-        const hardName = state.players[asg.hardestShotId]?.name ?? "\u2014";
-        const userNames = asg.userSelectedIds.map((id) => state.players[id]?.name).filter(Boolean);
-        const userTail = userNames.length ? ` \u041E\u0442 \u043D\u0430\u0448\u0435\u0433\u043E \u043A\u043B\u0443\u0431\u0430 \u0441\u044B\u0433\u0440\u0430\u043B\u0438: ${userNames.join(", ")} (+8 \u043A \u043C\u043E\u0440\u0430\u043B\u0438, \u043C\u0435\u0434\u0438\u0430-\u0431\u043E\u043D\u0443\u0441 +${formatMoney(userBonus)}).` : "";
-        addNews(
-          state,
-          "milestone",
-          `\u2605 \u041D\u0435\u0434\u0435\u043B\u044F \u0417\u0432\u0451\u0437\u0434 ${LG()}: \u0417\u0430\u043F\u0430\u0434 \u2014 \u0412\u043E\u0441\u0442\u043E\u043A ${asg.westScore}:${asg.eastScore}! MVP \u2014 ${mvpName}, \u043A\u0440\u0443\u0433 \u043D\u0430 \u0441\u043A\u043E\u0440\u043E\u0441\u0442\u044C \u2014 ${fastName}, \u0441\u0438\u043B\u0430 \u0431\u0440\u043E\u0441\u043A\u0430 \u2014 ${hardName}.${userTail}`,
-          state.userTeamId
-        );
-      }
+    const asgEv = allStarEvent(state);
+    const asgEnabled = !seasonEvents(state)?.some((e) => e.type === "allstar") || !!asgEv;
+    if (state.phase === "season" && !state.allStar && regLen >= 24 && asgEnabled && state.day === allStarDay(state, regLen)) {
+      runAllStarWeekend(state, asgEv);
     }
     if (state.waivers && state.waivers.length > 0) {
       const worstFirst = [...rankAll(state)].reverse();
@@ -7565,10 +7733,67 @@ var HockeyCareerPlay = (() => {
       const events = seasonEvents(state);
       for (const e of events ?? []) {
         const key = `ev:${e.index}`;
-        if (e.type !== "break" && e.type !== "custom" || e.from !== state.day || state.announcedWindows.includes(key)) continue;
+        if (e.enabled === false || e.type !== "break" && e.type !== "custom" || e.from !== state.day || state.announcedWindows.includes(key)) continue;
         state.announcedWindows.push(key);
+        const cfg = e.config;
         const span = e.to > e.from ? ` (\u0434\u043E ${seasonDateOnly(e.to, regularSeasonLength(state.schedule), state.league.season)})` : "";
-        addNews(state, "info", `${e.type === "break" ? "\u041F\u0430\u0443\u0437\u0430 \u0432 \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0430\u0442\u0435" : "\u041A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u044C"} ${LG()}: ${e.title}${span}.${e.note ? " " + e.note : ""}`);
+        const place = [cfg?.city, cfg?.arena].filter(Boolean).join(", ");
+        const placeStr = place ? ` [${place}]` : "";
+        const fx2 = [];
+        if (cfg?.fatigueRelief && cfg.fatigueRelief > 0) {
+          for (const p of Object.values(state.players)) {
+            if (p && (p.fatigue ?? 0) > 0) p.fatigue = Math.max(0, (p.fatigue ?? 0) - cfg.fatigueRelief);
+          }
+          fx2.push(`\u043E\u0442\u0434\u044B\u0445 (\u0443\u0441\u0442\u0430\u043B\u043E\u0441\u0442\u044C -${cfg.fatigueRelief})`);
+        }
+        if (cfg?.injuryRecoveryDays && cfg.injuryRecoveryDays > 0) {
+          for (const p of Object.values(state.players)) {
+            if (p?.injury && p.injury.days > 0) {
+              p.injury.days = Math.max(0, p.injury.days - cfg.injuryRecoveryDays);
+              if (p.injury.days === 0) p.injury = null;
+            }
+          }
+          fx2.push(`\u0432\u043E\u0441\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u0435 \u0442\u0440\u0430\u0432\u043C -${cfg.injuryRecoveryDays} \u0434\u043D.`);
+        }
+        if (cfg?.moraleBoost) {
+          const ut = state.teams[state.userTeamId];
+          for (const pid of ut.players) {
+            const pl = state.players[pid];
+            if (pl) pl.morale = clamp(pl.morale + cfg.moraleBoost, 20, 99);
+          }
+          fx2.push(`\u043C\u043E\u0440\u0430\u043B\u044C ${cfg.moraleBoost > 0 ? "+" : ""}${cfg.moraleBoost}`);
+        }
+        if (cfg?.fanBoost) {
+          state.fans = clamp((state.fans ?? 60) + cfg.fanBoost, 0, 100);
+          fx2.push(`\u0431\u043E\u043B\u0435\u043B\u044C\u0449\u0438\u043A\u0438 ${cfg.fanBoost > 0 ? "+" : ""}${cfg.fanBoost}`);
+        }
+        if (cfg?.budgetBonus) {
+          const ut = state.teams[state.userTeamId];
+          ut.budget += cfg.budgetBonus;
+          fx2.push(`\u0431\u044E\u0434\u0436\u0435\u0442 ${cfg.budgetBonus > 0 ? "+" : ""}${formatMoney(cfg.budgetBonus)}`);
+        }
+        let exhTail = "";
+        if (cfg?.playMode === "exhibition" && cfg.teams && cfg.teams.length >= 2) {
+          const scores = cfg.teams.map((nm) => ({ nm, pts: 0, gf: 0 }));
+          const results = [];
+          for (let i = 0; i < scores.length; i++) {
+            for (let j = i + 1; j < scores.length; j++) {
+              const sa = 1 + Math.floor(Math.random() * 6);
+              let sb = 1 + Math.floor(Math.random() * 6);
+              if (sa === sb) sb += Math.random() < 0.5 ? 1 : -1;
+              const ga = Math.max(0, sa), gb = Math.max(0, sb);
+              scores[i].gf += ga;
+              scores[j].gf += gb;
+              if (ga > gb) scores[i].pts += 2;
+              else scores[j].pts += 2;
+              results.push(`${scores[i].nm} \u2014 ${scores[j].nm} ${ga}:${gb}`);
+            }
+          }
+          scores.sort((a, b) => b.pts - a.pts || b.gf - a.gf);
+          exhTail = ` \u0418\u0442\u043E\u0433\u0438 \u0442\u0443\u0440\u043D\u0438\u0440\u0430: ${results.join(", ")}. \u041F\u043E\u0431\u0435\u0434\u0438\u0442\u0435\u043B\u044C \u2014 ${scores[0].nm}!`;
+        }
+        const fxTail = fx2.length ? ` \u042D\u0444\u0444\u0435\u043A\u0442: ${fx2.join(", ")}.` : "";
+        addNews(state, "info", `${e.type === "break" ? "\u041F\u0430\u0443\u0437\u0430 \u0432 \u0447\u0435\u043C\u043F\u0438\u043E\u043D\u0430\u0442\u0435" : "\u041A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u044C"} ${LG()}: ${e.title}${placeStr}${span}.${e.note ? " " + e.note : ""}${exhTail}${fxTail}`);
       }
       const w = tradeWindow(state);
       if (w.windowId === "freeze" && !state.announcedWindows.includes("freeze")) {
@@ -8298,7 +8523,7 @@ var HockeyCareerPlay = (() => {
       rbFlick: false
     };
   }
-  var PlayRink = class _PlayRink {
+  var _PlayRink = class _PlayRink {
     constructor(opts) {
       __publicField(this, "plays", []);
       /** frames of the last seconds (the 2D and the 3D rink draw them; goal clips are cut from them) */
@@ -8331,8 +8556,10 @@ var HockeyCareerPlay = (() => {
       /** goalie pulled for an extra attacker (the manager's choice for his side, the AI's for the other) */
       __publicField(this, "pulled", [false, false]);
       __publicField(this, "agents", /* @__PURE__ */ new Map());
+      __publicField(this, "agentList", []);
       __publicField(this, "rand");
       __publicField(this, "puck", { x: 30, y: 15, h: 0, vx: 0, vy: 0, vh: 0, carrier: null, last: null, noTouch: null, noTouchUntil: 0, shot: null, passTo: null, passBy: null, icing: null, dead: true, inNet: null, leg: 0, saucer: false });
+      __publicField(this, "humanPassLeg", -1);
       __publicField(this, "stopInfo", { reason: "start", dot: { x: 30, y: 15 }, until: 0.6, icingSide: null });
       /** the faceoff: `gather` while the players skate to their places (spots by id), then the official sets, winds up and throws the puck down
        *  (`drop`: the moment it leaves his hand), and the centres battle for it for a moment (`decide`) */
@@ -8369,6 +8596,7 @@ var HockeyCareerPlay = (() => {
       __publicField(this, "twin", null);
       __publicField(this, "z", this.seat0);
       __publicField(this, "lineIdx", [0, 0]);
+      __publicField(this, "seatArr1", []);
       /** the team tactics the manager calls from the d-pad: forecheck (-1 passive 1-2-2, 0 balanced, 1 aggressive 2-1-2) and breakout (0 standard, 1 stretch, 2 safe) */
       __publicField(this, "forecheck", [0, 0]);
       __publicField(this, "breakout", [0, 0]);
@@ -8587,7 +8815,6 @@ var HockeyCareerPlay = (() => {
     set handleFast(v) {
       this.z.handleFast = v;
     }
-    /** The seats in play now (none: both benches are the AI's). */
     seats() {
       if (this.opts.humans?.length) {
         if (!this.twin || this.twin.length !== this.opts.humans.length) {
@@ -8595,17 +8822,37 @@ var HockeyCareerPlay = (() => {
         }
         return this.twin;
       }
-      if (this.opts.userSide === null) return [];
+      if (this.opts.userSide === null) return _PlayRink.NO_SEATS;
       this.seat0.side = this.opts.userSide;
-      return [this.seat0];
+      if (this.seatArr1.length === 0) this.seatArr1.push(this.seat0);
+      return this.seatArr1;
     }
     /** The human playing side s (undefined: the AI's bench). */
     seatFor(s) {
-      return this.seats().find((z) => z.side === s);
+      if (!this.opts.humans?.length) {
+        if (this.opts.userSide === s) {
+          this.seat0.side = s;
+          return this.seat0;
+        }
+        return void 0;
+      }
+      const ss = this.seats();
+      for (let i = 0; i < ss.length; i++) if (ss[i].side === s) return ss[i];
+      return void 0;
     }
     /** The human skating `a` right now. */
     seatOf(a) {
-      return a ? this.seats().find((z) => z.ctl === a.id && z.side === a.side) : void 0;
+      if (!a) return void 0;
+      if (!this.opts.humans?.length) {
+        if (this.opts.userSide === a.side && this.seat0.ctl === a.id) {
+          this.seat0.side = a.side;
+          return this.seat0;
+        }
+        return void 0;
+      }
+      const ss = this.seats();
+      for (let i = 0; i < ss.length; i++) if (ss[i].ctl === a.id && ss[i].side === a.side) return ss[i];
+      return void 0;
     }
     human(s) {
       return !!this.seatFor(s);
@@ -8788,7 +9035,16 @@ var HockeyCareerPlay = (() => {
     /** Men in the box per side with the time left on their penalties (period-clock seconds). */
     boxed() {
       if (this.mirror) return this.remote?.boxed ?? [[], []];
-      return [0, 1].map((s) => [...this.agents.values()].filter((a) => a.side === s && a.on === "box" && !a.coin).map((a) => ({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) })).sort((p, q) => p.left - q.left));
+      const list = this.agentList;
+      const b0 = [], b1 = [];
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on !== "box" || a.coin) continue;
+        (a.side === 0 ? b0 : b1).push({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) });
+      }
+      if (b0.length > 1) b0.sort((p, q) => p.left - q.left);
+      if (b1.length > 1) b1.sort((p, q) => p.left - q.left);
+      return [b0, b1];
     }
     /** A delayed penalty is signalled against this side (the referee's arm is up). */
     get delayed() {
@@ -8884,20 +9140,37 @@ var HockeyCareerPlay = (() => {
       return (this.opts.flip ? L - x : x) / 0.6;
     }
     liveFrame(a, b, u) {
-      const index = new Map(b.ids.map((id, i) => [id, i]));
-      const skaters = a.sk.map((s) => {
-        const j = index.get(s.id), t = j === void 0 ? s : b.sk[j];
-        const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
-        const x = jump ? t.x : s.x + (t.x - s.x) * u, y = jump ? t.y : s.y + (t.y - s.y) * u;
-        const fa = s.fa + angDiff(s.fa, t.fa) * u;
-        return {
+      const flip = this.opts.flip, userSide = this.opts.userSide;
+      const same = a === b || u === 0;
+      const bIds = b.ids, bSk = b.sk, bLen = bIds.length;
+      const skaters = new Array(a.sk.length);
+      for (let i = 0; i < a.sk.length; i++) {
+        const s = a.sk[i];
+        let x = s.x, y = s.y, fa = s.fa, t = s;
+        if (!same) {
+          let j = -1;
+          if (i < bLen && bIds[i] === s.id) j = i;
+          else {
+            for (let k = 0; k < bLen; k++) if (bIds[k] === s.id) {
+              j = k;
+              break;
+            }
+          }
+          t = j < 0 ? s : bSk[j];
+          const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
+          x = jump ? t.x : s.x + (t.x - s.x) * u;
+          y = jump ? t.y : s.y + (t.y - s.y) * u;
+          fa = s.fa + angDiff(s.fa, t.fa) * u;
+        }
+        const cf = Math.cos(fa);
+        skaters[i] = {
           id: s.id,
           side: s.side,
           goalie: s.goalie || void 0,
           box: s.box || void 0,
           pos: { x: this.px(x), y: y / 0.3, h: 0 },
-          dir: { x: this.opts.flip ? -Math.cos(fa) : Math.cos(fa), y: Math.sin(fa) },
-          ctrl: t.ctrl && s.side === this.opts.userSide || void 0,
+          dir: { x: flip ? -cf : cf, y: Math.sin(fa) },
+          ctrl: t.ctrl && s.side === userSide || void 0,
           fall: t.fall || void 0,
           fallKind: t.fall ? t.fk : void 0,
           fallSide: t.fall && t.fk === "side" ? t.fs : void 0,
@@ -8905,21 +9178,28 @@ var HockeyCareerPlay = (() => {
           poke: t.poke && !t.mv ? t.poke : void 0,
           deke: t.deke || void 0,
           move: t.mv ?? void 0,
-          moveT: t.mv ? s.mv === t.mv ? s.mt + (t.mt - s.mt) * u : t.mt : void 0,
+          moveT: t.mv ? same || s.mv !== t.mv ? t.mt : s.mt + (t.mt - s.mt) * u : void 0,
           stagger: t.stag || void 0,
-          staggerDir: t.stag && t.jk ? { x: this.opts.flip ? -t.jx : t.jx, y: t.jy } : void 0,
+          staggerDir: t.stag && t.jk ? { x: flip ? -t.jx : t.jx, y: t.jy } : void 0,
           staggerK: t.stag && t.jk ? t.jk : void 0,
           stance: t.st ?? void 0,
-          stanceT: t.st ? s.st === t.st ? s.stT + (t.stT - s.stT) * u : t.stT : void 0,
-          handle: t.hl ? s.hl + (t.hl - s.hl) * u : void 0,
-          hop: t.hop ? Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : void 0,
+          stanceT: t.st ? same || s.st !== t.st ? t.stT : s.stT + (t.stT - s.stT) * u : void 0,
+          handle: t.hl ? same ? t.hl : s.hl + (t.hl - s.hl) * u : void 0,
+          hop: t.hop ? same ? Math.max(0, t.hop) : Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : void 0,
           gate: t.gate ? true : void 0,
           fightWin: t.mv === "fight" && t.fw ? true : void 0
         };
-      });
-      const cap = [...this.plays].reverse().find((p) => p.tau <= a.tau + 1e-9 && a.tau - p.tau < 2.6);
+      }
+      let cap;
+      for (let i = this.plays.length - 1; i >= 0; i--) {
+        const p = this.plays[i];
+        if (p.tau <= a.tau + 1e-9) {
+          if (a.tau - p.tau < 2.6) cap = p;
+          break;
+        }
+      }
       return {
-        puck: { x: this.px(a.px + (b.px - a.px) * u), y: (a.py + (b.py - a.py) * u) / 0.3, h: a.ph + (b.ph - a.ph) * u },
+        puck: { x: this.px(same ? a.px : a.px + (b.px - a.px) * u), y: (same ? a.py : a.py + (b.py - a.py) * u) / 0.3, h: same ? a.ph : a.ph + (b.ph - a.ph) * u },
         skaters,
         faceoff: a.stop === 1 || void 0,
         stopped: a.stop > 0 || void 0,
@@ -8974,11 +9254,15 @@ var HockeyCareerPlay = (() => {
       if (frames.length < 3) return null;
       const at = frames.find((f) => f.tau >= e.tau - 1e-9) ?? frames[frames.length - 1];
       const duration = Math.max(0.5, endAt - startAt), norm3 = (t) => clamp2((t - startAt) / duration, 0, 1);
+      const flip = this.opts.flip;
       const tracks = at.sk.filter((s) => !s.box).map((s) => {
         const keys = [];
         for (const f of frames) {
           const q = f.sk.find((x) => x.id === s.id);
-          if (q && !q.box) keys.push({ t: norm3(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0 });
+          if (q && !q.box) {
+            const cf = Math.cos(q.fa);
+            keys.push({ t: norm3(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0, dir: { x: flip ? -cf : cf, y: Math.sin(q.fa) } });
+          }
         }
         if (!keys.length) return null;
         if (keys[0].t > 0) keys.unshift({ ...keys[0], t: 0 });
@@ -9076,22 +9360,49 @@ var HockeyCareerPlay = (() => {
         dekeR: 6,
         stagger: 0
       };
+      if (this.agents.has(id)) {
+        const prev = this.agents.get(id);
+        const idx = this.agentList.indexOf(prev);
+        if (idx >= 0) this.agentList[idx] = a;
+        else this.agentList.push(a);
+      } else this.agentList.push(a);
       this.agents.set(id, a);
       return a;
     }
     onIce(side) {
-      return [...this.agents.values()].filter((a) => a.on === "ice" && (side === void 0 || a.side === side));
+      const out = [], list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && (side === void 0 || a.side === side)) out.push(a);
+      }
+      return out;
     }
     /** Skaters of a side on the ice (not the goalie); `withLeaving` also counts men on their way to the bench. */
     skaters(side, withLeaving = true) {
-      return this.onIce(side).filter((a) => !a.goalie && (withLeaving || !a.leaving));
+      const out = [], list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && a.side === side && !a.goalie && (withLeaving || !a.leaving)) out.push(a);
+      }
+      return out;
     }
     goalieOf(side) {
-      return this.onIce(side).find((a) => a.goalie && !a.leaving) ?? null;
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && a.side === side && a.goalie && !a.leaving) return a;
+      }
+      return null;
     }
     /** men serving penalties that leave the team short (a coincidental major — a fight — does not) */
     boxCount(side) {
-      return [...this.agents.values()].filter((a) => a.side === side && a.on === "box" && !a.coin).length;
+      let n = 0;
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.side === side && a.on === "box" && !a.coin) n++;
+      }
+      return n;
     }
     /** How many skaters side s should have: five (three in the 3-on-3 overtime) less the men in the box. */
     /** Period-clock seconds per real second now: the special-teams clock while the sides are uneven (penalties). */
@@ -9879,7 +10190,7 @@ var HockeyCareerPlay = (() => {
             a.tx = sp2.x;
             a.ty = sp2.y;
             const d2 = Math.hypot(sp2.x - a.x, sp2.y - a.y);
-            a.urg = d2 > 8 ? 0.85 : 0.6;
+            a.urg = d2 > 5 ? 1 : 0.8;
             if (d2 > 0.6) ready = false;
             const by = d2 > 0.6 ? this.inTheWay(a, sp2) : null;
             if (by) {
@@ -9909,7 +10220,7 @@ var HockeyCareerPlay = (() => {
         }
         fo.gather = false;
         fo.setAt = this.tau;
-        fo.drop = this.tau + 1.1 + this.rand() * 0.5;
+        fo.drop = this.tau + 0.6 + this.rand() * 0.35;
         return;
       }
       this.seats().forEach((z, i) => {
@@ -10203,13 +10514,17 @@ var HockeyCareerPlay = (() => {
         this.changes();
       }
       if (this.puck.carrier) this.puck.carrier.ownAt = this.tau;
-      for (const a of this.onIce()) {
+      const agList = this.agentList;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on !== "ice") continue;
         a.manual = false;
         a.protect = false;
         a.boardPlay = false;
         a.keepFa = void 0;
       }
-      for (const x of input) {
+      for (let i = 0; i < input.length; i++) {
+        const x = input[i];
         if (x.z.away) {
           x.z.ctl = null;
           continue;
@@ -10217,7 +10532,10 @@ var HockeyCareerPlay = (() => {
         this.as(x.z, () => this.user(x.pad, x.press, x.release));
       }
       this.think();
-      for (const a of this.onIce()) this.move(a);
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice") this.move(a);
+      }
       this.collide();
       this.acts();
       this.puckStep();
@@ -10240,7 +10558,9 @@ var HockeyCareerPlay = (() => {
     /* ---------------- penalty box, legs, changes ---------------- */
     /** Players called for a penalty skate to their box door (5.5 m/s, easing in), then take a seat. */
     boxWalk() {
-      for (const a of this.agents.values()) {
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
         if (a.on !== "box" || !a.boxGo) continue;
         const door = { x: this.box[a.side].x, y: this.box[a.side].y }, dx = door.x - a.x, dy = door.y - a.y, d = Math.hypot(dx, dy);
         if (d < 0.35) {
@@ -10720,6 +11040,21 @@ var HockeyCareerPlay = (() => {
       const mx = this.opts.flip ? -pad.mx : pad.mx, my = pad.my, mag = Math.min(1, Math.hypot(mx, my));
       me.wx = mag > 0.12 ? mx / Math.max(mag, 1e-6) * mag : 0;
       me.wy = mag > 0.12 ? my / Math.max(mag, 1e-6) * mag : 0;
+      if (p.passTo === me && this.humanPassLeg === p.leg && !p.carrier && !p.dead && me.stun <= 0 && me.on === "ice") {
+        const c = this.catchAt(me), bt = this.blade2(me, c.at);
+        const pdx = bt.x - me.x, pdy = bt.y - me.y, pd = Math.hypot(pdx, pdy);
+        if (pd > 0.25 && c.t < 1.8) {
+          const ux = pdx / pd, uy = pdy / pd;
+          const wMag = Math.hypot(me.wx, me.wy);
+          const dot = wMag > 0.12 ? (me.wx * ux + me.wy * uy) / wMag : 0;
+          if (wMag < 0.25 || dot > -0.35) {
+            const blend = wMag < 0.25 ? 0.92 : 0.62;
+            const want = clamp2(pd / 1.4, 0.45, 1);
+            me.wx = me.wx * (1 - blend) + ux * want * blend;
+            me.wy = me.wy * (1 - blend) + uy * want * blend;
+          }
+        }
+      }
       if (press.hustle) this.hustleOn = !this.hustleOn;
       if (mag < 0.15 || me.energy <= 0.08) this.hustleOn = false;
       me.sprint = (pad.sprint || this.hustleOn) && me.energy > 0.08;
@@ -11137,17 +11472,24 @@ var HockeyCareerPlay = (() => {
       const p = this.puck;
       const update = this.tau >= this.aiTick;
       if (update) this.aiTick = this.tau + 0.1;
-      for (const a of this.onIce()) if (a.goalie) this.goalieTarget(a);
+      const agList = this.agentList;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice" && a.goalie) this.goalieTarget(a);
+      }
       if (!update) {
         if (p.carrier && !p.carrier.manual) this.carrierAct(p.carrier, false);
         return;
       }
-      for (const a of this.onIce()) if (a.leaving && !a.manual && !a.goalie) {
-        const o = this.offSpot(a);
-        a.tx = o.x;
-        a.ty = o.y;
-        a.urg = 1;
-        a.back = false;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice" && a.leaving && !a.manual && !a.goalie) {
+          const o = this.offSpot(a);
+          a.tx = o.x;
+          a.ty = o.y;
+          a.urg = 1;
+          a.back = false;
+        }
       }
       const carrier = p.carrier;
       if (carrier && !carrier.manual) this.carrierAct(carrier, true);
@@ -12212,26 +12554,31 @@ var HockeyCareerPlay = (() => {
       }
     }
     collide() {
-      const list = this.onIce();
-      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        const r = (a.goalie ? 0.45 : 0.36) + (b.goalie ? 0.45 : 0.36);
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        if (d >= r || d < 1e-6) continue;
-        const nx = dx / d, ny = dy / d, push = (r - d) / 2;
-        const wa = a.goalie ? 0.2 : 0.5, wb = b.goalie ? 0.2 : 0.5;
-        a.x -= nx * push * (wa / 0.5);
-        a.y -= ny * push * (wa / 0.5);
-        b.x += nx * push * (wb / 0.5);
-        b.y += ny * push * (wb / 0.5);
-        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (vn < 0) {
-          a.vx += nx * vn * 0.5;
-          a.vy += ny * vn * 0.5;
-          b.vx -= nx * vn * 0.5;
-          b.vy -= ny * vn * 0.5;
+      const list = this.agentList, n = list.length;
+      for (let i = 0; i < n; i++) {
+        const a = list[i];
+        if (a.on !== "ice") continue;
+        for (let j = i + 1; j < n; j++) {
+          const b = list[j];
+          if (b.on !== "ice") continue;
+          const r = (a.goalie ? 0.45 : 0.36) + (b.goalie ? 0.45 : 0.36);
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+          if (d >= r || d < 1e-6) continue;
+          const nx = dx / d, ny = dy / d, push = (r - d) / 2;
+          const wa = a.goalie ? 0.2 : 0.5, wb = b.goalie ? 0.2 : 0.5;
+          a.x -= nx * push * (wa / 0.5);
+          a.y -= ny * push * (wa / 0.5);
+          b.x += nx * push * (wb / 0.5);
+          b.y += ny * push * (wb / 0.5);
+          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            a.vx += nx * vn * 0.5;
+            a.vy += ny * vn * 0.5;
+            b.vx -= nx * vn * 0.5;
+            b.vy -= ny * vn * 0.5;
+          }
+          if (a.goalie !== b.goalie && a.side !== b.side && this.mode === "play") this.creaseContact(a.goalie ? a : b, a.goalie ? b : a, -vn);
         }
-        if (a.goalie !== b.goalie && a.side !== b.side && this.mode === "play") this.creaseContact(a.goalie ? a : b, a.goalie ? b : a, -vn);
       }
     }
     creaseContact(g, a, speed) {
@@ -12477,7 +12824,21 @@ var HockeyCareerPlay = (() => {
       if (p.carrier !== a) return;
       const d = dist(p, m), k = this.diffOf(a);
       const speed = clamp2(9 + d * 0.5, 10, 23) * (0.92 + a.pass / 900) * (0.75 + 0.5 * clamp2(power, 0, 1));
-      const mv = Math.hypot(m.vx, m.vy), ahead = mv > 1.5 ? clamp2(mv * 0.12, 0.25, 0.9) : 0;
+      const mv = Math.hypot(m.vx, m.vy);
+      let ahead = mv > 1.5 ? clamp2(mv * 0.12, 0.25, 0.9) : 0;
+      if (a.manual && mv > 1.2) {
+        const udx = m.vx / mv, udy = m.vy / mv;
+        const probe = inside({ x: m.x + udx * 2.2, y: m.y + udy * 2.2 }, 1.5);
+        const oppNear = this.onIce().some((o) => o.side !== a.side && !o.goalie && dist(o, probe) < 2.2);
+        const wallRoom = Math.min(probe.x - 1.5, L - 1.5 - probe.x, probe.y - 1.5, W2 - 1.5 - probe.y);
+        if (!oppNear && wallRoom > 0.6) {
+          const dirToNet = a.side === 0 ? udx : -udx;
+          const boost = dirToNet > 0.35 ? 1.45 : 1;
+          ahead = clamp2(mv * 0.22 * boost, 0.5, 2.35);
+        } else {
+          ahead = clamp2(mv * 0.08, 0.15, 0.55);
+        }
+      }
       const flight = (D) => {
         const dec = 0.9 + speed * 0.02, disc = speed * speed - 2 * dec * D;
         return disc > 0 ? (speed - Math.sqrt(disc)) / dec : 2 * D / speed;
@@ -12501,6 +12862,7 @@ var HockeyCareerPlay = (() => {
       p.leg++;
       p.shot = null;
       p.saucer = saucer;
+      this.humanPassLeg = a.manual ? p.leg : -1;
       p.vx = Math.cos(ang) * speed;
       p.vy = Math.sin(ang) * speed;
       p.h = 0.02;
@@ -13816,7 +14178,8 @@ var HockeyCareerPlay = (() => {
       for (const a2 of this.onIce()) {
         if (a2.goalie || a2.stun > 0 || a2.leaving || p.noTouch === a2 && this.tau < p.noTouchUntil || a2.rolled === p.leg || a2.hopTo !== void 0 && this.tau < a2.hopTo) continue;
         const kickIt = a2 === p.passTo && (a2.kickRecv ?? 0) > this.tau;
-        const reach = a2 === p.passTo ? kickIt ? 1.25 : 1 : a2.act?.k === "sweep" ? 1.45 : p.passTo && a2.side !== p.passTo.side ? 0.62 : 0.8;
+        const humanRecv = a2 === p.passTo && this.humanPassLeg === p.leg;
+        const reach = a2 === p.passTo ? kickIt ? humanRecv ? 1.55 : 1.25 : humanRecv ? 1.35 : 1 : a2.act?.k === "sweep" ? 1.45 : p.passTo && a2.side !== p.passTo.side ? 0.62 : 0.8;
         const d = Math.min(dist(this.blade(a2), p), dist(a2, p) + 0.15);
         if (d < reach && (!best || d < best.d)) best = { a: a2, d };
       }
@@ -13828,8 +14191,9 @@ var HockeyCareerPlay = (() => {
       const rel = Math.hypot(p.vx - a.vx, p.vy - a.vy);
       const intercept = p.passTo && a.side !== p.passTo.side;
       let pr = rel < 7 ? 1 : clamp2(1.2 - rel / 24 + a.hands / 350, 0.15, 1);
+      if (a === p.passTo && this.humanPassLeg === p.leg && !intercept) pr = Math.max(pr, 0.88);
       if (intercept) pr *= 0.55 * this.diffOf(a);
-      if (p.saucer && p.h > 0.15) pr *= a === p.passTo ? 0.9 : 0.1;
+      if (p.saucer && p.h > 0.15) pr *= a === p.passTo ? this.humanPassLeg === p.leg ? 0.92 : 0.9 : 0.1;
       if (a === p.passTo && (a.kickRecv ?? 0) > this.tau) {
         pr = 1;
         a.kickRecv = 0;
@@ -13854,7 +14218,8 @@ var HockeyCareerPlay = (() => {
      */
     reachFor(sp) {
       const p = this.puck;
-      if (sp > 11 || p.h > 0.3) return;
+      const maxSp = p.passTo && this.humanPassLeg === p.leg ? 18 : 11;
+      if (sp > maxSp || p.h > 0.3) return;
       let best = null;
       for (const a2 of this.onIce()) {
         if (a2.goalie || a2.stun > 0 || a2.leaving || a2.act || a2.cool > this.tau || p.noTouch === a2 && this.tau < p.noTouchUntil) continue;
@@ -13965,14 +14330,22 @@ var HockeyCareerPlay = (() => {
     /** Offside (the puck enters the zone with a teammate already over the line) and zone tracking. */
     zones() {
       const p = this.puck;
-      for (const s of [0, 1]) {
+      for (let si = 0; si < 2; si++) {
+        const s = si;
         const x = loc(s, p).x;
         if (!this.zoneIn[s] && x > OPP_BLUE + 0.15) {
           const by = p.carrier ?? p.last;
           if (this.rules.offside && by && by.side === s) {
-            const over = this.skaters(s).filter((m) => m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving);
-            if (over.length) {
-              const who = over[0];
+            const sks = this.skaters(s);
+            let who;
+            for (let i = 0; i < sks.length; i++) {
+              const m = sks[i];
+              if (m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving) {
+                who = m;
+                break;
+              }
+            }
+            if (who) {
               this.out.push({ type: "offside", side: s });
               this.play("offside", s, `\u041E\u0444\u0441\u0430\u0439\u0434: ${who.name}`, who);
               this.startStop("offside", neutralDot(s, p.y), 1.2);
@@ -13983,21 +14356,24 @@ var HockeyCareerPlay = (() => {
         } else if (this.zoneIn[s] && x < OPP_BLUE - 0.3) this.zoneIn[s] = false;
       }
     }
-    /* ---------------- frames ---------------- */
     snapshot() {
-      const list = [...this.agents.values()].filter((a) => a.on === "ice" || a.on === "box");
-      const ids = list.map((a) => a.id);
+      const ids = [];
+      const sk2 = [];
+      const carrierId = this.puck.carrier?.id;
+      let carrierIdx = -1;
       const st = this.mode === "faceoff" ? 1 : this.mode === "stop" || this.mode === "end" || this.mode === "timeout" ? 2 : 0;
       const dot = this.mode === "faceoff" && this.fo ? this.fo.dot : this.stopInfo.dot;
-      return {
-        tau: this.tau,
-        clock: this.clock,
-        px: this.puck.x,
-        py: this.puck.y,
-        ph: this.puck.h,
-        carrier: this.puck.carrier ? ids.indexOf(this.puck.carrier.id) : -1,
-        ids,
-        sk: list.map((a) => ({
+      const tau = this.tau, agents = this.agentList;
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i];
+        if (a.on !== "ice" && a.on !== "box") continue;
+        if (a.id === carrierId) carrierIdx = ids.length;
+        ids.push(a.id);
+        const act = a.act;
+        const mv = this.moveOf(a), stc = this.stanceOf(a);
+        const stag = a.stagger > tau ? clamp2((a.stagger - tau) / 0.45, 0, 1) : 0;
+        const hop = a.hopTo !== void 0 && tau < a.hopTo ? a.hopTo - tau : 0;
+        sk2.push({
           id: a.id,
           side: a.side,
           goalie: a.goalie,
@@ -14007,31 +14383,47 @@ var HockeyCareerPlay = (() => {
           fa: a.fa,
           ctrl: !!this.seatOf(a),
           // going down takes a moment (the body tips over), getting up the last 0.35 s
-          fall: a.fall > 0 ? smooth01(Math.min(1, (this.tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0,
+          fall: a.fall > 0 ? smooth01(Math.min(1, (tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0,
           fk: a.fallK,
           fs: a.fallS,
-          check: a.act?.k === "check" && !a.foulMv ? Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / 0.42, 0, 1)) : 0,
-          poke: a.act?.k === "poke" ? Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / 0.38, 0, 1)) : 0,
-          deke: a.act?.k === "deke" && (a.act.kind === "side" || a.act.kind === "toe") ? a.act.s * Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / DEKE_DUR[a.act.kind], 0, 1)) * 0.55 : 0,
-          ...this.moveOf(a),
-          stag: a.stagger > this.tau ? clamp2((a.stagger - this.tau) / 0.45, 0, 1) : 0,
-          jx: a.stagger > this.tau ? a.jx ?? 0 : 0,
-          jy: a.stagger > this.tau ? a.jy ?? 0 : 0,
-          jk: a.stagger > this.tau ? a.jk ?? 0 : 0,
-          ...this.stanceOf(a),
+          check: act?.k === "check" && !a.foulMv ? Math.sin(Math.PI * clamp2((tau - act.t0) / 0.42, 0, 1)) : 0,
+          poke: act?.k === "poke" ? Math.sin(Math.PI * clamp2((tau - act.t0) / 0.38, 0, 1)) : 0,
+          deke: act?.k === "deke" && (act.kind === "side" || act.kind === "toe") ? act.s * Math.sin(Math.PI * clamp2((tau - act.t0) / DEKE_DUR[act.kind], 0, 1)) * 0.55 : 0,
+          mv: mv.mv,
+          mt: mv.mt,
+          stag,
+          jx: stag ? a.jx ?? 0 : 0,
+          jy: stag ? a.jy ?? 0 : 0,
+          jk: stag ? a.jk ?? 0 : 0,
+          st: stc.st,
+          stT: stc.stT,
           hl: a.manual && this.puck.carrier === a ? this.seatOf(a)?.handle?.lat ?? 0 : 0,
-          hop: a.hopTo !== void 0 && this.tau < a.hopTo ? a.hopTo - this.tau : 0,
-          gate: (a.leaving ? a.outGate ?? (a.outGate = this.viaGate(a, this.mode !== "play")) : a.hopTo !== void 0 && this.tau < a.hopTo && a.inGate) ? 1 : 0,
+          hop,
+          gate: (a.leaving ? a.outGate ?? (a.outGate = this.viaGate(a, this.mode !== "play")) : hop > 0 && a.inGate) ? 1 : 0,
           fw: this.fightOn?.win === a ? 1 : 0
-        })),
+        });
+      }
+      const frame = {
+        tau,
+        clock: this.clock,
+        px: this.puck.x,
+        py: this.puck.y,
+        ph: this.puck.h,
+        carrier: carrierIdx,
+        ids,
+        sk: sk2,
         stop: st,
         ox: dot.x,
         oy: dot.y - OFFICIAL_AT,
         dx: dot.x,
-        dy: dot.y,
-        // a penalty shot being got ready: the referee at the centre spot with the puck, then off to the side (away from the benches)
-        ...this.prep && this.mode === "stop" ? { pst: PST[this.prep.stage], ox: RED, oy: this.prep.stage === "skate" || this.prep.stage === "set" ? MID2 + PS_REF_OFF : MID2 - OFFICIAL_AT } : {}
+        dy: dot.y
       };
+      if (this.prep && this.mode === "stop") {
+        frame.pst = PST[this.prep.stage];
+        frame.ox = RED;
+        frame.oy = this.prep.stage === "skate" || this.prep.stage === "set" ? MID2 + PS_REF_OFF : MID2 - OFFICIAL_AT;
+      }
+      return frame;
     }
     /**
      * The stance a skater shows (the manager's buttons, and the AI doing the same things): blocking — the manager's
@@ -14058,9 +14450,8 @@ var HockeyCareerPlay = (() => {
         a.stK = k;
         a.stAt = this.tau;
       }
-      return { st: k, stT: k ? smooth01((this.tau - (a.stAt ?? 0)) / 0.18) : 0 };
+      return k ? { st: k, stT: smooth01((this.tau - (a.stAt ?? 0)) / 0.18) } : _PlayRink.NO_STANCE;
     }
-    /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
     moveOf(a) {
       const act = a.act;
       if (this.held?.g === a) return { mv: this.held.kind, mt: smooth01((this.tau - this.held.t0) / holdIn(this.held.kind)) };
@@ -14087,7 +14478,7 @@ var HockeyCareerPlay = (() => {
       if (act?.k === "poke" && act.lift) return { mv: "lift", mt: clamp2((this.tau - act.t0) / 0.38, 0, 1) };
       if (act?.k === "reach") return { mv: "reach", mt: clamp2((this.tau - act.t0) / REACH_DUR, 0, 1) };
       if (act?.k === "kick") return { mv: "kick", mt: clamp2((this.tau - act.t0) / 0.4, 0, 1) };
-      return { mv: null, mt: 0 };
+      return _PlayRink.NO_MOVE;
     }
     record() {
       this.keep(this.snapshot());
@@ -14100,6 +14491,13 @@ var HockeyCareerPlay = (() => {
       }
     }
   };
+  /** The seats in play now (none: both benches are the AI's). */
+  __publicField(_PlayRink, "NO_SEATS", []);
+  /* ---------------- frames ---------------- */
+  __publicField(_PlayRink, "NO_STANCE", { st: null, stT: 0 });
+  /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
+  __publicField(_PlayRink, "NO_MOVE", { mv: null, mt: 0 });
+  var PlayRink = _PlayRink;
 
   // godot/runtime/goal-replay-archive.ts
   function archivedGoalReplay(goal) {
@@ -14225,7 +14623,14 @@ var HockeyCareerPlay = (() => {
     return JSON.stringify({ result: "queued" });
   }
   function recentPlays(rink) {
-    return rink.plays.slice(-6).map((p) => ({ tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text }));
+    const ps = rink.plays, n = ps.length;
+    if (n === 0) return [];
+    const start = n > 6 ? n - 6 : 0, out = new Array(n - start);
+    for (let i = start; i < n; i++) {
+      const p = ps[i];
+      out[i - start] = { tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text };
+    }
+    return out;
   }
   function benchState(rink, side) {
     return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], forecheck: rink.forecheck[side], breakout: rink.breakout[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
@@ -14516,7 +14921,7 @@ var HockeyCareerPlay = (() => {
       },
       tick: (padText) => {
         const raw = JSON.parse(padText);
-        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || ["sprint", "shoot", "deke", "pass", "swap", "faceoff"].some((k) => typeof raw[k] !== "boolean")) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || typeof raw.sprint !== "boolean" || typeof raw.shoot !== "boolean" || typeof raw.deke !== "boolean" || typeof raw.pass !== "boolean" || typeof raw.swap !== "boolean" || typeof raw.faceoff !== "boolean") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
         if (phase !== "playing") return state([]);
         const pad = {
           ...NO_PAD,
@@ -14572,7 +14977,13 @@ var HockeyCareerPlay = (() => {
   function compactClip(clip) {
     if (!clip) return null;
     const near = (t) => Math.abs(t - clip.release) < 5e-3 || Math.abs(t - clip.goal) < 5e-3;
-    const thin = (keys, every, digits) => keys.filter((k, i) => i === 0 || i === keys.length - 1 || i % every === 0 || near(k.t)).map((k) => ({ t: round(k.t, 5), x: round(k.x, digits), y: round(k.y, digits), h: round(k.h ?? 0, 2) }));
+    const thin = (keys, every, digits) => keys.filter((k, i) => i === 0 || i === keys.length - 1 || i % every === 0 || near(k.t)).map((k) => ({
+      t: round(k.t, 5),
+      x: round(k.x, digits),
+      y: round(k.y, digits),
+      h: round(k.h ?? 0, 2),
+      ...k.dir ? { dir: { x: round(k.dir.x, 2), y: round(k.dir.y, 2) } } : {}
+    }));
     return { ...clip, tracks: clip.tracks.map((tr) => ({ ...tr, keys: thin(tr.keys, 5, 1) })), puck: thin(clip.puck, 2, 2) };
   }
   function createCareerMatch(stateText, requestText, seed) {

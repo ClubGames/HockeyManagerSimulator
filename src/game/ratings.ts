@@ -116,17 +116,25 @@ export function overallTier(v: number): string {
 }
 
 export function fairSalary(ovr: number): number {
-  return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1_000_000;
+  // Fitted against real KHL 2026/27 roster salaries (median bucket error ~1.5 млн ₽ across ~693 players).
+  return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1_000_000;
 }
 
 export function salaryDemand(ovr: number, age: number, potential: number): number {
+  // Real KHL age curve: entry/junior deals (<=20) stay low and capped at 6M,
+  // bridge deals (21–24) ramp gradually, prime (25–29) sits at market,
+  // proven veterans & stars (30+) hold peak market value.
+  if (age <= 20) {
+    const f = ovr >= 70 ? 0.42 : 0.65;
+    const raw = Math.min(6_000_000, Math.round(fairSalary(ovr) * f / 500_000) * 500_000);
+    return Math.max(ovr <= 65 ? 2_000_000 : 3_000_000, raw);
+  }
   let f = 1;
-  if (age <= 23) f = potential > ovr ? 1.15 : 1.0;
-  else if (age <= 29) f = 1.05;
-  else if (age <= 32) f = 0.9;
-  else if (age <= 35) f = 0.7;
-  else f = 0.5;
-  return Math.round(fairSalary(ovr) * f / 500_000) * 500_000 || 500_000;
+  if (age <= 22) f = potential >= ovr + 8 ? 0.65 : 0.58;
+  else if (age <= 24) f = potential >= ovr + 6 ? 0.8 : 0.74;
+  else if (age <= 29) f = 0.96;
+  else f = 1.12;
+  return Math.max(3_000_000, Math.min(105_000_000, Math.round(fairSalary(ovr) * f / 500_000) * 500_000));
 }
 
 export function formatMoney(v: number): string {

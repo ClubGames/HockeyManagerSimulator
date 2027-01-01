@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace HockeyManagerSimulator.Game;
@@ -10,8 +11,8 @@ namespace HockeyManagerSimulator.Game;
 /// <summary>Dates, mod calendar events, and schedule-file validation from game/schedule.ts.</summary>
 public static class CalendarFiles
 {
-    public sealed record CalendarEvent(string Type, string Title, string? Note, string From, string To, string Date);
-    public sealed record SeasonEvent(string Type, string Title, string? Note, int From, int To, int Day, int Index);
+    public sealed record CalendarEvent(string Type, string Title, string? Note, string From, string To, string Date, bool? Enabled = null, JsonObject? Config = null);
+    public sealed record SeasonEvent(string Type, string Title, string? Note, int From, int To, int Day, int Index, bool? Enabled = null, JsonObject? Config = null);
     public sealed record EventsResult(List<CalendarEvent>? Events, List<string> Warnings);
     public sealed record ParsedSchedule(List<List<SeasonSchedule.Game>> Days, int NextId, int? GamesPerTeam, List<string> Warnings);
     private static JsonElement Prop(JsonElement e,string key)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)?v:default;
@@ -68,7 +69,22 @@ public static class CalendarFiles
             string title=Str(Prop(e,"title"))?.Trim()??"";if(title.Length==0)title=Titles[type];string? note=Str(Prop(e,"note"))?.Trim();if(note=="")note=null;
             // Explicit null differs from absent: null is validated above, as in the source.
             if(type=="allstar"&&Prop(e,"from").ValueKind==JsonValueKind.Undefined&&Prop(e,"to").ValueKind==JsonValueKind.Undefined) {fs=DayToDate(day-1,season);ts=DayToDate(day+1,season);}
-            events.Add(new CalendarEvent(type,title,note,fs,ts,ds));
+            var enabledEl=Prop(e,"enabled"); bool? enabled=enabledEl.ValueKind==JsonValueKind.True?true:enabledEl.ValueKind==JsonValueKind.False?false:null;
+            var rawCfg=Prop(e,"config");
+            JsonElement CfgPick(string k)=>rawCfg.ValueKind==JsonValueKind.Object&&rawCfg.TryGetProperty(k,out var cv)?cv:Prop(e,k);
+            var cfg=new JsonObject();
+            void StrCfg(string k){var v=CfgPick(k);if(v.ValueKind==JsonValueKind.String){var s=v.GetString()?.Trim();if(!string.IsNullOrEmpty(s))cfg[k]=s;}}
+            void BoolCfg(string k){var v=CfgPick(k);if(v.ValueKind is JsonValueKind.True or JsonValueKind.False)cfg[k]=v.GetBoolean();}
+            void IntCfg(string k,double? min=null,double? max=null){var v=CfgPick(k);if(v.ValueKind==JsonValueKind.Number&&v.TryGetDouble(out var n)&&double.IsFinite(n)&&(!min.HasValue||n>=min.Value)&&(!max.HasValue||n<=max.Value))cfg[k]=Round(n);}
+            StrCfg("city");StrCfg("arena");
+            var fmt=CfgPick("format");if(fmt.ValueKind==JsonValueKind.String&&(fmt.GetString()=="classic"||fmt.GetString()=="fourTeams"))cfg["format"]=fmt.GetString();
+            var teamsEl=CfgPick("teams");if(teamsEl.ValueKind==JsonValueKind.Array){var tl=new JsonArray();foreach(var x in teamsEl.EnumerateArray())if(x.ValueKind==JsonValueKind.String){var xs=x.GetString()?.Trim();if(!string.IsNullOrEmpty(xs))tl.Add(xs);}if(tl.Count>0)cfg["teams"]=tl;}
+            IntCfg("rosterSize",4,30);BoolCfg("skillsContest");BoolCfg("playable");
+            IntCfg("mediaBonusPerPlayer",0);IntCfg("mvpBonus",0);IntCfg("budgetBonus");
+            IntCfg("moraleBoost");IntCfg("fanBoost");IntCfg("fatigueRelief",0);IntCfg("injuryRecoveryDays",0);
+            BoolCfg("tradeFreeze");
+            var pm=CfgPick("playMode");if(pm.ValueKind==JsonValueKind.String&&pm.GetString() is "exhibition" or "miniTournament" or "classic" or "info")cfg["playMode"]=pm.GetString();
+            events.Add(new CalendarEvent(type,title,note,fs,ts,ds,enabled,cfg.Count>0?cfg:null));
         }
         foreach(string t in new[]{"allstar","deadline","freeze"}) if(events.Count(e=>e.Type==t)>1)warnings.Add($"Календарь: событий «{t}» несколько — используется первое");
         return new EventsResult(events,warnings);
@@ -81,7 +97,7 @@ public static class CalendarFiles
             y=SeasonSchedule.CalendarYear(y);day=Math.Min(day,DateTime.DaysInMonth(y,month));
             return (int)(new DateTime(y,month,day)-new DateTime(SeasonSchedule.CalendarYear(SeasonSchedule.StartYear(season)),9,1)).TotalDays;
         }
-        return events.Select((e,i)=>new SeasonEvent(e.Type,e.Title,e.Note,Shift(e.From),Shift(e.To),Shift(e.Date),i)).ToList();
+        return events.Select((e,i)=>new SeasonEvent(e.Type,e.Title,e.Note,Shift(e.From),Shift(e.To),Shift(e.Date),i,e.Enabled,e.Config)).ToList();
     }
     public static List<(int From,int To)>? EventBreaks(IReadOnlyList<SeasonEvent>? events)=>events?.Where(e=>e.Type is "break" or "allstar").Select(e=>(e.From,e.To)).ToList();
     public static ParsedSchedule ParseSchedule(JsonElement root,IReadOnlyList<string> teamIds,string season,int firstId=1)

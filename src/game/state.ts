@@ -15,7 +15,7 @@ import { answerClubEvent, stepDressingRoom, trackPromises } from './dressingRoom
 import { autoFinishPreseason, createPreseason, playPreseasonRound, preseasonTable } from './preseason';
 import { blockingTasks, dismissInboxTask } from './inbox';
 import { autoLineup, clubSideProblem, ensureTradeBlock, evaluateTrade, formatTradeCash, shopTradeBlock, executeTrade, tradeShapeProblem, groupOf, lineupConstraintsFor, MAX_ROSTER, maybeAiTrade, maybeIncomingOffer, prepareLineup, sanitizeLineup, tradeWindow, userSideProblem } from './ai';
-import { buyoutCost, commitments, negotiate, talksKey, talksLeft, type Verdict } from './contracts';
+import { buyoutCost, commitments, negotiate, playerSalaryBounds, talksKey, talksLeft, type Verdict } from './contracts';
 import { bonusKindsFor, bonusText, sanitizeBonuses, settleBonuses } from './bonuses';
 import { checkPromises, coachContractFrom, coachTalks, evaluateCoachOffer, pitchCoach, pitchPlayer, type CoachTerms, type CoachVerdict, type OfferExtras } from './negotiation';
 import { evaluateBoard, setBoardGoal } from './board';
@@ -27,7 +27,7 @@ import { careerMod, loadModRoster } from './mods';
 import { DEFAULT_FARM_NAME, FL, GAME_NAME_RU, LG, setCurrentLeague } from '../brand';
 import { clearLegacy, deleteSave, getBackend, listMetas, readLegacy, readSave, storageError, writeSave } from './storage';
 import type { SaveMeta } from './storage';
-import { buyoutDeadCap, CAP_GAMES_PER_POINT_DEDUCTION, CAP_GRACE_DAYS, capExcess, dailyCapFine, effectivePayroll, getCapSummary, recomputePoints } from './cap';
+import { buyoutDeadCap, CAP_GAMES_PER_POINT_DEDUCTION, CAP_GRACE_DAYS, capExcess, clubPayrollBudget, dailyCapFine, effectivePayroll, getCapSummary, recomputePoints, signingHardCap, teamSalaryCap } from './cap';
 import { countRosterLegionnaires, DEFAULT_FOREIGN_LIMIT, isLegionnaire, teamForeignLimit } from './legionnaires';
 import { isYouthPlayer, recommendYouthPlan, stepYouthTrainingWeek } from './training';
 import { assignTeamRole, ensureCaptains, getTeamTactics, goalieFreshness, recordLineupChemistryGP } from './chemistry';
@@ -37,6 +37,7 @@ import { getDerby, isFarEastClub } from './derbies';
 import { upgradeLegacyClubColors } from './clubColors';
 import {
   allStarDay,
+  allStarEvent,
   canPlaceInLtir,
   canPlayThroughInjury,
   computeHomeGateRevenue,
@@ -55,6 +56,85 @@ import {
   severityOfDays,
   simulateAllStarWeekend,
 } from './medical';
+
+import type { SeasonEvent } from './schedule';
+
+function runAllStarWeekend(state: GameState, ev?: SeasonEvent | null): boolean {
+  const asg = simulateAllStarWeekend(state, ev);
+  if (!asg) return false;
+  state.allStar = asg;
+  const cfg = ev?.config;
+  const starIds = asg.teams
+    ? asg.teams.flatMap((t) => t.roster)
+    : [...asg.westRoster, ...asg.eastRoster];
+  const starSet = new Set(starIds);
+  const moraleGain = cfg?.moraleBoost ?? 8;
+  const fatigueDrop = cfg?.fatigueRelief ?? 18;
+  for (const p of Object.values(state.players)) {
+    if (!p) continue;
+    if (starSet.has(p.id)) {
+      p.morale = clamp(p.morale + moraleGain, 30, 99);
+    } else if (isGoalie(p) && (p.fatigue ?? 0) > 0) {
+      p.fatigue = Math.max(0, (p.fatigue ?? 0) - fatigueDrop);
+    }
+    if (cfg?.injuryRecoveryDays && p.injury && p.injury.days > 0) {
+      p.injury.days = Math.max(0, p.injury.days - cfg.injuryRecoveryDays);
+      if (p.injury.days === 0) p.injury = null;
+    }
+  }
+  if (cfg?.fanBoost) {
+    state.fans = clamp((state.fans ?? 60) + cfg.fanBoost, 0, 100);
+  }
+  const perPlayerBonus = asg.mediaBonusPerPlayer ?? cfg?.mediaBonusPerPlayer ?? 15_000_000;
+  const mvpExtra = state.players[asg.mvpId]?.teamId === state.userTeamId ? (asg.mvpBonus ?? cfg?.mvpBonus ?? 0) : 0;
+  const userBonus = asg.userSelectedIds.length * perPlayerBonus + mvpExtra + (cfg?.budgetBonus ?? 0);
+  if (userBonus > 0) {
+    const ut = state.teams[state.userTeamId];
+    ut.budget += userBonus;
+    ut.seasonGateRevenue = (ut.seasonGateRevenue ?? 0) + userBonus;
+  }
+  const mvpName = state.players[asg.mvpId]?.name ?? '—';
+  const fastName = state.players[asg.fastestSkaterId]?.name ?? '—';
+  const hardName = state.players[asg.hardestShotId]?.name ?? '—';
+  const userNames = asg.userSelectedIds.map((id) => state.players[id]?.name).filter(Boolean);
+  const place = [asg.city, asg.arena].filter(Boolean).join(', ');
+  const placeStr = place ? ` (${place})` : '';
+  const heading = asg.title ?? `Неделя Звёзд ${LG()}`;
+  const scoreStr = asg.final
+    ? `Финал: ${asg.final.a} — ${asg.final.b} ${asg.final.scoreA}:${asg.final.scoreB}`
+    : `Запад — Восток ${asg.westScore}:${asg.eastScore}`;
+  const skillsStr = asg.skillsContest === false ? '' : `, круг на скорость — ${fastName}, сила броска — ${hardName}`;
+  const bonusParts: string[] = [];
+  if (moraleGain > 0) bonusParts.push(`+${moraleGain} к морали`);
+  if (userBonus > 0) bonusParts.push(`медиа-бонус +${formatMoney(userBonus)}`);
+  const userTail = userNames.length
+    ? ` От нашего клуба сыграли: ${userNames.join(', ')}${bonusParts.length ? ` (${bonusParts.join(', ')})` : ''}.`
+    : '';
+  addNews(
+    state,
+    'milestone',
+    `★ ${heading}${placeStr}: ${scoreStr}! MVP — ${mvpName}${skillsStr}.${userTail}`,
+    state.userTeamId
+  );
+  return true;
+}
+
+export function playAllStarWeekend(): { ok: boolean; error?: string } {
+  let out: { ok: boolean; error?: string } = { ok: false, error: 'Карьера не загружена' };
+  store.update((state) => {
+    if (state.phase !== 'season') {
+      out = { ok: false, error: 'Матч Звёзд доступен только в регулярном сезоне' };
+      return;
+    }
+    if (state.allStar) {
+      out = { ok: false, error: 'Неделя Звёзд уже проведена в этом сезоне' };
+      return;
+    }
+    const ok = runAllStarWeekend(state, allStarEvent(state));
+    out = ok ? { ok: true } : { ok: false, error: 'Недостаточно игроков для составов Недели Звёзд' };
+  });
+  return out;
+}
 
 const SAVE_VERSION = 2;
 const LEGACY_ID = 'legacy-v1';
@@ -329,7 +409,22 @@ export function createGameState(r: NormalizedRoster, userTeamId: string): GameSt
     saveId: newId(),
     saveName: user.name,
     createdAt: Date.now(),
-    league: { name: r.leagueName, farm: r.farmName, season: r.season, gamesPerTeam: r.gamesPerTeam, salaryCap: r.salaryCap, foreignLimit: r.foreignLimit },
+    league: {
+      name: r.leagueName,
+      farm: r.farmName,
+      season: r.season,
+      gamesPerTeam: r.gamesPerTeam,
+      salaryCap: r.salaryCap,
+      ...(r.salaryFloor !== undefined ? { salaryFloor: r.salaryFloor } : {}),
+      ...(r.minSalary !== undefined ? { minSalary: r.minSalary } : {}),
+      ...(r.minSalaryU21 !== undefined ? { minSalaryU21: r.minSalaryU21 } : {}),
+      ...(r.maxSalary !== undefined ? { maxSalary: r.maxSalary } : {}),
+      ...(r.maxBonusShare !== undefined ? { maxBonusShare: r.maxBonusShare } : {}),
+      ...(r.maxSigningShare !== undefined ? { maxSigningShare: r.maxSigningShare } : {}),
+      ...(r.commercialPool !== undefined ? { commercialPool: r.commercialPool } : {}),
+      ...(r.bonusCapExemptShare !== undefined ? { bonusCapExemptShare: r.bonusCapExemptShare } : {}),
+      foreignLimit: r.foreignLimit,
+    },
     // careers from a hand-picked file don't follow any roster file afterwards
     mod: r.mod ? { ...r.mod } : { id: '', name: 'Свой файл', base: '.', roster: null },
     seasonNumber: 1,
@@ -374,11 +469,13 @@ export function createGameState(r: NormalizedRoster, userTeamId: string): GameSt
   state.preseason = createPreseason(state);
   news[0].text += ` Задача руководства на сезон: ${state.board.text.toLowerCase()}.`;
   const startPay = effectivePayroll(user, r.players, 'season');
-  if (startPay > r.salaryCap) {
+  const startCap = teamSalaryCap(state, userTeamId);
+  if (startPay > startCap) {
+    const limitLabel = user.salaryCap && user.salaryCap > 0 && (r.salaryCap <= 0 || user.salaryCap < r.salaryCap) ? 'бюджет зарплат игроков клуба' : 'потолок зарплат';
     addNews(
       state,
       'info',
-      `ВНИМАНИЕ ${LG()}: ФОТ «${user.name}» превышает потолок зарплат (${formatMoney(startPay)} при лимите ${formatMoney(r.salaryCap)})! У вас есть ${CAP_GRACE_DAYS} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.`,
+      `ВНИМАНИЕ ${LG()}: ФОТ «${user.name}» превышает ${limitLabel} (${formatMoney(startPay)} при лимите ${formatMoney(startCap)})! У вас есть ${CAP_GRACE_DAYS} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.`,
       userTeamId
     );
   }
@@ -1149,40 +1246,11 @@ function postDay(state: GameState) {
     }
   }
 
-  // All-Star Weekend (Неделя Звёзд: Запад vs Восток + Конкурс мастерства)
-  if (state.phase === 'season' && !state.allStar && regLen >= 24 && state.day === allStarDay(state, regLen)) {
-    const asg = simulateAllStarWeekend(state);
-    if (asg) {
-      state.allStar = asg;
-      const starSet = new Set([...asg.westRoster, ...asg.eastRoster]);
-      for (const p of Object.values(state.players)) {
-        if (!p) continue;
-        if (starSet.has(p.id)) {
-          p.morale = clamp(p.morale + 8, 30, 99);
-        } else if (isGoalie(p) && (p.fatigue ?? 0) > 0) {
-          p.fatigue = Math.max(0, (p.fatigue ?? 0) - 18);
-        }
-      }
-      const userBonus = asg.userSelectedIds.length * 15_000_000;
-      if (userBonus > 0) {
-        const ut = state.teams[state.userTeamId];
-        ut.budget += userBonus;
-        ut.seasonGateRevenue = (ut.seasonGateRevenue ?? 0) + userBonus;
-      }
-      const mvpName = state.players[asg.mvpId]?.name ?? '—';
-      const fastName = state.players[asg.fastestSkaterId]?.name ?? '—';
-      const hardName = state.players[asg.hardestShotId]?.name ?? '—';
-      const userNames = asg.userSelectedIds.map((id) => state.players[id]?.name).filter(Boolean);
-      const userTail = userNames.length
-        ? ` От нашего клуба сыграли: ${userNames.join(', ')} (+8 к морали, медиа-бонус +${formatMoney(userBonus)}).`
-        : '';
-      addNews(
-        state,
-        'milestone',
-        `★ Неделя Звёзд ${LG()}: Запад — Восток ${asg.westScore}:${asg.eastScore}! MVP — ${mvpName}, круг на скорость — ${fastName}, сила броска — ${hardName}.${userTail}`,
-        state.userTeamId
-      );
-    }
+  // All-Star Weekend (Неделя Звёзд: 4-team mini-tournament or East vs West + skills contest)
+  const asgEv = allStarEvent(state);
+  const asgEnabled = !seasonEvents(state)?.some((e) => e.type === 'allstar') || !!asgEv;
+  if (state.phase === 'season' && !state.allStar && regLen >= 24 && asgEnabled && state.day === allStarDay(state, regLen)) {
+    runAllStarWeekend(state, asgEv);
   }
 
   // Process 48-hour waivers
@@ -1234,14 +1302,69 @@ function postDay(state: GameState) {
 
   state.announcedWindows ??= [];
   if (state.phase === 'season') {
-    // pauses and other dates of the mod's calendar make the news on their first day
+    // pauses and other dates of the mod's calendar make the news and apply configured effects on their first day
     const events = seasonEvents(state);
     for (const e of events ?? []) {
       const key = `ev:${e.index}`;
-      if ((e.type !== 'break' && e.type !== 'custom') || e.from !== state.day || state.announcedWindows.includes(key)) continue;
+      if (e.enabled === false || (e.type !== 'break' && e.type !== 'custom') || e.from !== state.day || state.announcedWindows.includes(key)) continue;
       state.announcedWindows.push(key);
+      const cfg = e.config;
       const span = e.to > e.from ? ` (до ${seasonDateOnly(e.to, regularSeasonLength(state.schedule), state.league.season)})` : '';
-      addNews(state, 'info', `${e.type === 'break' ? 'Пауза в чемпионате' : 'Календарь'} ${LG()}: ${e.title}${span}.${e.note ? ' ' + e.note : ''}`);
+      const place = [cfg?.city, cfg?.arena].filter(Boolean).join(', ');
+      const placeStr = place ? ` [${place}]` : '';
+      const fx: string[] = [];
+      if (cfg?.fatigueRelief && cfg.fatigueRelief > 0) {
+        for (const p of Object.values(state.players)) {
+          if (p && (p.fatigue ?? 0) > 0) p.fatigue = Math.max(0, (p.fatigue ?? 0) - cfg.fatigueRelief);
+        }
+        fx.push(`отдых (усталость -${cfg.fatigueRelief})`);
+      }
+      if (cfg?.injuryRecoveryDays && cfg.injuryRecoveryDays > 0) {
+        for (const p of Object.values(state.players)) {
+          if (p?.injury && p.injury.days > 0) {
+            p.injury.days = Math.max(0, p.injury.days - cfg.injuryRecoveryDays);
+            if (p.injury.days === 0) p.injury = null;
+          }
+        }
+        fx.push(`восстановление травм -${cfg.injuryRecoveryDays} дн.`);
+      }
+      if (cfg?.moraleBoost) {
+        const ut = state.teams[state.userTeamId];
+        for (const pid of ut.players) {
+          const pl = state.players[pid];
+          if (pl) pl.morale = clamp(pl.morale + cfg.moraleBoost, 20, 99);
+        }
+        fx.push(`мораль ${cfg.moraleBoost > 0 ? '+' : ''}${cfg.moraleBoost}`);
+      }
+      if (cfg?.fanBoost) {
+        state.fans = clamp((state.fans ?? 60) + cfg.fanBoost, 0, 100);
+        fx.push(`болельщики ${cfg.fanBoost > 0 ? '+' : ''}${cfg.fanBoost}`);
+      }
+      if (cfg?.budgetBonus) {
+        const ut = state.teams[state.userTeamId];
+        ut.budget += cfg.budgetBonus;
+        fx.push(`бюджет ${cfg.budgetBonus > 0 ? '+' : ''}${formatMoney(cfg.budgetBonus)}`);
+      }
+      let exhTail = '';
+      if (cfg?.playMode === 'exhibition' && cfg.teams && cfg.teams.length >= 2) {
+        const scores = cfg.teams.map((nm) => ({ nm, pts: 0, gf: 0 }));
+        const results: string[] = [];
+        for (let i = 0; i < scores.length; i++) {
+          for (let j = i + 1; j < scores.length; j++) {
+            const sa = 1 + Math.floor(Math.random() * 6);
+            let sb = 1 + Math.floor(Math.random() * 6);
+            if (sa === sb) sb += Math.random() < 0.5 ? 1 : -1;
+            const ga = Math.max(0, sa), gb = Math.max(0, sb);
+            scores[i].gf += ga; scores[j].gf += gb;
+            if (ga > gb) scores[i].pts += 2; else scores[j].pts += 2;
+            results.push(`${scores[i].nm} — ${scores[j].nm} ${ga}:${gb}`);
+          }
+        }
+        scores.sort((a, b) => b.pts - a.pts || b.gf - a.gf);
+        exhTail = ` Итоги турнира: ${results.join(', ')}. Победитель — ${scores[0].nm}!`;
+      }
+      const fxTail = fx.length ? ` Эффект: ${fx.join(', ')}.` : '';
+      addNews(state, 'info', `${e.type === 'break' ? 'Пауза в чемпионате' : 'Календарь'} ${LG()}: ${e.title}${placeStr}${span}.${e.note ? ' ' + e.note : ''}${exhTail}${fxTail}`);
     }
     const w = tradeWindow(state);
     if (w.windowId === 'freeze' && !state.announcedWindows.includes('freeze')) {
@@ -1785,7 +1908,7 @@ export interface ContractAnswer {
  * Offer a contract: to a free agent (UFA or RFA via offer sheet), to an own player whose deal has expired (off-season)
  * or to an own player in the last year of his deal (the extension starts next season).
  */
-export function offerContract(id: string, salary: number, years: number, withNmc = false, twoWay = false, extras?: OfferExtras): ContractAnswer {
+export function offerContract(id: string, salary: number, years: number, withNmc = false, twoWay = false, extras?: OfferExtras, rewrite = false): ContractAnswer {
   let out: ContractAnswer = { ok: false, text: 'Игрок не найден', left: 0 };
   store.update((state) => {
     const P = state.players;
@@ -1804,13 +1927,20 @@ export function offerContract(id: string, salary: number, years: number, withNmc
     const applyTwoWay = twoWay && !applyNmc;
     if (!free && !own) return fail('Игрок принадлежит другому клубу — его можно получить только обменом');
     if (!(salary > 0) || years < 1) return fail('Укажите оклад и срок контракта');
+    const salBounds = playerSalaryBounds(state, p);
+    if (salBounds.configuredMin !== null && salary < salBounds.configuredMin) {
+      return fail(`Оклад ниже минимального порога лиги${p.age <= 21 && state.league.minSalaryU21 !== undefined ? ' (U21)' : ''}: минимум ${formatMoney(salBounds.configuredMin)}`);
+    }
+    if (salBounds.max !== null && salary > salBounds.max) {
+      return fail(`Оклад превышает максимальный порог лиги: максимум ${formatMoney(salBounds.max)}`);
+    }
     const capState = getCapSummary(state, t.id);
     if (capState.sanctionsActive) return fail(`${LG()} заблокировала регистрацию новых контрактов из-за превышения потолка зарплат!`);
     const expired = own && p.contract.years === 0;
-    const extension = own && p.contract.years === 1;
-    if (own && !expired && !extension) return fail(`Контракт действует ещё ${p.contract.years} сезона — продлевать его можно в последний год`);
-    if (own && p.contract.next) return fail('Контракт этого игрока уже продлён');
-    const cap = state.league.salaryCap;
+    const isRewrite = own && rewrite && !expired;
+    const extension = own && !isRewrite && p.contract.years === 1;
+    if (own && !expired && !extension && !isRewrite) return fail(`Контракт действует ещё ${p.contract.years} сезона — продлевать его можно в последний год`);
+    if (own && !isRewrite && p.contract.next) return fail('Контракт этого игрока уже продлён');
     if (free && activeKhlCount(t.players, P) >= MAX_ROSTER) {
       return fail(
         `В основном составе ${LG()} уже ${MAX_ROSTER} игроков — отправьте игрока в фарм-клуб ${FL()}, переведите травмированного в ДСБТ или освободите место`
@@ -1824,19 +1954,23 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       }
     }
 
+    const clubCap = clubPayrollBudget(state, t.id);
+    const hardCap = signingHardCap(state, t.id);
     const rfaOwnerId = free && p.rightsTeamId && p.rightsTeamId !== t.id && state.teams[p.rightsTeamId] ? p.rightsTeamId : null;
     const rfaComp = rfaOwnerId ? offerSheetCompensation(salary, p.overall) : 0;
 
     if (extension) {
       const next = commitments(t.players, P, 2)[1] + salary;
-      if (next > cap) return fail(`Со следующего сезона ФОТ составит ${formatMoney(next)} — это выше потолка зарплат (${formatMoney(cap)})`);
+      if (next > hardCap) return fail(`Со следующего сезона ФОТ составит ${formatMoney(next)} — это выше потолка лиги (${formatMoney(hardCap)})`);
     } else {
-      const now = committedPayroll(state, t) + salary;
-      if (now > cap) return fail(`С этим окладом ФОТ составит ${formatMoney(now)} — это выше потолка зарплат (${formatMoney(cap)})`);
+      const replacingInSeason = own && (isRewrite || (expired && state.phase !== 'offseason')) ? p.contract.salary : 0;
+      const now = committedPayroll(state, t) + salary - replacingInSeason;
+      if (now > hardCap) return fail(`С этим окладом ФОТ составит ${formatMoney(now)} — это выше потолка лиги (${formatMoney(hardCap)})`);
     }
     const signing = Math.max(0, Math.round((extras?.signingBonus ?? 0) / 100_000) * 100_000);
     const bonuses = sanitizeBonuses(extras?.bonuses).filter((b) => bonusKindsFor(p).includes(b.kind));
-    if (t.budget < salary + rfaComp + signing) {
+    // Clubs with their own soft player budget (`team.salaryCap`) may sign above it and accumulate debt.
+    if (clubCap === null && t.budget < salary + rfaComp + signing) {
       return fail(
         rfaComp > 0
           ? `Для оффершита ОСА нужен бюджет на оклад + компенсацию${signing ? ' + подъёмные' : ''} (${formatMoney(salary + rfaComp + signing)}), сейчас — ${formatMoney(t.budget)}`
@@ -1854,9 +1988,18 @@ export function offerContract(id: string, salary: number, years: number, withNmc
     const nmcTag = applyNmc ? ' (с пунктом ЗНО)' : applyTwoWay ? ` (двусторонний ${LG()}/${FL()})` : '';
     const extraTag = [signing ? `подъёмные ${formatMoney(signing)}` : '', bonuses.length ? `бонусы: ${bonuses.map((b) => `${bonusText(b)} — ${formatMoney(b.amount)}`).join(', ')}` : ''].filter(Boolean).join('; ');
     const term = `${years} ${years === 1 ? 'год' : years < 5 ? 'года' : 'лет'}, ${formatMoney(salary)} за сезон${nmcTag}${extraTag ? ` (${extraTag})` : ''}`;
-    const cFlags = { twoWay: applyTwoWay, ...(bonuses.length ? { bonuses } : {}) };
+    const cFlags = { twoWay: applyTwoWay, ...(bonuses.length ? { bonuses } : {}), ...(signing > 0 ? { signingBonus: signing } : {}) };
+    let debtNote = '';
     const signedHappy = () => {
       if (signing) t.budget -= signing;
+      if (clubCap !== null) {
+        const payNow = effectivePayroll(t, P, state.phase);
+        if (payNow > clubCap) {
+          const debt = payNow - clubCap;
+          debtNote = ` ФОТ (${formatMoney(payNow)}) превысил бюджет игроков (${formatMoney(clubCap)}) — долг: ${formatMoney(debt)}.`;
+          addNews(state, 'info', `ДОЛГ ПО З/П: ФОТ «${t.name}» (${formatMoney(payNow)}) превысил бюджет игроков (${formatMoney(clubCap)}). Текущий долг: ${formatMoney(debt)}.`, t.id);
+        }
+      }
       if (v.generous) p.morale = clamp(p.morale + 6, 30, 99);
       if (promised) p.promise = { season: state.seasonNumber + (extension || state.phase === 'offseason' ? 1 : 0) };
     };
@@ -1903,7 +2046,7 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       t.lineup = sanitizeLineup(t.lineup, t.players, P, lineupConstraintsFor(state, t.id));
       const compNote = rfaOwnerId ? ` (оффершит ОСА · компенсация «${state.teams[rfaOwnerId].short}» ${formatMoney(rfaComp)})` : '';
       addNews(state, 'trade', `${t.name} подписывает ${rfaOwnerId ? 'ОСА' : 'свободного агента'} ${p.name}: ${term}${compNote}`, t.id);
-      out = { ok: true, text: `${p.name} подписал контракт: ${term}${compNote}.`, left: v.left };
+      out = { ok: true, text: `${p.name} подписал контракт: ${term}${compNote}.${debtNote}`, left: v.left };
     } else if (expired) {
       p.contract = { salary, years, ...cFlags };
       signedHappy();
@@ -1911,14 +2054,22 @@ export function offerContract(id: string, salary: number, years: number, withNmc
       p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
       if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
       addNews(state, 'trade', `${p.name} остаётся в ${t.name}: новый контракт на ${term}`, t.id);
-      out = { ok: true, text: `${p.name} подписал новый контракт: ${term}.`, left: v.left };
+      out = { ok: true, text: `${p.name} подписал новый контракт: ${term}.${debtNote}`, left: v.left };
+    } else if (isRewrite) {
+      p.contract = { salary, years, ...cFlags };
+      signedHappy();
+      p.nmc = applyNmc;
+      p.rightsTeamId = isRfaEligibleAge(p.age) ? t.id : null;
+      if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+      addNews(state, 'trade', `${t.name} переподписала контракт с ${p.name}: ${term}`, t.id);
+      out = { ok: true, text: `${p.name} переподписал контракт: ${term}.${debtNote}`, left: v.left };
     } else {
       p.contract.next = { salary, years, ...cFlags };
       signedHappy();
       if (applyNmc) p.nmc = true;
       p.morale = clamp(p.morale + 5, 30, 99);
       addNews(state, 'trade', `${p.name} продлил контракт с ${t.name}: со следующего сезона — ${term}`, t.id);
-      out = { ok: true, text: `${p.name} продлил контракт: со следующего сезона — ${term}.`, left: v.left };
+      out = { ok: true, text: `${p.name} продлил контракт: со следующего сезона — ${term}.${debtNote}`, left: v.left };
     }
   });
   return out;
@@ -2014,8 +2165,9 @@ export function recallFromVhl(playerId: string): string | null {
     }
     const reliefLost = state.phase === 'offseason' ? 0 : vhlPlayerCapRelief(p);
     const afterPay = effectivePayroll(t, P, state.phase) + reliefLost;
-    if (state.phase !== 'offseason' && afterPay > state.league.salaryCap) {
-      err = `Вызов из ${FL()} поднимет ФОТ ${LG()} до ${formatMoney(afterPay)} (выше потолка ${formatMoney(state.league.salaryCap)})`;
+    const callupCap = signingHardCap(state, U);
+    if (state.phase !== 'offseason' && afterPay > callupCap) {
+      err = `Вызов из ${FL()} поднимет ФОТ ${LG()} до ${formatMoney(afterPay)} (выше потолка лиги ${formatMoney(callupCap)})`;
       return;
     }
     p.inVhl = false;
@@ -2054,8 +2206,9 @@ export function claimFromWaivers(playerId: string): string | null {
       return;
     }
     const afterPay = effectivePayroll(t, P, state.phase) + p.contract.salary;
-    if (afterPay > state.league.salaryCap) {
-      err = `Контракт ${formatMoney(p.contract.salary)} не помещается под потолок зарплат (${formatMoney(afterPay)} / ${formatMoney(state.league.salaryCap)})`;
+    const waiverCap = signingHardCap(state, U);
+    if (afterPay > waiverCap) {
+      err = `Контракт ${formatMoney(p.contract.salary)} не помещается под потолок лиги (${formatMoney(afterPay)} / ${formatMoney(waiverCap)})`;
       return;
     }
     state.waivers = (state.waivers ?? []).filter((x) => x.playerId !== playerId);
@@ -2134,11 +2287,12 @@ export function respondRfaOfferSheet(offerId: number, matchOffer: boolean): stri
         return;
       }
       const afterPay = committedPayroll(state, t) + sheet.salary;
-      if (afterPay > state.league.salaryCap) {
-        err = `ФОТ с этим контрактом (${formatMoney(afterPay)}) превысит потолок зарплат`;
+      const rfaCap = signingHardCap(state, U);
+      if (afterPay > rfaCap) {
+        err = `ФОТ с этим контрактом (${formatMoney(afterPay)}) превысит потолок лиги (${formatMoney(rfaCap)})`;
         return;
       }
-      if (t.budget < sheet.salary) {
+      if (clubPayrollBudget(state, U) === null && t.budget < sheet.salary) {
         err = `Недостаточно средств в бюджете (${formatMoney(t.budget)})`;
         return;
       }
@@ -2227,26 +2381,29 @@ export function toggleHallOfFameJersey(entryId: string) {
   });
 }
 
-/** Terminate a contract. The club pays severance (see buyoutCost) and absorbs 20% dead cap for the rest of the season. Returns an error text or null. */
+/** Terminate a contract under KHL regulations (ст. 47). Severance is charged to club budget (may create debt
+ *  instead of blocking termination). Dead cap (20%) applies in-season only for one-way contracts. */
 export function releasePlayer(id: string): string | null {
   let err: string | null = null;
   store.update((state) => {
     const p = state.players[id];
     const U = state.userTeamId;
-    if (!p || p.teamId !== U) return;
-    const t = state.teams[U];
-    const cost = buyoutCost(state, p);
-    if (t.budget < cost) {
-      err = `На компенсацию нужно ${formatMoney(cost)}, а в бюджете ${formatMoney(t.budget)}`;
+    if (!p || p.teamId !== U) {
+      err = 'Игрок не найден в вашем клубе';
       return;
     }
-    const dead = state.phase !== 'offseason' && p.contract.years > 0 ? buyoutDeadCap(p.contract.salary) : 0;
+    const t = state.teams[U];
+    const cost = buyoutCost(state, p);
+    const dead = state.phase !== 'offseason' && p.contract.years > 0 && !p.contract.twoWay ? buyoutDeadCap(p.contract.salary) : 0;
+    const debt = cost > t.budget ? cost - Math.max(0, t.budget) : 0;
     t.budget -= cost;
     if (dead > 0) t.deadCap = (t.deadCap ?? 0) + dead;
     toFreeAgency(state, id);
     if (state.offseason) state.offseason.expiring = state.offseason.expiring.filter((x) => x !== id);
+    const twoWayNote = p.contract.twoWay ? ' (двусторонний контракт)' : '';
     const deadNote = dead > 0 ? ` («мёртвые деньги» под потолком: ${formatMoney(dead)})` : '';
-    addNews(state, 'trade', `${t.name} расторгает контракт с ${p.name}${cost > 0 ? `; компенсация игроку — ${formatMoney(cost)}${deadNote}` : ''}`, U);
+    const debtNote = debt > 0 ? ` · долг по бюджету: ${formatMoney(debt)}` : '';
+    addNews(state, 'trade', `${t.name} расторгает контракт с ${p.name}${twoWayNote}${cost > 0 ? `; компенсация игроку по регламенту — ${formatMoney(cost)}${deadNote}${debtNote}` : ' (без компенсации)'}`, U);
   });
   return err;
 }

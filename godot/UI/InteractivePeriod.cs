@@ -25,7 +25,8 @@ internal partial class InteractivePeriod : Control
     private JsonObject state;
     private readonly InteractiveInput input = new();
     private PlayControls controls = null!;
-    private Control rinkArea = null!;
+    private Control rinkArea = null!, bg = null!, rinkStack = null!;
+    private bool _cleanLayoutSet, _cleanLayoutLast, _cleanBgHidden;
     private LiveShootoutRink rink = null!;
     private ShootoutTouch touch = null!;
     private Button pause = null!, touchToggle = null!, next = null!, reportButton = null!, benchButton = null!, shootersButton = null!, replayButton = null!;
@@ -56,19 +57,314 @@ internal partial class InteractivePeriod : Control
     /// </summary>
     internal bool CleanScreen { get => cleanScreen; set { cleanScreen = value; ApplyClean(); } }
     internal bool CleanActive => cleanOn;
+    private int _cleanEvCount = -1, _cleanAdv = -2, _cleanPpSec = -1, _cleanSh0 = -1, _cleanSh1 = -1;
+    private bool _cleanFaceoff, _cleanOnCache;
+    private string _cleanTitle = "", _cleanL1 = "", _cleanL2 = "";
     private void ApplyClean()
     {
         if (hudMargin == null || rink == null) return;
         bool on = cleanScreen && !paused && !Break && !Ended && !failed && !simBusy && report == null && liveGoalReplay == null;
+        bool hideHudForPause = paused && !settingsOpen && !Break && !Ended && !failed && !simBusy && !ModalOpen && report == null && liveGoalReplay == null;
+        bool cleanLayout = on || hideHudForPause;
         var sc = state["score"] as JsonArray;
-        rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text);
+        var shotsArr = state["shots"] as JsonArray;
+        bool pulled = state["bench"]?["pulled"]?.GetValue<bool>() == true;
+        int sh0 = shotsArr?[0]?.GetValue<int>() ?? -1, sh1 = shotsArr?[1]?.GetValue<int>() ?? -1;
+        // Real live power-play timer from state["boxed"] (sides[0] = home boxed, sides[1] = away boxed).
+        int advSide = -1; double ppLeft = 0;
+        if (state["boxed"] is JsonArray bx && bx.Count >= 2)
+        {
+            var b0 = bx[0] as JsonArray; var b1 = bx[1] as JsonArray;
+            int n0 = b0?.Count ?? 0, n1 = b1?.Count ?? 0;
+            if (n0 > n1 && b0 != null && b0.Count > 0) { advSide = 1; ppLeft = Math.Max(0, b0[0]?["left"]?.GetValue<double>() ?? 0); }
+            else if (n1 > n0 && b1 != null && b1.Count > 0) { advSide = 0; ppLeft = Math.Max(0, b1[0]?["left"]?.GetValue<double>() ?? 0); }
+        }
+        bool isFaceoff = state["hud"]?["faceoff"]?.GetValue<bool>() == true;
+        int ppSec = ppLeft > 0.2 ? (int)Math.Ceiling(ppLeft) : 0;
+        var evs = state["events"] as JsonArray;
+        int evCount = evs?.Count ?? 0;
+        // Cache event scan & strings so ApplyClean() does ZERO heap allocations per frame during live play!
+        if (on != _cleanOnCache || evCount != _cleanEvCount || advSide != _cleanAdv || ppSec != _cleanPpSec || isFaceoff != _cleanFaceoff || sh0 != _cleanSh0 || sh1 != _cleanSh1)
+        {
+            _cleanOnCache = on; _cleanEvCount = evCount; _cleanAdv = advSide; _cleanPpSec = ppSec; _cleanFaceoff = isFaceoff; _cleanSh0 = sh0; _cleanSh1 = sh1;
+            _cleanTitle = ""; _cleanL1 = ""; _cleanL2 = "";
+            if (on && (isFaceoff || ppSec > 0))
+            {
+                int pim0 = 0, pim1 = 0, ppG0 = 0, ppG1 = 0, ppC0 = 0, ppC1 = 0;
+                if (evs != null)
+                {
+                    for (int i = 0; i < evs.Count; i++)
+                    {
+                        var ev = evs[i]; if (ev == null) continue;
+                        int sd = ev["side"]?.GetValue<int>() ?? -1; if (sd is not (0 or 1)) continue;
+                        string t = Str(ev["type"]);
+                        if (t == "penalty") { int m = ev["minutes"]?.GetValue<int>() ?? 2; if (sd == 0) { pim0 += m; ppC1++; } else { pim1 += m; ppC0++; } }
+                        else if (t == "goal" && ev["pp"]?.GetValue<bool>() == true) { if (sd == 0) ppG0++; else ppG1++; }
+                    }
+                }
+                string aH = ShortTeam(homeName.Text), aA = ShortTeam(awayName.Text);
+                if (advSide is 0 or 1)
+                {
+                    int def = 1 - advSide;
+                    int ag = advSide == 0 ? ppG0 : ppG1, ac = advSide == 0 ? ppC0 : ppC1;
+                    int pct = ac > 0 ? (int)Math.Round(100.0 * ag / ac) : 0;
+                    int pkPct = ac > 0 ? 100 - pct : 100;
+                    _cleanTitle = $"СПЕЦБРИГАДЫ · {ppSec / 60}:{ppSec % 60:00}";
+                    _cleanL1 = $"БОЛ {(advSide == 0 ? aH : aA)}: {ag}/{ac} ({pct}%)";
+                    _cleanL2 = $"МЕН {(def == 0 ? aH : aA)}: {pkPct}%";
+                }
+                else
+                {
+                    _cleanTitle = "ВБРАСЫВАНИЕ · СТАТИСТИКА";
+                    _cleanL1 = $"Броски: {Math.Max(0, sh0)} — {Math.Max(0, sh1)}";
+                    _cleanL2 = $"Штраф: {pim0} — {pim1} мин";
+                }
+            }
+        }
+        rink.SetScorebug(on ? homeName.Text : null, awayName.Text, sc?[0]?.GetValue<int>() ?? 0, sc?[1]?.GetValue<int>() ?? 0, periodLabel.Text, clockLabel.Text, sh0, sh1, pulled);
+        rink.SetScorebugExtra(advSide, ppLeft, on && (isFaceoff || ppSec > 0), _cleanTitle, _cleanL1, _cleanL2);
         touch.SetPauseShown(on && touch.Visible);
+        UpdatePauseOverlay();
+        bool hideBg = cleanLayout && view3d;
+        if (!_cleanLayoutSet || cleanLayout != _cleanLayoutLast || hideBg != _cleanBgHidden)
+        {
+            _cleanLayoutSet = true; _cleanLayoutLast = cleanLayout; _cleanBgHidden = hideBg;
+            bg.Visible = !hideBg;
+            rinkStack.ClipContents = !hideBg;
+            topBar.Visible = !cleanLayout; board.Visible = !cleanLayout; actionBar.Visible = !cleanLayout; status.Visible = !cleanLayout; detail.Visible = !cleanLayout;
+            int m = cleanLayout ? 0 : 8;
+            hudMargin.AddThemeConstantOverride("margin_left", m); hudMargin.AddThemeConstantOverride("margin_right", m);
+            hudMargin.AddThemeConstantOverride("margin_top", m); hudMargin.AddThemeConstantOverride("margin_bottom", m);
+            hudBody.AddThemeConstantOverride("separation", cleanLayout ? 0 : 6);
+        }
         if (on == cleanOn) return;
         cleanOn = on;
         if (on && !cleanHintShown && !touch.Visible) { cleanHintShown = true; rink.Toast("Esc / Start — пауза и меню", 2.6); }
-        topBar.Visible = !on; board.Visible = !on; actionBar.Visible = !on; status.Visible = !on; detail.Visible = !on;
-        foreach (string key in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" }) hudMargin.AddThemeConstantOverride(key, on ? 0 : 8);
-        hudBody.AddThemeConstantOverride("separation", on ? 0 : 6);
+    }
+    private Control? pauseOverlay;
+    private Label pauseHome = null!, pauseAway = null!, pauseScoreH = null!, pauseScoreA = null!, pauseSub = null!, pauseStats = null!;
+    private ColorRect pauseStripeH = null!, pauseStripeA = null!;
+    private Button pauseBench = null!, pauseSettings = null!, pauseReplay = null!, pauseReport = null!, pauseSimRest = null!, pauseView = null!;
+    private ProgressBar benchEnergyBar = null!;
+    private bool settingsOpen;
+    private static StyleBoxFlat GlassTileBox(Color bg, Color border, int bw = 1, int r = 10, int px = 12, int py = 8)
+    {
+        var sb = new StyleBoxFlat
+        {
+            BgColor = bg, BorderColor = border,
+            CornerRadiusTopLeft = r, CornerRadiusTopRight = r, CornerRadiusBottomLeft = r, CornerRadiusBottomRight = r,
+            ContentMarginLeft = px, ContentMarginRight = px, ContentMarginTop = py, ContentMarginBottom = py,
+        };
+        sb.SetBorderWidthAll(bw); return sb;
+    }
+    private static void StyleGlassTile(Button b, Color accent, bool danger = false)
+    {
+        var baseBg = danger ? new Color(0.22f, 0.06f, 0.09f, 0.65f) : new Color(0.08f, 0.135f, 0.22f, 0.88f);
+        var hoverBg = danger ? new Color(0.32f, 0.09f, 0.12f, 0.88f) : new Color(0.12f, 0.20f, 0.33f, 0.96f);
+        var pressBg = danger ? new Color(0.40f, 0.11f, 0.14f, 0.98f) : new Color(accent, 0.28f);
+        var border = danger ? new Color(0.95f, 0.34f, 0.42f, 0.45f) : new Color(accent, 0.26f);
+        var hiBorder = danger ? new Color(1f, 0.46f, 0.52f, 0.85f) : new Color(accent, 0.78f);
+        b.AddThemeStyleboxOverride("normal", GlassTileBox(baseBg, border));
+        b.AddThemeStyleboxOverride("hover", GlassTileBox(hoverBg, hiBorder));
+        b.AddThemeStyleboxOverride("focus", GlassTileBox(hoverBg, hiBorder, 2));
+        b.AddThemeStyleboxOverride("pressed", GlassTileBox(pressBg, hiBorder));
+        b.AddThemeStyleboxOverride("hover_pressed", GlassTileBox(pressBg, Colors.White));
+        b.AddThemeStyleboxOverride("disabled", GlassTileBox(new Color(0.05f, 0.08f, 0.13f, 0.45f), new Color(1, 1, 1, 0.06f)));
+        var fg = danger ? new Color(1f, 0.74f, 0.78f) : new Color(0.93f, 0.96f, 1f);
+        b.AddThemeColorOverride("font_color", fg);
+        b.AddThemeColorOverride("font_hover_color", Colors.White);
+        b.AddThemeColorOverride("font_pressed_color", Colors.White);
+        b.AddThemeColorOverride("font_focus_color", Colors.White);
+        b.AddThemeColorOverride("font_disabled_color", new Color(0.55f, 0.62f, 0.72f, 0.55f));
+        b.AddThemeColorOverride("icon_normal_color", danger ? new Color(1f, 0.60f, 0.66f) : accent);
+        b.AddThemeColorOverride("icon_hover_color", Colors.White);
+        b.AddThemeColorOverride("icon_pressed_color", Colors.White);
+        b.AddThemeColorOverride("icon_focus_color", Colors.White);
+        b.AddThemeColorOverride("icon_disabled_color", new Color(0.5f, 0.58f, 0.68f, 0.35f));
+        b.AddThemeConstantOverride("icon_max_width", 18);
+        b.AddThemeConstantOverride("h_separation", 8);
+        if (UiTheme.Semibold != null) b.AddThemeFontOverride("font", UiTheme.Semibold);
+        b.AddThemeFontSizeOverride("font_size", 12);
+    }
+    private static Color ClubColor(JsonNode? team, Color fallback)
+    {
+        string html = team?["primaryColor"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+        return html.Length > 0 && Color.HtmlIsValid(html) ? Color.FromHtml(html) : fallback;
+    }
+    private void OpenMatchSettings()
+    {
+        var root = GetTree()?.Root;
+        if (root == null || root.GetNodeOrNull("PeriodSettingsSheet") != null) return;
+        settingsOpen = true;
+        UpdatePauseOverlay();
+        var sheet = new SettingsPreview { Name = "PeriodSettingsSheet" };
+        root.AddChild(sheet);
+        sheet.Closed += () =>
+        {
+            settingsOpen = false;
+            if (GodotObject.IsInstanceValid(sheet)) { sheet.GetParent()?.RemoveChild(sheet); sheet.QueueFree(); }
+            try
+            {
+                var s = PreviewSettingsStore.Open();
+                ApplyViewSettings(s);
+                touch.SetSkillEnabled(s.Get("touchSkill") == "true");
+                touch.SetLefty(s.Get("touchLefty") == "true");
+                touch.SetSimple(s.Get("touchSimple") == "true");
+                touch.ApplySettings(s, 110);
+                if (!Spectator) SetTouchVisible(s.Get("playTouch") == "on" || (s.Get("playTouch") == "auto" && OS.HasFeature("mobile")));
+            }
+            catch (Exception) { }
+            UpdatePauseOverlay();
+            if (GodotObject.IsInstanceValid(pauseSettings) && pauseSettings.IsVisibleInTree()) pauseSettings.GrabFocus();
+        };
+    }
+    private void BuildPauseOverlay(Control host)
+    {
+        var dim = new ColorRect { Name = "PeriodPauseOverlay", Color = new Color(0.015f, 0.032f, 0.062f, 0.78f), Visible = false, MouseFilter = MouseFilterEnum.Stop };
+        dim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Pass };
+        center.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        dim.AddChild(center);
+
+        var shell = new PanelContainer { CustomMinimumSize = new Vector2(360, 0), SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        var shellStyle = new StyleBoxFlat
+        {
+            BgColor = new Color(0.042f, 0.068f, 0.118f, 0.97f),
+            BorderColor = new Color(0.45f, 0.74f, 1.0f, 0.28f),
+            CornerRadiusTopLeft = 16, CornerRadiusTopRight = 16, CornerRadiusBottomLeft = 16, CornerRadiusBottomRight = 16,
+            ContentMarginLeft = 0, ContentMarginRight = 0, ContentMarginTop = 0, ContentMarginBottom = 0,
+            ShadowColor = new Color(0, 0, 0, 0.62f), ShadowSize = 26, ShadowOffset = new Vector2(0, 10),
+        };
+        shellStyle.SetBorderWidthAll(1);
+        shell.AddThemeStyleboxOverride("panel", shellStyle);
+        shell.ClipChildren = CanvasItem.ClipChildrenMode.AndDraw;
+        center.AddChild(shell);
+
+        var outer = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        outer.AddThemeConstantOverride("separation", 0);
+        shell.AddChild(outer);
+
+        // Sleek 4 px broadcast club-colour top accent strip (home | ice | away).
+        var stripeRow = new HBoxContainer { CustomMinimumSize = new Vector2(0, 4), SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        stripeRow.AddThemeConstantOverride("separation", 0);
+        pauseStripeH = new ColorRect { SizeFlagsHorizontal = SizeFlags.ExpandFill, Color = ClubColor(metadata["home"], new Color("1f4e8c")) };
+        var stripeMid = new ColorRect { CustomMinimumSize = new Vector2(56, 0), Color = Ice };
+        pauseStripeA = new ColorRect { SizeFlagsHorizontal = SizeFlags.ExpandFill, Color = ClubColor(metadata["away"], new Color("c8323f")) };
+        stripeRow.AddChild(pauseStripeH); stripeRow.AddChild(stripeMid); stripeRow.AddChild(pauseStripeA);
+        outer.AddChild(stripeRow);
+
+        var pad = new MarginContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foreach (string k in new[] { "margin_left", "margin_right" }) pad.AddThemeConstantOverride(k, 16);
+        pad.AddThemeConstantOverride("margin_top", 12); pad.AddThemeConstantOverride("margin_bottom", 14);
+        outer.AddChild(pad);
+
+        var v = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        v.AddThemeConstantOverride("separation", 10);
+        pad.AddChild(v);
+
+        // Broadcast scoreboard header inside the pause card.
+        var hero = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        hero.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(0.065f, 0.11f, 0.185f, 0.92f), new Color(1, 1, 1, 0.08f), 1, 12, 12, 8));
+        v.AddChild(hero);
+        var heroV = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        heroV.AddThemeConstantOverride("separation", 3);
+        hero.AddChild(heroV);
+
+        var boardRow = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, Alignment = BoxContainer.AlignmentMode.Center };
+        boardRow.AddThemeConstantOverride("separation", 8);
+        heroV.AddChild(boardRow);
+
+        pauseHome = Label("", 13, Text, true); pauseHome.SizeFlagsHorizontal = SizeFlags.ExpandFill; pauseHome.HorizontalAlignment = HorizontalAlignment.Left; pauseHome.AutowrapMode = TextServer.AutowrapMode.Off; pauseHome.ClipText = true;
+        pauseScoreH = Label("0", 26, Colors.White, true); pauseScoreH.AutowrapMode = TextServer.AutowrapMode.Off;
+        var midCol = new VBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, Alignment = BoxContainer.AlignmentMode.Center, CustomMinimumSize = new Vector2(88, 0) };
+        midCol.AddThemeConstantOverride("separation", 1);
+        var pill = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ShrinkCenter };
+        pill.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(Ice, 0.16f), new Color(Ice, 0.55f), 1, 999, 12, 2));
+        var pillLbl = Label("ПАУЗА", 10, Ice, true); pillLbl.AutowrapMode = TextServer.AutowrapMode.Off; pillLbl.HorizontalAlignment = HorizontalAlignment.Center; pill.AddChild(pillLbl);
+        midCol.AddChild(pill);
+        pauseSub = Label("", 10, Muted); pauseSub.HorizontalAlignment = HorizontalAlignment.Center; pauseSub.AutowrapMode = TextServer.AutowrapMode.Off;
+        midCol.AddChild(pauseSub);
+        pauseScoreA = Label("0", 26, Colors.White, true); pauseScoreA.AutowrapMode = TextServer.AutowrapMode.Off;
+        pauseAway = Label("", 13, Text, true); pauseAway.SizeFlagsHorizontal = SizeFlags.ExpandFill; pauseAway.HorizontalAlignment = HorizontalAlignment.Right; pauseAway.AutowrapMode = TextServer.AutowrapMode.Off; pauseAway.ClipText = true;
+        boardRow.AddChild(pauseHome); boardRow.AddChild(pauseScoreH); boardRow.AddChild(midCol); boardRow.AddChild(pauseScoreA); boardRow.AddChild(pauseAway);
+
+        pauseStats = Label("", 10, new Color(0.68f, 0.78f, 0.90f));
+        pauseStats.HorizontalAlignment = HorizontalAlignment.Center; pauseStats.AutowrapMode = TextServer.AutowrapMode.Off; pauseStats.ClipText = true;
+        heroV.AddChild(pauseStats);
+
+        // Hero resume button.
+        var resumeBtn = Button("ПРОДОЛЖИТЬ МАТЧ"); resumeBtn.Name = "PauseResume";
+        resumeBtn.Icon = PreviewUi.Icon("resume"); resumeBtn.CustomMinimumSize = new Vector2(0, 44);
+        MakePrimary(resumeBtn, Ice);
+        var rNorm = GlassTileBox(new Color("1e88e5"), new Color("64b5f6"), 1, 10, 14, 8); rNorm.BorderWidthBottom = 2; rNorm.BorderColor = new Color("0d47a1");
+        var rHov = GlassTileBox(new Color("29a0ff"), Colors.White, 1, 10, 14, 8); rHov.BorderWidthBottom = 2; rHov.BorderColor = new Color("1565c0");
+        var rPre = GlassTileBox(new Color("1565c0"), Ice, 1, 10, 14, 8);
+        resumeBtn.AddThemeStyleboxOverride("normal", rNorm); resumeBtn.AddThemeStyleboxOverride("hover", rHov); resumeBtn.AddThemeStyleboxOverride("pressed", rPre); resumeBtn.AddThemeStyleboxOverride("focus", rHov);
+        resumeBtn.AddThemeConstantOverride("icon_max_width", 18); resumeBtn.AddThemeConstantOverride("h_separation", 8);
+        resumeBtn.AddThemeColorOverride("icon_normal_color", Colors.White); resumeBtn.AddThemeColorOverride("icon_hover_color", Colors.White);
+        resumeBtn.AddThemeColorOverride("font_color", Colors.White); resumeBtn.AddThemeColorOverride("font_hover_color", Colors.White);
+        resumeBtn.AddThemeFontSizeOverride("font_size", 13);
+        resumeBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        resumeBtn.Pressed += () => { if (paused) TogglePause(); };
+        v.AddChild(resumeBtn);
+
+        // 3×2 modern icon action deck (with Настройки right inside Pause!).
+        var grid = new GridContainer { Columns = 3, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 6);
+        v.AddChild(grid);
+        Button GridBtn(string text, string name, string icon, Color accent, Action click)
+        {
+            var b = Button(text); b.Name = name; b.Icon = PreviewUi.Icon(icon);
+            b.CustomMinimumSize = new Vector2(106, 38); b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+            b.ClipText = true; b.Alignment = HorizontalAlignment.Left;
+            StyleGlassTile(b, accent);
+            b.Pressed += click; grid.AddChild(b); return b;
+        }
+        pauseBench = GridBtn("Скамейка", "PauseBench", "bench", new Color("4fc3f7"), OpenBench);
+        pauseSettings = GridBtn("Настройки", "PauseSettings", "settings", new Color("90caf9"), OpenMatchSettings);
+        pauseReplay = GridBtn("Повтор гола", "PauseReplay", "replay", new Color("ffd54f"), OpenLiveGoalReplay);
+        pauseReport = GridBtn("Статистика", "PauseReport", "nav-chart", new Color("81c784"), OpenReport);
+        pauseView = GridBtn("Вид: 3D", "PauseViewToggle", "cube", new Color("b39ddb"), () => { ToggleView(); UpdatePauseOverlay(); });
+        pauseSimRest = GridBtn("Досимулир.", "PauseSimRest", "forward", new Color("ffb74d"), () => { if (match && !Ended && !failed && !simBusy && !ModalOpen) PopupSized(simRestConfirm, this); });
+
+        // Clean subtle footer row: Управление + Выйти из матча.
+        var foot = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        foot.AddThemeConstantOverride("separation", 6);
+        v.AddChild(foot);
+        var helpBtn = Button("Управление"); helpBtn.Name = "PauseHelp"; helpBtn.Icon = PreviewUi.Icon("help");
+        helpBtn.CustomMinimumSize = new Vector2(0, 34); helpBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        StyleGlassTile(helpBtn, new Color("90a4ae")); helpBtn.Pressed += OpenHelp; foot.AddChild(helpBtn);
+        var quitBtn = Button("Выйти из матча"); quitBtn.Name = "PauseExit"; quitBtn.Icon = PreviewUi.Icon("back");
+        quitBtn.CustomMinimumSize = new Vector2(0, 34); quitBtn.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        StyleGlassTile(quitBtn, new Color("ef5350"), danger: true); quitBtn.Pressed += RequestExit; foot.AddChild(quitBtn);
+
+        host.AddChild(dim);
+        pauseOverlay = dim;
+    }
+    private void UpdatePauseOverlay()
+    {
+        if (pauseOverlay == null) return;
+        bool show = paused && !settingsOpen && !Break && !Ended && !failed && !simBusy && !ModalOpen && report == null && liveGoalReplay == null;
+        pauseOverlay.Visible = show;
+        if (touch != null) touch.Modulate = show ? new Color(1, 1, 1, 0) : Colors.White;
+        if (!show) return;
+        var sc = state["score"] as JsonArray;
+        var sh = state["shots"] as JsonArray;
+        var men = state["men"] as JsonArray;
+        int s0 = sc?[0]?.GetValue<int>() ?? 0, s1 = sc?[1]?.GetValue<int>() ?? 0;
+        pauseHome.Text = homeName.Text; pauseAway.Text = awayName.Text;
+        pauseScoreH.Text = s0.ToString(); pauseScoreA.Text = s1.ToString();
+        pauseSub.Text = $"{periodLabel.Text} · {clockLabel.Text}" + (Online ? " · онлайн" : "");
+        string shotsTxt = sh != null ? $"Броски {sh[0]} : {sh[1]}" : "";
+        string menTxt = men != null ? $"{men[0]}×{men[1]}" : "";
+        pauseStats.Text = string.Join("   ·   ", new[] { shotsTxt, menTxt }.Where(x => x.Length > 0));
+        pauseStripeH.Color = ClubColor(metadata["home"], new Color("1f4e8c"));
+        pauseStripeA.Color = ClubColor(metadata["away"], new Color("c8323f"));
+        pauseBench.Visible = !Spectator; pauseBench.Disabled = benchButton.Disabled;
+        pauseReplay.Disabled = replayButton.Disabled;
+        pauseReport.Visible = match;
+        pauseSimRest.Visible = match && !Online; pauseSimRest.Disabled = simBusy;
+        pauseView.Text = rink3d?.Visible == true ? "Вид: 3D" : "Вид: 2D";
     }
     private HBoxContainer topBar = null!, actionBar = null!; private VBoxContainer infoBox = null!; private PanelContainer board = null!; private VBoxContainer hudBody = null!; private bool wideHud;
     private AcceptDialog help = null!;
@@ -76,8 +372,42 @@ internal partial class InteractivePeriod : Control
     private ConfirmationDialog exit = null!;
     // «Досимулировать» (PlayMatch simRest): the rest of the period by the rink AI, the rest of the match by the engine.
     private Button simRestButton = null!; private ConfirmationDialog simRestConfirm = null!; private bool simBusy;
+    private Control? simIndicator; private Label? simIndicatorText; private ProgressBar? simIndicatorBar; private ulong simStarted;
+    /// <summary>An honest busy indicator while «Досимулировать» runs on a background thread: the elapsed time, never
+    /// a fake percentage.</summary>
+    private void ShowSimIndicator(bool show)
+    {
+        if(show)
+        {
+            if(simIndicator==null)
+            {
+                simIndicator=new Control{Name="SimIndicator",MouseFilter=MouseFilterEnum.Ignore,Visible=false,SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect)};
+                var center=new CenterContainer{MouseFilter=MouseFilterEnum.Ignore,SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect)};simIndicator.AddChild(center);
+                var pill=new PanelContainer{Name="SimIndicatorPill",CustomMinimumSize=new Vector2(300,0),SizeFlagsHorizontal=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};
+                pill.AddThemeStyleboxOverride("panel",GlassTileBox(new Color(0.03f,0.06f,0.11f,0.92f),new Color(Ice,0.35f),1,12,12,10));
+                center.AddChild(pill);
+                var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};col.AddThemeConstantOverride("separation",6);pill.AddChild(col);
+                simIndicatorText=Label("Симуляция остатка матча…",13,Text,true);simIndicatorText.Name="SimIndicatorText";simIndicatorText.AutowrapMode=TextServer.AutowrapMode.Off;simIndicatorText.HorizontalAlignment=HorizontalAlignment.Center;simIndicatorText.ClipText=true;col.AddChild(simIndicatorText);
+                simIndicatorBar=new ProgressBar{MinValue=0,MaxValue=100,Value=0,ShowPercentage=false,CustomMinimumSize=new Vector2(0,10),SizeFlagsHorizontal=SizeFlags.ExpandFill};
+                simIndicatorBar.AddThemeStyleboxOverride("background",GlassTileBox(new Color(0.08f,0.12f,0.20f),new Color(1,1,1,0.08f),1,4,0,0));
+                simIndicatorBar.AddThemeStyleboxOverride("fill",GlassTileBox(new Color("43a047"),new Color("81c784"),0,4,0,0));
+                col.AddChild(simIndicatorBar);
+                rinkArea.AddChild(simIndicator);
+            }
+            simIndicator!.Visible=true;
+        }
+        else if(simIndicator!=null)simIndicator.Visible=false;
+    }
+    private void UpdateSimIndicator()
+    {
+        if(!simBusy||simIndicatorText==null||simIndicatorBar==null)return;
+        double elapsed=(Time.GetTicksMsec()-simStarted)/1000.0;
+        simIndicatorText.Text=$"Симуляция остатка матча… {elapsed:0} с";
+        simIndicatorBar.Value=Math.Min(92,elapsed*2.5);
+    }
     private bool paused, failed, resultOpened;
     private double accumulator, connectionCheck;
+    private readonly string[][] _padBufs = { new string[1], new string[2], new string[3], new string[4] };
     private const string TouchHint = "Сенсор: слева — стик, справа — бросок, пас, финт (свайп), рывок и кнопки по ситуации";
     private string HintNow => Spectator?"Боты против ботов: обе команды, смены и вратари под управлением ИИ · Пауза, камера и повторы доступны":touch!=null&&touch.Visible?TouchHint:Hint;
     private const string Hint = "WASD · Shift рывок · пробел/ЛКМ бросок · K/ПКМ пас · L финт · F вбрасывание · V смена · F1 справка";
@@ -96,6 +426,12 @@ internal partial class InteractivePeriod : Control
     private bool Break => match && Str(state["phase"])=="break";
     private static string Str(JsonNode? node,string fallback="") => node is JsonValue v && v.TryGetValue<string>(out var s)?s:fallback;
     private string Player(string id) => Str(metadata["players"]?[id]?["name"],id);
+    private static string ShortTeam(string name)
+    {
+        var w = name.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var t = w.Length > 0 ? w[^1] : name;
+        return (t.Length <= 4 ? t : t[..3]).ToUpperInvariant();
+    }
     private static string PenaltySummary(JsonNode? box)
     {
         if(box is not JsonArray sides||sides.Count<2)return "";
@@ -111,7 +447,7 @@ internal partial class InteractivePeriod : Control
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        var bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        bg=Background();AddChild(bg);bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var margin=new MarginContainer();AddChild(margin);hudMargin=margin;margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         foreach(string key in new[]{"margin_left","margin_right","margin_top","margin_bottom"})margin.AddThemeConstantOverride(key,8);
         var body=new VBoxContainer();body.AddThemeConstantOverride("separation",6);margin.AddChild(body);hudBody=body;
@@ -140,20 +476,20 @@ internal partial class InteractivePeriod : Control
         string helpCopy="Один период вне карьеры. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n"+ControlReference.HelpText(false)+"\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Перехода к следующим периодам и карьере нет.";
         if(match)helpCopy="Товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один период вне карьеры. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт компьютер. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
-        helpCopy+="\n\nПовторы голов: кнопка «Повтор» или R во время игры; в одиночном периоде также после сирены. Можно выбрать один из последних 20 уже сыгранных голов из списка, кнопками, клавишами I/O или крестовиной вверх/вниз. Доступность отдельных записей не гарантируется. Показаны только уже записанные кадры; если повтор открыть сразу, конец может быть сокращён. Серия буллитов здесь не воспроизводится. После закрытия игра остаётся на паузе. В быстром повторе X на геймпаде переключает режим выбора кнопок воспроизведения (крестовина вверх/вниз, A); повторное X возвращает выбор голов.\n\nСкамейка: кнопка «Скамейка» ставит игру на паузу. Смены, тактику, вратаря и тайм-аут можно заказать и без паузы, как в оригинале: клавишами, крестовиной и Back геймпада или кнопками сенсора сверху справа. Показана средняя энергия полевых игроков на льду. Можно запросить смену всех, нападающих или защитников, переключить форчекинг и выход из зоны, снять или вернуть вратаря и взять тайм-аут (во время игры — на ближайшем свистке). Форчекинг: баланс, агрессивный 2-1-2 или пассивный 1-2-2. Выход: стандартный, длинный пас или надёжный. В матче эти решения действуют и в следующем отрезке. Вратарь не меняется мгновенно: дождитесь движения на льду. Закройте окно и продолжите игру. Тайм-аут можно завершить досрочно. Во время буллитов команды недоступны.";
+        helpCopy+="\n\nПовторы голов: кнопка «Повтор» или R во время игры. Можно выбрать один из последних 20 голов. После закрытия игра остаётся на паузе.\n\nСкамейка: смены, тактику, вратаря и тайм-аут можно заказать на паузе или прямо во время игры клавишами, крестовиной геймпада или кнопками сверху справа.";
         helpCopy+="\n\nКлавиши и кнопки геймпада переназначаются в настройках: Управление → Клавиатура или Геймпад.";
-        if(match)helpCopy+="\n\n«Досимулировать» (на паузе и в перерыве): остаток периода доигрывает ИИ площадки за обе команды, остальное рассчитывает движок оригинала — как в оригинальной игре.";
-        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);
+        if(match)helpCopy+="\n\n«Досимулировать» (на паузе и в перерыве): остаток периода доигрывает ИИ за обе команды.";
+        help=new AcceptDialog{Name="PeriodHelpDialog",Title="Управление периодом",OkButtonText="Закрыть"};AddChild(help);help.VisibilityChanged+=UpdatePauseOverlay;
         helpText=new RichTextLabel{Name="PeriodHelpText",Text=helpCopy,ScrollActive=true,FitContent=false,CustomMinimumSize=new Vector2(0,120),FocusMode=FocusModeEnum.All};
         helpText.AddThemeFontSizeOverride("normal_font_size",13);helpText.AddThemeColorOverride("default_color",Text);help.AddChild(helpText);
         help.WindowInput+=HandleHelpGamepad;GamepadUiBridge.MarkExplicit(help);
         helpButton.Pressed+=OpenHelp;
-        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText=career?"Матч не будет засчитан: сегодняшняя игра останется несыгранной, её можно сыграть снова или провести тренером. Выйти?":"Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
+        exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText=career?"Матч не будет засчитан: сегодняшняя игра останется несыгранной, её можно сыграть снова или провести тренером. Выйти?":"Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.VisibilityChanged+=UpdatePauseOverlay;exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",6);body.AddChild(reportActions);
         next=Button("Следующий период →",true);next.Name="MatchNext";MakePrimary(next);next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
         reportButton=IconButton("list","Протокол","Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
-        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.WindowInput+=HandleShootersGamepad;GamepadUiBridge.MarkExplicit(shootersDialog);
+        shootersDialog=new ConfirmationDialog{Name="MatchShootersDialog",Title="Исполнители буллитов",OkButtonText="Применить",CancelButtonText="Отмена"};AddChild(shootersDialog);shootersDialog.VisibilityChanged+=UpdatePauseOverlay;shootersDialog.WindowInput+=HandleShootersGamepad;GamepadUiBridge.MarkExplicit(shootersDialog);
         var shooterBody=new VBoxContainer();shooterBody.AddThemeConstantOverride("separation",4);shootersDialog.AddChild(shooterBody);
         var shooterInfo=Label("Первые три броска · разные игроки",12,Muted);shooterInfo.AutowrapMode=TextServer.AutowrapMode.Off;shooterInfo.ClipText=true;shooterBody.AddChild(shooterInfo);
         for(int slot=0;slot<3;slot++){
@@ -172,30 +508,38 @@ internal partial class InteractivePeriod : Control
         replayButton=IconButton("replay","Повтор гола");replayButton.Name="PeriodGoalReplay";replayButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(replayButton);replayButton.Pressed+=OpenLiveGoalReplay;
         simRestButton=IconButton("forward","Досимулировать");simRestButton.Name="MatchSimRest";simRestButton.FocusMode=FocusModeEnum.None;simRestButton.Visible=false;statsRow.AddChild(simRestButton);
         simRestConfirm=new ConfirmationDialog{Name="MatchSimRestConfirm",Title="Досимулировать матч?",OkButtonText="Досимулировать",CancelButtonText="Отмена",
-            DialogText="Остаток текущего периода доиграет ИИ площадки за обе команды, остальное рассчитает движок оригинала"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки остаются, остальные досчитывает движок."};
-        AddChild(simRestConfirm);GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
-        simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();simRestConfirm.PopupCentered();};
+            DialogText="Остаток текущего периода доиграет ИИ за обе команды"+(career?"; результат будет засчитан в карьеру.":"; результат не сохраняется.")+" Серия буллитов: уже пробитые попытки сохраняются."};
+        AddChild(simRestConfirm);simRestConfirm.VisibilityChanged+=UpdatePauseOverlay;GamepadUiBridge.MarkExplicit(simRestConfirm);simRestConfirm.Confirmed+=()=>_=SimRest();
+        simRestButton.Pressed+=()=>{if(!match||Ended||failed||simBusy||ModalOpen)return;if(!paused&&!Break)TogglePause();PopupSized(simRestConfirm,this);};
         viewButton=IconButton("cube","3D","3D");viewButton.Name="PeriodView3D";viewButton.FocusMode=FocusModeEnum.None;viewButton.TooltipText="Переключить 2D/3D (настройка «Матч в 3D»)";statsRow.AddChild(viewButton);viewButton.Pressed+=ToggleView;
         benchButton=IconButton("bench","Скамейка");benchButton.Name="PeriodBench";benchButton.FocusMode=FocusModeEnum.None;statsRow.AddChild(benchButton);benchButton.Pressed+=OpenBench;
-        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
-        var benchBody=new VBoxContainer();benchBody.AddThemeConstantOverride("separation",6);benchDialog.AddChild(benchBody);
-        benchStatus=Label("",15,Text,true);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
+        benchDialog=new AcceptDialog{Name="PeriodBenchDialog",Title="Скамейка и тактика",OkButtonText="Закрыть"};AddChild(benchDialog);benchDialog.WindowInput+=e=>HandleDialogGamepad(benchDialog,e);GamepadUiBridge.MarkExplicit(benchDialog);
+        benchDialog.VisibilityChanged+=UpdatePauseOverlay;
+        benchDialog.AddThemeStyleboxOverride("panel", GlassTileBox(new Color(0.045f, 0.075f, 0.13f, 0.98f), new Color(0.45f, 0.74f, 1.0f, 0.35f), 1, 14, 14, 12));
+        var benchScroll=new ScrollContainer{Name="BenchScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(240,120)};benchDialog.AddChild(benchScroll);
+        var benchBody=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};benchBody.AddThemeConstantOverride("separation",5);benchScroll.AddChild(benchBody);
+        benchStatus=Label("",14,Text,true);benchStatus.Name="BenchStatus";benchStatus.AutowrapMode=TextServer.AutowrapMode.Off;benchStatus.ClipText=true;benchBody.AddChild(benchStatus);
         benchEnergy=Label("",12,Ice);benchEnergy.Name="BenchEnergy";benchEnergy.AutowrapMode=TextServer.AutowrapMode.Off;benchEnergy.ClipText=true;benchBody.AddChild(benchEnergy);
+        benchEnergyBar=new ProgressBar{MinValue=0,MaxValue=100,Value=100,ShowPercentage=false,CustomMinimumSize=new Vector2(0,8),SizeFlagsHorizontal=SizeFlags.ExpandFill};
+        benchEnergyBar.AddThemeStyleboxOverride("background",GlassTileBox(new Color(0.08f,0.12f,0.20f),new Color(1,1,1,0.08f),1,4,0,0));
+        benchEnergyBar.AddThemeStyleboxOverride("fill",GlassTileBox(new Color("43a047"),new Color("81c784"),0,4,0,0));
+        benchBody.AddChild(benchEnergyBar);
         benchClock=Label("",12,Ice);benchClock.Name="BenchClock";benchClock.AutowrapMode=TextServer.AutowrapMode.Off;benchClock.ClipText=true;benchBody.AddChild(benchClock);
-        benchMessage=Label("Пауза. Закройте и продолжите.",12,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
-        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";MakePrimary(changeAll);benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
-        HBoxContainer BenchRow(){var row=new HBoxContainer();row.AddThemeConstantOverride("separation",4);benchBody.AddChild(row);return row;}
-        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.SizeFlagsHorizontal=SizeFlags.ExpandFill;row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
+        benchMessage=Label("Пауза. Закройте окно и продолжите игру.",11,Muted);benchMessage.Name="BenchMessage";benchMessage.AutowrapMode=TextServer.AutowrapMode.Off;benchMessage.ClipText=true;benchBody.AddChild(benchMessage);
+        var changeAll=Button("Сменить всех");changeAll.Name="Bench_change";changeAll.Icon=PreviewUi.Icon("bench");changeAll.CustomMinimumSize=new Vector2(0,38);MakePrimary(changeAll);benchBody.AddChild(changeAll);changeAll.Pressed+=()=>BenchCommand("change");
+        HBoxContainer BenchRow(){var row=new HBoxContainer();row.AddThemeConstantOverride("separation",6);benchBody.AddChild(row);return row;}
+        Button BenchAction(HBoxContainer row,string text,string command){var b=Button(text);b.Name="Bench_"+command;b.CustomMinimumSize=new Vector2(0,34);b.SizeFlagsHorizontal=SizeFlags.ExpandFill;b.ClipText=true;StyleGlassTile(b,new Color("64b5f6"));row.AddChild(b);b.Pressed+=()=>BenchCommand(command);return b;}
         var changeRow=BenchRow();BenchAction(changeRow,"Смена нападения","changeF");BenchAction(changeRow,"Смена защиты","changeD");
         var benchActions=BenchRow();benchTimeout=BenchAction(benchActions,"Тайм-аут","timeout");benchPull=BenchAction(benchActions,"Снять вратаря","pull");
         var tacticsRow=BenchRow();benchForecheck=BenchAction(tacticsRow,"Форчек: баланс","forecheck");benchBreakout=BenchAction(tacticsRow,"Выход: стандарт","breakout");
-        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};var rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
+        rink=new LiveShootoutRink{Name="PeriodRink",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80)};rinkStack=new Control{Name="PeriodRinkStack",SizeFlagsVertical=SizeFlags.ExpandFill,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,80),ClipContents=true};body.AddChild(rinkStack);rink3d=new Rink3DView{Visible=false};rinkStack.AddChild(rink3d);rink3d.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink3d.SetMetadata(metadata);rinkStack.AddChild(rink);rink.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);rink.SetMetadata(metadata);
         // The rink right under the scoreboard; status, hints and actions below it, near the thumbs.
         body.MoveChild(rinkStack,status.GetIndex());
         // The touch controls lie over the lower part of the ice (transparent pads), not in a band of their own.
         touch=new ShootoutTouch{Name="PeriodTouch",MouseFilter=MouseFilterEnum.Ignore};rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);rinkArea=rinkStack;
+        BuildPauseOverlay(this);
         controls=new PlayControls(input,touch){Pick=PickRink,OverRink=screenAt=>rinkArea.GetGlobalRect().HasPoint(screenAt)};controls.Command+=LiveCommand;
-        var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.ApplySettings(settings,110);
+        var settings=PreviewSettingsStore.Open();ApplyViewSettings(settings);touch.SetPassEnabled(true);touch.SetSkillEnabled(settings.Get("touchSkill")=="true");touch.SetLefty(settings.Get("touchLefty")=="true");touch.SetSimple(settings.Get("touchSimple")=="true");touch.ApplySettings(settings,110);
         SetMeta(GameAudio.MatchScope,true);GameAudio.EnterMatch(this);
         SetTouchVisible(!Spectator&&(settings.Get("playTouch")=="on"||(settings.Get("playTouch")=="auto"&&OS.HasFeature("mobile"))));
         if(Spectator)
@@ -260,7 +604,7 @@ internal partial class InteractivePeriod : Control
     private void SetTouchVisible(bool visible){ClearInput();touch.Visible=visible;rink.MinimapTop=visible;if(detail!=null&&(detail.Text==Hint||detail.Text==TouchHint))detail.Text=visible?TouchHint:Hint;if(topBar!=null)RefreshHudButtons();}
     private void Disconnect()=>controls.Disconnect();
     private void TogglePause(){if(Ended||failed||Break||simBusy)return;paused=!paused;accumulator=0;ClearInput();if(Online)try{game.Pause(paused);}catch(Exception){}RefreshHudButtons();UpdateState();if(paused&&reportActions.Visible)reportButton.GrabFocus();else if(!paused)reportButton.ReleaseFocus();}
-    private bool ModalOpen=>help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
+    private bool ModalOpen=>settingsOpen||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||simRestConfirm.Visible;
     private void HandleHelpGamepad(InputEvent e)
     {
         if(e is not InputEventJoypadButton nav||!nav.Pressed)return;
@@ -294,7 +638,8 @@ internal partial class InteractivePeriod : Control
         if(game.Pending){JsonObject[] got;Exception? error=null;try{got=game.Collect();}catch(Exception e){got=Array.Empty<JsonObject>();error=e;}ApplyTicks(got,error);}
         if(IntroProcess())return; // (the teams' entrance: the match waits for it)
         OutroProcess(); // (the scene after the final siren: the report waits for it)
-        if(paused||failed||Ended||Break||simBusy||report!=null||liveGoalReplay!=null)return;
+        if(simBusy){UpdateSimIndicator();return;}
+        if(paused||failed||Ended||Break||report!=null||liveGoalReplay!=null)return;
         TrailTick(delta);
         if(ShowProcess(delta))return; // (a broadcast replay holds the match)
         connectionCheck+=Math.Max(0,delta);if(connectionCheck>=.5){connectionCheck=0;if(controls.Device>=0&&!Input.GetConnectedJoypads().Contains(controls.Device))Disconnect();}
@@ -310,7 +655,7 @@ internal partial class InteractivePeriod : Control
             while(accumulator>=1.0/60&&count<2){accumulator-=1.0/60;count++;}
             if(accumulator>=1.0/60)accumulator=1.0/60*.999;
             if(count==0)return;
-            var pads=new string[count];for(int i=0;i<count;i++)pads[i]=input.NextPad();
+            var pads=count<=_padBufs.Length?_padBufs[count-1]:new string[count];for(int i=0;i<count;i++)pads[i]=input.NextPad();
             try{game.BeginTicks(pads);}catch(Exception e){TickFailed(e);}
             return;
         }
@@ -372,7 +717,10 @@ internal partial class InteractivePeriod : Control
             report=live
                 ?new PlayedMatchReport(reportData,metadata,new JsonObject(),_=>throw new InvalidOperationException("Записи доступны в окне повтора."))
                 :new PlayedMatchReport(reportData,metadata,game.GoalReplays(),game.GoalReplay);
-            report.Closed+=CloseReport;AddChild(report);
+            report.Closed+=CloseReport;
+            // One-click escape hatch: close the report and exit all the way back to the menu.
+            report.MenuClose+=()=>{CloseReport();RequestExit();};
+            AddChild(report);
         } catch(Exception e) { if(report!=null){report.QueueFree();report=null;}status.Text="Не удалось открыть протокол: "+e.Message; }
     }
     private void CloseReport()
@@ -387,10 +735,11 @@ internal partial class InteractivePeriod : Control
         game.Snapshot(); // (hands any background steps to the screen first: the rest is simulated from the latest state)
         if(Ended||failed)return false;
         simBusy=true;ClearInput();accumulator=0;simRestButton.Disabled=true;next.Disabled=true;status.Text="Симуляция остатка матча…";
+        simStarted=Time.GetTicksMsec();ShowSimIndicator(true);
         JsonObject? result=null;string? error=null;
         try{result=await Task.Run(()=>game.SimRest());}catch(Exception e){error=e.Message;}
         if(!GodotObject.IsInstanceValid(this))return false;
-        simBusy=false;simRestButton.Disabled=false;next.Disabled=false;
+        simBusy=false;simRestButton.Disabled=false;next.Disabled=false;ShowSimIndicator(false);
         if(result==null){failed=true;pause.Disabled=true;status.Text="Ошибка движка: "+error;return false;}
         paused=false;RefreshHudButtons();state=result;UpdateState();return Ended;
     }
@@ -471,7 +820,14 @@ internal partial class InteractivePeriod : Control
         string ongoing=timeout==null?"":$" · идёт {(timeout["side"]?.GetValue<int>()==side?"ваш":"соперника")} {Math.Ceiling(timeout["left"]?.GetValue<double>()??0):0} с";
         benchStatus.Text=$"На льду: {Str(data?["line"],"—")}";
         double energy=Math.Clamp(data?["energy"]?.GetValue<double>()??0,0,1);
-        benchEnergy.Text=$"Энергия полевых: {Math.Round(energy*100):0}%";
+        int pct=(int)Math.Round(energy*100);
+        benchEnergy.Text=$"Энергия полевых: {pct}%";
+        if(benchEnergyBar!=null)
+        {
+            benchEnergyBar.Value=pct;
+            var eColor=pct>=65?new Color("43a047"):pct>=35?new Color("fb8c00"):new Color("e53935");
+            benchEnergyBar.AddThemeStyleboxOverride("fill",GlassTileBox(eColor,eColor.Lightened(0.25f),0,4,0,0));
+        }
         benchClock.Text=$"Тайм-аут: {(left?"есть":"нет")}{ongoing}";
         benchTimeout.Text=timeout==null?"Тайм-аут":"Завершить ТО";
         benchPull.Text=data?["pulled"]?.GetValue<bool>()==true?"Вернуть вратаря":"Снять вратаря";
@@ -506,14 +862,39 @@ internal partial class InteractivePeriod : Control
         showEnabled=settings.Get("matchReplays")=="true";if(!showEnabled)EndShow();
     }
     internal bool View3D=>view3d;
+    /// <summary>
+    /// The 3D view's switch. The arena and its figures are the most expensive thing built at match start (a
+    /// SubViewport of swept meshes, canvas/mipmap textures, several glowing-style materials), so a managed failure
+    /// there must not take the match down: the arrow shows the target text and a fall back to the 2D layer takes
+    /// effect, instead of an unhandled exception in the match-start path. A native failure still dies as it dies;
+    /// the trail records where we got.
+    /// </summary>
     private void SetView3D(bool on)
     {
-        if(!on&&rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
-        if(!on)EndShow(); // (and so are the broadcast's replays)
-        if(!on&&rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
-        view3d=on;rink3d.Visible=on;rink.Overlay3D=on;viewButton.Text=on?"2D":"3D";
-        if(on&&state!=null)PushFrame3D();
-        if(state!=null&&title!=null)title.Text=title.Text.Replace(on?"· 2D":"· 3D",on?"· 3D":"· 2D");
+        if (on)
+        {
+            try
+            {
+                view3d = true; rink3d.Visible = true; rink.Overlay3D = true; viewButton.Text = "2D"; ApplyClean();
+                if (state != null) PushFrame3D();
+                if (state != null && title != null) title.Text = title.Text.Replace("· 2D", "· 3D");
+                return;
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning("3D view off: " + e.Message);
+                SessionTrail.Mark("3D view off: " + e.Message);
+            }
+        }
+        Disable3DView();
+    }
+    private void Disable3DView()
+    {
+        if(rink3d.IntroActive)rink3d.EndIntro(); // (the entrance is 3D only)
+        EndShow(); // (and so are the broadcast's replays)
+        if(rink3d.OutroActive)rink3d.EndOutro(); // (and so is the scene after the siren)
+        view3d=false;rink3d.Visible=false;rink.Overlay3D=false;viewButton.Text="3D";ApplyClean();
+        if(state!=null&&title!=null)title.Text=title.Text.Replace("· 3D","· 2D");
     }
     /// <summary>Smoke: the 3D view over the same frame, the 2D layer reduced to HUD + minimap, and back to the chosen view.</summary>
     private void View3DSmoke()
@@ -530,15 +911,80 @@ internal partial class InteractivePeriod : Control
         int side=metadata["userSide"]?.GetValue<int>()??0;bool flip=state["flip"] is JsonValue fv&&fv.TryGetValue<bool>(out bool f)&&f;
         rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
     }
+    private string _lastTitle="",_lastScore="",_lastPeriod="",_lastClock="",_lastStatus="",_lastDetail="",_lastTotals="",_lastBoardKey="",_lastPlayerId="",_lastPlayerLabel="",_lastMen="";
+    private int _lastMen0=-1,_lastMen1=-1,_lastHome=-1,_lastAway=-1,_lastRemain=-1,_lastPeriodNum=-1;
+    private string _lastKind="",_lastDim="",_lastCtx="",_lastShL="",_lastPaL="",_lastDkL="";
+    private bool _lastBreak,_lastFo,_lastBenchOk,_lastPulled,_lastToOk;
+    private static void SetText(Label l,ref string cache,string value){if(cache==value)return;cache=value;l.Text=value;}
+    private PanelContainer? _soBar;
+    private Label? _soTitle, _soHomeRow, _soAwayRow, _soSeries;
+    private void EnsureShootoutBar()
+    {
+        if (_soBar != null) return;
+        var bar = new PanelContainer { Name = "ShootoutBar", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+        var bs = UiTheme.Flat(new Color(0.03f, 0.06f, 0.11f, 0.90f), 8, 12, 6, new Color(Ice, 0.35f), 1);
+        bar.AddThemeStyleboxOverride("panel", bs);
+        var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; col.AddThemeConstantOverride("separation", 2); bar.AddChild(col);
+        _soTitle = Label("БУЛЛИТЫ · 3 ОСН.", 10, Ice, true); _soTitle.HorizontalAlignment = HorizontalAlignment.Center; _soTitle.AutowrapMode = TextServer.AutowrapMode.Off; col.AddChild(_soTitle);
+        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; row.AddThemeConstantOverride("separation", 12); col.AddChild(row);
+        _soHomeRow = Label("", 12, Text, true); _soHomeRow.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(_soHomeRow);
+        _soSeries = Label("0 : 0", 14, Gold, true); _soSeries.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(_soSeries);
+        _soAwayRow = Label("", 12, Text, true); _soAwayRow.AutowrapMode = TextServer.AutowrapMode.Off; row.AddChild(_soAwayRow);
+        var wrap = new CenterContainer { Name = "ShootoutBarWrap", MouseFilter = MouseFilterEnum.Ignore };
+        wrap.SetAnchorsAndOffsetsPreset(LayoutPreset.TopWide); wrap.OffsetTop = 58;
+        wrap.AddChild(bar); rinkStack.AddChild(wrap);
+        _soBar = bar;
+    }
+    private static string ShootoutMarks(JsonArray? attempts, int side, int rounds)
+    {
+        var list = attempts == null ? new List<JsonNode?>() : attempts.Where(x => x?["side"]?.GetValue<int>() == side).ToList();
+        var sb = new System.Text.StringBuilder();
+        int total = Math.Max(rounds, list.Count);
+        for (int i = 0; i < total; i++)
+        {
+            if (i > 0) sb.Append(' ');
+            if (i == rounds && rounds == 3) sb.Append("| ");
+            sb.Append(i < list.Count ? (list[i]?["goal"]?.GetValue<bool>() == true ? "●" : "○") : "◌");
+        }
+        return sb.ToString();
+    }
+    private void UpdateShootoutBar(bool shootout, JsonArray? attempts, JsonArray? so, int round)
+    {
+        if (!shootout) { if (_soBar != null) _soBar.Visible = false; _soAttemptsSeen = -1; return; }
+        EnsureShootoutBar();
+        if (_soBar == null) return;
+        _soBar.Visible = true;
+        int h = so?[0]?.GetValue<int>() ?? 0, a = so?[1]?.GetValue<int>() ?? 0;
+        string hs = Str(metadata["home"]?["short"], "ХОЗ"), as_ = Str(metadata["away"]?["short"], "ГОС");
+        if (_soTitle != null) _soTitle.Text = round > 3 ? $"БУЛЛИТЫ · ДОП. РАУНД {round}" : $"БУЛЛИТЫ · РАУНД {Math.Max(1, round)} ИЗ 3";
+        if (_soHomeRow != null) _soHomeRow.Text = $"{hs}  {ShootoutMarks(attempts, 0, 3)}";
+        if (_soSeries != null) _soSeries.Text = $"{h} : {a}";
+        if (_soAwayRow != null) _soAwayRow.Text = $"{ShootoutMarks(attempts, 1, 3)}  {as_}";
+        // Auto-replay after every shootout shot (goal AND miss/save), then FastForwardShootoutPrep resets puck & next shooter!
+        int cnt = attempts?.Count ?? 0;
+        if (_soAttemptsSeen < 0) _soAttemptsSeen = cnt;
+        else if (cnt > _soAttemptsSeen)
+        {
+            var last = attempts![cnt - 1];
+            _soAttemptsSeen = cnt;
+            if (last != null && !Ended && !paused && tv == null)
+                ShowShootoutAttempt(last["side"]?.GetValue<int>() ?? 0, Str(last["shooter"]), last["goal"]?.GetValue<bool>() == true, last["round"]?.GetValue<int>() ?? Math.Max(1, round));
+        }
+    }
     private void UpdateState()
     {
         using var _prof = PerfMeter.Scope("табло"); 
         rink.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);if(view3d)PushFrame3D();
         string kind=match?Str(state["kind"]):"reg";bool shootout=kind=="so";
         int period=state["period"]?.GetValue<int>()??1;
-        string dim=view3d?"3D":"2D";title.Text=shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}";
+        string dim=view3d?"3D":"2D";
+        if(period!=_lastPeriodNum||kind!=_lastKind||dim!=_lastDim)
+        {
+            _lastPeriodNum=period;_lastKind=kind;_lastDim=dim;
+            SetText(title,ref _lastTitle,shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}");
+        }
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
-        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;if(Break)next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
@@ -548,33 +994,67 @@ internal partial class InteractivePeriod : Control
         shownScore=(home,away);wasBreak=Break;if((Break||Ended||failed)&&tv!=null)EndShow();
         replayButton.Disabled=failed||(Ended&&match)||Break||shootout||home+away==0;
         int remaining=(int)Math.Ceiling(Math.Max(0,(state["length"]?.GetValue<double>()??1200)-(state["clock"]?.GetValue<double>()??0)));
-        var so=state["shootout"]?["so"] as JsonArray;
-        score.Text=$"{home}:{away}";
-        periodLabel.Text=shootout?"БУЛЛИТЫ":kind is "ot3" or "ot5"?"ОТ":Break?$"ПЕРЕРЫВ":$"{period} ПЕРИОД";
-        clockLabel.Text=shootout?$"{so?[0]}:{so?[1]}":$"{remaining/60:00}:{remaining%60:00}";
-        rink3d.SetScoreboard(home,away,shootout?"БУЛЛИТЫ":$"{periodLabel.Text} · {clockLabel.Text}");
+        if(home!=_lastHome||away!=_lastAway||remaining!=_lastRemain||Break!=_lastBreak||shootout)
+        {
+            var so=shootout?state["shootout"]?["so"] as JsonArray:null;
+            var soLive=shootout?(state["shootout"]?["live"]??state["shootout"]?["next"]):null;
+            int soRound=soLive?["round"]?.GetValue<int>()??1;
+            string pStr=shootout?(soRound>3?$"ДОП. Р{soRound}":$"БУЛЛИТЫ Р{soRound}/3"):kind is "ot3" or "ot5"?"ОТ":Break?"ПЕРЕРЫВ":$"{period} ПЕРИОД";
+            string soKey=shootout?$"Б {so?[0]??0}:{so?[1]??0}":"";
+            string cStr=shootout?soKey:$"{remaining/60:00}:{remaining%60:00}";
+            if(home!=_lastHome||away!=_lastAway){_lastHome=home;_lastAway=away;SetText(score,ref _lastScore,$"{home}:{away}");}
+            SetText(periodLabel,ref _lastPeriod,pStr);
+            SetText(clockLabel,ref _lastClock,cStr);
+            _lastRemain=remaining;_lastBreak=Break;
+            string bKey=shootout?$"so|{home}|{away}|{soKey}|{soRound}":$"{home}|{away}|{pStr}|{cStr}";
+            if(bKey!=_lastBoardKey){_lastBoardKey=bKey;rink3d.SetScoreboard(home,away,shootout?$"{soKey} · {(soRound>3?$"ДОП.{soRound}":$"Р{soRound}/3")}":$"{pStr} · {cStr}");}
+            UpdateShootoutBar(shootout,state["attempts"] as JsonArray,so,soRound);
+        }
         var hud=state["hud"];string id=Str(hud?["ctl"]),context=Str(hud?["context"]),cue=Str(hud?["foCue"]),move=Str(hud?["move"]);
-        {var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
-         controls.Situation(context.Length>0?context:null,Str(hud?["labels"]?["shoot"]),Str(hud?["labels"]?["pass"]),Str(hud?["labels"]?["deke"]),hud?["faceoff"]?.GetValue<bool>()==true,
-             !shootout&&bench is JsonObject,bench?["pulled"]?.GetValue<bool>()==true,bench?["timeouts"]?[me]?.GetValue<bool>()==true&&bench?["timeout"]==null);}
-        string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
-        if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
-            action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
-        status.Text=Ended?(career?(careerSaving?"Матч завершён · сохранение в карьеру…":"Матч завершён · "+(careerMessage.Length>0?careerMessage:"результат передан в карьеру")):match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
-        if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
-            status.Text=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
-        else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)status.Text=paused?"Пауза · "+goalie:goalie;
+        {
+            var bench=state["bench"];int me=metadata["userSide"]?.GetValue<int>()??0;
+            var lbls=hud?["labels"];string shL=Str(lbls?["shoot"]),paL=Str(lbls?["pass"]),dkL=Str(lbls?["deke"]);
+            bool fo=hud?["faceoff"]?.GetValue<bool>()==true,bOk=!shootout&&bench is JsonObject,pulled=bench?["pulled"]?.GetValue<bool>()==true,toOk=bench?["timeouts"]?[me]?.GetValue<bool>()==true&&bench?["timeout"]==null;
+            if(context!=_lastCtx||shL!=_lastShL||paL!=_lastPaL||dkL!=_lastDkL||fo!=_lastFo||bOk!=_lastBenchOk||pulled!=_lastPulled||toOk!=_lastToOk)
+            {
+                _lastCtx=context;_lastShL=shL;_lastPaL=paL;_lastDkL=dkL;_lastFo=fo;_lastBenchOk=bOk;_lastPulled=pulled;_lastToOk=toOk;
+                controls.Situation(context.Length>0?context:null,shL,paL,dkL,fo,bOk,pulled,toOk);
+            }
+        }
+        var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
+        {
+            int userSide=metadata["userSide"]?.GetValue<int>()??0;
+            if(id!=_lastPlayerId)
+            {
+                _lastPlayerId=id;
+                string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
+                _lastPlayerLabel=id.Length>0?number+Player(id):"";
+            }
+            int m0=men?[0]?.GetValue<int>()??-1,m1=men?[1]?.GetValue<int>()??-1;
+            if(m0!=_lastMen0||m1!=_lastMen1){_lastMen0=m0;_lastMen1=m1;_lastMen=men!=null?$"{m0}×{m1}":"";}
+            double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;
+            rink.SetHud(id.Length>0&&!shootout&&!Ended?_lastPlayerLabel:"",userSide,energy,power,!shootout&&!Ended?_lastMen:"");
+        }
+        // In clean full-screen play the bar labels below are hidden — skip string formatting and relayout unless visible.
+        if(!cleanOn||paused||Break||Ended||failed||simBusy)
+        {
+            string action=cue=="now"?"Вбрасывание — сейчас!":cue=="ready"?"Вбрасывание — ждите шайбу":context=="carry"?"С шайбой":context=="defend"?"Оборона":context=="support"?"Поддержка":"Остановка";
+            if(shootout&&!Ended){var live=state["shootout"]?["live"]??state["shootout"]?["next"];string shooter=Str(live?["shooter"]);int turn=live?["side"]?.GetValue<int>()??-1;int user=metadata["userSide"]?.GetValue<int>()??0;
+                action=shooter.Length>0?$"Раунд {live?["round"]} · {(turn==user?"ваш бросок":"соперник")} {(turn==0?"→":"←")} · {Player(shooter)}":"Подготовка буллита";}
+            string nextStatus=Ended?(career?(careerSaving?"Матч завершён · сохранение в карьеру…":"Матч завершён · "+(careerMessage.Length>0?careerMessage:"результат передан в карьеру")):match?"Матч завершён · результат не сохраняется":"Период завершён · результат не сохраняется"):Break?"Перерыв · счёт и удаления перенесены":paused?"Пауза":$"{action}{(id.Length>0&&!shootout?" · "+Player(id):"")}";
+            if(!paused&&!Break&&!Ended&&state["bench"]?["timeout"] is JsonObject to)
+                nextStatus=$"Тайм-аут {(to["side"]?.GetValue<int>()==metadata["userSide"]?.GetValue<int>()?"вашей команды":"соперника")} · {Math.Ceiling(to["left"]?.GetValue<double>()??0):0} с";
+            else if(!Break&&!Ended&&!shootout&&GoalieStatus() is string goalie&&goalie.Length>0)nextStatus=paused?"Пауза · "+goalie:goalie;
+            SetText(status,ref _lastStatus,nextStatus);
+            string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
+            SetText(detail,ref _lastDetail,move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:HintNow);
+            var shots=state["shots"] as JsonArray;
+            if(shootout){var attempts=state["attempts"] as JsonArray;
+                string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
+                SetText(totals,ref _lastTotals,$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":""));
+            } else SetText(totals,ref _lastTotals,$"Броски {shots?[0]}:{shots?[1]} · на льду {_lastMen}"+(power>.01?$" · замах {Math.Round(power*100):0}%":""));
+        }
         if(Break){ClearInput();next.GrabFocus();}
-        string caption=Str(state["frame"]?["caption"]),penalties=PenaltySummary(state["boxed"]);
-        detail.Text=move.Length>0?$"Действие: {move}":caption.Length>0?caption:!shootout&&!Break&&penalties.Length>0?penalties:HintNow;
-        var shots=state["shots"] as JsonArray;var men=state["men"] as JsonArray;double power=hud?["power"]?.GetValue<double>()??0;
-        {int userSide=metadata["userSide"]?.GetValue<int>()??0;string number=id.Length>0&&metadata["players"]?[id]?["number"] is JsonValue nv?"#"+nv.ToJsonString().Trim('"')+" ":"";
-         double energy=hud?["energy"] is JsonValue ev&&ev.TryGetValue<double>(out double en)?en:-1;
-         rink.SetHud(id.Length>0&&!shootout&&!Ended?number+Player(id):"",userSide,energy,power,!shootout&&!Ended&&men!=null?$"{men[0]}×{men[1]}":"");}
-        if(shootout){var attempts=state["attempts"] as JsonArray;
-            string Marks(int side)=>attempts==null?"":string.Join(" ",attempts.Where(x=>x?["side"]?.GetValue<int>()==side).Select(x=>x?["goal"]?.GetValue<bool>()==true?"●":"○"));
-            totals.Text=$"Буллиты Х {Marks(0)}  ·  Г {Marks(1)}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
-        } else totals.Text=$"Броски {shots?[0]}:{shots?[1]} · на льду {men?[0]}×{men?[1]}"+(power>.01?$" · замах {Math.Round(power*100):0}%":"");
         OnlineDecorate();
         ApplyClean();
         if(Ended){pause.Disabled=true;touchToggle.Disabled=true;touch.Visible=false;ClearInput();
@@ -685,7 +1165,7 @@ internal partial class InteractivePeriod : Control
     internal bool CleanForCapture(bool on)
     {
         if(on){CleanScreen=true;if(paused)TogglePause();return cleanOn&&!paused;}
-        if(!paused)TogglePause();CleanScreen=CleanByDefault;return paused&&!cleanOn&&topBar.Visible&&board.Visible&&actionBar.Visible;
+        if(!paused)TogglePause();CleanScreen=CleanByDefault;return paused&&!cleanOn&&!topBar.Visible&&!board.Visible&&!actionBar.Visible&&(pauseOverlay?.Visible==true);
     }
     internal bool CleanLayoutForCapture()
     {

@@ -87,7 +87,7 @@ internal partial class InteractivePeriod
         foreach (var side in new[] { "left", "right", "top" }) top.AddThemeConstantOverride("margin_" + side, 12);
         introOverlay.AddChild(top);
         var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; top.AddChild(row);
-        var chip = new PanelContainer { Name = "IntroChapterChip", MouseFilter = MouseFilterEnum.Ignore };
+        var chip = new PanelContainer { Name = "IntroChapterChip", MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         chip.AddThemeStyleboxOverride("panel", Box(new Color(0, 0, 0, .55f), new Color(1, 1, 1, .12f), 6));
         introChapter = Label("", 13, Ice, true); introChapter.Name = "IntroChapter"; introChapter.AutowrapMode = TextServer.AutowrapMode.Off; introChapter.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         chip.AddChild(introChapter); row.AddChild(chip);

@@ -54,7 +54,9 @@ public partial class LegacyStandingsPreview : Control
     private readonly HashSet<Button> _navButtons = new();
     private Button? _moreButton;
     private PanelContainer? _navBar, _moreSheet;
-    private ScrollContainer? _sheetScroll;
+    private ColorRect? _moreScrim;
+    private ScrollContainer? _sheetScroll, _topNavScroll;
+    private readonly Dictionary<string, Godot.Button> _topNavButtons = new();
     private readonly Dictionary<string, Godot.Button> _sheetButtons = new();
     private readonly HashSet<Godot.Button> _sheetMembers = new();
     private BoxContainer? _navBox;
@@ -64,6 +66,8 @@ public partial class LegacyStandingsPreview : Control
     public event Action? Closed;
     /// <summary>«Сохранения» in «Все разделы»; the league screen owns the slots and opens the sheet.</summary>
     public event Action? SavesRequested;
+    /// <summary>External read-only legacy preview: promote this save into a playable Godot career slot.</summary>
+    public event Action? ImportRequested;
 
     private static string Str(JsonElement obj, string key, string fallback = "") => obj.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? fallback : fallback;
     private static int Num(JsonElement obj, string key)
@@ -103,6 +107,12 @@ public partial class LegacyStandingsPreview : Control
         header.AddThemeConstantOverride("separation", 10); var back = IconButton("back", "Назад"); back.SizeFlagsVertical = SizeFlags.ShrinkCenter; _backButton = back; back.Name = "StandingsBack"; back.Pressed += () => Closed?.Invoke(); header.AddChild(back);
         var head = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(head);
         head.AddChild(Label(_careerSlot ? "КАРЬЕРА" : "СОХРАНЕНИЕ ВЕБ-ВЕРСИИ", 11, Ice, true)); _title = Label("ТАБЛИЦА", 27, Text, true); head.AddChild(_title);
+        if (!_careerSlot)
+        {
+            var importBtn = PrimaryButton("Импортировать в карьеру", Accent); importBtn.Name = "ImportLegacyToCareer"; importBtn.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+            importBtn.Pressed += () => ImportRequested?.Invoke();
+            header.AddChild(importBtn);
+        }
         if (_careerSlot)
         {
             header.Visible = false; head.RemoveChild(_title); page.AddChild(_title); _title.AddThemeFontSizeOverride("font_size", 20);
@@ -114,7 +124,7 @@ public partial class LegacyStandingsPreview : Control
             if (phase == "offseason")
             {
                 var confirm = new ConfirmationDialog { Title = "Автоматическое межсезонье", DialogText = "Драфт завершится автоматически, неподписанные истекающие контракты будут отпущены, а ожидающие оффершиты очищены. Проверьте входящие, переговоры и драфт до перехода. Начать сезон?" }; AddChild(confirm);
-                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => confirm.PopupCentered();
+                confirm.Confirmed += () => CareerAction?.Invoke("nextSeason", new JsonObject()); _stepButton.Pressed += () => PopupSized(confirm, this);
             }
             else
             {
@@ -137,7 +147,7 @@ public partial class LegacyStandingsPreview : Control
                     string title = warning.Length>0 ? (confirmSim && open>0 ? "Есть нерешённые задачи" : "Продолжить симуляцию?") : "Симулировать матч?";
                     if(confirmSim && warning.Length==0 && command=="day" && userGameToday) warning = "Результат будет рассчитан по текущим звеньям без просмотра матча.";
                     if(warning.Length==0) b.Pressed += () => CareerAction?.Invoke(command,new JsonObject());
-                    else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => confirm.PopupCentered(); }
+                    else { var confirm=new ConfirmationDialog{Name="SimConfirm_"+command,Title=title,DialogText=warning.Trim(),OkButtonText=open>0?"Всё равно продолжить":"Симулировать",CancelButtonText="Отмена"};AddChild(confirm);confirm.Confirmed += () => CareerAction?.Invoke(command,new JsonObject());b.Pressed += () => PopupSized(confirm,this); }
                 }
                 BindAdvance(_stepButton,"day");
                 // The main step full width, the two faster jumps as an even pair under it.
@@ -157,7 +167,7 @@ public partial class LegacyStandingsPreview : Control
             }
         }
         else page.AddChild(Label($"Сезон {_season} · {_teams.First(t => t.Id == _userId).Name} · только просмотр", 12, Muted));
-        if (_careerSlot) BuildCareerNav();
+        if (_careerSlot) BuildCareerNav(page);
         else
         {
             // Section tabs right under the header: one row of pills that scrolls sideways on a phone.
@@ -194,25 +204,67 @@ public partial class LegacyStandingsPreview : Control
         _columns.Pressed += () => { _full = !_full; DrawTables(); };
         _standings.AddChild(Label("Очки: любая победа — 2, поражение в овертайме или по буллитам — 1. При равенстве очков выше команда с большим числом побед в основное время.", 12, Muted));
         _table = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _standings.AddChild(_table);
-        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster); _roster.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _roster.TeamRequested += id => OpenTeam(id);
-        _calendar = new LegacySchedulePanel(_state); _calendar.TeamRequested += id => OpenTeam(id); page.AddChild(_calendar);
-        _club = new LegacyClubPanel(_state); page.AddChild(_club);
+        _roster = new LegacyRosterPanel(_state, _careerSlot); page.AddChild(_roster); _roster.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _roster.TeamRequested += id => OpenTeam(id); _roster.PlayerRequested += id => OpenPlayer(id);
+        _calendar = new LegacySchedulePanel(_state); _calendar.TeamRequested += id => OpenTeam(id); _calendar.SurfaceRequested += w => AddChild(w); page.AddChild(_calendar);
+        _club = new LegacyClubPanel(_state); _club.PlayerRequested += id => OpenPlayer(id); page.AddChild(_club);
         _lineup = new LegacyLineupPanel(_state, _careerSlot); page.AddChild(_lineup); _lineup.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
-        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); _inbox.NavigateRequested+=(view,player)=>{string target=view switch {"lines"=>"lineup","trades" or "contracts" or "management" or "market" or "tradeCounter"=>"manage","dashboard"=>"overview", "roster"=>"roster","club"=>"club",_=>"inbox"};SetPage(target);if(view=="decision"&&_inbox.FindChild("InboxDecision_"+player,true,false) is Control decision)Callable.From(()=>_scroll.EnsureControlVisible(decision)).CallDeferred();if(view=="tradeCounter"){_management?.SelectTradeOffer(player);if(_management?.TradeControl is Control tradeTarget)Callable.From(()=>_scroll.EnsureControlVisible(tradeTarget)).CallDeferred();}else if(target=="manage"&&player.Length>0){_management?.RestorePlayer(player);if(view is "contracts" or "market")_management?.SelectContract(player);}}; }
-        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); }
-        _leaders=new CareerLeadersPanel(_state);page.AddChild(_leaders);
+        _lineup.SurfaceRequested += w => AddChild(w);
+        if (_careerSlot) { _inbox = new CareerInboxPanel(_state); page.AddChild(_inbox); _inbox.ActionRequested += (action,args) => CareerAction?.Invoke(action,args); _inbox.SurfaceRequested += w => AddChild(w); _inbox.NavigateRequested+=(view,player)=>{string target=view switch {"lines"=>"lineup","trades" or "tradeCounter"=>"trades","market"=>"market","contracts"=>"contracts","management"=>"manage","dashboard"=>"overview","roster"=>"roster","club"=>"club",_=>"inbox"};SetPage(target);if(view=="decision"&&_inbox.FindChild("InboxDecision_"+player,true,false) is Control decision)Callable.From(()=>_scroll.EnsureControlVisible(decision)).CallDeferred();if(view=="tradeCounter"){_management?.SelectTradeOffer(player);if(_management?.TradeControl is Control tradeTarget)Callable.From(()=>_scroll.EnsureControlVisible(tradeTarget)).CallDeferred();}else if(target is "manage" or "trades" or "market" or "contracts" && player.Length>0){_management?.RestorePlayer(player);if(view is "contracts" or "market")_management?.SelectContract(player);}}; }
+        if (_careerSlot) { _management = new CareerManagementPanel(_state); page.AddChild(_management); _management.ActionRequested += (action, args) => CareerAction?.Invoke(action, args); _management.PlayerRequested += id => OpenPlayer(id); _management.SurfaceRequested += w => AddChild(w); }
+        _leaders=new CareerLeadersPanel(_state); _leaders.PlayerRequested += id => OpenPlayer(id); page.AddChild(_leaders);
         if(_careerSlot){_overview=new CareerOverviewPanel(_state);page.AddChild(_overview);_overview.Navigate+=SetPage;if(_sim!=null){page.RemoveChild(_sim);_overview.Actions.AddChild(_sim);}}
-        if (_careerSlot) { _offseason=new CareerOffseasonPanel(_state);page.AddChild(_offseason);_offseason.ActionRequested+=(action,args)=>CareerAction?.Invoke(action,args);_offseason.NegotiateRequested+=id=>{SetPage("manage");_management?.SelectContract(id);if(_management?.ContractControl is Control target)Callable.From(()=>_scroll.EnsureControlVisible(target)).CallDeferred();}; }
+        if (_careerSlot) { _offseason=new CareerOffseasonPanel(_state);page.AddChild(_offseason);_offseason.ActionRequested+=(action,args)=>CareerAction?.Invoke(action,args);_offseason.NegotiateRequested+=id=>{SetPage("contracts");_management?.SelectContract(id);if(_management?.ContractControl is Control target)Callable.From(()=>_scroll.EnsureControlVisible(target)).CallDeferred();}; }
         SetPage(_careerSlot?"overview":"standings"); DrawTables(); Resized += LayoutPage; LayoutPage(); back.GrabFocus();
     }
     /// <summary>
     /// The original's mobile bar (App.tsx): Обзор · Состав · Звенья · Таблица · Ещё; «Ещё» opens a sheet with the
     /// other sections (Входящие, Управление, Календарь, Статистика, Клуб, Межсезонье).
     /// </summary>
-    private void BuildCareerNav()
+    private void BuildCareerNav(VBoxContainer page)
     {
+        var badges = CareerChrome.SectionBadges(_state);
+        int pending = CareerChrome.Pending(_state);
+        bool offseason = Str(_state, "phase") == "offseason";
+        var team = LegacyViewData.Member(LegacyViewData.Member(_state, "teams"), _userId);
+        var clubTone = Color.FromString(LegacyViewData.GetText(team, "primaryColor", ""), Ice);
+        if (clubTone.Luminance < 0.08f) clubTone = Ice;
+
+        // NHL 27 broadcast top section strip: EVERY career section directly accessible in 1 click / swipe (never buried in «Ещё»)
+        var topNavPanel = new PanelContainer { Name = "CareerTopNav", SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        var topNavStyle = UiTheme.Flat(new Color(Color.FromHtml("#0d1a2c"), .86f), 8, 6, 0, new Color(1, 1, 1, .12f), 1);
+        topNavPanel.AddThemeStyleboxOverride("panel", topNavStyle);
+        _topNavScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.ShowNever, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, SizeFlagsHorizontal = SizeFlags.ExpandFill };
+        topNavPanel.AddChild(_topNavScroll);
+        var topRow = new HBoxContainer(); topRow.AddThemeConstantOverride("separation", 2); _topNavScroll.AddChild(topRow);
+        var directSections = new (string Id, string Label, int Badge)[]
+        {
+            ("overview", "Обзор", 0),
+            ("inbox", "Входящие", pending),
+            ("roster", "Состав", 0),
+            ("lineup", "Звенья", 0),
+            ("schedule", "Календарь", 0),
+            ("standings", "Таблица", 0),
+            ("leaders", "Лидеры", 0),
+            ("manage", "Управление", 0),
+            ("trades", "Обмены", badges.Offers),
+            ("market", "Рынок", 0),
+            ("contracts", "Контракты", badges.Rfa),
+            ("club", "Клуб", badges.Ltir),
+            ("offseason", offseason ? "Межсезонье" : "Сезон", 0),
+        };
+        foreach (var (id, label, badge) in directSections)
+        {
+            var tb = new Godot.Button { Name = "CareerTopNav_" + id, Text = badge > 0 ? $"{label} ({badge})" : label, FocusMode = FocusModeEnum.All, CustomMinimumSize = new Vector2(0, 42) };
+            tb.AddThemeFontSizeOverride("font_size", 12); if (UiTheme.Semibold != null) tb.AddThemeFontOverride("font", UiTheme.Semibold);
+            string target = id; tb.Pressed += () => SetPage(target);
+            topRow.AddChild(tb); _topNavButtons[id] = tb;
+        }
+        page.AddChild(topNavPanel);
+        if (page.GetNodeOrNull<Control>("CareerTopBar") is { } topBar) page.MoveChild(topNavPanel, topBar.GetIndex() + 1);
+
+        // Mobile bottom bar (portrait phones) / slim rail (landscape phones). Auto-hidden on wide desktop where CareerTopNav shows all sections.
         _navBar = new PanelContainer { Name = "CareerNav" };
-        var barStyle = new StyleBoxFlat { BgColor = new Color(PreviewUi.Panel, .96f), BorderColor = Line, BorderWidthTop = 1, ShadowColor = new Color(0, 0, 0, .35f), ShadowSize = 12 };
+        var barStyle = new StyleBoxFlat { BgColor = new Color(Color.FromHtml("#080c14"), .98f), BorderColor = new Color(1, 1, 1, .11f), BorderWidthTop = 1 };
         _navBar.AddThemeStyleboxOverride("panel", barStyle); AddChild(_navBar);
         _navBox = new BoxContainer(); _navBox.AddThemeConstantOverride("separation", 0); _navBar.AddChild(_navBox);
         foreach (var (id, icon, label) in new[] { ("overview", "nav-dashboard", "Обзор"), ("roster", "nav-roster", "Состав"), ("lineup", "nav-lines", "Звенья"), ("standings", "nav-table", "Таблица") })
@@ -220,21 +272,25 @@ public partial class LegacyStandingsPreview : Control
             var b = CareerChrome.NavButton(id, icon, label); _navBox.AddChild(b); _pages[id] = b; _navButtons.Add(b);
             string target = id; b.Pressed += () => SetPage(target);
         }
-        int pending = CareerChrome.Pending(_state);
         _moreButton = CareerChrome.NavButton("more", "nav-more", "Ещё"); _moreButton.Name = "CareerMore"; _navBox.AddChild(_moreButton);
         if (pending > 0) _moreButton.TooltipText = $"Ещё · входящих: {pending}";
-        var badges = CareerChrome.SectionBadges(_state); CareerChrome.NavBadge(_moreButton, badges.Offers + badges.Rfa + badges.Ltir);
+        CareerChrome.NavBadge(_moreButton, badges.Offers + badges.Rfa + badges.Ltir);
+
+        // Click-outside dark scrim for mobile «Ещё» sheet
+        _moreScrim = new ColorRect { Name = "CareerMoreScrim", Color = new Color(0, 0, 0, .58f), Visible = false, MouseFilter = MouseFilterEnum.Stop };
+        _moreScrim.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); AddChild(_moreScrim);
+        _moreScrim.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true }) { if (_moreSheet != null) _moreSheet.Visible = false; _moreScrim.Visible = false; LayoutPage(); } };
+
         _moreSheet = new PanelContainer { Name = "CareerMoreSheet", Visible = false };
-        var sheetStyle = Card(PreviewUi.Panel, 12); sheetStyle.BorderColor = Line; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
+        var sheetStyle = UiTheme.Flat(new Color(Color.FromHtml("#0c1828"), .97f), 12, 14, 12, new Color(1, 1, 1, .15f), 1); sheetStyle.BorderColor = clubTone; sheetStyle.BorderWidthTop = 3; _moreSheet.AddThemeStyleboxOverride("panel", sheetStyle); AddChild(_moreSheet);
         // App.tsx «Все разделы»: the club card, the sections under group headings in two columns, then settings and the menu.
         _sheetScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; _moreSheet.AddChild(_sheetScroll);
         var sheet = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; sheet.AddThemeConstantOverride("separation", 8); _sheetScroll.AddChild(sheet);
         var sheetHead = new HBoxContainer(); sheetHead.AddThemeConstantOverride("separation", 8); sheet.AddChild(sheetHead);
-        var sheetTitle = PreviewUi.Label("ВСЕ РАЗДЕЛЫ", 15, Text, true); sheetTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill; sheetTitle.SizeFlagsVertical = SizeFlags.ShrinkCenter; sheetHead.AddChild(sheetTitle);
-        var closeSheet = IconButton("close", "Закрыть"); closeSheet.Name = "CareerMoreClose"; closeSheet.CustomMinimumSize = new Vector2(36, 32); MakeGhost(closeSheet); sheetHead.AddChild(closeSheet);
-        closeSheet.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); _moreButton?.GrabFocus(); };
+        var sheetTitle = PreviewUi.Label("ВСЕ РАЗДЕЛЫ", 15, Text, true); sheetTitle.AutowrapMode = TextServer.AutowrapMode.Off; sheetTitle.SizeFlagsHorizontal = SizeFlags.ExpandFill; sheetTitle.SizeFlagsVertical = SizeFlags.ShrinkCenter; sheetHead.AddChild(sheetTitle);
+        var closeSheet = IconButton("close", "Закрыть"); closeSheet.Name = "CareerMoreClose"; closeSheet.CustomMinimumSize = new Vector2(40, 36); MakeGhost(closeSheet); sheetHead.AddChild(closeSheet);
+        closeSheet.Pressed += () => { _moreSheet.Visible = false; if (_moreScrim != null) _moreScrim.Visible = false; LayoutPage(); _moreButton?.GrabFocus(); };
         sheet.AddChild(ClubCard());
-        bool offseason = Str(_state, "phase") == "offseason";
         int offers = LegacyViewData.Member(_state, "offers").ValueKind == JsonValueKind.Array ? LegacyViewData.Member(_state, "offers").GetArrayLength() : 0;
         var groups = new (string Title, (string Id, string Icon, string Label, int Badge)[] Items)[]
         {
@@ -259,12 +315,12 @@ public partial class LegacyStandingsPreview : Control
         if (_careerSlot)
         {
             var saves = SheetButton("Сохранения", "nav-save", 0); saves.Name = "CareerMoreSaves"; tools.AddChild(saves);
-            saves.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); SavesRequested?.Invoke(); };
+            saves.Pressed += () => { _moreSheet.Visible = false; if (_moreScrim != null) _moreScrim.Visible = false; LayoutPage(); SavesRequested?.Invoke(); };
         }
         var settings = SheetButton("Настройки", "settings", 0); settings.Name = "CareerMoreSettings"; tools.AddChild(settings);
-        settings.Pressed += () => { _moreSheet.Visible = false; LayoutPage(); CareerChrome.OpenSettings(_moreButton ?? settings); };
+        settings.Pressed += () => { _moreSheet.Visible = false; if (_moreScrim != null) _moreScrim.Visible = false; LayoutPage(); CareerChrome.OpenSettings(_moreButton ?? settings); };
         var menu = SheetButton(_careerSlot ? "Меню" : "Главное меню", "back", 0); menu.TooltipText = "Главное меню"; menu.Name = "CareerMoreMenu"; tools.AddChild(menu);
-        menu.Pressed += () => { _moreSheet.Visible = false; _backButton?.EmitSignal(Godot.Button.SignalName.Pressed); };
+        menu.Pressed += () => { _moreSheet.Visible = false; if (_moreScrim != null) _moreScrim.Visible = false; _backButton?.EmitSignal(Godot.Button.SignalName.Pressed); };
         // three across on a phone: centred, tighter, so «Сохранения» / «Настройки» / «Главное меню» fit
         foreach (var child in tools.GetChildren())
             if (child is Godot.Button tool)
@@ -273,14 +329,12 @@ public partial class LegacyStandingsPreview : Control
                 foreach (string look in new[] { "normal", "hover", "pressed" })
                     if (tool.GetThemeStylebox(look) is StyleBoxFlat box) { var tight = (StyleBoxFlat)box.Duplicate(); tight.ContentMarginLeft = tight.ContentMarginRight = 6; tool.AddThemeStyleboxOverride(look, tight); }
             }
-        _moreButton.Pressed += () => { _moreSheet.Visible = !_moreSheet.Visible; LayoutPage(); if (_moreSheet.Visible && _pages.TryGetValue("inbox", out var first)) first.GrabFocus(); };
+        _moreButton.Pressed += () => { bool open = !_moreSheet.Visible; _moreSheet.Visible = open; if (_moreScrim != null) _moreScrim.Visible = open; LayoutPage(); if (open && _pages.TryGetValue("inbox", out var first)) first.GrabFocus(); };
     }
     private Godot.Button SheetButton(string label, string icon, int badge)
     {
         var b = new Godot.Button { Text = label, Icon = Icon(icon), ExpandIcon = false, FocusMode = FocusModeEnum.All, Alignment = HorizontalAlignment.Left, SizeFlagsHorizontal = SizeFlags.ExpandFill,
-            // a long label («Сезон и межсезонье», «Управление командой», «Главное меню») goes to a second line on a phone
-            // instead of losing its end to an ellipsis
-            AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(0, 44) };
+            AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(0, 48) };
         b.AddThemeConstantOverride("icon_max_width", 18); b.AddThemeConstantOverride("h_separation", 10); b.AddThemeFontSizeOverride("font_size", 13);
         b.AddThemeColorOverride("icon_normal_color", Muted); b.AddThemeColorOverride("icon_hover_color", Text);
         StyleSheetButton(b, false);
@@ -329,24 +383,48 @@ public partial class LegacyStandingsPreview : Control
     {
         SetPage(page); _leaders.Restore(leaderView); _management?.RestorePlayer(player); _management?.RestoreForm(form); _lineup.RestoreSlot(lineupSlot); _management?.SetStatus(message); _lineup.SetStatus(message); _inbox?.SetStatus(message); _offseason?.SetStatus(message); if (_stepStatus != null) _stepStatus.Text = message;
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical,scroll);
-        if(showResult && message.Length>0) { var notice=new AcceptDialog { Title="Результат решения", DialogText=message }; AddChild(notice); notice.Confirmed += notice.QueueFree; notice.PopupCentered(); }
+        if(showResult && message.Length>0)
+        {
+            string dialogTitle = message.StartsWith("✓ ПРИНЯТО", StringComparison.Ordinal) ? "Контракт подписан"
+                : message.StartsWith("≈ ПОЧТИ", StringComparison.Ordinal) ? "Почти договорились"
+                : message.StartsWith("✕ ОТКАЗ", StringComparison.Ordinal) ? "Отказ — причина"
+                : "Результат решения";
+            ActionModal.Notice(this, dialogTitle, message, danger: dialogTitle.Contains("ОТКАЗ", StringComparison.OrdinalIgnoreCase) || dialogTitle.Contains("Ошиб", StringComparison.OrdinalIgnoreCase));
+        }
     }
     internal void SetPage(string page)
     {
+        // Navigating away closes every open modal window (a page is the surface, not a modal).
+        if (page != _page && page != "") foreach (var w in FindChildren("*", "CareerSurfaceWindow", true, false).OfType<CareerSurfaceWindow>().ToArray()) w.Close();
         if(page=="inbox"&&_inbox!=null)_=_inbox.TasksReady();
         _page = page; _title.Text = page switch { "overview" => "ОБЗОР", "leaders" => "ЛИДЕРЫ", "roster" => "СОСТАВ", "lineup" => "ЗВЕНЬЯ", "schedule" => "КАЛЕНДАРЬ", "club" => "КЛУБ", "manage" => "УПРАВЛЕНИЕ", "trades" => "ОБМЕНЫ", "market" => "РЫНОК", "contracts" => "КОНТРАКТЫ", "inbox" => "ВХОДЯЩИЕ", "offseason" => "СЕЗОН И МЕЖСЕЗОНЬЕ", _ => "ТАБЛИЦА" }; _standings.Visible = page == "standings"; _roster.Visible = page == "roster"; _calendar.Visible = page == "schedule"; _club.Visible = page == "club"; _lineup.Visible = page == "lineup"; if (_management != null) { _management.Visible = page is "manage" or "trades" or "market" or "contracts" or "club"; _management.ShowGroup(page); } if (_inbox != null) _inbox.Visible = page == "inbox"; if(_offseason != null) _offseason.Visible=page=="offseason"; if(_overview != null) _overview.Visible=page=="overview"; _leaders.Visible=page=="leaders";if(page is "manage" or "trades")_management?.EnsureTradePreview();
         if (_moreSheet != null) _moreSheet.Visible = false;
+        if (_moreScrim != null) _moreScrim.Visible = false;
         if (_moreButton != null) CareerChrome.SetNavActive(_moreButton, MorePages.Contains(page));
+        foreach (var (id, tb) in _topNavButtons)
+        {
+            bool on = id == page;
+            var n = UiTheme.Flat(on ? new Color(Ice, .15f) : new Color(0, 0, 0, 0), 0, 10, 8, on ? Ice : new Color(0, 0, 0, 0), 0); n.BorderWidthBottom = on ? 3 : 0;
+            var h = UiTheme.Flat(on ? new Color(Ice, .22f) : new Color(1, 1, 1, .06f), 0, 10, 8, on ? Ice : new Color(1, 1, 1, .26f), 0); h.BorderWidthBottom = on ? 3 : 2;
+            tb.AddThemeStyleboxOverride("normal", n); tb.AddThemeStyleboxOverride("hover", h); tb.AddThemeStyleboxOverride("pressed", h);
+            tb.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(Ice, .14f), 0, 10, 8, Ice, 1));
+            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) tb.AddThemeColorOverride(k, on ? Colors.White : k == "font_hover_color" ? Colors.White : Muted);
+            if (on && _topNavScroll != null) Callable.From(() => { if (IsInstanceValid(_topNavScroll) && IsInstanceValid(tb)) _topNavScroll.EnsureControlVisible(tb); }).CallDeferred();
+        }
         foreach (var (id, button) in _sheetButtons) StyleSheetButton(button, id == page);
         foreach (var (id, button) in _pages)
         {
             bool on = id == page;
             if (_navButtons.Contains(button)) { CareerChrome.SetNavActive(button, on); continue; }
             if (_sheetMembers.Contains(button)) { StyleSheetButton(button, on); continue; }
-            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? Ice : Panel2, 99, 14, 6, on ? Ice : new Color(1, 1, 1, .06f), 1));
-            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? Ice.Lightened(.1f) : UiTheme.Raised, 99, 14, 6, Ice, 1));
-            button.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), 99, 14, 6, on ? Colors.White : Ice, 2));
-            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) button.AddThemeColorOverride(k, on ? UiTheme.OnPrimary : k == "font_hover_color" ? Colors.White : Text);
+            var flat = new StyleBoxFlat { BgColor = on ? new Color(Ice, .12f) : new Color(0, 0, 0, 0), BorderColor = on ? Ice : new Color(0, 0, 0, 0), BorderWidthBottom = on ? 3 : 0, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            var hov = new StyleBoxFlat { BgColor = on ? new Color(Ice, .18f) : new Color(1, 1, 1, .05f), BorderColor = on ? Ice : new Color(1, 1, 1, .25f), BorderWidthBottom = on ? 3 : 2, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            var foc = new StyleBoxFlat { BgColor = on ? new Color(Ice, .14f) : new Color(1, 1, 1, .04f), BorderColor = Ice, BorderWidthBottom = 3, ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 7, ContentMarginBottom = 7 };
+            button.AddThemeStyleboxOverride("normal", flat);
+            button.AddThemeStyleboxOverride("hover", hov);
+            button.AddThemeStyleboxOverride("pressed", hov);
+            button.AddThemeStyleboxOverride("focus", foc);
+            foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color" }) button.AddThemeColorOverride(k, on ? Colors.White : k == "font_hover_color" ? Colors.White : Muted);
         }
         _scroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, 0);
     }
@@ -355,27 +433,30 @@ public partial class LegacyStandingsPreview : Control
         float left = 0, bottom = 0;
         if (_navBar != null && _navBox != null)
         {
-            // Phones upright: the bottom bar; landscape phones: a slim rail on the left (App.tsx data-land-rail).
+            // Phones upright: clean bottom bar; landscape phones: slim rail on the left; wide desktop: CareerTopNav shows all sections directly (no awkward mobile bar).
             bool rail = Size.X > Size.Y * 1.25f && Size.Y < 620;
+            bool desktop = Size.X >= 920 && Size.Y >= 620 && !rail;
+            _navBar.Visible = !desktop;
             _navBox.Vertical = rail;
-            foreach (Node child in _navBox.GetChildren()) if (child is Control c) { c.SizeFlagsHorizontal = SizeFlags.ExpandFill; c.SizeFlagsVertical = rail ? SizeFlags.ShrinkBegin : SizeFlags.Fill; c.CustomMinimumSize = new Vector2(rail ? 72 : 0, rail ? 50 : 56); }
+            foreach (Node child in _navBox.GetChildren()) if (child is Control c) { c.SizeFlagsHorizontal = SizeFlags.ExpandFill; c.SizeFlagsVertical = rail ? SizeFlags.ShrinkBegin : SizeFlags.Fill; c.CustomMinimumSize = new Vector2(rail ? 72 : 0, rail ? 52 : 60); }
             if (rail) { left = 76; _navBar.Position = Vector2.Zero; _navBar.Size = new Vector2(left, Size.Y); }
-            else { bottom = 58; _navBar.Position = new Vector2(0, Size.Y - bottom); _navBar.Size = new Vector2(Size.X, bottom); }
+            else if (!desktop) { bottom = 62; _navBar.Position = new Vector2(0, Size.Y - bottom); _navBar.Size = new Vector2(Size.X, bottom); }
             if (_moreSheet != null)
             {
-                float sheetW = rail ? Math.Min(420, Size.X - left - 16) : Math.Min(460, Size.X - 16);
+                float sheetW = rail ? Math.Min(420, Size.X - left - 16) : Math.Min(480, Size.X - 16);
                 if (_sheetScroll?.GetChild(0) is Control content)
                 {
                     float avail = rail ? Size.Y - 16 : Size.Y - bottom - 22;
                     _sheetScroll.CustomMinimumSize = new Vector2(0, Math.Max(80, Math.Min(content.GetCombinedMinimumSize().Y, avail - 24)));
                 }
                 _moreSheet.Size = new Vector2(sheetW, 0); _moreSheet.ResetSize(); _moreSheet.Size = new Vector2(sheetW, _moreSheet.GetCombinedMinimumSize().Y);
-                _moreSheet.Position = rail ? new Vector2(left + 8, Math.Max(8, Size.Y - _moreSheet.Size.Y - 8)) : new Vector2((Size.X - sheetW) / 2, Size.Y - bottom - _moreSheet.Size.Y - 6);
+                _moreSheet.Position = rail ? new Vector2(left + 8, Math.Max(8, Size.Y - _moreSheet.Size.Y - 8)) : new Vector2((Size.X - sheetW) / 2, desktop ? Math.Max(12, (Size.Y - _moreSheet.Size.Y) / 2) : Size.Y - bottom - _moreSheet.Size.Y - 6);
             }
+            if (_moreScrim != null) _moreScrim.Visible = _moreSheet?.Visible == true;
         }
-        float width = Math.Max(1, Math.Min(1024, Size.X - left - 24));
-        float topPad = _careerSlot ? 8 : 16;
-        _scroll.Position = new Vector2(left + (Size.X - left - width) / 2, topPad); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - bottom - topPad - (_careerSlot ? 8 : 16)));
+        float width = Math.Max(1, Math.Min(1120, Size.X - left - 20));
+        float topPad = _careerSlot ? 6 : 16;
+        _scroll.Position = new Vector2(left + (Size.X - left - width) / 2, topPad); _scroll.Size = new Vector2(width, Math.Max(1, Size.Y - bottom - topPad - (_careerSlot ? 6 : 16)));
     }
     private void DrawTables()
     {
@@ -384,10 +465,11 @@ public partial class LegacyStandingsPreview : Control
         {
             bool main = id is "conf" or "all", on = main ? (id == "all") == all : !all && id == _mode;
             var fill = on ? (main ? Accent : Ice) : main ? Panel2 : new Color(0, 0, 0, 0);
-            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(fill, UiTheme.RadiusSmall - (main ? 0 : 3), main ? 12 : 9, main ? 4 : 2));
-            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? fill : Panel2, UiTheme.RadiusSmall - (main ? 0 : 3), main ? 12 : 9, main ? 4 : 2));
+            var edge = on ? fill : main ? new Color(1, 1, 1, .09f) : new Color(0, 0, 0, 0);
+            button.AddThemeStyleboxOverride("normal", UiTheme.Flat(fill, UiTheme.RadiusSmall, main ? 12 : 10, main ? 5 : 3, edge, main || on ? 1 : 0));
+            button.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? fill.Lightened(.08f) : UiTheme.Raised, UiTheme.RadiusSmall, main ? 12 : 10, main ? 5 : 3, on ? fill : Ice, 1));
             var fg = on ? (main ? Colors.White : Bg) : Muted;
-            foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Text : fg);
+            foreach (string k in new[] { "font_color", "font_focus_color", "font_hover_color" }) button.AddThemeColorOverride(k, k == "font_hover_color" && !on ? Colors.White : fg);
         }
         _confBox.Visible = !all;
         _columns.Text = _full ? "Компактно" : "Все колонки";
@@ -406,31 +488,66 @@ public partial class LegacyStandingsPreview : Control
         var body = PanelBox(_table, title);
         var rows = Ranked(conference);
         var byId = _teams.ToDictionary(t => t.Id);
+        var teamsJson = LegacyViewData.Member(_state, "teams");
         var horizontal = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Auto, VerticalScrollMode = ScrollContainer.ScrollMode.Disabled, SizeFlagsHorizontal = SizeFlags.ExpandFill };
         body.AddChild(horizontal);
-        var grid = new GridContainer { Columns = _full ? 13 : 7, SizeFlagsHorizontal = SizeFlags.ExpandFill }; grid.AddThemeConstantOverride("h_separation", 6); grid.AddThemeConstantOverride("v_separation", 5); horizontal.AddChild(grid);
-        void Cell(string text, Color color, bool expand = false)
+        var tableWrap = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; tableWrap.AddThemeConstantOverride("separation", 2); horizontal.AddChild(tableWrap);
+        int cols = _full ? 13 : 7;
+        float[] widths = _full
+            ? new float[] { 26, 0, 28, 28, 34, 28, 34, 28, 28, 48, 34, 34, 72 }
+            : new float[] { 26, 0, 28, 28, 28, 36, 36 };
+        HBoxContainer MakeRow(StyleBoxFlat bg)
         {
-            var label = Label(text, 12, color); label.AutowrapMode = TextServer.AutowrapMode.Off; label.ClipText = expand;
-            label.SizeFlagsHorizontal = expand ? SizeFlags.ExpandFill : SizeFlags.ShrinkEnd; grid.AddChild(label);
+            var p = new PanelContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; p.AddThemeStyleboxOverride("panel", bg); tableWrap.AddChild(p);
+            var h = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; h.AddThemeConstantOverride("separation", 6); p.AddChild(h); return h;
         }
-        Cell("#", Muted); Cell("Команда", Muted, true);
-        foreach (var text in (_full ? new[] { "И", "В", "ВОТ", "ВБ", "ПОТ", "ПБ", "П", "Ш", "±", "О", "Форма" } : new[] { "И", "В", "П", "±", "О" })) Cell(text, Muted);
+        void Put(HBoxContainer h, string text, int idx, Color color, bool right = true, bool bold = false)
+        {
+            var l = Label(text, 12, color, bold); l.AutowrapMode = TextServer.AutowrapMode.Off; l.VerticalAlignment = VerticalAlignment.Center;
+            if (widths[idx] > 0) { l.CustomMinimumSize = new Vector2(widths[idx], 0); l.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; l.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Left; }
+            else { l.SizeFlagsHorizontal = SizeFlags.ExpandFill; l.ClipText = true; l.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; }
+            h.AddChild(l);
+        }
+        // Header strip
+        var hBg = UiTheme.Flat(new Color(1, 1, 1, .05f), 2, 8, 6, new Color(Ice, .35f), 0); hBg.BorderWidthBottom = 1;
+        var head = MakeRow(hBg);
+        Put(head, "#", 0, Muted, true);
+        Put(head, "КОМАНДА", 1, Muted, false);
+        string[] hNames = _full ? new[] { "И", "В", "ВОТ", "ВБ", "ПОТ", "ПБ", "П", "Ш", "±", "О", "ФОРМА" } : new[] { "И", "В", "П", "±", "О" };
+        for (int c = 0; c < hNames.Length; c++) Put(head, hNames[c], c + 2, c == hNames.Length - (_full ? 2 : 1) ? Ice : Muted, true);
+
         for (int i = 0; i < rows.Count; i++)
         {
-            var t = byId[rows[i].Id]; var color = t.Id == _userId ? Ice : Text;
-            Cell((i + 1).ToString(), Muted);
-            // TeamInfo.tsx TeamLink: the club name opens the club card
-            var link = new Godot.Button { Name = "StandingsTeam_" + t.Id, Text = t.Name + (t.Id == _userId ? " · вы" : ""), Flat = true, Alignment = HorizontalAlignment.Left, ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.All, TooltipText = $"О клубе «{t.Name}»", MouseDefaultCursorShape = CursorShape.PointingHand };
+            var t = byId[rows[i].Id]; bool mine = t.Id == _userId; var color = mine ? Colors.White : Text;
+            var rBg = UiTheme.Flat(mine ? new Color(Ice, .13f) : i % 2 == 0 ? new Color(1, 1, 1, .022f) : new Color(0, 0, 0, .06f), 2, 8, 6, mine ? Ice : new Color(0, 0, 0, 0), 0);
+            if (mine) rBg.BorderWidthLeft = 3;
+            var row = MakeRow(rBg);
+            Put(row, (i + 1).ToString(), 0, i < 8 && conference != null ? Ice : Muted, true, i < 8 && conference != null);
+            var clubCell = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(140, 22) }; clubCell.AddThemeConstantOverride("separation", 7); row.AddChild(clubCell);
+            if (teamsJson.ValueKind == JsonValueKind.Object && teamsJson.TryGetProperty(t.Id, out var tj))
+            {
+                var logo = CareerChrome.TeamLogo(tj, 18); logo.SizeFlagsVertical = SizeFlags.ShrinkCenter; clubCell.AddChild(logo);
+            }
+            var link = new Godot.Button { Name = "StandingsTeam_" + t.Id, Text = t.Name + (mine ? " · вы" : ""), Flat = true, Alignment = HorizontalAlignment.Left, ClipText = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, FocusMode = FocusModeEnum.All, TooltipText = $"О клубе «{t.Name}»", MouseDefaultCursorShape = CursorShape.PointingHand };
             link.AddThemeFontSizeOverride("font_size", 12); link.AddThemeColorOverride("font_color", color); link.AddThemeColorOverride("font_hover_color", Ice); link.AddThemeColorOverride("font_focus_color", Ice);
-            foreach (string sb in new[] { "normal", "hover", "pressed", "focus" }) link.AddThemeStyleboxOverride(sb, sb == "focus" ? UiTheme.Flat(new Color(0, 0, 0, 0), 4, 0, 0, Ice, 1) : new StyleBoxEmpty());
-            string teamId = t.Id; link.Pressed += () => OpenTeam(teamId); grid.AddChild(link);
-            Cell(t.Games.ToString(), color); Cell((_full ? t.W : t.W + t.Otw + t.Sow).ToString(), color);
-            if (_full) { Cell(t.Otw.ToString(), Muted); Cell(t.Sow.ToString(), Muted); Cell(t.Otl.ToString(), Muted); Cell(t.Sol.ToString(), Muted); }
-            Cell((_full ? t.L : t.L + t.Otl + t.Sol).ToString(), color);
-            if (_full) Cell($"{t.Gf}:{t.Ga}", Muted);
-            var diff = t.Gf - t.Ga; Cell(diff > 0 ? "+" + diff : diff.ToString(), color); Cell(t.Points.ToString(), Ice);
-            if (_full) Cell(t.Last, Muted);
+            if (mine && UiTheme.Semibold != null) link.AddThemeFontOverride("font", UiTheme.Semibold);
+            foreach (string sb in new[] { "normal", "hover", "pressed", "focus" }) link.AddThemeStyleboxOverride(sb, sb == "focus" ? UiTheme.Flat(new Color(0, 0, 0, 0), 2, 0, 0, Ice, 1) : new StyleBoxEmpty());
+            string teamId = t.Id; link.Pressed += () => OpenTeam(teamId); clubCell.AddChild(link);
+            int ci = 2;
+            Put(row, t.Games.ToString(), ci++, color);
+            Put(row, (_full ? t.W : t.W + t.Otw + t.Sow).ToString(), ci++, color);
+            if (_full) { Put(row, t.Otw.ToString(), ci++, Muted); Put(row, t.Sow.ToString(), ci++, Muted); Put(row, t.Otl.ToString(), ci++, Muted); Put(row, t.Sol.ToString(), ci++, Muted); }
+            Put(row, (_full ? t.L : t.L + t.Otl + t.Sol).ToString(), ci++, color);
+            if (_full) Put(row, $"{t.Gf}:{t.Ga}", ci++, Muted);
+            var diff = t.Gf - t.Ga; Put(row, diff > 0 ? "+" + diff : diff.ToString(), ci++, diff > 0 ? CareerChrome.StatGood : diff < 0 ? Accent : Muted);
+            Put(row, t.Points.ToString(), ci++, Ice, true, true);
+            if (_full) Put(row, t.Last, ci++, Muted, true);
+            // Playoff cutoff divider line after 8th place in conference tables
+            if (conference != null && i == 7 && rows.Count > 8)
+            {
+                var cut = new Panel { CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
+                cut.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Accent, .65f), 0, 0, 0)); tableWrap.AddChild(cut);
+            }
         }
         if (rows.Count == 0) body.AddChild(Label("Нет команд в этой конференции", 12, Muted));
     }
@@ -446,17 +563,17 @@ public partial class LegacyStandingsPreview : Control
     /// <summary>After a live coach decision: the rebuilt period continues by itself.</summary>
     internal void ResumeMatchPlayback(){if(FindChild("CareerMatchPanel",true,false) is CareerMatchPanel panel)panel.AutoPlay=true;}
     /// <summary>simOpenReport: the report of a game the fast simulation has just played.</summary>
-    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);if(ok&&_calendar.ReportOf(gameId) is Control target)_scroll.EnsureControlVisible(target);return ok;}
+    internal bool OpenGameReport(long gameId){SetPage("schedule");bool ok=_calendar.OpenReport(gameId);return ok;}
     internal bool GameReportOpenForSmoke(long gameId)=>_page=="schedule"&&_calendar.ReportOf(gameId)!=null;
     internal void OpenCalendarReportForSmoke(){SetPage("schedule");_calendar.ShowFirstPlayedForSmoke();}
-    internal void ScrollReportForSmoke(){if(_calendar.FindChild("CalendarReportDetail",true,false) is Control target)_scroll.EnsureControlVisible(target);}
+    internal void ScrollReportForSmoke(){if(FindChild("CalendarReportDetail",true,false) is not Control)throw new Exception("Report did not open");}
     internal void OpenShotMapForSmoke()
     {
-        OpenCalendarReportForSmoke();if(_calendar.FindChild("ShotMapToggle",true,false) is not Button toggle)throw new Exception("Shot map toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);
-        if(_calendar.FindChild("CareerShotMap",true,false) is not CareerShotMap map||!map.Visible)throw new Exception("Shot map did not open");map.Smoke();
+        OpenCalendarReportForSmoke();if(FindChild("ShotMapToggle",true,false) is not Button toggle)throw new Exception("Shot map toggle missing");toggle.EmitSignal(Godot.Button.SignalName.Pressed);
+        if(FindChild("CareerShotMap",true,false) is not CareerShotMap map||!map.Visible)throw new Exception("Shot map did not open");map.Smoke();
     }
-    internal void ShowHeatForSmoke(){if(_calendar.FindChild("ShotMode_heat",true,false) is not Button b)throw new Exception("Heat button missing");b.EmitSignal(Godot.Button.SignalName.Pressed);}
-    internal void ScrollShotMapForSmoke(){if(_calendar.FindChild("ShotRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
+    internal void ShowHeatForSmoke(){if(FindChild("ShotMode_heat",true,false) is not Button b)throw new Exception("Heat button missing");b.EmitSignal(Godot.Button.SignalName.Pressed);}
+    internal void ScrollShotMapForSmoke(){if(FindChild("ShotRink",true,false) is not Control)throw new Exception("Shot map missing");}
     internal void ScrollOffseasonForSmoke(bool draft)
     {
         Control? target=draft?FindChild("OffseasonDraftPick",true,false) as Control:FindChildren("OffseasonNegotiate_*","Button",true,false).OfType<Control>().FirstOrDefault();
@@ -465,6 +582,21 @@ public partial class LegacyStandingsPreview : Control
     internal void ShowArchivedReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedReplayForSmoke();}
     internal void ShowArchivedShootoutReplayForSmoke(){SetPage("schedule");_calendar.ShowArchivedShootoutReplayForSmoke();}
     internal void ScrollControlForSmoke(string name){if(FindChild(name,true,false) is not Control target)throw new Exception("Capture target missing: "+name);_scroll.EnsureControlVisible(target);}
+    /// <summary>The season desk opens as a window; the smoke flow presses the prep tab and the launcher, then asserts the window is up.</summary>
+    internal bool OpenSeasonDeskForSmoke()
+    {
+        if (FindChild("ManageTab_preparation", true, false) is not Godot.Button prepTab) return false;
+        prepTab.EmitSignal(Godot.Button.SignalName.Pressed);
+        if (FindChild("OpenPreparationDesk", true, false) is not Godot.Button openDoor) return false;
+        openDoor.EmitSignal(Godot.Button.SignalName.Pressed);
+        return FindChild("SeasonDeskWindow", true, false) is CareerSurfaceWindow;
+    }
+    internal CareerSurfaceWindow? SeasonDeskWindow() => FindChild("SeasonDeskWindow", true, false) as CareerSurfaceWindow;
+    internal void ScrollSeasonDeskForSmoke()
+    {
+        if (FindChild("SeasonDeskWindow", true, false) is CareerSurfaceWindow win && win.FindChild("SurfaceWindowScroll", true, false) is ScrollContainer scroll && win.FindChild("SeasonDesk", true, false) is CareerSeasonDesk desk) scroll.EnsureControlVisible(desk);
+    }
+    internal void CloseSeasonDeskForSmoke() => SeasonDeskWindow()?.Close();
     internal void ScrollPeriodControlsForSmoke(){if(FindChild("PeriodCoachSwap",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollPeriodForSmoke(){if(FindChild("PeriodRink",true,false) is Control target)_scroll.EnsureControlVisible(target);}
     internal void ScrollReplayForSmoke(){if(FindChild("ReplayPicture",true,false) is Control target)_scroll.EnsureControlVisible(target);}
@@ -507,7 +639,21 @@ public partial class LegacyStandingsPreview : Control
     internal CareerTeamCard OpenTeam(string id)
     {
         foreach (var old in GetChildren().OfType<CareerTeamCard>()) old.QueueFree();
-        var card = new CareerTeamCard(_state, id, _careerSlot ? page => { if (_pages.ContainsKey(page) || page == "standings") SetPage(page); } : null);
+        var card = new CareerTeamCard(_state, id, _careerSlot ? page => { if (_pages.ContainsKey(page) || page == "standings") SetPage(page); } : null, pid => OpenPlayer(pid));
+        AddChild(card); return card;
+    }
+    /// <summary>Universal modal player card opened from roster, team card, leaders, club medical list, or management.</summary>
+    internal CareerPlayerCard OpenPlayer(string id)
+    {
+        foreach (var old in GetChildren().OfType<CareerPlayerCard>()) old.QueueFree();
+        var card = new CareerPlayerCard(_state, id,
+            _careerSlot ? (page, pid) =>
+            {
+                if (_pages.ContainsKey(page)) SetPage(page);
+                if (page == "manage") _management?.RestorePlayer(pid);
+                else if (page is "contracts" or "market") { _management?.SelectContract(pid); if (_management?.ContractControl is Control target) Callable.From(() => _scroll.EnsureControlVisible(target)).CallDeferred(); }
+            } : null,
+            tid => OpenTeam(tid));
         AddChild(card); return card;
     }
     internal void Smoke()

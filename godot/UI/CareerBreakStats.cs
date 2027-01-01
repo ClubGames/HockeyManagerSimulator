@@ -15,19 +15,22 @@ internal partial class CareerBreakStats : VBoxContainer
     internal CareerBreakStats(JsonElement data,JsonElement players,string home,string away,bool onlyMatch=false)
     {this.onlyMatch=onlyMatch;full=onlyMatch;this.data=data.Clone();this.players=players.ValueKind==JsonValueKind.Object?players.Clone():default;this.home=home;this.away=away;Name="CareerBreakStats";SizeFlagsHorizontal=SizeFlags.ExpandFill;}
     private static string S(JsonElement e,string key)=>e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
+    private Button? _periodTab,_matchTab;
     public override void _Ready()
     {
-        var tabs=new HFlowContainer();AddChild(tabs);Button? period=null;if(!onlyMatch){period=Button("За период");period.Name="BreakStatsPeriod";tabs.AddChild(period);}var match=Button("За матч");match.Name="BreakStatsMatch";tabs.AddChild(match);
+        var tabs=new GridContainer{Columns=onlyMatch?1:2,SizeFlagsHorizontal=SizeFlags.ExpandFill};tabs.AddThemeConstantOverride("h_separation",2);AddChild(tabs);if(!onlyMatch){_periodTab=Button("За период");_periodTab.Name="BreakStatsPeriod";_periodTab.SizeFlagsHorizontal=SizeFlags.ExpandFill;tabs.AddChild(_periodTab);}_matchTab=Button("За матч");_matchTab.Name="BreakStatsMatch";_matchTab.SizeFlagsHorizontal=SizeFlags.ExpandFill;tabs.AddChild(_matchTab);
         if(onlyMatch)AddChild(Label("Строка «Голы» — итоговый счёт с победой по буллитам; список голов и броски относятся только к игре, без попыток серии.",11,Muted));
         title=Label("",12,Ice,true);title.Name="BreakStatsTitle";AddChild(title);
         stats=Label("",12,Text);stats.Name="BreakStatsValues";AddChild(stats);
         goals=Label("",11,Muted);goals.Name="BreakStatsGoals";AddChild(goals);
         penalties=Label("",11,Muted);penalties.Name="BreakStatsPenalties";AddChild(penalties);
         goalies=Label("",11,Muted);goalies.Name="BreakStatsGoalies";AddChild(goalies);
-        if(period!=null)period.Pressed+=()=>{full=false;Refresh();};match.Pressed+=()=>{full=true;Refresh();};Refresh();
+        if(_periodTab!=null)_periodTab.Pressed+=()=>{full=false;Refresh();};_matchTab.Pressed+=()=>{full=true;Refresh();};Refresh();
     }
+    private void StyleTab(Button? b,bool on){if(b==null)return;var n=UiTheme.Flat(on?new Color(Ice,.14f):new Color(0,0,0,0),0,10,6,on?Ice:new Color(1,1,1,.10f),0);n.BorderWidthBottom=on?3:1;var h=UiTheme.Flat(on?new Color(Ice,.20f):new Color(1,1,1,.05f),0,10,6,on?Ice:new Color(1,1,1,.25f),0);h.BorderWidthBottom=on?3:2;b.AddThemeStyleboxOverride("normal",n);b.AddThemeStyleboxOverride("hover",h);b.AddThemeStyleboxOverride("pressed",h);foreach(string k in new[]{"font_color","font_hover_color","font_focus_color"})b.AddThemeColorOverride(k,on?Colors.White:k=="font_hover_color"?Colors.White:Muted);}
     private void Refresh()
     {
+        StyleTab(_periodTab,!full);StyleTab(_matchTab,full);
         var live=data.GetProperty(full?"match":"period");var events=data.GetProperty(full?"matchEvents":"periodEvents").EnumerateArray().ToArray();
         title.Text=(full?"Весь матч":"Последний отрезок")+$" · {home} / {away}";
         int N(string key,int side)=>live.GetProperty(key)[side].GetInt32();

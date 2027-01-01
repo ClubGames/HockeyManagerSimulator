@@ -10,6 +10,13 @@ namespace HockeyManagerSimulator.Game;
 public static class CareerCreation
 {
     private static readonly JsonSerializerOptions JsonOptions=new(){PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
+    private static readonly string[] ClubBudgetKeys = {
+        "salaryBudget", "playerBudget", "playersBudget", "playerSalaryBudget", "budgetPlayers", "payrollLimit", "wageBudget",
+        "salary_budget", "player_budget", "players_budget", "budget_players", "payroll_limit", "wage_budget"
+    };
+    private static readonly string[] ClubCapFallbackKeys = {
+        "salaryCap", "playerSalaryCap", "salaryLimit", "salary_cap", "salary_limit"
+    };
     private static JsonObject O(JsonNode? n)=>n as JsonObject??throw new FormatException("Expected object");
     private static JsonArray A(JsonNode? n)=>n as JsonArray??throw new FormatException("Expected array");
     private static string? S(JsonObject o,string k)=>o[k]?.GetValue<string>();
@@ -54,7 +61,10 @@ public static class CareerCreation
         var teams=new JsonObject();var order=new JsonArray();foreach(var node in A(roster["teams"])){var t=O(node);string id=S(t,"id")??throw new FormatException("Team ID is missing");if(teams.ContainsKey(id))throw new FormatException("Duplicate team ID");teams[id]=t.DeepClone();order.Add(id);}
         if(teams[userTeamId] is not JsonObject user)throw new ArgumentException("Unknown team",nameof(userTeamId));var schedule=Schedule(roster);string season=S(roster,"season")!,league=S(roster,"leagueName")!,farm=S(roster,"farmName")!;var name=S(user,"name")!;
         var news=new JsonArray(new JsonObject{["id"]=1,["day"]=0,["type"]="info",["text"]=$"Вы назначены генеральным менеджером {name}. Сезон {season} начинается: {N(roster,"gamesPerTeam")} матчей регулярного чемпионата. Проверьте звенья и сыграйте первый матч."});
-        var state=new JsonObject{["version"]=2,["saveId"]=saveId,["saveName"]=name,["createdAt"]=createdAt,["league"]=new JsonObject{["name"]=league,["farm"]=farm,["season"]=season,["gamesPerTeam"]=roster["gamesPerTeam"]!.DeepClone(),["salaryCap"]=roster["salaryCap"]!.DeepClone(),["foreignLimit"]=roster["foreignLimit"]!.DeepClone()},
+        var leagueNode=new JsonObject{["name"]=league,["farm"]=farm,["season"]=season,["gamesPerTeam"]=roster["gamesPerTeam"]!.DeepClone(),["salaryCap"]=roster["salaryCap"]!.DeepClone(),["foreignLimit"]=roster["foreignLimit"]!.DeepClone()};
+        foreach(var key in new[]{"salaryFloor","minSalary","minSalaryU21","maxSalary","maxBonusShare","maxSigningShare","commercialPool","bonusCapExemptShare"})
+            if(roster[key] is JsonNode optVal) leagueNode[key]=optVal.DeepClone();
+        var state=new JsonObject{["version"]=2,["saveId"]=saveId,["saveName"]=name,["createdAt"]=createdAt,["league"]=leagueNode,
             ["mod"]=roster["mod"]?.DeepClone()??new JsonObject{["id"]="",["name"]="Свой файл",["base"]=".",["roster"]=null},["seasonNumber"]=1,["teams"]=teams,["teamOrder"]=order,["players"]=roster["players"]!.DeepClone(),["freeAgents"]=roster["freeAgents"]!.DeepClone(),
             ["coachMarketSource"]=roster["freeCoaches"] is JsonArray?"roster":"builtin",["facesSynced"]=true,["splitsSeason"]=season,["schedule"]=schedule.Days,["day"]=0,["nextGameId"]=schedule.Next,["userTeamId"]=userTeamId,["phase"]="season",["news"]=news,["offers"]=new JsonArray(),["playoffs"]=null,["trophies"]=new JsonArray(),["summaries"]=new JsonArray(),["offseason"]=null,["deadlinePassed"]=false,["announcedWindows"]=new JsonArray("autumn"),["hallOfFame"]=new JsonArray(),["waivers"]=new JsonArray(),["rfaOffers"]=new JsonArray(),["allStar"]=null,["fans"]=60,["press"]=null,["inboxDismissed"]=new JsonObject()};
         if(roster["freeCoaches"] is JsonArray free){state["coachMarket"]=free.DeepClone();state["coachMarketVersion"]=2;}
@@ -62,8 +72,17 @@ public static class CareerCreation
         foreach(var t in teams.Select(x=>x.Value).OfType<JsonObject>()){using var d=JsonDocument.Parse(t.ToJsonString());t["facilities"]=JsonSerializer.SerializeToNode(MedicalRules.EnsureFacilities(d.RootElement),JsonOptions);t["seasonGateRevenue"]=0;}
         Coaching(state,coaches);state["scouting"]=new JsonObject{["knowledge"]=new JsonObject(),["assignments"]=new JsonArray()};state["tradeBlock"]=new JsonObject{["wants"]=new JsonObject{["positions"]=new JsonArray(),["minOvr"]=0,["maxAge"]=40,["maxSalary"]=0}};
         BoardGoals.SetGoal(state);state["preseason"]=PreseasonTournament.Create(state,random);var first=O(news[0]);first["text"]=S(first,"text")+$" Задача руководства на сезон: {S(O(state["board"]),"text")!.ToLowerInvariant()}.";
-        var players=O(state["players"]);var ids=A(user["players"]).Select(x=>x!.GetValue<string>()).ToArray();double cap=N(roster,"salaryCap"),pay=SalaryCap.EffectivePayroll(ids,Contracts(players),N(user,"deadCap"));int newsId=2;
-        if(pay>cap)news.Insert(0,new JsonObject{["id"]=newsId++,["day"]=0,["type"]="info",["text"]=$"ВНИМАНИЕ {league}: ФОТ «{name}» превышает потолок зарплат ({SeasonSettlement.Money(pay)} при лимите {SeasonSettlement.Money(cap)})! У вас есть {SalaryCap.GraceDays} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.",["team"]=userTeamId});
+        var players=O(state["players"]);var ids=A(user["players"]).Select(x=>x!.GetValue<string>()).ToArray();
+        double leagueCap=N(roster,"salaryCap"),clubCap=0;
+        var userFin=user["financials"] as JsonObject;
+        double ReadCapKey(JsonObject? o,string k)=>o!=null&&o[k] is JsonValue v&&(v.TryGetValue<double>(out var d)||v.TryGetValue<long>(out var l)&&((d=l)==l))&&double.IsFinite(d)&&d>0?d:0;
+        foreach(var key in ClubBudgetKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in ClubBudgetKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in ClubCapFallbackKeys) if(ReadCapKey(user,key) is double v && v>0){clubCap=v;break;}
+        if(clubCap<=0) foreach(var key in ClubCapFallbackKeys) if(ReadCapKey(userFin,key) is double v && v>0){clubCap=v;break;}
+        double cap=clubCap>0?(leagueCap>0?Math.Min(leagueCap,clubCap):clubCap):leagueCap;
+        double pay=SalaryCap.EffectivePayroll(ids,Contracts(players),N(user,"deadCap"));int newsId=2;
+        if(pay>cap)news.Insert(0,new JsonObject{["id"]=newsId++,["day"]=0,["type"]="info",["text"]=clubCap>0&&(leagueCap<=0||clubCap<leagueCap)?$"ДОЛГ ПО З/П {league}: ФОТ «{name}» ({SeasonSettlement.Money(pay)}) превышает бюджет зарплат игроков ({SeasonSettlement.Money(clubCap)}). Текущий долг: {SeasonSettlement.Money(pay-clubCap)}.":$"ВНИМАНИЕ {league}: ФОТ «{name}» превышает потолок зарплат ({SeasonSettlement.Money(pay)} при лимите {SeasonSettlement.Money(cap)})! У вас есть {SalaryCap.GraceDays} игровых дней на разгрузку ведомости до блокировки контрактов, штрафов и снятия очков.",["team"]=userTeamId});
         int? limit=NationalityRules.TeamForeignLimit(userTeamId,S(user,"city"),name,(int)N(roster,"foreignLimit"));int legs=ids.Count(id=>players[id] is JsonObject p&&!B(p,"inVhl")&&!B(p,"inLtir")&&NationalityRules.IsLegionnaire(S(p,"country")));
         if(limit!=null&&legs>limit)news.Insert(0,new JsonObject{["id"]=newsId,["day"]=0,["type"]="info",["text"]=$"Регламент {league}: в составе «{name}» {legs} легионеров при лимите {limit} на матч — лишние легионеры останутся вне заявки до обмена.",["team"]=userTeamId});return state;
     }

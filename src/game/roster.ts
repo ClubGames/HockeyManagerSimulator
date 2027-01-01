@@ -2,7 +2,7 @@ import { parseUniforms } from './uniforms';
 import { isApp, saveFile } from '../platform';
 import { ensureTeamManagement, normalizeCoach } from './coaching';
 import { makeCoach } from './coachData';
-import type { CalendarEvent, Coach, CoachRole, Conference, Game, ModRef, Player, PosCode, Skills, Team } from '../types';
+import type { CalendarEvent, Coach, CoachRole, Conference, Game, ModRef, Player, PlayerPreferences, PosCode, Skills, Team } from '../types';
 import { DEFAULT_FARM_NAME, DEFAULT_LEAGUE_NAME } from '../brand';
 import { computeOverall, isGoalie } from './ratings';
 import { autoLineup } from './ai';
@@ -10,6 +10,7 @@ import { emptyLineup, emptyRecord, emptyStats, defaultTactics } from './defaults
 import { ensureCaptains } from './chemistry';
 import { generateContract } from './contracts';
 import type { ContractTerms } from './contracts';
+import { bonusKindsFor, sanitizeBonuses } from './bonuses';
 import { DEFAULT_FOREIGN_LIMIT, teamForeignLimit } from './legionnaires';
 import { isYouthPlayer, recommendYouthPlan } from './training';
 import { defaultFacilities, normalizeInjury } from './medical';
@@ -22,6 +23,14 @@ export interface NormalizedRoster {
   season: string;
   gamesPerTeam: number;
   salaryCap: number;
+  salaryFloor?: number;
+  minSalary?: number;
+  minSalaryU21?: number;
+  maxSalary?: number;
+  maxBonusShare?: number;
+  maxSigningShare?: number;
+  commercialPool?: number;
+  bonusCapExemptShare?: number;
   foreignLimit: number;
   teams: Team[];
   players: Record<string, Player>;
@@ -165,6 +174,8 @@ export function normalizePlayer(raw: any, teamId: string | null, idx: number, pr
               : undefined
           : undefined;
   const parsedSalary = Math.max(0, Math.round(num(raw?.contract?.salary ?? raw?.salary, 0)));
+  const parsedSigningBonus = Math.max(0, Math.round(num(raw?.contract?.signingBonus ?? raw?.signingBonus, 0)));
+  const parsedBonuses = sanitizeBonuses(raw?.contract?.bonuses ?? raw?.bonuses).filter((b) => bonusKindsFor({ position } as Player).includes(b.kind));
   const inferredTwoWay =
     explicitTwoWay !== undefined
       ? explicitTwoWay
@@ -172,6 +183,25 @@ export function normalizePlayer(raw: any, teamId: string | null, idx: number, pr
         ? true
         : undefined;
   const face = normalizeFaceUrl(raw?.face ?? raw?.photo ?? raw?.image ?? raw?.avatar);
+  let preferences: PlayerPreferences | undefined;
+  if (raw?.preferences && typeof raw.preferences === 'object') {
+    const rp = raw.preferences as Record<string, unknown>;
+    const pref: PlayerPreferences = {};
+    if (rp.priority === 'money' || rp.priority === 'winning' || rp.priority === 'role') pref.priority = rp.priority;
+    if (Array.isArray(rp.preferredTeams)) {
+      const list = rp.preferredTeams.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim());
+      if (list.length) pref.preferredTeams = list;
+    }
+    if (Array.isArray(rp.avoidTeams)) {
+      const list = rp.avoidTeams.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim());
+      if (list.length) pref.avoidTeams = list;
+    }
+    if (typeof rp.prefersContender === 'boolean') pref.prefersContender = rp.prefersContender;
+    if (typeof rp.prefersBigMarket === 'boolean') pref.prefersBigMarket = rp.prefersBigMarket;
+    if (typeof rp.demandMult === 'number' && Number.isFinite(rp.demandMult)) pref.demandMult = clampNum(rp.demandMult, 1, 0.7, 1.4);
+    if (typeof rp.note === 'string' && rp.note.trim()) pref.note = rp.note.trim();
+    if (Object.keys(pref).length > 0) preferences = pref;
+  }
   const player: Player = {
     id,
     name,
@@ -190,9 +220,12 @@ export function normalizePlayer(raw: any, teamId: string | null, idx: number, pr
       salary: parsedSalary,
       years: Math.round(clampNum(raw?.contract?.years ?? raw?.years, 0, 0, 6)),
       ...(inferredTwoWay !== undefined ? { twoWay: inferredTwoWay } : {}),
+      ...(parsedSigningBonus > 0 ? { signingBonus: parsedSigningBonus } : {}),
+      ...(parsedBonuses.length > 0 ? { bonuses: parsedBonuses } : {}),
     },
     ...(inVhl ? { inVhl: true } : {}),
     ...(explicitNmc !== undefined ? { nmc: explicitNmc } : {}),
+    ...(preferences ? { preferences } : {}),
     injury: normalizeInjury(raw?.injury),
     morale: Math.round(clampNum(raw?.morale, 72, 20, 99)),
     teamId,
@@ -291,6 +324,26 @@ export function normalizeRoster(json: unknown): NormalizedRoster {
       ...(rawLogo ? { logo: rawLogo } : {}),
       uniforms: parseUniforms(t?.uniforms, message => warnings.push(`«${name}»: ${message}`)),
       budget: Math.max(0, num(t?.budget, DEFAULT_BUDGET)),
+      ...(() => {
+        const fin = t?.financials && typeof t.financials === 'object' ? t.financials : undefined;
+        const primaryKeys = [
+          'salaryBudget', 'playerBudget', 'playersBudget', 'playerSalaryBudget', 'budgetPlayers', 'payrollLimit', 'wageBudget',
+          'salary_budget', 'player_budget', 'players_budget', 'budget_players', 'payroll_limit', 'wage_budget',
+        ];
+        const fallbackKeys = ['salaryCap', 'playerSalaryCap', 'salaryLimit', 'salary_cap', 'salary_limit'];
+        const toNum = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim()) : NaN);
+        const pick = (obj: any, keys: string[]) => {
+          if (!obj) return NaN;
+          for (const k of keys) {
+            const n = toNum(obj[k]);
+            if (Number.isFinite(n) && n > 0) return n;
+          }
+          return NaN;
+        };
+        const parsed = [pick(t, primaryKeys), pick(fin, primaryKeys), pick(t, fallbackKeys), pick(fin, fallbackKeys)]
+          .find((n) => Number.isFinite(n) && n > 0) ?? NaN;
+        return Number.isFinite(parsed) && parsed > 0 ? { salaryCap: Math.round(parsed) } : {};
+      })(),
       players: ids,
       lineup: emptyLineup(),
       record: emptyRecord(),
@@ -343,12 +396,55 @@ export function normalizeRoster(json: unknown): NormalizedRoster {
   const freeCoaches = parseFreeCoaches(root, teams, warnings);
   const noGoalies = teams.filter((t) => t.players.filter((id) => isGoalie(players[id])).length === 0);
   if (noGoalies.length) warnings.push(`Нет вратарей: ${noGoalies.map((t) => t.name).join(', ')} — в матчах будет играть «замена» (рейтинг 55)`);
+  const optNum = (...vals: unknown[]): number | undefined => {
+    for (const v of vals) {
+      const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v.trim()) : NaN;
+      if (Number.isFinite(n) && n >= 0) return n;
+    }
+    return undefined;
+  };
+  const salaryFloorRaw = optNum(league.salaryFloor, league.salary_floor, root.salaryFloor, root.salary_floor);
+  const minSalaryRaw = optNum(league.minSalary, league.min_salary, league.minPlayerSalary, root.minSalary, root.min_salary);
+  const minSalaryU21Raw = optNum(league.minSalaryU21, league.min_salary_u21, league.minYouthSalary, root.minSalaryU21);
+  const maxSalaryRaw = optNum(league.maxSalary, league.max_salary, league.maxPlayerSalary, root.maxSalary, root.max_salary);
+  const maxBonusShareRaw = optNum(league.maxBonusShare, league.max_bonus_share, root.maxBonusShare);
+  const maxSigningShareRaw = optNum(league.maxSigningShare, league.max_signing_share, root.maxSigningShare);
+  const commercialPoolRaw = optNum(league.commercialPool, league.commercial_pool, root.commercialPool);
+  const bonusCapExemptShareRaw = optNum(league.bonusCapExemptShare, league.bonus_cap_exempt_share, root.bonusCapExemptShare);
+  const salaryFloor = salaryFloorRaw !== undefined && salaryFloorRaw > 0 ? Math.round(salaryFloorRaw) : undefined;
+  const minSalary = minSalaryRaw !== undefined && minSalaryRaw > 0 ? Math.round(minSalaryRaw) : undefined;
+  const minSalaryU21 = minSalaryU21Raw !== undefined && minSalaryU21Raw > 0 ? Math.round(minSalaryU21Raw) : undefined;
+  const maxSalary = maxSalaryRaw !== undefined && maxSalaryRaw > 0 ? Math.round(maxSalaryRaw) : undefined;
+  const maxBonusShare = maxBonusShareRaw !== undefined && maxBonusShareRaw > 0 && maxBonusShareRaw <= 5 ? maxBonusShareRaw : undefined;
+  const maxSigningShare = maxSigningShareRaw !== undefined && maxSigningShareRaw > 0 && maxSigningShareRaw <= 5 ? maxSigningShareRaw : undefined;
+  const commercialPool = commercialPoolRaw !== undefined && commercialPoolRaw >= 0 ? Math.round(commercialPoolRaw) : undefined;
+  const bonusCapExemptShare = bonusCapExemptShareRaw !== undefined && bonusCapExemptShareRaw >= 0 && bonusCapExemptShareRaw <= 1 ? bonusCapExemptShareRaw : undefined;
+  if (minSalary !== undefined || minSalaryU21 !== undefined || maxSalary !== undefined) {
+    let below = 0, above = 0;
+    for (const t of teams) for (const pid of t.players) {
+      const pl = players[pid];
+      if (!pl || pl.contract.salary <= 0) continue;
+      const lo = pl.age <= 21 && minSalaryU21 !== undefined ? minSalaryU21 : minSalary;
+      if (lo !== undefined && pl.contract.salary < lo) below++;
+      if (maxSalary !== undefined && pl.contract.salary > maxSalary) above++;
+    }
+    if (below > 0) warnings.push(`Контракты: ${below} игроков имеют оклад ниже минимальной зарплаты лиги`);
+    if (above > 0) warnings.push(`Контракты: ${above} игроков имеют оклад выше максимальной зарплаты лиги`);
+  }
   return {
     leagueName: String(league.name ?? root.name ?? '').trim() || DEFAULT_LEAGUE_NAME,
     farmName: farm,
     season: String(league.season ?? root.season ?? '2025/26'),
     gamesPerTeam: Math.round(clampNum(league.gamesPerTeam ?? root.gamesPerTeam, DEFAULT_GAMES, 2, 120)),
     salaryCap: Math.max(1, num(league.salaryCap ?? root.salaryCap, DEFAULT_CAP)),
+    ...(salaryFloor !== undefined ? { salaryFloor } : {}),
+    ...(minSalary !== undefined ? { minSalary } : {}),
+    ...(minSalaryU21 !== undefined ? { minSalaryU21 } : {}),
+    ...(maxSalary !== undefined ? { maxSalary } : {}),
+    ...(maxBonusShare !== undefined ? { maxBonusShare } : {}),
+    ...(maxSigningShare !== undefined ? { maxSigningShare } : {}),
+    ...(commercialPool !== undefined ? { commercialPool } : {}),
+    ...(bonusCapExemptShare !== undefined ? { bonusCapExemptShare } : {}),
     foreignLimit,
     teams,
     players,
@@ -467,6 +563,8 @@ export const ROSTER_EXAMPLE = `{
   "teams": [
     {
       "id": "vyuga",
+      "budget": 1500000000, // общий бюджет клуба (тренеры, инфраструктура, бонусы, доплаты)
+      "salaryCap": 850000000, // необязательный лимит зарплат игроков клуба (алиасы: playerBudget, salaryBudget, payrollLimit, wageBudget)
       "name": "Вьюга",
       "city": "Северогорск",
       "conference": "Запад",

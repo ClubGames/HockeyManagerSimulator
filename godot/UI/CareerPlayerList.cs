@@ -43,7 +43,7 @@ internal static class CareerPlayerList
     private static PanelContainer Row(Control parent, string name)
     {
         var card = new PanelContainer { Name = name, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Bg, .45f), UiTheme.RadiusSmall, 10, 8, new Color(Line, .7f), 1));
+        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color("090e17", .82f), 3, 12, 8, new Color(1, 1, 1, .08f), 1));
         parent.AddChild(card); return card;
     }
 
@@ -88,7 +88,18 @@ internal static class CareerPlayerList
         int legs = Ids(Get(team, "players")).Count(id => { var p = Get(players, id); return p.ValueKind == JsonValueKind.Object && !(Get(p, "inVhl").ValueKind == JsonValueKind.True) && NationalityRules.IsLegionnaire(Str(p, "country")); });
         int? limit = NationalityRules.TeamForeignLimit(user, Str(team, "city"), Str(team, "name"), (int)(Get(Get(state, "league"), "foreignLimit").ValueKind == JsonValueKind.Number ? Num(Get(state, "league"), "foreignLimit") : NationalityRules.DefaultForeignLimit));
         var stats = new List<(string, string, Color)> { ("На рынке:", free.Count.ToString(), Text) };
-        if (cap != null) { stats.Add(("ФОТ:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(cap.Cap)}", cap.Over ? Accent : Text)); stats.Add(("Свободно:", CareerChrome.Money(Math.Max(0, cap.Space)), Good)); }
+        if (cap != null)
+        {
+            double? clubCap = LegacyCapData.ClubCap(state);
+            double? leagueCap = LegacyCapData.LeagueCap(state);
+            double shownCap = clubCap ?? cap.Cap;
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            stats.Add((clubCap != null ? "Бюджет на игроков:" : "ФОТ / потолок:", $"{CareerChrome.Money(cap.TotalPayroll)} / {CareerChrome.Money(shownCap)}", over ? Accent : Text));
+            stats.Add((over && clubCap != null ? "Долг:" : "Свободно:", over && clubCap != null ? "−" + CareerChrome.Money(-diff) : CareerChrome.Money(Math.Max(0, diff)), over ? Accent : Good));
+            if (clubCap != null && leagueCap is double lc && lc > 0 && Math.Abs(lc - shownCap) >= 1)
+                stats.Add(("Потолок лиги:", CareerChrome.Money(lc), Muted));
+        }
         stats.Add(("Легионеры:", limit is int l ? $"{legs} / {l}" : $"{legs} (без лим.)", limit is int l2 && legs >= l2 ? Gold : Ice));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
         // khlRules activeKhlCount / vhlCount: the league roster is 30 at most
@@ -183,9 +194,17 @@ internal static class CareerPlayerList
         var stats = new List<(string, string, Color)>();
         if (cap != null)
         {
-            stats.Add(("ФОТ:", CareerChrome.Money(cap.TotalPayroll), cap.Over ? Accent : Text));
-            stats.Add(("Потолок:", CareerChrome.Money(cap.Cap), Text));
-            stats.Add(("Свободно:", CareerChrome.Money(cap.Space), cap.Space < 0 ? Accent : Good));
+            double? clubCap = LegacyCapData.ClubCap(state);
+            double? leagueCap = LegacyCapData.LeagueCap(state);
+            double shownCap = clubCap ?? cap.Cap;
+            double diff = shownCap - cap.TotalPayroll;
+            bool over = diff < 0;
+            stats.Add(("ФОТ:", CareerChrome.Money(cap.TotalPayroll), over ? Accent : Text));
+            stats.Add((clubCap != null ? "Бюджет на игроков:" : "Потолок лиги:", CareerChrome.Money(shownCap), Text));
+            if (clubCap != null && leagueCap is double lc && lc > 0 && Math.Abs(lc - shownCap) >= 1)
+                stats.Add(("Потолок лиги:", CareerChrome.Money(lc), Muted));
+            if (over && clubCap != null) stats.Add(("Долг:", "−" + CareerChrome.Money(-diff), Accent));
+            else stats.Add(("Свободно:", CareerChrome.Money(diff), diff < 0 ? Accent : Good));
         }
         stats.Add(("Истекают:", ending.ToString(), ending > 0 ? Gold : Text));
         stats.Add(("Бюджет:", CareerChrome.Money(Num(team, "budget")), Text));
@@ -210,7 +229,7 @@ internal static class CareerPlayerList
             if (Get(c, "twoWay").ValueKind == JsonValueKind.True) meta.AddChild(Chip("2-ст.", Ice, 10));
             if (Get(p, "inVhl").ValueKind == JsonValueKind.True) meta.AddChild(Chip(Str(Get(state, "league"), "farmName") is { Length: > 0 } fl ? fl : "ВХЛ", Ice, 10));
             string pid = id;
-            line.AddChild(ActButton(years <= 1 && !extended ? "Продлить" : "Условия", years <= 1 && !extended, () => negotiate(pid), "ContractOpen_" + id));
+            line.AddChild(ActButton("Переговоры", true, () => negotiate(pid), "ContractOpen_" + id));
         }
     }
 
@@ -270,7 +289,8 @@ internal static class CareerPlayerList
         string league = Str(Get(state, "league"), "name"); if (league.Length == 0) league = "ХЛ";
         bool hard = cap.SanctionsActive; var tone = hard ? Accent : Gold;
         var panel = new PanelContainer { Name = "ContractsSanctions", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        panel.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(tone, .11f), UiTheme.RadiusSmall, 12, 10, new Color(tone, hard ? .9f : .6f), 1)); body.AddChild(panel);
+        var ss = UiTheme.Flat(new Color(tone, .10f), 3, 12, 10, new Color(tone, hard ? .9f : .6f), 1); ss.BorderWidthLeft = 4;
+        panel.AddThemeStyleboxOverride("panel", ss); body.AddChild(panel);
         var v = new VBoxContainer(); v.AddThemeConstantOverride("separation", 5); panel.AddChild(v);
         var head = new HFlowContainer(); head.AddThemeConstantOverride("h_separation", 8); head.AddThemeConstantOverride("v_separation", 4); v.AddChild(head);
         var title = Label(hard ? $"⛔ Жёсткие санкции {league} за превышение потолка зарплат активны!" : $"⚠ Превышение потолка зарплат на {CareerChrome.Money(cap.Excess)} — льготный срок: ещё {cap.GraceDaysLeft} дн.", 13, tone, true);
@@ -289,10 +309,13 @@ internal static class CareerPlayerList
 
     internal static void Tab(Button b, bool on, Color tone)
     {
-        b.CustomMinimumSize = new Vector2(0, 30);
-        b.AddThemeStyleboxOverride("normal", UiTheme.Flat(on ? tone : new Color(Bg, .6f), UiTheme.RadiusSmall, 10, 4, on ? tone : Line, 1));
-        b.AddThemeStyleboxOverride("hover", UiTheme.Flat(on ? tone.Lightened(.1f) : UiTheme.Raised, UiTheme.RadiusSmall, 10, 4, tone, 1));
-        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) b.AddThemeColorOverride(k, on ? (tone == Gold || tone == Ice ? Bg : Colors.White) : Muted);
+        b.CustomMinimumSize = new Vector2(0, 32);
+        var n = UiTheme.Flat(on ? new Color(tone, .16f) : new Color(0, 0, 0, 0), 0, 12, 5, on ? tone : new Color(1, 1, 1, .12f), 0); n.BorderWidthBottom = on ? 3 : 1;
+        var h = UiTheme.Flat(on ? new Color(tone, .22f) : new Color(1, 1, 1, .06f), 0, 12, 5, on ? tone : new Color(1, 1, 1, .28f), 0); h.BorderWidthBottom = on ? 3 : 2;
+        b.AddThemeStyleboxOverride("normal", n);
+        b.AddThemeStyleboxOverride("hover", h);
+        b.AddThemeStyleboxOverride("pressed", h);
+        foreach (string k in new[] { "font_color", "font_hover_color", "font_focus_color", "font_pressed_color" }) b.AddThemeColorOverride(k, on ? Colors.White : k == "font_hover_color" ? Colors.White : Muted);
         b.AddThemeFontSizeOverride("font_size", 12);
     }
 }

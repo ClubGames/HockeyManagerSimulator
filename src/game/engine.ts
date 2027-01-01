@@ -1116,7 +1116,7 @@ export class GameSim {
     if (out) note += ' Удалён до конца матча.';
     if (kind === 'bench') note += ' Отбывает штраф по указанию тренера.';
     const name = this.P[p]?.name ?? '';
-    this.push({ type: 'penalty', team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), ejected: out || undefined, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) — ${call.reason}${note ? `.${note}` : ''}` });
+    this.push({ type: 'penalty', team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), penReason: call.reason, ejected: out || undefined, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) — ${call.reason}${note ? `.${note}` : ''}` });
   }
 
   /** A penalty shot (буллит): the shooter alone against the goalie; a goal counts like any other. */
@@ -1193,7 +1193,7 @@ export class GameSim {
         this.stats[i].pim += min;
         this.pens[i] = this.pens[i].filter((x) => x.end > this.sec);
         this.pens[i].push({ player: r.player, min, start: this.sec, end: this.sec + min * 60, coin: true });
-        this.push({ type: 'penalty', team: teamId, player: r.player, pim: min, pp: false, penKind: 'major', penLen: `${min} мин`, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `Большой штраф (${min} мин): ${this.P[r.player]?.name ?? ''} (${this.label(i)}) — ${r.reason} (взаимный)` });
+        this.push({ type: 'penalty', team: teamId, player: r.player, pim: min, pp: false, penKind: 'major', penLen: `${min} мин`, penReason: r.reason, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `Большой штраф (${min} мин): ${this.P[r.player]?.name ?? ''} (${this.label(i)}) — ${r.reason} (взаимный)` });
         return this.events[this.events.length - 1];
       }
       const kind: PenKind = r.kind ?? (min >= 5 ? 'major' : min === 4 ? 'double' : 'minor');

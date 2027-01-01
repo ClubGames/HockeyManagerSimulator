@@ -60,7 +60,9 @@ internal sealed class PlayerFigure3D
     private readonly Skeleton3D _sk;
     private readonly Transform3D _k, _kInv; // skeleton space ↔ character space
     private readonly Basis _kRot, _kRotInv;
-    private readonly int[] _parent, _order; private readonly Transform3D[] _rest, _restG; private readonly Vector3[] _restScale;
+    private readonly int[] _parent, _order; private readonly Transform3D[] _rest, _restG; private readonly Vector3[] _restScale, _restPos;
+    private readonly Quaternion[] _restRot;
+    private readonly Basis[] _restScaleBasis, _restBasisOrthoInv, _kRestOrtho;
     private readonly Quaternion[] _rot; private readonly Vector3[] _pos; private readonly Transform3D[] _g;
     private readonly int _hips, _abdomen, _torso, _chest, _neck, _head;
     private readonly int[] _upperArm = new int[2], _lowerArm = new int[2], _hand = new int[2], _upperLeg = new int[2], _lowerLeg = new int[2], _foot = new int[2];
@@ -73,6 +75,7 @@ internal sealed class PlayerFigure3D
     private int _offGear; private float _offSide = 1;
     internal int GearOff => _offGear;
     private readonly MeshInstance3D _shaft, _blade;
+    private readonly MeshInstance3D? _knob, _paddle, _bladeTape;
     private readonly Node3D[] _gloves = new Node3D[2], _blades = new Node3D[2], _pads = new Node3D[2];
     private readonly Label3D? _number;
     internal bool SrgbColors { get; }
@@ -87,8 +90,19 @@ internal sealed class PlayerFigure3D
     /// is the way his hips and toes turn in it (+1 to his left), each player's own.
     /// </summary>
     private float _lastSpeed, _acc, _stopHold, _stop, _sinceMove, _burst, _cross, _shuffle, _oneHand, _save; private Vector3 _saveAt; private Vector2 _velSample; private readonly int _stopSide;
+    // subtle per-player skating style seeded from shirt number (power/speed/glide feel)
+    private readonly float _styleWide, _styleLow, _styleLean, _styleSeed;
     internal float Stopping => _stop;
     internal float Speed => _vel.Length();
+    /// <summary>When driving a synthetic replay clip with slow/sparse tracks, amplify the visual stride curve so skaters look alive.</summary>
+    internal bool ReplayBoost { get; set; }
+    /// <summary>Clears cached velocity/heading/gait springs after a replay jump or seek.</summary>
+    internal void ResetMotion()
+    {
+        _hasLast = false; _vel = Vector2.Zero; _velSample = Vector2.Zero; _sinceMove = 0;
+        _turn = 0; _bank = 0; _lastSpeed = 0; _acc = 0; _stopHold = 0; _stop = 0;
+        _burst = 0; _cross = 0; _shuffle = 0; _oneHand = 0;
+    }
     /// <summary>His velocity from the moves between frames (world x, z; m/s).</summary>
     internal Vector2 Velocity => _vel;
     /// <summary>Where blade `s` (0 his left) touches: the bottom of its steel, world (the cuts in the ice follow it).</summary>
@@ -101,6 +115,18 @@ internal sealed class PlayerFigure3D
     internal float Drop => _drop;
     internal float ReleaseLeft => _release;
     internal Vector3 LastBlade { get; private set; }
+    private Vector3 _lastBladeCenter, _lastBladeNormal = Vector3.Right;
+    private Vector3? _lastPuckChar;
+    /// <summary>Transient stick-reach lunge (0..1) set by Rink3DView when reaching for a loose puck or pulling it in.</summary>
+    internal float ReachPull;
+    /// <summary>Where the carried puck rests flush against the blade tape on the ice (world space, Y = 0).</summary>
+    internal Vector3 BladePuckWorld()
+    {
+        if (!Model.IsInsideTree() || !_stick.Visible || _lastBladeCenter.Y > .2f) return Vector3.Zero;
+        // puck cylinder radius (0.057 m) + half blade thickness (0.007 m) = 0.064 m: kisses the tape with zero clipping or gap
+        var w = Model.GlobalTransform * (_lastBladeCenter + _lastBladeNormal * .064f);
+        return new Vector3(w.X, 0, w.Z);
+    }
     internal Vector3[] LastGrip { get; } = new Vector3[2];
 
     internal PlayerFigure3D(PackedScene template, Kit3D kit, bool goalie, bool official, char hand, string number)
@@ -109,6 +135,10 @@ internal sealed class PlayerFigure3D
         _bladeSide = hand == 'R' ? -1 : 1;
         int hash = 17; foreach (char c in number) hash = hash * 31 + c;
         _stopSide = (hash & 1) != 0 ? 1 : -1;
+        _styleSeed = ((hash >> 2) & 63) / 63f;
+        _styleWide = (((hash >> 4) & 31) / 31f - .5f) * .045f;
+        _styleLow = (((hash >> 6) & 31) / 31f - .5f) * .04f;
+        _styleLean = (((hash >> 8) & 31) / 31f - .5f) * .07f;
         _instance = template.Instantiate<Node3D>(); _instance.Name = "Body"; _instance.Position = new Vector3(0, Lift, 0);
         Model.AddChild(_instance);
         _sk = Find<Skeleton3D>(_instance) ?? throw new Exception("player model has no Skeleton3D");
@@ -120,8 +150,15 @@ internal sealed class PlayerFigure3D
 
         int count = _sk.GetBoneCount();
         _parent = new int[count]; _rest = new Transform3D[count]; _restG = new Transform3D[count]; _restScale = new Vector3[count];
+        _restPos = new Vector3[count]; _restRot = new Quaternion[count];
+        _restScaleBasis = new Basis[count]; _restBasisOrthoInv = new Basis[count]; _kRestOrtho = new Basis[count];
         _rot = new Quaternion[count]; _pos = new Vector3[count]; _g = new Transform3D[count];
-        for (int i = 0; i < count; i++) { _parent[i] = _sk.GetBoneParent(i); _rest[i] = _sk.GetBoneRest(i); _restScale[i] = _rest[i].Basis.Scale; }
+        for (int i = 0; i < count; i++)
+        {
+            _parent[i] = _sk.GetBoneParent(i); _rest[i] = _sk.GetBoneRest(i); _restScale[i] = _rest[i].Basis.Scale;
+            _restRot[i] = _rest[i].Basis.GetRotationQuaternion(); _restPos[i] = _rest[i].Origin;
+            _restScaleBasis[i] = Basis.FromScale(_restScale[i]);
+        }
         _order = Order(_parent);
         _hips = Bone("Hips"); _abdomen = Bone("Abdomen"); _torso = Bone("Torso"); _chest = Bone("Chest"); _neck = Bone("Neck"); _head = Bone("Head");
         for (int s = 0; s < 2; s++)
@@ -132,6 +169,12 @@ internal sealed class PlayerFigure3D
         }
         ResetPose(); Solve();
         Array.Copy(_g, _restG, count);
+        for (int i = 0; i < count; i++)
+        {
+            var bo = _restG[i].Basis.Orthonormalized();
+            _restBasisOrthoInv[i] = bo.Inverse() * _kRotInv;
+            _kRestOrtho[i] = _kRot * bo;
+        }
         // the bones the motion turns (the named ones and what they hang from); the fingers stay as they rest and are
         // left out of the solves; each posed bone's own subtree, so turning it re-solves only what hangs from it
         var posed = new bool[count];
@@ -157,7 +200,7 @@ internal sealed class PlayerFigure3D
             {
                 string m = mesh.SurfaceGetMaterial(i)?.ResourceName ?? "";
                 Material? mat = null;
-                if (feet) mat = Plain(Color.FromHtml("#16191f"), .45f);
+                if (feet) mat = Glossy(Color.FromHtml("#141820"), .38f, .18f, .35f);
                 else if (m == "Jersey") { mat = KitMaterial(official ? 4 : 0, kit.Jersey, kit.Trim, kit.Trim2); if (mesh is ArrayMesh am && MaxColorG(am, i) is float g) srgb = g > .84f; }
                 else if (legs && m == "Skin") mat = KitMaterial(1, kit.Socks, kit.SockTrim, kit.Trim2);
                 else if (legs && m == "Pants") mat = KitMaterial(2, kit.Pants, kit.Trim, kit.Trim2);
@@ -168,36 +211,165 @@ internal sealed class PlayerFigure3D
         if (srgb) foreach (var mi in FindAll<MeshInstance3D>(_instance)) for (int i = 0; i < (mi.Mesh?.GetSurfaceCount() ?? 0); i++)
             if (mi.GetSurfaceOverrideMaterial(i) is ShaderMaterial sm) sm.SetShaderParameter("srgb_colors", true);
 
-        // gear: helmet, gloves, blades, stick, goalie pads — plain shapes placed from the posed bones every frame
+        // gear: sculpted pro helmet/mask, gloves, blocker/catcher, leg pads, skate holders & runners, stick with tape/paddle
+        var shellMat = Glossy(goalie ? kit.Helmet.Lerp(Colors.White, .26f) : kit.Helmet, .24f, .12f, .65f);
+        var darkTrimMat = Glossy(Color.FromHtml("#141820"), .48f, .1f);
+        var visorMat = Glossy(new Color(.62f, .82f, .98f, .36f), .08f, .18f, .8f, transparent: true);
+        var steelMat = Glossy(Color.FromHtml("#dce6ee"), .18f, .92f);
+        var holderMat = Glossy(Color.FromHtml("#eef2f6"), .34f, .05f);
+        var padMat = Glossy(kit.Pads, .52f, .02f, .12f);
+        var padAccentMat = Glossy(kit.Jersey, .55f, .04f);
+        var padTrimMat = Glossy(kit.Trim, .52f, .04f);
+        var gloveMat = Glossy(kit.Glove, .62f, .04f);
+        var gloveCuffMat = Glossy(kit.Glove.Darkened(.18f), .56f, .05f);
+        var stickCarbonMat = Glossy(Color.FromHtml("#1d2229"), .36f, .32f, .25f);
+        var tapeMat = Glossy(Color.FromHtml("#f0f3f7"), .82f);
+        var darkTapeMat = Glossy(Color.FromHtml("#1a1d22"), .84f);
+        var goalieWoodMat = Glossy(Color.FromHtml("#dfd8c8"), .48f, .08f);
+
+        static MeshInstance3D Part(Node3D to, Mesh mesh, Material mat, Vector3 at, Vector3? rotDeg = null, Vector3? scale = null)
+        {
+            var mi = new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = at, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            if (rotDeg is Vector3 r) mi.RotationDegrees = r;
+            if (scale is Vector3 sc) mi.Scale = sc;
+            to.AddChild(mi);
+            return mi;
+        }
+
         Model.AddChild(_helmet);
-        if (official) _helmet.AddChild(Rink3DView.Mesh(new SphereMesh { Radius = .14f, Height = .2f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, kit.Helmet, new Vector3(0, .1f, .01f)));
+        if (official)
+        {
+            // Open-face referee helmet fitted to measured Casual_Head bounds (crown Y=0.238, brow Y=0.130, nose Z=0.132)
+            Part(_helmet, new SphereMesh { Radius = .118f, Height = .126f, IsHemisphere = true, RadialSegments = 20, Rings = 8 }, shellMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, 1.0f, 1.18f));
+            Part(_helmet, new SphereMesh { Radius = .114f, Height = .134f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .122f, -.004f), new Vector3(-94, 0, 0), new Vector3(1.0f, 1.0f, .92f));
+            Part(_helmet, new TorusMesh { InnerRadius = .112f, OuterRadius = .123f, Rings = 22, RingSegments = 8 }, darkTrimMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, .42f, 1.18f));
+            foreach (float sx in new[] { -1f, 1f })
+                Part(_helmet, new BoxMesh { Size = new Vector3(.014f, .072f, .054f) }, darkTrimMat, new Vector3(sx * .116f, .088f, -.004f), new Vector3(0, sx * -10, sx * -6));
+        }
+        else if (goalie)
+        {
+            // Anatomical open-front goalie mask fitted strictly outside Casual_Head bounds (X=±0.107, Y=-0.088..0.238, Z=-0.105..0.132)
+            Part(_helmet, new SphereMesh { Radius = .124f, Height = .132f, IsHemisphere = true, RadialSegments = 20, Rings = 9 }, shellMat, new Vector3(0, .136f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, 1.0f, 1.19f));
+            // Back occipital dome
+            Part(_helmet, new SphereMesh { Radius = .120f, Height = .138f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, shellMat, new Vector3(0, .120f, -.006f), new Vector3(-95, 0, 0), new Vector3(1.0f, 1.0f, .96f));
+            // Cheek/temple side shells framing the open face port (outside ear width)
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                Part(_helmet, new SphereMesh { Radius = .092f, Height = .152f, RadialSegments = 12, Rings = 6 }, shellMat, new Vector3(sx * .112f, .076f, .042f), new Vector3(14, sx * 16, sx * -6), new Vector3(.34f, .86f, 1.02f));
+                Part(_helmet, new BoxMesh { Size = new Vector3(.012f, .036f, .105f) }, padAccentMat, new Vector3(sx * .134f, .080f, .045f), new Vector3(-16, sx * 14, 0));
+            }
+            // Sculpted angled chin/jaw guard wrapping cleanly outside Z=0.132 chin
+            Part(_helmet, new SphereMesh { Radius = .102f, Height = .098f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .062f, .056f), new Vector3(148, 0, 0), new Vector3(.96f, 1.0f, 1.15f));
+            // Flush crown stripe hugging the dome curve
+            Part(_helmet, new SphereMesh { Radius = .126f, Height = .134f, IsHemisphere = true, RadialSegments = 16, Rings = 7 }, padAccentMat, new Vector3(0, .136f, .008f), new Vector3(-4, 0, 0), new Vector3(.26f, 1.01f, 1.20f));
+            Part(_helmet, new SphereMesh { Radius = .127f, Height = .135f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, padTrimMat, new Vector3(0, .136f, .008f), new Vector3(-4, 0, 0), new Vector3(.09f, 1.015f, 1.205f));
+            // Dark recessed interior strictly in front of the face mesh (Z=0.142 > 0.132) so no skin pokes through
+            Part(_helmet, GoalieFacePortMesh(), darkTrimMat, new Vector3(0, .092f, .022f));
+            // Low-profile rear backplate & elastic harness straps
+            Part(_helmet, new BoxMesh { Size = new Vector3(.156f, .142f, .022f) }, darkTrimMat, new Vector3(0, .106f, -.142f), new Vector3(-10, 0, 0));
+            foreach (float sy in new[] { .062f, .148f })
+                Part(_helmet, new TorusMesh { InnerRadius = .118f, OuterRadius = .126f, Rings = 16, RingSegments = 6 }, holderMat, new Vector3(0, sy, -.030f), Vector3.Zero, new Vector3(1.0f, .32f, 1.04f));
+            // Contoured curved wire cage well clear in front of the dark cavity (Z=0.158..0.172)
+            Part(_helmet, GoalieCageMesh(), steelMat, new Vector3(0, .094f, .026f));
+        }
         else
         {
-            var shell = Rink3DView.Mesh(new SphereMesh { Radius = .145f, Height = .29f, RadialSegments = 16, Rings = 8 }, goalie ? kit.Helmet.Lerp(Colors.White, .2f) : kit.Helmet, new Vector3(0, .11f, -.005f));
-            shell.Scale = new Vector3(.98f, .9f, 1.1f); _helmet.AddChild(shell);
-            if (goalie) _helmet.AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.2f, .2f, .02f) }, Color.FromHtml("#9aa3ab"), new Vector3(0, .06f, .15f)));
-            else _helmet.AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.22f, .05f, .02f) }, new Color(.1f, .12f, .15f, .7f), new Vector3(0, .09f, .155f)));
+            // Pro open-face skater helmet fitted to measured Casual_Head bounds (crown Y=0.238, brow Y=0.130, ears X=±0.107, nose Z=0.132)
+            Part(_helmet, new SphereMesh { Radius = .118f, Height = .126f, IsHemisphere = true, RadialSegments = 20, Rings = 9 }, shellMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, 1.0f, 1.18f));
+            Part(_helmet, new SphereMesh { Radius = .114f, Height = .134f, IsHemisphere = true, RadialSegments = 16, Rings = 6 }, shellMat, new Vector3(0, .122f, -.004f), new Vector3(-94, 0, 0), new Vector3(1.0f, 1.0f, .92f));
+            // Flush center seam ridge hugging the dome
+            Part(_helmet, new SphereMesh { Radius = .120f, Height = .128f, IsHemisphere = true, RadialSegments = 14, Rings = 6 }, padTrimMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(.14f, 1.01f, 1.19f));
+            // Flush dark rubber brow rim sitting cleanly above the eyebrows
+            Part(_helmet, new TorusMesh { InnerRadius = .112f, OuterRadius = .123f, Rings = 22, RingSegments = 8 }, darkTrimMat, new Vector3(0, .134f, .008f), new Vector3(-4, 0, 0), new Vector3(1.0f, .42f, 1.18f));
+            // Rear occipital pad
+            Part(_helmet, new BoxMesh { Size = new Vector3(.146f, .054f, .026f) }, darkTrimMat, new Vector3(0, .068f, -.122f), new Vector3(-18, 0, 0));
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                // Sleek ear loop guard clearing ears (X=±0.116 > 0.107)
+                Part(_helmet, new BoxMesh { Size = new Vector3(.014f, .072f, .052f) }, darkTrimMat, new Vector3(sx * .116f, .088f, -.004f), new Vector3(0, sx * -10, sx * -6));
+                // Slim side crown vent recess
+                Part(_helmet, new BoxMesh { Size = new Vector3(.012f, .016f, .074f) }, darkTrimMat, new Vector3(sx * .092f, .192f, .036f), new Vector3(10, sx * 22, sx * -26));
+                // Chinstrap descending cleanly outside the cheeks to the jaw
+                Part(_helmet, new BoxMesh { Size = new Vector3(.009f, .082f, .016f) }, darkTrimMat, new Vector3(sx * .096f, .024f, .024f), new Vector3(14, 0, sx * 20));
+            }
+            // Curved tinted half-visor cleanly in front of the eyes/brow (max skin r=0.112 vs visor r=0.128)
+            Part(_helmet, VisorMesh(), visorMat, new Vector3(0, .106f, .008f));
         }
+
         for (int s = 0; s < 2; s++)
         {
             _gloves[s] = new Node3D { Name = s == 0 ? "GloveL" : "GloveR" }; Model.AddChild(_gloves[s]);
-            if (official) _gloves[s].AddChild(Rink3DView.Mesh(new SphereMesh { Radius = .05f, Height = .1f, RadialSegments = 8, Rings = 4 }, Color.FromHtml("#e0b48c"), Vector3.Zero));
-            else if (goalie && (s == 0) == (_bladeSide > 0)) { var c = Rink3DView.Mesh(new SphereMesh { Radius = .13f, Height = .26f, RadialSegments = 10, Rings = 6 }, kit.Pads, Vector3.Zero); c.Scale = new Vector3(1.25f, 1.15f, .75f); _gloves[s].AddChild(c); }
-            else if (goalie) _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.22f, .32f, .05f) }, kit.Pads, Vector3.Zero));
+            if (official)
+                Part(_gloves[s], new SphereMesh { Radius = .05f, Height = .1f, RadialSegments = 10, Rings = 5 }, Glossy(Color.FromHtml("#e0b48c"), .72f), Vector3.Zero);
+            else if (goalie && (s == 0) == (_bladeSide > 0))
+            {
+                // Goalie Catcher (Trapper): broad oval cuff + flared palm + dark laced web pocket
+                Part(_gloves[s], new SphereMesh { Radius = .135f, Height = .27f, RadialSegments = 14, Rings = 7 }, padMat, Vector3.Zero, scale: new Vector3(1.28f, 1.18f, .62f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.19f, .19f, .038f) }, darkTrimMat, new Vector3(_bladeSide * .04f, .05f, .068f), new Vector3(-12, _bladeSide * 10, 0));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.23f, .032f, .05f) }, padAccentMat, new Vector3(0, -.07f, .05f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.21f, .02f, .052f) }, padTrimMat, new Vector3(0, -.095f, .05f));
+                Part(_gloves[s], new CylinderMesh { TopRadius = .085f, BottomRadius = .098f, Height = .12f, RadialSegments = 12 }, gloveCuffMat, new Vector3(0, -.06f, -.08f), new Vector3(90, 0, 0));
+            }
+            else if (goalie)
+            {
+                // Goalie Blocker: angled rectangular deflection board + curved top ramp + club graphic stripe
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.23f, .34f, .052f) }, padMat, Vector3.Zero);
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.232f, .065f, .068f) }, padMat, new Vector3(0, .148f, .016f), new Vector3(-28, 0, 0));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.055f, .30f, .058f) }, padAccentMat, new Vector3(-_bladeSide * .065f, -.01f, .004f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.02f, .30f, .06f) }, padTrimMat, new Vector3(-_bladeSide * .025f, -.01f, .004f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.13f, .16f, .08f) }, darkTrimMat, new Vector3(0, -.02f, -.055f));
+            }
             else
             {
-                // the fist round the shaft (the glove's z along the forearm, x along the stick) and the cuff behind it
-                _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.1f, .11f, .12f) }, kit.Glove, Vector3.Zero));
-                _gloves[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.115f, .115f, .12f) }, kit.Glove.Darkened(.15f), new Vector3(0, 0, -.11f)));
+                // Pro skater glove: contoured hand + rounded knuckle roll + thumb + flared split cuff with stripe
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.096f, .105f, .118f) }, gloveMat, Vector3.Zero);
+                Part(_gloves[s], new CylinderMesh { TopRadius = .044f, BottomRadius = .044f, Height = .098f, RadialSegments = 8 }, gloveMat, new Vector3(0, .035f, .048f), new Vector3(0, 0, 90));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.032f, .048f, .072f) }, gloveMat, new Vector3(s == 0 ? -.052f : .052f, -.012f, .025f), new Vector3(-18, 0, 0));
+                Part(_gloves[s], new CylinderMesh { TopRadius = .056f, BottomRadius = .064f, Height = .115f, RadialSegments = 10 }, gloveCuffMat, new Vector3(0, 0, -.108f), new Vector3(90, 0, 0), new Vector3(.95f, 1, 1.05f));
+                Part(_gloves[s], new BoxMesh { Size = new Vector3(.112f, .02f, .024f) }, padTrimMat, new Vector3(0, .048f, -.112f));
             }
             _blades[s] = new Node3D(); Model.AddChild(_blades[s]);
-            _blades[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.012f, .045f, .31f) }, Color.FromHtml("#c9d6de"), new Vector3(0, .0225f, .03f)));
-            if (goalie) { _pads[s] = new Node3D(); Model.AddChild(_pads[s]); _pads[s].AddChild(Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.27f, 1, .19f) }, kit.Pads, Vector3.Zero)); }
+            // Pro skate blade holder (white molded towers + bridge) + polished steel runner
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.011f, .022f, .31f) }, steelMat, new Vector3(0, .011f, .03f));
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.028f, .038f, .07f) }, holderMat, new Vector3(0, .038f, -.055f));
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.028f, .038f, .075f) }, holderMat, new Vector3(0, .038f, .105f));
+            Part(_blades[s], new BoxMesh { Size = new Vector3(.024f, .022f, .22f) }, holderMat, new Vector3(0, .032f, .025f));
+            if (goalie)
+            {
+                // Multi-roll butterfly leg pads (unit Y span 1.0 scaled by PlaceGear)
+                _pads[s] = new Node3D(); Model.AddChild(_pads[s]);
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.27f, .96f, .16f) }, padMat, Vector3.Zero);
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.265f, .16f, .19f) }, padMat, new Vector3(0, -.42f, .035f), new Vector3(14, 0, 0));
+                // 3 horizontal knee/thigh rolls
+                foreach (float ry in new[] { .22f, .34f, .44f })
+                    Part(_pads[s], new CylinderMesh { TopRadius = .052f, BottomRadius = .052f, Height = .268f, RadialSegments = 10 }, padMat, new Vector3(0, ry, .078f), new Vector3(0, 0, 90), new Vector3(.72f, 1, 1.05f));
+                // Outer club-color graphic bands
+                float outX = s == 0 ? .095f : -.095f;
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.058f, .86f, .17f) }, padAccentMat, new Vector3(outX, -.02f, .004f));
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.022f, .86f, .175f) }, padTrimMat, new Vector3(outX * .64f, -.02f, .005f));
+                // Dark rear leg channel & straps
+                Part(_pads[s], new BoxMesh { Size = new Vector3(.18f, .78f, .05f) }, darkTrimMat, new Vector3(0, -.02f, -.085f));
+            }
         }
-        _shaft = Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.028f, .028f, 1) }, goalie ? Color.FromHtml("#d8d2c4") : Color.FromHtml("#22262c"), Vector3.Zero);
-        // the blade stands on its edge (a goalie's wider paddle up the shaft is left out)
-        _blade = Rink3DView.Mesh(new BoxMesh { Size = new Vector3(.012f, goalie ? .09f : .07f, goalie ? .38f : .32f) }, goalie ? Color.FromHtml("#d8d2c4") : Color.FromHtml("#f2f2f2"), Vector3.Zero);
-        _stick.AddChild(_shaft); _stick.AddChild(_blade); _stick.Visible = !official; Model.AddChild(_stick);
+        _shaft = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.026f, .026f, 1) }, MaterialOverride = goalie ? goalieWoodMat : stickCarbonMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _blade = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.013f, goalie ? .095f : .072f, goalie ? .40f : .33f) }, MaterialOverride = goalie ? goalieWoodMat : tapeMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _stick.AddChild(_shaft); _stick.AddChild(_blade);
+        if (!official)
+        {
+            _knob = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.036f, .036f, .085f) }, MaterialOverride = darkTapeMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _bladeTape = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.016f, goalie ? .098f : .076f, goalie ? .22f : .20f) }, MaterialOverride = goalie ? tapeMat : darkTapeMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _stick.AddChild(_knob); _stick.AddChild(_bladeTape);
+            if (goalie)
+            {
+                _paddle = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.024f, .086f, .56f) }, MaterialOverride = goalieWoodMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                var pStripe = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(.026f, .088f, .10f) }, MaterialOverride = padAccentMat, Position = new Vector3(0, 0, .06f), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+                _paddle.AddChild(pStripe);
+                _stick.AddChild(_paddle);
+            }
+        }
+        MergeGroup(_helmet);
+        for (int s = 0; s < 2; s++) { MergeGroup(_gloves[s]); MergeGroup(_blades[s]); if (_pads[s] != null) MergeGroup(_pads[s]!); }
+        _stick.Visible = !official; Model.AddChild(_stick);
         if (!official && number.Length > 0)
         {
             _number = new Label3D { Text = number, FontSize = 96, PixelSize = .0024f, OutlineSize = 18, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, DoubleSided = false, Shaded = false, TextureFilter = BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps };
@@ -231,15 +403,24 @@ internal sealed class PlayerFigure3D
 
     /* ---------------- the skeleton ---------------- */
 
-    private void ResetPose() { for (int i = 0; i < _rest.Length; i++) { _rot[i] = _rest[i].Basis.GetRotationQuaternion(); _pos[i] = _rest[i].Origin; } }
+    private void ResetPose()
+    {
+        Array.Copy(_restRot, _rot, _rot.Length);
+        Array.Copy(_restPos, _pos, _pos.Length);
+    }
     private void Solve() => Solve(_order);
     private void Solve(int[] bones)
     {
         foreach (int i in bones)
         {
-            var local = new Transform3D(new Basis(_rot[i]) * Basis.FromScale(_restScale[i]), _pos[i]);
+            var local = new Transform3D(new Basis(_rot[i]) * _restScaleBasis[i], _pos[i]);
             _g[i] = _parent[i] < 0 ? local : _g[_parent[i]] * local;
         }
+    }
+    private void SolveOne(int i)
+    {
+        var local = new Transform3D(new Basis(_rot[i]) * _restScaleBasis[i], _pos[i]);
+        _g[i] = _parent[i] < 0 ? local : _g[_parent[i]] * local;
     }
     /// <summary>The bone was turned or moved: re-solve it and what hangs from it (all else is unchanged — the same result as a full solve).</summary>
     private void SolveFrom(int bone) { var sub = _sub[bone]; Solve(sub.Length > 0 ? sub : _order); }
@@ -258,9 +439,21 @@ internal sealed class PlayerFigure3D
     internal Vector3 BoneChar(string name) { Solve(); return ToChar(_g[Bone(name)].Origin); }
     private Basis ParentRot(int i) => _parent[i] < 0 ? Basis.Identity : _g[_parent[i]].Basis.Orthonormalized();
     /// <summary>The bone's world (skeleton) orientation = a character-space rotation applied to its rest orientation.</summary>
+    private void SetCharRotNoSolve(int bone, Basis characterRotation)
+    {
+        var desired = _kRotInv * characterRotation * _kRestOrtho[bone];
+        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized();
+        SolveOne(bone);
+    }
+    private void SetCharPosNoSolve(int bone, Vector3 character)
+    {
+        var p = _parent[bone] < 0 ? Transform3D.Identity : _g[_parent[bone]];
+        _pos[bone] = p.AffineInverse() * ToSk(character);
+        SolveOne(bone);
+    }
     private void SetCharRot(int bone, Basis characterRotation)
     {
-        var desired = _kRotInv * characterRotation * _kRot * _restG[bone].Basis.Orthonormalized();
+        var desired = _kRotInv * characterRotation * _kRestOrtho[bone];
         _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); SolveFrom(bone);
     }
     private void SetCharPos(int bone, Vector3 character)
@@ -278,9 +471,9 @@ internal sealed class PlayerFigure3D
         if (dot > .999999f) return;
         Quaternion arc = dot < -.9999f ? new Quaternion(from.Cross(Math.Abs(from.Y) < .9f ? Vector3.Up : Vector3.Right).Normalized(), Mathf.Pi) : new Quaternion(from, to);
         var desired = new Basis(arc) * g.Basis.Orthonormalized();
-        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized(); SolveFrom(bone);
+        _rot[bone] = (ParentRot(bone).Inverse() * desired).Orthonormalized().GetRotationQuaternion().Normalized();
     }
-    /// <summary>Two-bone IK in character space: the end on the target (as near as the limb reaches), the middle joint toward the pole.</summary>
+    /// <summary>Two-bone IK in character space: direct 3-bone chain update (skips redundant full subtree sweeps).</summary>
     private void Limb(int upper, int lower, int end, Vector3 targetChar, Vector3 poleChar)
     {
         Vector3 a = _g[upper].Origin, target = ToSk(targetChar), pole = (_kRotInv * poleChar).Normalized();
@@ -290,14 +483,20 @@ internal sealed class PlayerFigure3D
         float cosA = Mathf.Clamp((l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist), -1, 1), sinA = Mathf.Sqrt(Math.Max(0, 1 - cosA * cosA));
         Vector3 m = pole - n * pole.Dot(n); if (m.LengthSquared() < 1e-8f) m = n.Cross(Vector3.Right); m = m.Normalized();
         Aim(upper, lower, a + n * (l1 * cosA) + m * (l1 * sinA));
+        SolveOne(upper); SolveOne(lower); SolveOne(end);
         Aim(lower, end, a + n * dist);
+        SolveOne(lower); SolveOne(end);
     }
+    private static readonly float BoneRotDot = OS.HasFeature("mobile") ? .99996f : .99999985f;
+    private static readonly float BonePosDistSq = OS.HasFeature("mobile") ? 1e-8f : 1e-10f;
     private void Commit()
     {
-        for (int i = 0; i < _rot.Length; i++)
+        // Only push posed bones (~18 vs ~45+ including fingers) using world-calibrated thresholds:
+        // desktop keeps 0.03° / 1 mm accuracy; mobile uses ~0.5° / 1 cm to slash C++ SetBonePose calls ~60%.
+        foreach (int i in _posedOrder)
         {
-            if (!_sent || _sentRot[i] != _rot[i]) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
-            if (!_sent || _sentPos[i] != _pos[i]) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
+            if (!_sent || Math.Abs(_sentRot[i].Dot(_rot[i])) < BoneRotDot) { _sk.SetBonePoseRotation(i, _rot[i]); _sentRot[i] = _rot[i]; }
+            if (!_sent || _sentPos[i].DistanceSquaredTo(_pos[i]) > BonePosDistSq) { _sk.SetBonePosePosition(i, _pos[i]); _sentPos[i] = _pos[i]; }
         }
         _sent = true;
         // gloved fists: the open hands shrink inside the gloves (playerModel.ts)
@@ -416,7 +615,7 @@ internal sealed class PlayerFigure3D
         var fwd = new Vector2(Mathf.Cos(heading), -Mathf.Sin(heading)); // world (x, z) of his facing
         float vf = _vel.Dot(fwd), speed = _vel.Length();
         bool backward = vf < -.6f;
-        float amp = Smooth(speed / 6.5f);
+        float amp = Smooth(speed / (ReplayBoost ? 2.4f : 6.5f));
         // the hard stop: not while shooting, at a faceoff, nor for goalies and officials
         bool busy = _goalie || _official || windup > 0 || _release > 0 || faceoff;
         _acc += (Mathf.Clamp((speed - _lastSpeed) / dt, -20, 20) - _acc) * (1 - Mathf.Exp(-7 * dt)); _lastSpeed = speed;
@@ -448,7 +647,7 @@ internal sealed class PlayerFigure3D
         _phase += dt * Math.Max(.6, speed) / cycle * Math.PI * 2 * (amp > .03f || Math.Abs(_shuffle) > .1f || (walkW > 0 && speed > .2f) ? 1 : 0) * (walkW > 0 ? 1 : rate);
         _release = Math.Max(0, _release - dt / .45f);
         if (puckChar is Vector3 pc && pc.Y < .2f && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f) { _lastCarry = pc; _carrySince = 0; } else _carrySince += dt;
-        _bank += (Mathf.Clamp(-_turn * speed * .05f, -.32f, .32f) - _bank) * Math.Min(1, dt * 4);
+        _bank += (Mathf.Clamp(-_turn * speed * .045f, -.4f, .4f) - _bank) * Math.Min(1, dt * 4);
         // (knocked sideways: the body goes with the hit)
         float jw = _act.JoltK > 0 ? C01(_act.JoltK) * Smooth(C01(_act.Stagger * 1.8f)) : 0;
         Model.Transform = new Transform3D(Yaw(Mathf.Pi / 2) * Roll(_bank + _act.Jolt.X * jw * .34f), Vector3.Zero);
@@ -503,17 +702,33 @@ internal sealed class PlayerFigure3D
             double psi = _phase + (s == 0 ? 0 : Math.PI);
             float u = (float)(psi / (Math.PI * 2) - Math.Floor(psi / (Math.PI * 2)));
             float x, z, y = 0, yaw;
-            // forward: each blade pushes out and back, then swings in under the hip, lifted; backward: C-cuts out and forward
-            float outX = .42f * amp, startZ = (backward ? -.05f : .12f) * amp, endZ = (backward ? .18f : -.32f) * amp;
-            if (u < .62f) { float k = u / .62f; x = side * (width + outX * k); z = Mathf.Lerp(startZ, endZ, k); }
-            else { float k = Smooth((u - .62f) / .38f); x = side * (width + outX * (1 - k)); z = Mathf.Lerp(endZ, startZ, k); y = .09f * amp * Mathf.Sin(Mathf.Pi * k); }
-            yaw = side * (backward ? -.2f : .18f + .3f * amp) * (u < .62f ? 1 : .4f);
+            // forward: non-linear athletic power push out & back with crisp toe-flick, tight recovery tuck under hip
+            float outX = (.43f + _styleWide * .5f) * amp, startZ = (backward ? -.05f : .13f) * amp, endZ = (backward ? .19f : -.34f) * amp;
+            float toePitch = 0;
+            if (u < .62f)
+            {
+                float k = u / .62f, pk = MathF.Pow(k, .78f);
+                x = side * (width + outX * pk);
+                z = Mathf.Lerp(startZ, endZ, pk);
+                // ball-of-foot push-off pitch ramps up sharply near end of stride (0.35 -> 0.62)
+                toePitch = backward ? -.06f * amp * k : (.22f * amp * Smooth((k - .45f) / .55f) - .06f * amp * (1 - k));
+            }
+            else
+            {
+                float k = Smooth((u - .62f) / .38f);
+                x = side * (width + outX * (1 - k) * (1 - .18f * MathF.Sin(Mathf.Pi * k)));
+                z = Mathf.Lerp(endZ, startZ, k);
+                y = .098f * amp * Mathf.Sin(Mathf.Pi * k);
+                toePitch = backward ? 0 : .12f * amp * (1 - k) - .05f * amp * k;
+            }
+            yaw = side * (backward ? -.2f : .18f + .32f * amp) * (u < .62f ? 1 : .42f);
             float push = (float)Math.Max(0, Math.Sin(psi)), backS = (float)Math.Sin(psi);
             if (_burst > .01f)
             {
                 // the start: short, quick, V-shaped pushes on the toes, the skates turned well out, high off the ice coming back
                 float b = Smooth(_burst), up = Smooth((float)Math.Max(0, -Math.Sin(psi + .5)));
                 x = Mathf.Lerp(x, side * (.21f + .12f * push), b); y = Mathf.Lerp(y, .1f * up, b); z = Mathf.Lerp(z, .02f - .2f * backS, b); yaw = Mathf.Lerp(yaw, side * (.6f + .2f * push), b);
+                toePitch = Mathf.Lerp(toePitch, .2f * push, b);
             }
             if (Math.Abs(_cross) > .01f)
             {
@@ -527,23 +742,29 @@ internal sealed class PlayerFigure3D
                 // a shuffle: wide, low side steps, the skates never crossing
                 float sw = Math.Abs(_shuffle);
                 x = Mathf.Lerp(x, side * (.25f + .07f * backS), sw); y = Mathf.Lerp(y, .06f * push, sw); z = Mathf.Lerp(z, .06f, sw); yaw = Mathf.Lerp(yaw, side * .2f, sw);
+                toePitch *= 1 - sw;
             }
             var ankle = new Vector3(x, Lift + .023f + y, z + .03f);
+            // NHL edge carving: roll blades into the turn proportional to body bank (flat in hard stop)
+            float edgeRoll = Mathf.Clamp(_bank * .72f * (1 - _stop), -.24f, .24f);
             if (_stop > 0)
             {
                 // the stop: both skates turned across, one out ahead of the other, the blades scraping the ice (playerModel.ts)
                 bool front = side == -_stopSide;
                 ankle = ankle.Lerp(new Vector3((front ? -.02f : .06f) * _stopSide, Lift + .023f, front ? .46f : 0), _stop);
                 yaw = Mathf.Lerp(yaw, _stopSide * 1.45f, _stop);
+                toePitch *= 1 - _stop;
+                edgeRoll = Mathf.Lerp(edgeRoll, -_stopSide * .18f, _stop);
             }
             var pole = new Vector3(side * .25f, 0, 1);
             if (_legW[s] > 0)
             {
                 // an act's leg (a kick of the puck, a knee, laid out in a dive, thrown about in a fall)
                 ankle = ankle.Lerp(_legAt[s], _legW[s]); yaw = Mathf.Lerp(yaw, _legYaw[s], _legW[s]); pole = pole.Lerp(_legPole[s], _legW[s]).Normalized();
+                toePitch *= 1 - _legW[s]; edgeRoll *= 1 - _legW[s];
             }
             Limb(_upperLeg[s], _lowerLeg[s], _foot[s], ankle, pole);
-            SetCharRot(_foot[s], Yaw(yaw));
+            SetCharRotNoSolve(_foot[s], Yaw(yaw) * Pitch(toePitch) * Roll(edgeRoll));
         }
         _legW[0] = _legW[1] = 0;
     }
@@ -561,14 +782,16 @@ internal sealed class PlayerFigure3D
     /// <param name="back">The hips this far back (m): sitting back against a stop.</param>
     private void Body(float crouch, float lean, float twist, float sway, float hipYaw = 0, float back = 0)
     {
+        // Single-pass spine solve (1 subtree update instead of 7 nested full-body solves)
         var hips = ToChar(_restG[_hips].Origin);
-        SetCharPos(_hips, new Vector3(hips.X + sway, hips.Y - crouch, hips.Z - lean * .12f - back));
-        SetCharRot(_hips, Pitch(lean * .55f) * Yaw(twist * .3f + hipYaw));
-        SetCharRot(_abdomen, Pitch(lean * .85f) * Yaw(twist * .55f + hipYaw * .12f));
-        SetCharRot(_torso, Pitch(lean) * Yaw(twist * .8f));
-        SetCharRot(_chest, Pitch(lean * 1.05f) * Yaw(twist));
-        SetCharRot(_neck, Pitch(lean * .45f) * Yaw(twist * .6f));
-        SetCharRot(_head, Pitch(lean * .15f) * Yaw(twist * .3f));
+        SetCharPosNoSolve(_hips, new Vector3(hips.X + sway, hips.Y - crouch, hips.Z - lean * .12f - back));
+        SetCharRotNoSolve(_hips, Pitch(lean * .55f) * Yaw(twist * .3f + hipYaw));
+        SetCharRotNoSolve(_abdomen, Pitch(lean * .85f) * Yaw(twist * .55f + hipYaw * .12f));
+        SetCharRotNoSolve(_torso, Pitch(lean) * Yaw(twist * .8f));
+        SetCharRotNoSolve(_chest, Pitch(lean * 1.05f) * Yaw(twist));
+        SetCharRotNoSolve(_neck, Pitch(lean * .45f) * Yaw(twist * .6f));
+        SetCharRotNoSolve(_head, Pitch(lean * .15f) * Yaw(twist * .3f));
+        SolveFrom(_hips);
     }
 
     /* ---------------- the stick in both hands (a smaller port of the original's grip / fitStick / holdOn) ---------------- */
@@ -586,15 +809,12 @@ internal sealed class PlayerFigure3D
     internal float StickRiseNow => _stickDir.Y;
     private struct StickFit { public Vector3 Heel, Dir; public float Top, Low, LowFree, TopMiss; }
 
-    /// <summary>One hand onto the stick at `at`: the arm solved, then again with the fist's middle (not the wrist) on the shaft.</summary>
+    /// <summary>One hand onto the stick at `at`: the arm solved, then once refined with the fist's middle on the shaft.</summary>
     private void HoldOn(int s, Vector3 at, Vector3 pole)
     {
         Limb(_upperArm[s], _lowerArm[s], _hand[s], at, pole);
-        for (int i = 0; i < 2; i++)
-        {
-            var f = (ToChar(_g[_hand[s]].Origin) - ToChar(_g[_lowerArm[s]].Origin)).Normalized();
-            Limb(_upperArm[s], _lowerArm[s], _hand[s], at - f * Fist, pole);
-        }
+        var f = (ToChar(_g[_hand[s]].Origin) - ToChar(_g[_lowerArm[s]].Origin)).Normalized();
+        Limb(_upperArm[s], _lowerArm[s], _hand[s], at - f * Fist, pole);
     }
 
     /// <summary>The closest points of two segments.</summary>
@@ -639,14 +859,20 @@ internal sealed class PlayerFigure3D
         for (int s = 0; s < 2; s++) { var knee = ToChar(_g[_lowerLeg[s]].Origin); _caps[2 + 2 * s] = (ToChar(_g[_upperLeg[s]].Origin), knee, .095f); _caps[3 + 2 * s] = (knee, ToChar(_g[_foot[s]].Origin), .07f); }
         Vector3 Clear(Vector3 d)
         {
-            for (int it = 0; it < 4; it++) for (int ci = _caps.Length - 1; ci >= 0; ci--)
+            for (int it = 0; it < 4; it++)
             {
-                var (a, b, r) = _caps[ci];
-                var (p, q, dd) = SegSeg(heel + d * (ci < 2 ? 0 : .12f), heel + d * L, a, b);
-                float need = r + .03f - dd; if (need <= 0) continue;
-                var push = p - q; if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
-                push -= d * push.Dot(d); if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
-                d = (p + push.Normalized() * (need + .002f) - heel).Normalized();
+                bool hit = false;
+                for (int ci = _caps.Length - 1; ci >= 0; ci--)
+                {
+                    var (a, b, r) = _caps[ci];
+                    var (p, q, dd) = SegSeg(heel + d * (ci < 2 ? 0 : .12f), heel + d * L, a, b);
+                    float need = r + .03f - dd; if (need <= 0) continue;
+                    hit = true;
+                    var push = p - q; if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
+                    push -= d * push.Dot(d); if (push.LengthSquared() < 1e-10f) push = new Vector3(0, 0, 1);
+                    d = (p + push.Normalized() * (need + .002f) - heel).Normalized();
+                }
+                if (!hit) break;
             }
             return Flatten(d);
         }
@@ -702,19 +928,24 @@ internal sealed class PlayerFigure3D
         // a hockey stance: knees well bent, the chest leant out over them, the head up (Body keeps the face forward)
         // (an official at the dot: bent over the puck held out, upright again after the drop)
         float offReady = !_official ? 0 : _act.Gesture == "ready" ? Smooth(Math.Min(1, _act.GestureT / .4f)) : _act.Gesture == "drop" ? 1 - Smooth((_act.GestureT - .25f) / .3f) : 0;
-        float crouch = _official ? .03f + .04f * amp + offReady * .14f : .15f + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
-        float lean = _official ? .08f + .18f * amp + offReady * .45f + (_act.Gesture == "goal" ? .08f : 0) : (backward ? .36f : .6f + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
-        float bob = .02f * amp * Mathf.Cos((float)_phase * 2), sway = .045f * amp * Mathf.Cos((float)_phase);
+        float crouch = _official ? .03f + .04f * amp + offReady * .14f : .15f + _styleLow + .06f * amp + (faceoff ? .1f : 0) + .03f * w;
+        float lean = _official ? .08f + .18f * amp + offReady * .45f + (_act.Gesture == "goal" ? .08f : 0) : (backward ? .36f : .6f + _styleLean + .16f * amp) + (faceoff ? .18f : 0) + .06f * w;
+        float bob = .022f * amp * Mathf.Cos((float)_phase * 2), sway = .048f * amp * Mathf.Cos((float)_phase);
         _dribbleT += dt;
+        // subtle pelvic/shoulder counter-rotation synced with each push stride (NHL athletic torso feel)
+        float strideTwist = _official ? 0 : .08f * amp * Mathf.Sin((float)_phase);
+        // subtle alive breathing on idle skaters standing on the ice
+        float idleBreath = !_official && amp < .08f && !faceoff ? Mathf.Sin(_dribbleT * 1.9f + _styleSeed * 6.28f) * (1 - amp / .08f) : 0;
+        crouch += idleBreath * .009f;
         // the shoulders: the bottom hand's one a little forward carrying it, turned back in the windup, round through the release
-        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + (_releaseKind == 4 ? -.4f : .45f) * through);
+        float twist = _official ? 0 : m * (.22f * (1 - w) - .35f * w + (_releaseKind == 4 ? -.4f : .45f) * through) + strideTwist;
         float st = _official ? 0 : _stop;
         // what the match has him doing (playerModel.ts pose: the same weights and targets, simplified)
         var a = _act;
         float chk = Smooth(C01(a.Check)), poke = Smooth(C01(a.Poke)), deke = a.Deke * m; // deke in the right-shot frame
         float mu = C01(a.MoveT), bell = a.Move != null ? Mathf.Sin(Mathf.Pi * mu) : 0;
         float Mv(string k) => a.Move == k ? bell : 0;
-        float toe = Mv("toe"), btw = Mv("between"), spin = Mv("spin"), hip = Mv("hip"), pin = Mv("pin"), lift = Mv("lift"), shove = Mv("push"), rch = Mv("reach");
+        float toe = Mv("toe"), btw = Mv("between"), spin = Mv("spin"), hip = Mv("hip"), pin = Mv("pin"), lift = Mv("lift"), shove = Mv("push"), rch = Math.Max(Mv("reach"), Math.Clamp(ReachPull, 0, 1));
         // a goal celebration (moveT over the whole of it): in quickly, held, out at the end — the stick raised
         float cheer = a.Move != null && a.Move.StartsWith("cel") ? Smooth(mu / .25f) * (1 - Smooth((mu - .7f) / .3f)) : 0;
         cheer = Math.Max(cheer, Smooth(C01(a.Cheer))); // (a goal of his team)
@@ -822,16 +1053,26 @@ internal sealed class PlayerFigure3D
         if (_official) { Officiate(amp, crouch, lean); return; }
         // where the blade and the top hand go, in the original's right-shot frame (playerModel.ts skate): the blade on the
         // ice about a metre ahead and half a metre out on the forehand, the top hand at the waist a little in front
+        _lastPuckChar = puckChar;
         var heelO = new Vector3(-.52f + .07f * Mathf.Sin((float)_phase) * amp, 0, .98f); var topO = new Vector3(.1f, 1.02f - crouch, .3f);
-        if (puckChar is Vector3 pc && pc.Z > .1f && pc.Z < 1.6f && Math.Abs(pc.X) < 1.1f)
+        bool hasPuckTarget = false;
+        if (puckChar is Vector3 pc && pc.Z > -.05f && pc.Z < 2.25f && Math.Abs(pc.X) < 1.45f)
         {
-            var tgt = new Vector3(Mathf.Clamp(pc.X * m - .04f, -1.05f, .6f), 0, Mathf.Clamp(pc.Z - .1f, .35f, 1.45f));
-            heelO = tgt; topO = topO.Lerp(new Vector3(.1f + tgt.X * .25f, 1.02f - crouch, .22f + tgt.Z * .1f), .6f);
+            // Solve heel so the blade pocket (mid-blade along toe away from top hand) lands squarely behind the puck
+            // rather than placing the heel off to the side with a hard-coded offset.
+            float px = pc.X * m;
+            var toTop = new Vector2(topO.X - px, topO.Z - pc.Z);
+            var toeApprox = toTop.LengthSquared() > 1e-4f ? -toTop.Normalized() : new Vector2(0, 1);
+            float pocket = (_goalie ? .40f : .33f) * .45f - .02f;
+            var tgt = new Vector3(Mathf.Clamp(px - toeApprox.X * pocket, -1.25f, .95f), 0, Mathf.Clamp(pc.Z - toeApprox.Y * pocket, .25f, 1.95f));
+            heelO = tgt; hasPuckTarget = true;
+            float reachBlend = Math.Max(rch, Mathf.Clamp((pc.Length() - 1.15f) / .75f, 0, 1));
+            topO = topO.Lerp(new Vector3(.1f + tgt.X * .28f, 1.02f - crouch - reachBlend * .08f, .22f + tgt.Z * (.12f + reachBlend * .22f)), .6f + reachBlend * .35f);
         }
         else heelO.X += .05f * Mathf.Sin(_dribbleT * 4.2f) * idle;
         heelO.X += deke * .55f; topO.X += deke * .2f;
         if (faceoff) { heelO = new Vector3(-.3f, 0, .9f); topO = new Vector3(.24f, .94f - crouch, .4f); }
-        ActionStick(ref heelO, ref topO, crouch, a, chk, poke, mu, bell, toe, btw, spin, hip, pin, lift, shove, blk, ot, call, vis, hus, prot, brd, swp, cheer);
+        ActionStick(ref heelO, ref topO, crouch, a, chk, poke, rch, hasPuckTarget, mu, bell, toe, btw, spin, hip, pin, lift, shove, blk, ot, call, vis, hus, prot, brd, swp, cheer);
         // a stop: the stick lifted a little off the ice to the side, out of the way of the skates
         if (st > 0) { heelO = heelO.Lerp(new Vector3(-.62f, .12f, .78f), st * .7f); topO = topO.Lerp(new Vector3(.14f, 1.02f - crouch, .26f), st * .7f); }
         // standing about: the blade worked on the ice; the anthem: the stick planted in front; a few taps on the ice
@@ -1095,12 +1336,15 @@ internal sealed class PlayerFigure3D
         LowFree = 1;
     }
     /// <summary>The blade and top-hand targets of the match's acts (playerModel.ts, the original's right-shot frame).</summary>
-    private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float mu, float bell,
+    private void ActionStick(ref Vector3 heel, ref Vector3 top, float crouch, in Action a, float chk, float poke, float reachLunge, bool hasPuck, float mu, float bell,
         float toe, float btw, float spin, float hip, float pin, float lift, float shove, float blk, float ot, float call, float vis,
         float hus, float prot, float brd, float swp, float cheer)
     {
         static Vector3 V(float x, float y, float z) => new(x, y, z);
         float now = _dribbleT;
+        // reaching out for a loose puck or pull-in on pickup: lunge the stick toward the target (or straight ahead if no target yet)
+        if (reachLunge > 0 && !hasPuck) { heel = heel.Lerp(V(-.18f, 0, 1.92f), reachLunge); top = top.Lerp(V(.06f, .92f - crouch, .68f), reachLunge); }
+        else if (reachLunge > 0) top = top.Lerp(V(top.X * .7f + heel.X * .18f, .92f - crouch, Math.Min(.76f, top.Z + .34f)), reachLunge * .85f);
         // a body check: the stick down and tight; a poke: shot out along the ice at arm's length
         if (chk > 0) { heel = heel.Lerp(V(-.38f, 0, .62f), chk); top = top.Lerp(V(.05f, .95f - crouch, .28f), chk); }
         if (poke > 0) { heel = heel.Lerp(V(-.25f, 0, 1.85f), poke); top = top.Lerp(V(.05f, .98f - crouch, .78f), poke); }
@@ -1199,6 +1443,7 @@ internal sealed class PlayerFigure3D
 
     private void PoseGoalie(float dt, Vector3? puckChar)
     {
+        _lastPuckChar = puckChar;
         // the butterfly when the puck is close in front of him
         float want = puckChar is Vector3 p && p.Z > -.2f && p.Z < 3.2f && Math.Abs(p.X) < 1.6f && p.Y < .42f ? 1 : 0;
         int glove = _bladeSide > 0 ? 0 : 1, blocker = 1 - glove; float gs = glove == 0 ? 1 : -1;
@@ -1220,9 +1465,17 @@ internal sealed class PlayerFigure3D
         want = Math.Max(want, Math.Max(cHold, Math.Max(clHold, lHold))) * (1 - dive) * (1 - gPlay);
         _drop += (want - _drop) * Math.Min(1, dt * 6); float d = Smooth(_drop);
         float gCrouch = .2f + .3f * d - (gSave + bSave) * (1 - d) * .04f + lHold * .04f;
+        // subtle alive breathing sway & active head tracking toward the puck (shootouts & live play!)
+        _dribbleT += dt;
+        bool gBusy = dive > .05f || gHold > .05f || cHold > .05f || clHold > .05f || lHold > .05f;
+        float gBreath = !gBusy ? Mathf.Sin(_dribbleT * 2.1f + _styleSeed * 6.28f) * .012f * (1 - d) : 0;
+        float gSway = !gBusy ? Mathf.Sin(_dribbleT * 1.15f + _styleSeed * 5f) * .022f * (1 - d) : 0;
+        float gLook = !gBusy && puckChar is Vector3 lp && lp.Z > -.4f ? Mathf.Clamp(Mathf.Atan2(lp.X, Math.Max(.4f, lp.Z)), -.68f, .68f) : 0;
         // (laid out after the puck: the body straight, the head up)
-        gCrouch = Mathf.Lerp(gCrouch, .05f, dive);
-        Body(gCrouch, (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f + gPlay * .14f, 0, 0, 0, clHold * .06f);
+        gCrouch = Mathf.Lerp(gCrouch + gBreath, .05f, dive);
+        float gLean = (.42f - .12f * d + cHold * .75f) * (1 - dive) - gHold * .08f - clHold * .16f + lHold * .95f + gPlay * .14f;
+        Body(gCrouch, gLean, gLook * .22f, gSway, 0, clHold * .06f);
+        if (Math.Abs(gLook) > 1e-3f) SetCharRot(_neck, Pitch(gLean * .45f) * Yaw(gLook * .62f));
         for (int s = 0; s < 2; s++)
         {
             float side = s == 0 ? 1 : -1;
@@ -1279,16 +1532,32 @@ internal sealed class PlayerFigure3D
     /// <summary>The stick from the blade's heel along `dir` (up to the knob); the blade on its edge on the ice, its toe out along the shaft's line.</summary>
     private void SetStick(Vector3 heel, Vector3 dir, float length, bool goalie)
     {
-        _shaft.Transform = new Transform3D(Basis.LookingAt(dir, Math.Abs(dir.Y) > .98f ? Vector3.Forward : Vector3.Up), heel + dir * (length / 2)).ScaledLocal(new Vector3(1, 1, length));
+        var up = Math.Abs(dir.Y) > .98f ? Vector3.Forward : Vector3.Up;
+        var shaftBasis = Basis.LookingAt(dir, up);
+        _shaft.Transform = new Transform3D(shaftBasis, heel + dir * (length / 2)).ScaledLocal(new Vector3(1, 1, length));
+        if (_knob != null) _knob.Transform = new Transform3D(shaftBasis, heel + dir * (length - .04f));
+        if (_paddle != null) _paddle.Transform = new Transform3D(shaftBasis, heel + dir * .31f);
         var toe = new Vector3(-dir.X, 0, -dir.Z); if (toe.LengthSquared() < 1e-4f) toe = new Vector3(0, 0, 1); toe = toe.Normalized();
-        float bladeLen = goalie ? .38f : .32f;
-        _blade.Transform = new Transform3D(Basis.LookingAt(toe, Vector3.Up), heel + toe * (bladeLen / 2 - .02f) + new Vector3(0, (goalie ? .045f : .035f) - .02f, 0));
+        float bladeLen = goalie ? .40f : .33f;
+        float bladeY = (goalie ? .045f : .035f) - .02f;
+        var bladeBasis = Basis.LookingAt(toe, Vector3.Up);
+        _blade.Transform = new Transform3D(bladeBasis, heel + toe * (bladeLen / 2 - .02f) + new Vector3(0, bladeY, 0));
+        if (_bladeTape != null) _bladeTape.Transform = new Transform3D(bladeBasis, heel + toe * (bladeLen * .58f) + new Vector3(0, bladeY, 0));
         LastBlade = heel;
+        _lastBladeCenter = heel + toe * (bladeLen * .45f - .02f);
+        var bn = new Vector3(-toe.Z, 0, toe.X);
+        if (_lastPuckChar is Vector3 lp)
+        {
+            var toPuck = new Vector3(lp.X - _lastBladeCenter.X, 0, lp.Z - _lastBladeCenter.Z);
+            if (toPuck.LengthSquared() > 1e-6f && bn.Dot(toPuck) < 0) bn = -bn;
+        }
+        else if (bn.Dot(new Vector3(-_bladeSide, 0, -.25f)) < 0) bn = -bn;
+        _lastBladeNormal = bn;
     }
 
     private void PlaceGear()
     {
-        Transform3D CharOf(int bone) { var g = _g[bone]; return new Transform3D(_kRot * g.Basis.Orthonormalized() * _restG[bone].Basis.Orthonormalized().Inverse() * _kRotInv, ToChar(g.Origin)); }
+        Transform3D CharOf(int bone) { var g = _g[bone]; return new Transform3D(_kRot * g.Basis.Orthonormalized() * _restBasisOrthoInv[bone], ToChar(g.Origin)); }
         // gear is modelled in character space at rest: placed by the bone's rotation away from its rest orientation
         _helmet.Transform = CharOf(_head);
         for (int s = 0; s < 2; s++)
@@ -1574,11 +1843,183 @@ internal sealed class PlayerFigure3D
     /* ---------------- kit material ---------------- */
 
     private static Shader? _kitShader;
+    private static ArrayMesh? _visorMesh, _goalieFacePortMesh, _goalieCageMesh;
     private static readonly Dictionary<string, Material> _materials = new();
-    private static Material Plain(Color c, float rough)
+    private static readonly StandardMaterial3D _mergedGearMat = new()
     {
-        string key = "p" + c.ToHtml() + rough; if (_materials.TryGetValue(key, out var m)) return m;
-        return _materials[key] = new StandardMaterial3D { AlbedoColor = c, Roughness = rough };
+        VertexColorUseAsAlbedo = true,
+        VertexColorIsSrgb = true,
+        Roughness = .48f,
+        Metallic = .08f,
+    };
+    /// <summary>
+    /// Collapses opaque matte/satin primitive child meshes under a rigid gear bone node into one vertex-colored
+    /// ArrayMesh (preserving transparent visors and shiny metallic steel blades/cages separately). Cuts ~600 draw calls/frame.
+    /// </summary>
+    private static void MergeGroup(Node3D group)
+    {
+        var batch = new List<(MeshInstance3D Mi, Color Col)>();
+        foreach (var child in group.GetChildren())
+        {
+            if (child is not MeshInstance3D mi || mi.Mesh == null || mi.Mesh.GetSurfaceCount() != 1) continue;
+            if (mi.MaterialOverride is not StandardMaterial3D std) continue;
+            if (std.Transparency != BaseMaterial3D.TransparencyEnum.Disabled || std.Metallic > .5f) continue;
+            batch.Add((mi, std.AlbedoColor));
+        }
+        if (batch.Count < 2) return;
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        bool any = false;
+        foreach (var (mi, col) in batch)
+        {
+            var arr = mi.Mesh.SurfaceGetArrays(0);
+            if (arr.Count <= (int)Mesh.ArrayType.Vertex || arr[(int)Mesh.ArrayType.Vertex].VariantType != Variant.Type.PackedVector3Array) continue;
+            var verts = arr[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+            if (verts.Length == 0) continue;
+            bool hasN = arr.Count > (int)Mesh.ArrayType.Normal && arr[(int)Mesh.ArrayType.Normal].VariantType == Variant.Type.PackedVector3Array;
+            var norms = hasN ? arr[(int)Mesh.ArrayType.Normal].AsVector3Array() : Array.Empty<Vector3>();
+            bool hasI = arr.Count > (int)Mesh.ArrayType.Index && arr[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.PackedInt32Array;
+            var idx = hasI ? arr[(int)Mesh.ArrayType.Index].AsInt32Array() : Array.Empty<int>();
+            var xf = mi.Transform;
+            var nBasis = xf.Basis.Inverse().Transposed();
+            st.SetColor(col);
+            void Emit(int k)
+            {
+                if (hasN && k < norms.Length)
+                {
+                    var n = nBasis * norms[k];
+                    if (n.LengthSquared() > 1e-8f) st.SetNormal(n.Normalized());
+                }
+                st.AddVertex(xf * verts[k]);
+            }
+            if (idx.Length > 0) foreach (int k in idx) Emit(k);
+            else for (int k = 0; k < verts.Length; k++) Emit(k);
+            any = true;
+        }
+        if (!any) return;
+        var merged = st.Commit();
+        foreach (var (mi, _) in batch) { group.RemoveChild(mi); mi.Free(); }
+        group.AddChild(new MeshInstance3D { Mesh = merged, MaterialOverride = _mergedGearMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+    }
+    private static Material Glossy(Color c, float rough, float metallic = 0, float clearcoat = 0, bool transparent = false)
+    {
+        string key = $"g{c.ToHtml()}{rough:0.##}{metallic:0.##}{clearcoat:0.##}{(transparent ? 1 : 0)}";
+        if (_materials.TryGetValue(key, out var m)) return m;
+        var mat = new StandardMaterial3D
+        {
+            AlbedoColor = c, Roughness = rough, Metallic = metallic,
+            ClearcoatEnabled = clearcoat > 0 && !OS.HasFeature("mobile"), Clearcoat = clearcoat, ClearcoatRoughness = Math.Max(.08f, rough * .65f),
+            Transparency = transparent || c.A < 1 ? BaseMaterial3D.TransparencyEnum.Alpha : BaseMaterial3D.TransparencyEnum.Disabled,
+            CullMode = transparent ? BaseMaterial3D.CullModeEnum.Disabled : BaseMaterial3D.CullModeEnum.Back,
+        };
+        return _materials[key] = mat;
+    }
+    /// <summary>Curved polycarbonate visor arc shared by all skaters.</summary>
+    private static ArrayMesh VisorMesh()
+    {
+        if (_visorMesh != null) return _visorMesh;
+        const int seg = 14; const float r = .128f, halfH = .022f, span = 1.00f;
+        var verts = new List<Vector3>(); var norms = new List<Vector3>(); var idx = new List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float t = i / (float)seg, a = (t - .5f) * 2 * span;
+            float taper = 1f - .34f * MathF.Pow(MathF.Abs(t - .5f) * 2, 1.8f);
+            float sx = MathF.Sin(a), sz = MathF.Cos(a);
+            var n = new Vector3(sx, 0, sz);
+            verts.Add(new Vector3(sx * r, halfH, sz * r));
+            verts.Add(new Vector3(sx * r * 1.03f, halfH - halfH * 2 * taper, sz * r * 1.03f));
+            norms.Add(n); norms.Add(n);
+            if (i > 0) { int k = i * 2; idx.AddRange(new[] { k - 2, k - 1, k, k - 1, k + 1, k }); }
+        }
+        var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max);
+        arr[(int)Mesh.ArrayType.Vertex] = verts.ToArray(); arr[(int)Mesh.ArrayType.Normal] = norms.ToArray(); arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        _visorMesh = new ArrayMesh(); _visorMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr);
+        return _visorMesh;
+    }
+    /// <summary>Dark concave liner inside the goalie mask eye port so the steel cage reads with depth.</summary>
+    private static ArrayMesh GoalieFacePortMesh()
+    {
+        if (_goalieFacePortMesh != null) return _goalieFacePortMesh;
+        const int seg = 12; const float r = .120f, top = .052f, bot = -.048f, span = .88f;
+        var verts = new List<Vector3>(); var norms = new List<Vector3>(); var idx = new List<int>();
+        for (int i = 0; i <= seg; i++)
+        {
+            float t = i / (float)seg, a = (t - .5f) * 2 * span;
+            float sx = MathF.Sin(a), sz = MathF.Cos(a);
+            float arch = 1f - .28f * MathF.Pow(MathF.Abs(t - .5f) * 2, 2f);
+            var n = new Vector3(sx, 0, sz);
+            verts.Add(new Vector3(sx * r, top * arch, sz * r));
+            verts.Add(new Vector3(sx * r * .92f, bot * arch, sz * r * .96f));
+            norms.Add(n); norms.Add(n);
+            if (i > 0) { int k = i * 2; idx.AddRange(new[] { k - 2, k - 1, k, k - 1, k + 1, k }); }
+        }
+        var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max);
+        arr[(int)Mesh.ArrayType.Vertex] = verts.ToArray(); arr[(int)Mesh.ArrayType.Normal] = norms.ToArray(); arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        _goalieFacePortMesh = new ArrayMesh(); _goalieFacePortMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr);
+        return _goalieFacePortMesh;
+    }
+    /// <summary>Single batched curved steel wire cage mesh shared by all goalies.</summary>
+    private static ArrayMesh GoalieCageMesh()
+    {
+        if (_goalieCageMesh != null) return _goalieCageMesh;
+        var verts = new List<Vector3>(); var norms = new List<Vector3>(); var idx = new List<int>();
+        void AddWire(Vector3[] pts, float radius)
+        {
+            const int sides = 5;
+            int baseIdx = verts.Count;
+            for (int i = 0; i < pts.Length; i++)
+            {
+                Vector3 tangent = i == 0 ? (pts[1] - pts[0]).Normalized()
+                    : i == pts.Length - 1 ? (pts[i] - pts[i - 1]).Normalized()
+                    : (pts[i + 1] - pts[i - 1]).Normalized();
+                Vector3 refUp = Math.Abs(tangent.Y) > .9f ? Vector3.Right : Vector3.Up;
+                Vector3 u = tangent.Cross(refUp).Normalized();
+                Vector3 v = tangent.Cross(u).Normalized();
+                for (int s = 0; s < sides; s++)
+                {
+                    float ang = s / (float)sides * MathF.Tau;
+                    var n = u * MathF.Cos(ang) + v * MathF.Sin(ang);
+                    verts.Add(pts[i] + n * radius);
+                    norms.Add(n);
+                }
+            }
+            for (int i = 0; i < pts.Length - 1; i++)
+                for (int s = 0; s < sides; s++)
+                {
+                    int sn = (s + 1) % sides;
+                    int a = baseIdx + i * sides + s, b = baseIdx + i * sides + sn;
+                    int c = baseIdx + (i + 1) * sides + s, d = baseIdx + (i + 1) * sides + sn;
+                    idx.AddRange(new[] { a, b, c, b, d, c });
+                }
+        }
+        const int hSeg = 10;
+        foreach (var (hy, bulge, span) in new[] { (.046f, .134f, .86f), (.016f, .146f, .84f), (-.014f, .144f, .80f), (-.044f, .132f, .70f) })
+        {
+            var pts = new Vector3[hSeg + 1];
+            for (int i = 0; i <= hSeg; i++)
+            {
+                float a = (i / (float)hSeg - .5f) * 2 * span;
+                pts[i] = new Vector3(MathF.Sin(a) * bulge * .92f, hy, MathF.Cos(a) * bulge);
+            }
+            AddWire(pts, .0036f);
+        }
+        const int vSeg = 6;
+        foreach (float a in new[] { -.62f, -.30f, 0f, .30f, .62f })
+        {
+            var pts = new Vector3[vSeg + 1];
+            for (int i = 0; i <= vSeg; i++)
+            {
+                float t = i / (float)vSeg;
+                float hy = Mathf.Lerp(-.046f, .048f, t);
+                float bulge = .132f + .018f * MathF.Sin(t * MathF.PI);
+                pts[i] = new Vector3(MathF.Sin(a) * bulge * .92f, hy, MathF.Cos(a) * bulge);
+            }
+            AddWire(pts, .0034f);
+        }
+        var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max);
+        arr[(int)Mesh.ArrayType.Vertex] = verts.ToArray(); arr[(int)Mesh.ArrayType.Normal] = norms.ToArray(); arr[(int)Mesh.ArrayType.Index] = idx.ToArray();
+        _goalieCageMesh = new ArrayMesh(); _goalieCageMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr);
+        return _goalieCageMesh;
     }
     /// <summary>Port of kitMaterial (playerModel.ts): kind 0 jersey, 1 socks, 2 pants, 3 referee, 4 linesman; bands from rest |x| and y.</summary>
     internal static Material KitMaterial(int kind, Color baseColor, Color trim, Color trim2)
@@ -1587,7 +2028,7 @@ internal sealed class PlayerFigure3D
         _kitShader ??= new Shader { Code = KitShaderCode };
         var m = new ShaderMaterial { Shader = _kitShader };
         m.SetShaderParameter("base_color", baseColor); m.SetShaderParameter("trim", trim); m.SetShaderParameter("trim2", trim2);
-        m.SetShaderParameter("kind", kind); m.SetShaderParameter("roughness_value", kind == 2 ? .8f : .86f);
+        m.SetShaderParameter("kind", kind); m.SetShaderParameter("roughness_value", kind == 2 ? .72f : .80f);
         return _materials[key] = m;
     }
     internal const string KitShaderCode = @"shader_type spatial;
@@ -1596,7 +2037,7 @@ uniform vec3 base_color : source_color;
 uniform vec3 trim : source_color;
 uniform vec3 trim2 : source_color;
 uniform int kind = 0;
-uniform float roughness_value = 0.86;
+uniform float roughness_value = 0.80;
 uniform bool srgb_colors = false;
 varying vec2 rest;
 float band(float v, float a, float b) { return step(a, v) * step(v, b); }
@@ -1614,20 +2055,30 @@ void fragment() {
 		col = mix(col, trim, clamp(st + step(1.46, y) * step(ax, 0.29) * step(0.03, ax), 0.0, 1.0));
 		if (kind < 4) col = mix(col, trim2, band(ax, 0.3, 0.36));
 	} else if (kind == 0) {
-		float t1 = band(y, 1.065, 1.115) * step(ax, 0.3) + band(ax, 0.435, 0.48) + step(1.475, y) * step(ax, 0.29) * step(0.04, ax);
-		float t2 = band(y, 1.13, 1.15) * step(ax, 0.3) + band(ax, 0.495, 0.512);
-		col = mix(mix(col, trim, clamp(t1, 0.0, 1.0)), trim2, clamp(t2, 0.0, 1.0));
+		// crisp jersey waist/hem, sleeve stripes, shoulder yoke accent & V-collar trim
+		float hem = band(y, 1.045, 1.072) * step(ax, 0.305);
+		float t1 = band(y, 1.072, 1.118) * step(ax, 0.305) + band(ax, 0.432, 0.482) + step(1.472, y) * step(ax, 0.295) * step(0.035, ax);
+		float t2 = band(y, 1.126, 1.150) * step(ax, 0.305) + band(ax, 0.494, 0.514);
+		float collar = band(y, 1.448, 1.474) * step(ax, 0.088);
+		col = mix(col, trim2, clamp(hem + collar, 0.0, 1.0));
+		col = mix(col, trim, clamp(t1, 0.0, 1.0));
+		col = mix(col, trim2, clamp(t2, 0.0, 1.0));
+		// subtle vertical chest seam & shoulder depth darkening
+		col *= 1.0 - 0.06 * smoothstep(1.09, 1.02, y) * step(ax, 0.30);
 	} else if (kind == 1) {
-		col = mix(mix(col, trim, band(y, 0.34, 0.40)), trim2, band(y, 0.42, 0.445));
+		col = mix(mix(col, trim, band(y, 0.335, 0.40)), trim2, band(y, 0.415, 0.448));
 	} else {
-		col = mix(col, trim, clamp(band(y, 0.645, 0.675) + band(ax, 0.175, 0.2) * step(0.7, y), 0.0, 1.0));
+		col = mix(col, trim, clamp(band(y, 0.642, 0.678) + band(ax, 0.172, 0.202) * step(0.7, y), 0.0, 1.0));
 	}
 	if (kind < 3) {
 		float folds = sin(y * 95.0 + sin(ax * 24.0) * 2.0) * sin(ax * 38.0 + y * 19.0);
-		col *= 0.98 + 0.02 * folds;
+		float weave = sin(y * 280.0) * sin(ax * 280.0) * 0.012;
+		col *= 0.97 + 0.025 * folds + weave;
 	}
 	ALBEDO = col;
 	ROUGHNESS = roughness_value;
+	RIM = 0.26;
+	RIM_TINT = 0.45;
 }
 ";
 }

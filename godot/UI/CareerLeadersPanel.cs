@@ -14,6 +14,7 @@ internal partial class CareerLeadersPanel : VBoxContainer
 {
     internal sealed record View(string Tab,string Scope,string Position,string Key,string Player);
     private readonly JsonElement state;
+    internal event Action<string>? PlayerRequested;
     private string tab="skaters",scope="all",position="ALL",key="points",player="";
     private OptionButton stat=null!;private VBoxContainer list=null!,detail=null!;private Label note=null!;
     private readonly System.Collections.Generic.Dictionary<string,Button> tabs=new(),scopes=new(),positions=new();
@@ -25,7 +26,7 @@ internal partial class CareerLeadersPanel : VBoxContainer
     public override void _Ready()
     {
         Name="CareerLeaders";AddThemeConstantOverride("separation",10);AddChild(Label("ЛИДЕРЫ ЛИГИ",20,Text,true));
-        AddChild(Label("Статистика текущего сезона: в плей-офф показатели включают регулярный чемпионат и плей-офф, как в оригинале.",12,Muted));
+        AddChild(Label("Статистика текущего сезона: в плей-офф учитываются регулярный чемпионат и плей-офф.",12,Muted));
         var tabBar=new HFlowContainer();AddChild(tabBar);
         foreach(var (id,title) in new[]{("skaters","Полевые"),("goalies","Вратари")}){var b=Button(title);b.Name="LeadersTab_"+id;tabs[id]=b;tabBar.AddChild(b);b.Pressed+=()=>{tab=id;key=id=="goalies"?"sv":"points";player="";BuildStats();Refresh();};}
         var scopeBar=new HFlowContainer();AddChild(scopeBar);
@@ -45,18 +46,18 @@ internal partial class CareerLeadersPanel : VBoxContainer
     private static string Num(double n)=>n.ToString("0",CultureInfo.InvariantCulture);
     private string Metric(LeagueLeaders.Player p)
     {
-        double v=LeagueLeaders.Value(p,key);if(key=="pct")return LeagueLeaders.N(p.Stats,"shots")>0?(LeagueLeaders.N(p.Stats,"goals")/LeagueLeaders.N(p.Stats,"shots")*100).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
+        double v=LeagueLeaders.Value(p,key);
+        if(key=="pct")return LeagueLeaders.N(p.Stats,"shots")>0?(LeagueLeaders.N(p.Stats,"goals")/LeagueLeaders.N(p.Stats,"shots")*100).ToString("0.0",CultureInfo.InvariantCulture)+"%":"—";
         if(key=="ppg")return (LeagueLeaders.Points(p)/Math.Max(1,LeagueLeaders.N(p.Stats,"gp"))).ToString("0.00",CultureInfo.InvariantCulture);
-        if(key=="pct"||key=="sv")return (v*100).ToString("0.0",CultureInfo.InvariantCulture)+"%";
+        if(key=="sv")return (v*100).ToString("0.0",CultureInfo.InvariantCulture)+"%";
         if(key=="gaa")return (-v).ToString("0.00",CultureInfo.InvariantCulture);
-        if(key=="ppg")return v.ToString("0.00",CultureInfo.InvariantCulture);
         return Num(v);
     }
     private void Refresh()
     {
-        foreach(var (id,b) in tabs)b.AddThemeStyleboxOverride("normal",Box(id==tab?new Color(Ice.R,Ice.G,Ice.B,.15f):Panel2,id==tab?Ice:Line));
-        foreach(var (id,b) in scopes)b.AddThemeStyleboxOverride("normal",Box(id==scope?new Color(Ice.R,Ice.G,Ice.B,.15f):Panel2,id==scope?Ice:Line));
-        foreach(var (id,b) in positions)b.AddThemeStyleboxOverride("normal",Box(id==position?new Color(Ice.R,Ice.G,Ice.B,.15f):Panel2,id==position?Ice:Line));
+        foreach(var (id,b) in tabs)b.AddThemeStyleboxOverride("normal",UiTheme.Flat(id==tab?new Color(Ice,.18f):Panel2,3,12,5,id==tab?Ice:new Color(1,1,1,.08f),1));
+        foreach(var (id,b) in scopes)b.AddThemeStyleboxOverride("normal",UiTheme.Flat(id==scope?new Color(Ice,.18f):Panel2,3,11,5,id==scope?Ice:new Color(1,1,1,.08f),1));
+        foreach(var (id,b) in positions)b.AddThemeStyleboxOverride("normal",UiTheme.Flat(id==position?new Color(Ice,.18f):Panel2,3,11,5,id==position?Ice:new Color(1,1,1,.08f),1));
         foreach(Node c in list.GetChildren()){list.RemoveChild(c);c.QueueFree();}foreach(Node c in detail.GetChildren()){detail.RemoveChild(c);c.QueueFree();}
         var rows=LeagueLeaders.Rank(state,tab,scope,position,key);int min=LeagueLeaders.MinGoalieGames(state);note.Text=tab=="goalies"?$"Для сортировки по долям: минимум {min} игр. Неквалифицированные вратари показаны ниже.":"Реализация — от 20 бросков; очки за игру — от 5 матчей.";
         if(rows.Count==0){list.AddChild(Label("Нет статистики по выбранному фильтру.",12,Muted));return;}
@@ -64,10 +65,21 @@ internal partial class CareerLeadersPanel : VBoxContainer
         foreach(var p in rows)
         {
             index++;string team=GetText(Member(teams,p.TeamId),"short",p.TeamId),q=tab=="goalies"&&LeagueLeaders.N(p.Stats,"gp")<min&&(key is "sv" or "gaa")?" · вне зачёта":"";
-            if(tab=="skaters"&&LeagueLeaders.Value(p,key)<0&&(key is "pct" or "ppg"))q=" · ниже порога сортировки";
-            string info=tab=="skaters"?$"И {Num(LeagueLeaders.N(p.Stats,"gp"))} · Г {Num(LeagueLeaders.N(p.Stats,"goals"))} · П {Num(LeagueLeaders.N(p.Stats,"assists"))} · О {Num(LeagueLeaders.Points(p))}":$"И {Num(LeagueLeaders.N(p.Stats,"gp"))} · В {Num(LeagueLeaders.N(p.Stats,"wins"))} · сух. {Num(LeagueLeaders.N(p.Stats,"shutouts"))}";
-            var button=Button($"{index}. {p.Name} · {team} · {Position(p.Position)}\n{info} · {Metric(p)}{q}",p.Id==player);button.Name="LeaderPlayer_"+p.Id;button.Alignment=HorizontalAlignment.Left;button.AutowrapMode=TextServer.AutowrapMode.WordSmart;button.SizeFlagsHorizontal=SizeFlags.ExpandFill;list.AddChild(button);button.Pressed+=()=>{player=p.Id;Refresh();};
-            if(p.Id==player)ShowDetail(p,team);
+            if(tab=="skaters"&&LeagueLeaders.Value(p,key)<0&&(key is "pct" or "ppg"))q=" · < порога";
+            bool selected=p.Id==player;
+            var button=Button("",selected);button.Name="LeaderPlayer_"+p.Id;button.CustomMinimumSize=new Vector2(0,48);button.SizeFlagsHorizontal=SizeFlags.ExpandFill;list.AddChild(button);
+            var rBg=UiTheme.Flat(selected?new Color(Ice,.14f):index%2==1?new Color(1,1,1,.025f):new Color(0,0,0,.05f),2,0,0,selected?Ice:new Color(1,1,1,.05f),selected?1:0);
+            if(selected)rBg.BorderWidthLeft=3;
+            button.AddThemeStyleboxOverride("normal",rBg);
+            var row=new HBoxContainer{MouseFilter=MouseFilterEnum.Ignore};row.AddThemeConstantOverride("separation",8);button.AddChild(row);row.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);row.OffsetLeft=10;row.OffsetRight=-10;
+            var rankLbl=Label($"#{index}",12,index<=3?Gold:Muted,true);rankLbl.AutowrapMode=TextServer.AutowrapMode.Off;rankLbl.CustomMinimumSize=new Vector2(28,0);rankLbl.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;rankLbl.VerticalAlignment=VerticalAlignment.Center;rankLbl.MouseFilter=MouseFilterEnum.Ignore;row.AddChild(rankLbl);
+            var info=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};info.AddThemeConstantOverride("separation",0);row.AddChild(info);
+            var nameLbl=Label(p.Name,13,selected?Colors.White:Text);if(UiTheme.Semibold!=null)nameLbl.AddThemeFontOverride("font",UiTheme.Semibold);nameLbl.AutowrapMode=TextServer.AutowrapMode.Off;nameLbl.ClipText=true;nameLbl.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;info.AddChild(nameLbl);
+            string statsLine=tab=="skaters"?$"{team} · {Position(p.Position)} · И {Num(LeagueLeaders.N(p.Stats,"gp"))} · {Num(LeagueLeaders.N(p.Stats,"goals"))}+{Num(LeagueLeaders.N(p.Stats,"assists"))}{q}":$"{team} · {Position(p.Position)} · И {Num(LeagueLeaders.N(p.Stats,"gp"))} · В {Num(LeagueLeaders.N(p.Stats,"wins"))} · С {Num(LeagueLeaders.N(p.Stats,"shutouts"))}{q}";
+            var subLbl=Label(statsLine,11,Muted);subLbl.AutowrapMode=TextServer.AutowrapMode.Off;subLbl.ClipText=true;subLbl.TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis;info.AddChild(subLbl);
+            var metricLbl=Label(Metric(p),16,index==1?Gold:Ice,true);metricLbl.AutowrapMode=TextServer.AutowrapMode.Off;metricLbl.CustomMinimumSize=new Vector2(46,0);metricLbl.HorizontalAlignment=HorizontalAlignment.Right;metricLbl.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;metricLbl.VerticalAlignment=VerticalAlignment.Center;metricLbl.MouseFilter=MouseFilterEnum.Ignore;row.AddChild(metricLbl);
+            button.Pressed+=()=>{player=p.Id;Refresh();};
+            if(selected)ShowDetail(p,team);
         }
     }
     internal void Smoke()
@@ -85,6 +97,8 @@ internal partial class CareerLeadersPanel : VBoxContainer
         var box=PanelBox(detail,p.Name);box.AddChild(Label($"{team} · {Position(p.Position)} · игр {Num(LeagueLeaders.N(p.Stats,"gp"))}",12,Ice));
         if(p.Position=="G")box.AddChild(Label($"Побед {Num(LeagueLeaders.N(p.Stats,"wins"))} · сухих матчей {Num(LeagueLeaders.N(p.Stats,"shutouts"))} · отражено {Num(LeagueLeaders.N(p.Stats,"saves"))}/{Num(LeagueLeaders.N(p.Stats,"shotsAgainst"))} · {(LeagueLeaders.SaveRate(p)*100):0.0}% · КН {LeagueLeaders.GoalsAgainstAverage(p):0.00}",12));
         else box.AddChild(Label($"Голы {Num(LeagueLeaders.N(p.Stats,"goals"))} · передачи {Num(LeagueLeaders.N(p.Stats,"assists"))} · очки {Num(LeagueLeaders.Points(p))} · +/− {Num(LeagueLeaders.N(p.Stats,"plusMinus"))} · броски {Num(LeagueLeaders.N(p.Stats,"shots"))} · штраф {Num(LeagueLeaders.N(p.Stats,"pim"))}",12));
-        var close=Button("Закрыть");box.AddChild(close);close.Pressed+=()=>{player="";Refresh();};
+        var acts=new HFlowContainer();acts.AddThemeConstantOverride("h_separation",8);acts.AddThemeConstantOverride("v_separation",6);box.AddChild(acts);
+        if(PlayerRequested!=null){string pid=p.Id;var open=Button("Карточка игрока");open.Name="LeaderOpenCard";MakePrimary(open);acts.AddChild(open);open.Pressed+=()=>PlayerRequested?.Invoke(pid);}
+        var close=Button("Закрыть");acts.AddChild(close);close.Pressed+=()=>{player="";Refresh();};
     }
 }

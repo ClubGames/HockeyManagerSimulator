@@ -128,6 +128,83 @@ internal static class RinkPainter
     }
     private static Vector2[] Close(Vector2[] p) { var a = new Vector2[p.Length + 1]; p.CopyTo(a, 0); a[^1] = p[0]; return a; }
 
+    /// <summary>Modern translucent dark-ice tactical radar rink for the 3D overlay minimap.</summary>
+    internal static void MarkingsDark(CanvasItem c, Rect2 r)
+    {
+        if (r.Size.X < 4) return;
+        double radius = RinkGeometry.Corner * U;
+        var ice = Color.FromHtml("#0c1c30");
+        var rim = new Color(.55f, .78f, .96f, .32f);
+        var red = new Color(.94f, .30f, .38f, .52f);
+        var blue = new Color(.28f, .64f, .98f, .58f);
+        var crease = new Color(.28f, .64f, .98f, .24f);
+        c.DrawColoredPolygon(RoundedRect(r, .6, radius), new Color(ice, .88f));
+        c.DrawPolyline(Close(RoundedRect(r, .6, radius)), rim, Math.Max(1.2f, S(r, .7)), true);
+        double[] goal = { RinkGeometry.GoalLine * U, 100 - RinkGeometry.GoalLine * U }, blueL = { RinkGeometry.BlueLine * U, 100 - RinkGeometry.BlueLine * U };
+        foreach (double x in goal) { var (a, b) = Span(x); c.DrawLine(V(r, x, a), V(r, x, b), red, 1f); }
+        foreach (double x in blueL) { var (a, b) = Span(x); c.DrawLine(V(r, x, a), V(r, x, b), blue, 1.4f); }
+        { var (a, b) = Span(50); for (double y = a; y < b; y += 2.6) c.DrawLine(V(r, 50, y), V(r, 50, Math.Min(b, y + 1.5)), red, 1.1f); }
+        double circleR = RinkGeometry.CircleRadius * U, dotR = RinkGeometry.DotRadius * U;
+        c.DrawArc(V(r, 50, 25), S(r, circleR), 0, Mathf.Tau, 24, blue, 1f, true);
+        foreach (var d in RinkGeometry.EndSpots())
+        {
+            double x = d.X * U, y = d.Y * U;
+            c.DrawArc(V(r, x, y), S(r, circleR), 0, Mathf.Tau, 24, red, 1f, true);
+            c.DrawCircle(V(r, x, y), Math.Max(1.1f, S(r, dotR * .8)), red);
+        }
+        double creaseR = RinkGeometry.Crease * U, netW = RinkGeometry.GoalWidth * U, netD = RinkGeometry.GoalDepth * U;
+        for (int i = 0; i < 2; i++)
+        {
+            double x = goal[i]; int s = i == 0 ? 1 : -1;
+            var pts = new List<Vector2>();
+            for (int k = 0; k <= 12; k++) { double a = -Math.PI / 2 + k * Math.PI / 12; pts.Add(V(r, x + s * Math.Cos(a) * creaseR, 25 + Math.Sin(a) * creaseR)); }
+            c.DrawColoredPolygon(pts.ToArray(), crease);
+            pts.Add(pts[0]); c.DrawPolyline(pts.ToArray(), red, 1f);
+            var net = new Rect2(V(r, s > 0 ? x - netD : x, 25 - netW / 2), new Vector2(S(r, netD), S(r, netW)));
+            c.DrawRect(net, new Color(1, 1, 1, .20f)); c.DrawRect(net, new Color(1, 1, 1, .75f), false, 1f);
+        }
+    }
+
+    /// <summary>Compact player marker for the corner minimap: crisp, small, fast, and readable even in crowded board battles.</summary>
+    internal static void SkaterCompact(CanvasItem c, Rect2 r, double x, double y, Kit kit, int side, bool goalie, bool carrier = false, bool control = false, double fall = 0)
+    {
+        var at = At(r, x, y);
+        float body = Math.Clamp(S(r, 1.35), 2.4f, 4.0f);
+        if (carrier && !goalie)
+        {
+            c.DrawCircle(at, body + 2.3f, new Color(Carrier, .26f));
+            c.DrawArc(at, body + 2.3f, 0, Mathf.Tau, 16, Carrier, 1.3f, true);
+        }
+        if (control)
+        {
+            c.DrawCircle(at, body + 1.8f, new Color(Control, .24f));
+            c.DrawArc(at, body + 1.8f, 0, Mathf.Tau, 16, Control, 1.3f, true);
+        }
+        if (goalie)
+        {
+            var box = new Rect2(at - new Vector2(body * 1.15f, body * .85f), new Vector2(body * 2.3f, body * 1.7f));
+            c.DrawRect(box, kit.Jersey); c.DrawRect(box, kit.Trim, false, 1f);
+        }
+        else
+        {
+            c.DrawCircle(at, body, kit.Jersey);
+            c.DrawArc(at, body, 0, Mathf.Tau, 14, side == 1 ? kit.Trim : new Color(kit.Trim, .85f), 1.1f, true);
+        }
+        if (fall > .35)
+        {
+            float f = body * .9f; var col = new Color(Fall, (float)Math.Min(1, fall));
+            c.DrawLine(at + new Vector2(-f, -f), at + new Vector2(f, f), col, 1.1f);
+            c.DrawLine(at + new Vector2(f, -f), at + new Vector2(-f, f), col, 1.1f);
+        }
+    }
+    /// <summary>Compact puck marker for the corner minimap: high contrast so it always stands out inside a scrum.</summary>
+    internal static void PuckCompact(CanvasItem c, Rect2 r, double x, double y)
+    {
+        var at = At(r, x, y);
+        c.DrawCircle(at, 3.2f, new Color(0, 0, 0, .55f));
+        c.DrawCircle(at, 2.3f, Colors.White);
+        c.DrawCircle(at, 1.5f, Color.FromHtml("#0a1321"));
+    }
     /// <summary>One player as RinkSvg draws him: shadow, carrier/control rings, fall cross, kit body and number.</summary>
     internal static void Skater(CanvasItem c, Rect2 r, double x, double y, Kit kit, int side, bool goalie, string? number = null, bool carrier = false, bool control = false,
         double fall = 0, Vector2? heading = null, Color? highlight = null)

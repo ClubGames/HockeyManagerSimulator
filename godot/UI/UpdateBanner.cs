@@ -9,26 +9,27 @@ namespace HockeyManagerSimulator.UI;
 
 /// <summary>
 /// UpdateBanner.tsx «Доступна новая версия» for the Godot previews: the build knows its stamp (res://build-stamp.json,
-/// written by the preview workflow: the run id, the time, the commit), the menu asks GitHub for the newest
-/// godot-preview-&lt;run&gt; prerelease and, when it is newer, shows a card at the bottom of the menu (never over a
-/// screen or a match). «Скачать обновление» opens the release file for this platform; «Позже» hides this build's
-/// reminder for a day (a newer build asks again at once), as in update.ts. Builds without a stamp (the editor,
-/// local exports) never ask.
+/// written by the preview workflow: the run id, the time, the commit), the menu asks GitHub for the single stable
+/// godot-preview prerelease (always the newest build) and, when it is newer than this build, shows a card at the
+/// bottom of the menu (never over a screen or a match). «Скачать обновление» opens the release file for this
+/// platform; «Позже» hides this build's reminder for a day (a newer build asks again at once), as in update.ts.
+/// Builds without a stamp (the editor, local exports) never ask.
 /// </summary>
 internal sealed partial class UpdateBanner : PanelContainer
 {
     internal readonly record struct Stamp(long Build, long Time, string Sha);
     internal readonly record struct Update(Stamp Latest, string Url);
 
-    private const string Api = "https://api.github.com/repos/ClubGames/HockeyManagerSimulator/releases?per_page=30";
+    private const string Api = "https://api.github.com/repos/ClubGames/HockeyManagerSimulator/releases/tags/godot-preview";
     private const string DismissPath = "user://update-dismissed.json";
-    private static readonly Regex Tag = new(@"^godot-preview-(\d+)$", RegexOptions.CultureInvariant);
+    private static readonly Regex StampMark = new(@"<!--\s*godot-preview-build:\s*(\d+)(?:\s+(\d+))?(?:\s+([0-9a-f]{7,40}))?\s*-->", RegexOptions.CultureInvariant);
 
     private readonly Func<bool> _menuIdle;
     private HttpRequest? _http;
     private Update? _update;
     private bool _hidden;
-    private Label _text = null!, _how = null!;
+    private Label _title = null!, _text = null!, _how = null!;
+    private VBoxContainer _body = null!;
 
     internal UpdateBanner(Func<bool> menuIdle) { _menuIdle = menuIdle; Name = "UpdateBanner"; Visible = false; }
 
@@ -55,32 +56,29 @@ internal sealed partial class UpdateBanner : PanelContainer
         return $"сборка {date}{(s.Sha.Length > 0 ? $" ({s.Sha})" : "")}";
     }
 
-    /// <summary>The newest preview release newer than <paramref name="current"/> and its file for this platform (null: none).</summary>
-    internal static Update? Newest(string releasesJson, Stamp current, bool android)
+    /// <summary>The newest preview release (stable godot-preview tag) newer than <paramref name="current"/> and its file for this platform (null: none).</summary>
+    internal static Update? Newest(string releaseJson, Stamp current, bool android)
     {
-        using var doc = JsonDocument.Parse(releasesJson);
-        if (doc.RootElement.ValueKind != JsonValueKind.Array) return null;
-        Update? best = null;
-        foreach (var rel in doc.RootElement.EnumerateArray())
-        {
-            if (rel.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True) continue;
-            var m = Tag.Match(rel.TryGetProperty("tag_name", out var tn) && tn.ValueKind == JsonValueKind.String ? tn.GetString() ?? "" : "");
-            if (!m.Success || !long.TryParse(m.Groups[1].Value, out long run) || run <= current.Build || (best is { } b && b.Latest.Build >= run)) continue;
-            string url = rel.TryGetProperty("html_url", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() ?? "" : "";
-            bool hasFile = false;
-            if (rel.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
-                foreach (var a in assets.EnumerateArray())
-                {
-                    string name = a.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
-                    string link = a.TryGetProperty("browser_download_url", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() ?? "" : "";
-                    if (link.StartsWith("https://", StringComparison.Ordinal) && (android ? name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) : name.EndsWith("Windows.zip", StringComparison.OrdinalIgnoreCase))) { url = link; hasFile = true; }
-                }
-            if (!hasFile) continue; // the release is still uploading its files: not offered yet
-            long time = rel.TryGetProperty("published_at", out var p) && p.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(p.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at.ToUnixTimeSeconds() : 0;
-            string sha = rel.TryGetProperty("target_commitish", out var c) && c.ValueKind == JsonValueKind.String && Regex.IsMatch(c.GetString() ?? "", "^[0-9a-f]{7,40}$") ? c.GetString()![..7] : "";
-            best = new Update(new Stamp(run, time, sha), url);
-        }
-        return best;
+        using var doc = JsonDocument.Parse(releaseJson);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object) return null;
+        var rel = doc.RootElement;
+        if (rel.TryGetProperty("draft", out var d) && d.ValueKind == JsonValueKind.True) return null;
+        string body = rel.TryGetProperty("body", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : "";
+        var m = StampMark.Match(body);
+        if (!m.Success || !long.TryParse(m.Groups[1].Value, out long run) || run <= current.Build) return null;
+        long time = m.Groups[2].Success && long.TryParse(m.Groups[2].Value, out long t) ? t : 0;
+        string sha = m.Groups[3].Success && m.Groups[3].Value.Length >= 7 ? m.Groups[3].Value[..7] : "";
+        string url = rel.TryGetProperty("html_url", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() ?? "" : "";
+        bool hasFile = false;
+        if (rel.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+            foreach (var a in assets.EnumerateArray())
+            {
+                string name = a.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? "" : "";
+                string link = a.TryGetProperty("browser_download_url", out var l) && l.ValueKind == JsonValueKind.String ? l.GetString() ?? "" : "";
+                if (link.StartsWith("https://", StringComparison.Ordinal) && (android ? name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) : name.EndsWith("Windows.zip", StringComparison.OrdinalIgnoreCase))) { url = link; hasFile = true; }
+            }
+        if (!hasFile) return null; // the release is still uploading its files: not offered yet
+        return new Update(new Stamp(run, time, sha), url);
     }
 
     public override void _Ready()
@@ -88,34 +86,71 @@ internal sealed partial class UpdateBanner : PanelContainer
         AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, UiTheme.RadiusSmall, 14, 12, new Color(Ice, .5f), 1));
         var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 10); AddChild(row);
         var icon = Label("i", 15, Ice, true); icon.AutowrapMode = TextServer.AutowrapMode.Off; icon.SizeFlagsVertical = SizeFlags.ShrinkBegin; row.AddChild(icon);
-        var v = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; v.AddThemeConstantOverride("separation", 4); row.AddChild(v);
-        v.AddChild(Label("ДОСТУПНА НОВАЯ ВЕРСИЯ", 14, Text, true));
-        _text = Label("", 12, Muted); _text.Name = "UpdateText"; v.AddChild(_text);
+        _body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _body.AddThemeConstantOverride("separation", 4); row.AddChild(_body);
+        _title = Label("ДОСТУПНА НОВАЯ ВЕРСИЯ", 14, Text, true); _body.AddChild(_title);
+        _text = Label("", 12, Muted); _text.Name = "UpdateText"; _body.AddChild(_text);
         _how = Label(OS.GetName() == "Android"
             ? "Скачается новый APK — откройте его и нажмите «Обновить». Карьеры сохранятся."
-            : "Скачается новая версия — распакуйте архив и запускайте новую папку. Карьеры сохранятся.", 12, new Color(Text, .8f)); v.AddChild(_how);
-        var buttons = new HBoxContainer(); buttons.AddThemeConstantOverride("separation", 8); v.AddChild(buttons);
+            : "Скачается новая версия — распакуйте архив и запускайте новую папку. Карьеры сохранятся.", 12, new Color(Text, .8f)); _body.AddChild(_how);
+        var buttons = new HBoxContainer(); buttons.AddThemeConstantOverride("separation", 8); _body.AddChild(buttons);
         var now = Button("Скачать обновление", true); now.Name = "UpdateNow"; now.Pressed += () => { if (_update is { } u) OS.ShellOpen(u.Url); }; buttons.AddChild(now);
         var later = Button("Позже", false); later.Name = "UpdateLater"; later.Pressed += Later; buttons.AddChild(later);
-        GetViewport().SizeChanged += Place; Place();
+        GrowVertical = GrowDirection.Begin;
+        GetViewport().SizeChanged += Place;
+        MinimumSizeChanged += QueuePlace;
+        Place();
         if (OS.GetCmdlineUserArgs().Length == 0 && Current() is { } cur) Check(cur);
     }
 
-    public override void _ExitTree() { if (IsInstanceValid(GetViewport())) GetViewport().SizeChanged -= Place; }
+    public override void _ExitTree()
+    {
+        MinimumSizeChanged -= QueuePlace;
+        if (IsInstanceValid(GetViewport())) GetViewport().SizeChanged -= Place;
+    }
 
     public override void _Process(double delta)
     {
         bool show = _update != null && !_hidden && _menuIdle();
-        if (Visible != show) { Visible = show; if (show) Place(); }
+        if (Visible != show)
+        {
+            Visible = show;
+            if (show) { Place(); CallDeferred(MethodName.Place); }
+        }
+    }
+
+    private bool _placeQueued;
+    private void QueuePlace()
+    {
+        if (_placeQueued || !IsInsideTree()) return;
+        _placeQueued = true;
+        CallDeferred(MethodName.RunQueuedPlace);
+    }
+
+    private void RunQueuedPlace()
+    {
+        _placeQueued = false;
+        if (IsInsideTree()) Place();
     }
 
     private void Place()
     {
         var size = GetViewportRect().Size;
+        if (size.X <= 0 || size.Y <= 0) return;
         float width = Mathf.Min(size.X * .92f, 480);
-        var min = GetCombinedMinimumSize();
-        Size = new Vector2(width, min.Y);
-        Position = new Vector2((size.X - width) / 2, size.Y - min.Y - 16);
+        // Reserve panel padding (14*2) + icon + gap so wrapped labels measure at the final width even before first layout.
+        float inner = Mathf.Max(160, width - 56);
+        if (_body != null) _body.CustomMinimumSize = new Vector2(inner, 0);
+        if (_title != null) _title.CustomMinimumSize = new Vector2(inner, 0);
+        if (_text != null) _text.CustomMinimumSize = new Vector2(inner, 0);
+        if (_how != null) _how.CustomMinimumSize = new Vector2(inner, 0);
+        var targetMin = new Vector2(width, 0);
+        if ((CustomMinimumSize - targetMin).LengthSquared() > 0.25f) CustomMinimumSize = targetMin;
+        float maxH = Mathf.Max(120, size.Y - 32);
+        float h = Mathf.Clamp(GetCombinedMinimumSize().Y, 0, maxH);
+        var targetSize = new Vector2(width, h);
+        var targetPos = new Vector2((size.X - width) / 2, size.Y - h - 16);
+        if ((Size - targetSize).LengthSquared() > 0.25f) Size = targetSize;
+        if ((Position - targetPos).LengthSquared() > 0.25f) Position = targetPos;
     }
 
     private void Check(Stamp current)
@@ -125,7 +160,7 @@ internal sealed partial class UpdateBanner : PanelContainer
         {
             if (result != (long)HttpRequest.Result.Success || code != 200) return;
             try { Offer(Newest(System.Text.Encoding.UTF8.GetString(body), current, OS.GetName() == "Android"), current); }
-            catch (JsonException) { /* not a release list: stay quiet */ }
+            catch (JsonException) { /* not a release object: stay quiet */ }
         };
         if (_http.Request(Api, new[] { "Accept: application/vnd.github+json", "User-Agent: HockeyManagerGodotPreview" }) != Error.Ok) _http.QueueFree();
     }
@@ -136,6 +171,7 @@ internal sealed partial class UpdateBanner : PanelContainer
         _hidden = Dismissed(u.Latest.Build);
         _text.Text = $"У вас {BuildLabel(current)}, актуальная — {BuildLabel(u.Latest)}.";
         Place();
+        CallDeferred(MethodName.Place);
     }
 
     private void Later()
@@ -157,19 +193,20 @@ internal sealed partial class UpdateBanner : PanelContainer
         catch (Exception e) when (e is JsonException or InvalidOperationException or System.Collections.Generic.KeyNotFoundException) { return false; }
     }
 
-    /// <summary>Smoke: a release list with an older, a newer and an unfinished release picks the newer one's file.</summary>
+    /// <summary>Smoke: a stable preview release with a stamp picks its file; older, un-stamped or file-less releases are ignored.</summary>
     internal static void Smoke()
     {
         const string json = """
-        [{"tag_name":"godot-preview-90","draft":false,"html_url":"https://x/90","published_at":"2026-12-01T10:00:00Z","target_commitish":"abcdef1234","assets":[{"name":"HockeyManagerGodotPreview-Windows.zip","browser_download_url":"https://x/90.zip"},{"name":"HockeyManagerGodotPreview-Android-arm64.apk","browser_download_url":"https://x/90.apk"}]},
-         {"tag_name":"godot-preview-120","draft":false,"html_url":"https://x/120","published_at":"2026-12-05T10:00:00Z","target_commitish":"0123456789","assets":[{"name":"HockeyManagerGodotPreview-Windows.zip","browser_download_url":"https://x/120.zip"},{"name":"HockeyManagerGodotPreview-Android-arm64.apk","browser_download_url":"https://x/120.apk"}]},
-         {"tag_name":"godot-preview-130","draft":false,"html_url":"https://x/130","assets":[]},
-         {"tag_name":"app","draft":false,"assets":[]}]
+        {"tag_name":"godot-preview","draft":false,"prerelease":true,"html_url":"https://x/godot-preview","published_at":"2026-12-31T09:00:00Z","body":"<!-- godot-preview-build: 120 1766850000 0123456789abcdef -->","assets":[{"name":"HockeyManager-Windows.zip","browser_download_url":"https://x/120.zip"},{"name":"HockeyManager-Android-arm64.apk","browser_download_url":"https://x/120.apk"}]}
         """;
         var cur = new Stamp(100, 0, "");
-        if (Newest(json, cur, false) is not { } w || w.Latest.Build != 120 || w.Url != "https://x/120.zip" || w.Latest.Sha != "0123456") throw new Exception("Update check picked the wrong Windows build");
+        if (Newest(json, cur, false) is not { } w || w.Latest.Build != 120 || w.Url != "https://x/120.zip" || w.Latest.Sha != "0123456" || w.Latest.Time != 1766850000) throw new Exception("Update check picked the wrong Windows build");
         if (Newest(json, cur, true) is not { } a || a.Url != "https://x/120.apk") throw new Exception("Update check picked the wrong APK");
         if (Newest(json, new Stamp(120, 0, ""), false) != null) throw new Exception("Update check offered the current build");
+        var noStamp = """{"tag_name":"godot-preview","draft":false,"body":"no stamp","assets":[]}""";
+        if (Newest(noStamp, cur, false) != null) throw new Exception("Update check offered a build without a stamp");
+        var emptyAssets = """{"tag_name":"godot-preview","draft":false,"body":"<!-- godot-preview-build: 150 -->","assets":[]}""";
+        if (Newest(emptyAssets, cur, false) != null) throw new Exception("Update check offered a build without assets");
         if (!BuildLabel(new Stamp(5, 1764979200, "abc1234")).StartsWith("сборка ", StringComparison.Ordinal)) throw new Exception("Build label differs");
     }
 }

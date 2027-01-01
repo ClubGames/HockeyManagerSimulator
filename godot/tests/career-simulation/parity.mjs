@@ -30,13 +30,13 @@ try{
   ['ltir',{id:skater.id},a=>game.placePlayerInLtir(a.id)??'Игрок переведён в ДСБТ.'],
   ['release',{id:skater.id},a=>game.releasePlayer(a.id)??'Контракт расторгнут.'],
   ['upgrade',{key:'academy'},a=>game.upgradeClubFacility(a.key)??'Отдел модернизирован.'],
-  ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay);return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`;}],
+  ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay);return (r.ok?'✓ ПРИНЯТО: ':r.tone==='close'?'≈ ПОЧТИ: ':'✕ ОТКАЗ: ')+r.text;}],
   ['trade',{partner:rival.id,give:skater.id,get:rival.players[0]},a=>game.proposeTrade(a.partner,[a.give],[a.get],0).reason],
   ['trade',{partner:rival.id,give:[skater.id,own[1].id],get:[rival.players[0]],cash:5000000},a=>game.proposeTrade(a.partner,a.give,a.get,a.cash).reason],
-  ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false,signing:1000000,bonuses:[{kind:'playoffs',target:0,amount:1000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`}],
+  ['contract',{id:fa.id,salary:40000000,years:2,nmc:false,twoWay:false,signing:1000000,bonuses:[{kind:'playoffs',target:0,amount:1000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return (r.ok?'✓ ПРИНЯТО: ':r.tone==='close'?'≈ ПОЧТИ: ':'✕ ОТКАЗ: ')+r.text;}],
   ['coachPitch',{id:state.coachMarket[0].id,pitch:'authority',years:2},a=>game.pitchToCoach(a.id,a.pitch,a.years).text],
   ['tradeWants',{positions:['C','D'],minOvr:74,maxAge:28,maxSalary:25000000},a=>{game.setTradeBlockWants(a);return 'Пожелания к обмену сохранены.';}],
-  ['contract',{id:fa.id,salary:100000000,years:2,nmc:false,twoWay:false,signing:2000000,bonuses:[{kind:'playoffs',target:0,amount:1000000},{kind:'cup',target:0,amount:2000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`}],
+  ['contract',{id:fa.id,salary:100000000,years:2,nmc:false,twoWay:false,signing:2000000,bonuses:[{kind:'playoffs',target:0,amount:1000000},{kind:'cup',target:0,amount:2000000}]},a=>{const r=game.offerContract(a.id,a.salary,a.years,a.nmc,a.twoWay,{signingBonus:a.signing,bonuses:a.bonuses});return (r.ok?'✓ ПРИНЯТО: ':r.tone==='close'?'≈ ПОЧТИ: ':'✕ ОТКАЗ: ')+r.text;}],
   ['tradeFlag',{id:skater.id,flag:'block'},a=>{game.setTradeFlag(a.id,a.flag);return 'Статус обмена обновлён.'}],
   ['shop',{},()=>game.shopTradeBlockNow().text],
   ['pitch',{id:fa.id,pitch:'ambition'},a=>game.pitchToPlayer(a.id,a.pitch).text],
@@ -90,7 +90,7 @@ try{
   const args={id:player.id,salary:100000,years:1,nmc:false,twoWay:false}; let seed=8091;const random=Math.random,time=Date.now;
   Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};Date.now=()=>1700000000000;
   try{clearTradeCache();game.__godotSetNewsId(Math.max(0,...input.news.map(n=>n.id))+1);game.store.set(structuredClone(input));const r=game.offerContract(args.id,args.salary,args.years,false,false);const result=game.store.get();game.store.set(null);
-   if(!r.ok&&result.players[player.id].talks){const message=r.text+(r.counter?` Предложение игрока: ${Math.round(r.counter/100000)/10} млн.`:'')+` Попыток: ${r.left}.`; rejected={input,action:'contract',args,seed:8091,now:1700000000000,expected:{state:result,randomState:seed,userPlayed:false,message},rejected:true};break;}
+   if(!r.ok&&result.players[player.id].talks){const message=(r.ok?'✓ ПРИНЯТО: ':r.tone==='close'?'≈ ПОЧТИ: ':'✕ ОТКАЗ: ')+r.text; rejected={input,action:'contract',args,seed:8091,now:1700000000000,expected:{state:result,randomState:seed,userPlayed:false,message},rejected:true};break;}
   }finally{Math.random=random;Date.now=time;clearTradeCache();}
  }
  if(!rejected)throw new Error('Expected a rejected offer that changes negotiation attempts');cases.push(rejected);

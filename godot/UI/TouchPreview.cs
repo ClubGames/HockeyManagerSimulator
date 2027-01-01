@@ -23,9 +23,9 @@ internal partial class TouchPreview : Control
     public override void _Process(double delta) => Sync();
     private void Sync()
     {
-        string key = string.Join("|", _settings.Get("touchSize"), _settings.Get("touchAlpha"), _settings.Get("touchStick"), _settings.Get("touchShiftX"), _settings.Get("touchShiftY"), _settings.Get("touchLefty"), _settings.Get("touchSkill"), Size.X, Size.Y);
+        string key = string.Join("|", _settings.Get("touchSize"), _settings.Get("touchAlpha"), _settings.Get("touchStick"), _settings.Get("touchShiftX"), _settings.Get("touchShiftY"), _settings.Get("touchLefty"), _settings.Get("touchSimple"), _settings.Get("touchSkill"), Size.X, Size.Y);
         if (key == _synced) return; _synced = key;
-        _touch.ApplySettings(_settings, 390); _touch.SetLefty(Left); _touch.SetSkillEnabled(_settings.Get("touchSkill") == "true");
+        _touch.ApplySettings(_settings, 390); _touch.SetLefty(Left); _touch.SetSimple(_settings.Get("touchSimple") == "true"); _touch.SetSkillEnabled(_settings.Get("touchSkill") == "true");
         _touch.Size = new Vector2(844, 390); _touch.Scale = Vector2.One * ScaleFactor; _touch.Position = Offset;
         QueueRedraw();
     }

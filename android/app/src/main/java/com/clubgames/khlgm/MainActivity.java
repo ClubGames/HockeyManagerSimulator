@@ -1,12 +1,19 @@
 package com.clubgames.khlgm;
 
+import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.res.Configuration;
+import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -23,7 +30,10 @@ import com.getcapacitor.WebViewListener;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -60,6 +70,8 @@ public class MainActivity extends BridgeActivity {
             settings.setTextZoom(100);
             settings.setSupportZoom(false);
             settings.setMediaPlaybackRequiresUserGesture(false);
+            // Silent bridge that mirrors legacy saves to Documents/Hockey Simulator Manager/saves for Godot auto-import.
+            web.addJavascriptInterface(new LegacyExportBridge(), "khlAndroid");
             // stored mods from the app's files, everything else as Capacitor serves it
             BridgeWebViewClient client = new BridgeWebViewClient(getBridge()) {
                 @Override
@@ -190,5 +202,81 @@ public class MainActivity extends BridgeActivity {
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         controller.hide(WindowInsetsCompat.Type.systemBars());
         controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+    }
+
+    /** Writes legacy save JSON snapshots into Documents/Hockey Simulator Manager/saves without dialogs. */
+    private final class LegacyExportBridge {
+        private static final String REL_DIR = "Documents/Hockey Simulator Manager/saves/";
+
+        @JavascriptInterface
+        public boolean autoExportSave(String rawName, String json) {
+            if (rawName == null || json == null || json.length() < 20 || json.length() > 32 * 1024 * 1024) {
+                return false;
+            }
+            String safeName = new File(rawName).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
+            if (!safeName.endsWith(".json") || safeName.length() < 6) {
+                return false;
+            }
+            byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return writeMediaStore(safeName, bytes);
+            }
+            return writePublicDocuments(safeName, bytes);
+        }
+
+        private boolean writeMediaStore(String safeName, byte[] bytes) {
+            try {
+                ContentResolver resolver = getContentResolver();
+                Uri collection = MediaStore.Files.getContentUri("external");
+                Uri existing = null;
+                String selection = MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?";
+                String[] args = new String[]{safeName, REL_DIR};
+                try (Cursor cursor = resolver.query(collection, new String[]{MediaStore.MediaColumns._ID}, selection, args, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        long id = cursor.getLong(0);
+                        existing = Uri.withAppendedPath(collection, String.valueOf(id));
+                    }
+                }
+                Uri target = existing;
+                if (target == null) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, REL_DIR);
+                    target = resolver.insert(collection, values);
+                }
+                if (target == null) return false;
+                try (OutputStream out = resolver.openOutputStream(target, "wt")) {
+                    if (out == null) return false;
+                    out.write(bytes);
+                    out.flush();
+                }
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+
+        @SuppressWarnings("deprecation")
+        private boolean writePublicDocuments(String safeName, byte[] bytes) {
+            try {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Hockey Simulator Manager/saves");
+                if (!dir.exists() && !dir.mkdirs()) return false;
+                File target = new File(dir, safeName);
+                File tmp = new File(dir, safeName + ".tmp");
+                try (FileOutputStream out = new FileOutputStream(tmp, false)) {
+                    out.write(bytes);
+                    out.flush();
+                }
+                if (target.exists() && !target.delete()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                    return false;
+                }
+                return tmp.renameTo(target);
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
     }
 }

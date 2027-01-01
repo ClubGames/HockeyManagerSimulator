@@ -4,21 +4,21 @@ var HockeyInteractiveShootout = (() => {
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
   var __hasOwnProp = Object.prototype.hasOwnProperty;
-  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __defNormalProp = (obj, key2, value) => key2 in obj ? __defProp(obj, key2, { enumerable: true, configurable: true, writable: true, value }) : obj[key2] = value;
   var __export = (target, all) => {
     for (var name in all)
       __defProp(target, name, { get: all[name], enumerable: true });
   };
   var __copyProps = (to, from, except, desc) => {
     if (from && typeof from === "object" || typeof from === "function") {
-      for (let key of __getOwnPropNames(from))
-        if (!__hasOwnProp.call(to, key) && key !== except)
-          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+      for (let key2 of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key2) && key2 !== except)
+          __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
     }
     return to;
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
-  var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
+  var __publicField = (obj, key2, value) => __defNormalProp(obj, typeof key2 !== "symbol" ? key2 + "" : key2, value);
 
   // godot/runtime/interactive-shootout.ts
   var interactive_shootout_exports = {};
@@ -30,6 +30,7 @@ var HockeyInteractiveShootout = (() => {
     kitsOf: () => kitsOf,
     playedCarryReport: () => playedCarryReport,
     playedMatchSession: () => playedMatchSession,
+    simulateGoalReplay: () => simulateGoalReplay,
     validPlayRequest: () => validPlayRequest
   });
 
@@ -255,8 +256,8 @@ var HockeyInteractiveShootout = (() => {
     if (ps.some((p) => p.hand === "L") && ps.some((p) => p.hand === "R")) {
       pts += 0.5;
     }
-    const key = unitChemKey(ids ?? []);
-    const gp = key && chemGP ? chemGP[key] ?? 0 : 0;
+    const key2 = unitChemKey(ids ?? []);
+    const gp = key2 && chemGP ? chemGP[key2] ?? 0 : 0;
     if (gp >= 12) {
       pts += 2;
       notes.push(`\u0441\u044B\u0433\u0440\u0430\u043D\u044B (${gp} \u0438\u0433\u0440)`);
@@ -264,7 +265,7 @@ var HockeyInteractiveShootout = (() => {
       pts += 1;
       notes.push(`${gp} \u0438\u0433\u0440 \u0432\u043C\u0435\u0441\u0442\u0435`);
     }
-    const sessions = key ? Math.max(0, Math.min(12, practice?.[key] ?? 0)) : 0;
+    const sessions = key2 ? Math.max(0, Math.min(12, practice?.[key2] ?? 0)) : 0;
     if (sessions >= 3) {
       pts += Math.min(1, sessions / 6);
       notes.push(`\u0442\u0440\u0435\u043D\u0438\u0440\u043E\u0432\u043E\u043A \u0432\u043C\u0435\u0441\u0442\u0435: ${sessions}`);
@@ -300,8 +301,8 @@ var HockeyInteractiveShootout = (() => {
       pts += 1;
       notes.push("\u043B\u0435\u0432\u044B\u0439 + \u043F\u0440\u0430\u0432\u044B\u0439 \u0445\u0432\u0430\u0442");
     }
-    const key = unitChemKey(ids ?? []);
-    const gp = key && chemGP ? chemGP[key] ?? 0 : 0;
+    const key2 = unitChemKey(ids ?? []);
+    const gp = key2 && chemGP ? chemGP[key2] ?? 0 : 0;
     if (gp >= 12) {
       pts += 1.5;
       notes.push(`\u0441\u044B\u0433\u0440\u0430\u043D\u044B (${gp} \u0438\u0433\u0440)`);
@@ -309,7 +310,7 @@ var HockeyInteractiveShootout = (() => {
       pts += 0.8;
       notes.push(`${gp} \u0438\u0433\u0440 \u0432\u043C\u0435\u0441\u0442\u0435`);
     }
-    const sessions = key ? Math.max(0, Math.min(12, practice?.[key] ?? 0)) : 0;
+    const sessions = key2 ? Math.max(0, Math.min(12, practice?.[key2] ?? 0)) : 0;
     if (sessions >= 3) {
       pts += Math.min(1, sessions / 6);
       notes.push(`\u0442\u0440\u0435\u043D\u0438\u0440\u043E\u0432\u043E\u043A \u0432\u043C\u0435\u0441\u0442\u0435: ${sessions}`);
@@ -401,9 +402,9 @@ var HockeyInteractiveShootout = (() => {
   };
   function unitUnderstanding(ids, games, practice) {
     if (ids.length !== 2 && ids.length !== 3) return 0;
-    const key = unitChemKey(ids);
-    if (!key || new Set(ids).size !== ids.length) return 0;
-    return clamp(((games?.[key] ?? 0) + (practice?.[key] ?? 0) * 0.5) / 12, 0, 1);
+    const key2 = unitChemKey(ids);
+    if (!key2 || new Set(ids).size !== ids.length) return 0;
+    return clamp(((games?.[key2] ?? 0) + (practice?.[key2] ?? 0) * 0.5) / 12, 0, 1);
   }
 
   // src/game/fictionalNames.ts
@@ -1534,14 +1535,14 @@ var HockeyInteractiveShootout = (() => {
     unit(i, li, mode, useU20 = 0, n = 5) {
       const special = mode === "pp" || mode === "pk";
       const u20Tag = useU20 && mode === "ev" ? `|u20:${useU20}` : "";
-      const key = `${i}|${mode}|${special ? `${this.unitIdx[i] % 2}|${n}` : mode === "ot3" ? 0 : li}${u20Tag}`;
-      let u = this.units.get(key);
+      const key2 = `${i}|${mode}|${special ? `${this.unitIdx[i] % 2}|${n}` : mode === "ot3" ? 0 : li}${u20Tag}`;
+      let u = this.units.get(key2);
       if (!u) {
         const ids = this.onIce(i, li, mode, useU20, n);
         const skaters = skatersOf(ids, this.P);
         for (const id of skaters) this.teamOf[id] = i;
         u = { ids, skaters, att: this.attackOf(i, li, mode, ids) + (this.team(i).coaching?.attack ?? 0), def: this.defenseOf(i, li, mode, ids) + (this.team(i).coaching?.defense ?? 0) };
-        this.units.set(key, u);
+        this.units.set(key2, u);
       }
       return u;
     }
@@ -2209,7 +2210,7 @@ var HockeyInteractiveShootout = (() => {
       if (out) note += " \u0423\u0434\u0430\u043B\u0451\u043D \u0434\u043E \u043A\u043E\u043D\u0446\u0430 \u043C\u0430\u0442\u0447\u0430.";
       if (kind === "bench") note += " \u041E\u0442\u0431\u044B\u0432\u0430\u0435\u0442 \u0448\u0442\u0440\u0430\u0444 \u043F\u043E \u0443\u043A\u0430\u0437\u0430\u043D\u0438\u044E \u0442\u0440\u0435\u043D\u0435\u0440\u0430.";
       const name = this.P[p]?.name ?? "";
-      this.push({ type: "penalty", team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), ejected: out || void 0, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) \u2014 ${call.reason}${note ? `.${note}` : ""}` });
+      this.push({ type: "penalty", team: teamId, player: p, pim, pp: short > 0, penKind: kind, penLen: penLength(call), penReason: call.reason, ejected: out || void 0, penUntil: this.penUntil(), boxUntil, text: `${penHeadline(call)}: ${name} (${this.label(i)}) \u2014 ${call.reason}${note ? `.${note}` : ""}` });
     }
     /** A penalty shot (буллит): the shooter alone against the goalie; a goal counts like any other. */
     penaltyShot(r, iceFoul = [], iceShoot = []) {
@@ -2293,7 +2294,7 @@ var HockeyInteractiveShootout = (() => {
           this.stats[i].pim += min;
           this.pens[i] = this.pens[i].filter((x) => x.end > this.sec);
           this.pens[i].push({ player: r.player, min, start: this.sec, end: this.sec + min * 60, coin: true });
-          this.push({ type: "penalty", team: teamId, player: r.player, pim: min, pp: false, penKind: "major", penLen: `${min} \u043C\u0438\u043D`, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0448\u0442\u0440\u0430\u0444 (${min} \u043C\u0438\u043D): ${this.P[r.player]?.name ?? ""} (${this.label(i)}) \u2014 ${r.reason} (\u0432\u0437\u0430\u0438\u043C\u043D\u044B\u0439)` });
+          this.push({ type: "penalty", team: teamId, player: r.player, pim: min, pp: false, penKind: "major", penLen: `${min} \u043C\u0438\u043D`, penReason: r.reason, penUntil: this.penUntil(), boxUntil: this.sec + min * 60, text: `\u0411\u043E\u043B\u044C\u0448\u043E\u0439 \u0448\u0442\u0440\u0430\u0444 (${min} \u043C\u0438\u043D): ${this.P[r.player]?.name ?? ""} (${this.label(i)}) \u2014 ${r.reason} (\u0432\u0437\u0430\u0438\u043C\u043D\u044B\u0439)` });
           return this.events[this.events.length - 1];
         }
         const kind = r.kind ?? (min >= 5 ? "major" : min === 4 ? "double" : "minor");
@@ -2622,6 +2623,101 @@ var HockeyInteractiveShootout = (() => {
   }
 
   // src/game/rinkPlayback.ts
+  var clamp2 = (x, a, b) => Math.max(a, Math.min(b, x));
+  var key = (t, x, y, h = 0) => ({ t, x, y, h });
+  function samplePath(path, time, smooth2 = false) {
+    if (!path.length) return { x: 50, y: 50, h: 0 };
+    if (time <= path[0].t) return { ...path[0] };
+    for (let i = 1; i < path.length; i++) {
+      if (time > path[i].t) continue;
+      const a = path[i - 1], b = path[i];
+      let u = clamp2((time - a.t) / (b.t - a.t || 1), 0, 1);
+      if (smooth2) u = u * u * (3 - 2 * u);
+      return { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, h: a.h + (b.h - a.h) * u };
+    }
+    return { ...path[path.length - 1] };
+  }
+  function eventSeed(e) {
+    let n = e.sec * 101 + e.period * 17 | 0;
+    for (const c of `${e.team}:${e.player}:${e.shotType}`) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
+    return n >>> 0;
+  }
+  function lineupIds(team, players) {
+    return [.../* @__PURE__ */ new Set([...team.lineup.F[0] ?? [], ...team.lineup.D[0] ?? [], ...team.players])].filter((id) => !!id && !!players[id] && players[id].position !== "G" && !players[id].inVhl).slice(0, 5);
+  }
+  function buildReplayClip(e, home, away, players) {
+    if (!e.player || !players[e.player]) return null;
+    const side = e.team === away.id ? 1 : 0;
+    const other = side === 0 ? 1 : 0;
+    const teams = [home, away];
+    const seed = eventSeed(e), sign = seed % 2 ? 1 : -1;
+    const sx = clamp2(e.x === void 0 ? e.zone === "point" ? 65 : e.zone === "crease" ? 89 : 81 : side ? 100 - e.x : e.x, 5, 92);
+    const sy = clamp2(e.y ?? 50 + sign * 16, 6, 94);
+    const shot = e.shotType ?? "wrist";
+    const rush = e.strength === "SH" || shot === "backhand" && sx > 78;
+    const labels = { wrist: rush ? "\u0412\u044B\u0445\u043E\u0434 \u043A \u0432\u043E\u0440\u043E\u0442\u0430\u043C" : "\u041A\u0438\u0441\u0442\u0435\u0432\u043E\u0439 \u0431\u0440\u043E\u0441\u043E\u043A", snap: "\u0411\u0440\u043E\u0441\u043E\u043A \u0441 \u0445\u043E\u0434\u0443", slap: "\u0429\u0435\u043B\u0447\u043E\u043A", tip: "\u041F\u043E\u0434\u0441\u0442\u0430\u0432\u043B\u0435\u043D\u0438\u0435 \u043D\u0430 \u043F\u044F\u0442\u0430\u043A\u0435", rebound: "\u0411\u043E\u0440\u044C\u0431\u0430 \u0437\u0430 \u043E\u0442\u0441\u043A\u043E\u043A", backhand: "\u041F\u0435\u0440\u0435\u043A\u043B\u0430\u0434\u043A\u0430 \u0438 \u0431\u0440\u043E\u0441\u043E\u043A \u0441 \u043D\u0435\u0443\u0434\u043E\u0431\u043D\u043E\u0439" };
+    const release = shot === "slap" ? 0.7 : shot === "snap" ? 0.59 : shot === "backhand" ? 0.72 : 0.66;
+    const flight = shot === "slap" ? 0.09 : shot === "snap" ? 0.095 : shot === "tip" ? 0.08 : shot === "rebound" ? 0.1 : 0.14;
+    const goal = release + flight;
+    const rawAttack = e.ice?.[side] ?? lineupIds(teams[side], players).slice(0, e.period > 3 ? 3 : 5);
+    const ids = [.../* @__PURE__ */ new Set([e.player, ...e.players ?? [], ...rawAttack])].filter((id) => !!id && !!players[id] && players[id].position !== "G").slice(0, 6);
+    const defense = [...new Set(e.ice?.[other] ?? lineupIds(teams[other], players).slice(0, e.period > 3 ? 3 : 5))].filter((id) => !!id && !!players[id] && players[id].position !== "G");
+    const helpers = (e.players ?? []).filter((id) => ids.includes(id) && id !== e.player);
+    const tracks = [];
+    const scorer = [key(0, sx - (rush ? 32 : shot === "tip" || shot === "rebound" ? 3 : 9), sy + sign * (rush ? 13 : 6)), key(0.32, sx - (rush ? 15 : 4), sy - sign * 4), key(0.54, sx - 1.4, sy + (shot === "backhand" ? sign * 5 : 0)), key(release, sx, sy), key(1, Math.min(91, sx + 4), clamp2(sy + sign * 10, 9, 91))];
+    tracks.push({ id: e.player, side, keys: scorer });
+    ids.slice(1).forEach((id, i) => {
+      const hx = i === 0 ? shot === "tip" || shot === "rebound" ? 66 : sx - 8 : 64 + i * 3;
+      const hy = i === 0 ? clamp2(50 - sign * 27, 8, 92) : [22, 78, 42, 62, 50][i % 5];
+      tracks.push({ id, side, keys: [key(0, hx - (rush ? 22 : 3), hy + sign * 4), key(0.32, hx, hy), key(0.54, hx + 1, hy + sign * 2), key(1, Math.min(88, hx + 10), hy - sign * 7)] });
+    });
+    defense.forEach((id, i) => {
+      const ex = [sx - 2, 85, 78, 67, 81][i % 5], ey = [sy + sign * 7, 49, 27, 72, 65][i % 5];
+      tracks.push({ id, side: other, keys: [key(0, clamp2(ex - (rush ? 20 : 2), 12, 91), clamp2(ey - sign * 9, 8, 92)), key(0.54, clamp2(ex, 10, 91), clamp2(ey, 8, 92)), key(1, clamp2(ex + 3, 10, 91), clamp2(ey - sign * 4, 8, 92))] });
+    });
+    const at = (id, t) => ({ ...samplePath(tracks.find((tr) => tr.id === id).keys, t), t });
+    let puck;
+    if (helpers.length) {
+      const primary = helpers[0], secondary = helpers[1];
+      puck = secondary ? [at(secondary, 0), at(secondary, 0.16), at(primary, 0.29), at(primary, 0.32), at(primary, 0.43)] : [at(primary, 0), at(primary, 0.32), at(primary, 0.43)];
+      puck.push(at(e.player, 0.56), at(e.player, release));
+    } else puck = scorer.filter((k) => k.t <= release).map((k) => ({ ...k }));
+    const targetY = e.type === "miss" ? 50 + sign * 9 : 50 + sign * (1.6 + seed % 13 / 10);
+    const height = shot === "rebound" ? 0.14 : shot === "backhand" ? 0.7 : 0.4 + seed % 60 / 100;
+    if (shot === "tip" || shot === "rebound") {
+      const origin = helpers[0] ? at(helpers[0], 0.43) : key(0.43, 65, 50 - sign * 23);
+      puck = helpers[0] ? [at(helpers[0], 0), origin] : [key(0, 65, 50 - sign * 23), origin];
+      if (shot === "rebound") puck.push(key(0.53, 90, 50 + (origin.y - 50) * 0.12, 0.15));
+      puck.push(key(0.61, sx, sy, shot === "tip" ? 0.28 : 0), key(release, sx, sy, shot === "tip" ? 0.28 : 0));
+    }
+    const goalLine = 100 - pctX(RINK.goalLine), netBack = goalLine + pctX(RINK.goalDepth);
+    const endX = e.type === "shot" ? goalLine - 2.4 : goalLine + 0.3;
+    puck.push(key(release + flight / 2, (sx + endX) / 2, (sy + targetY) / 2, height), key(goal, endX, targetY, e.type === "shot" ? 0.1 : height * 0.8));
+    if (e.type === "shot") puck.push(key(1, endX, targetY, 0));
+    else puck.push(key(goal + 0.06, netBack - 0.3, targetY, 0.2), key(1, netBack - 1, targetY + 0.5, 0));
+    if (e.goalie !== null && e.strength !== "EN") {
+      const gid = e.goalie ?? teams[other].players.find((id) => players[id]?.position === "G");
+      if (gid && players[gid]) {
+        const goalieKeys = [0, 0.2, 0.43, 0.54, release, release + flight / 2, goal, 1].map((t) => {
+          const p = samplePath(puck, Math.max(0, t - 0.035));
+          const y = t >= release + flight / 2 ? targetY : 50 + (p.y - 50) * 0.12;
+          return key(t, t < release ? 90 : 90.8, clamp2(y, 45.5, 54.5));
+        });
+        tracks.push({ id: gid, side: other, goalie: true, keys: goalieKeys });
+      }
+    }
+    const ownGoalie = teams[side].lineup.starterG;
+    if (ownGoalie && players[ownGoalie]) tracks.push({ id: ownGoalie, side, goalie: true, keys: [key(0, 10, 50), key(1, 10, 50)] });
+    const flip = side === 1 !== endsSwitched(e.period);
+    const mirror = (p) => flip ? { ...p, x: 100 - p.x } : p;
+    const duration = Math.max(8, goal * 8 + 3.4), ratio = 8 / duration;
+    const tail = (keys) => {
+      const result = keys.map((p) => ({ ...mirror(p), t: p.t * ratio }));
+      if (ratio < 1 && result.length) result.push({ ...result[result.length - 1], t: 1 });
+      return result;
+    };
+    return { label: e.strength === "EN" ? "\u0411\u0440\u043E\u0441\u043E\u043A \u0432 \u043F\u0443\u0441\u0442\u044B\u0435 \u0432\u043E\u0440\u043E\u0442\u0430" : labels[shot], duration, release: release * ratio, goal: goal * ratio, tracks: tracks.map((tr) => ({ ...tr, keys: tail(tr.keys) })), puck: tail(puck), scorer: e.player, attacking: side, dir: flip ? -1 : 1, shot };
+  }
   var FIGHT_DUR = 5.2;
   var FOUL_MOVE_DUR = { fHead: 0.8, fElbow: 0.7, fKnee: 0.65, fSlash: 0.6, fHigh: 0.7, fTrip: 0.6, fHook: 0.9, fHold: 0.9, fCross: 0.6, fRough: 1.3, fBoard: 0.65 };
   function foulMove(reason) {
@@ -2859,13 +2955,13 @@ var HockeyInteractiveShootout = (() => {
     dive: "\u0441\u0438\u043C\u0443\u043B\u044F\u0446\u0438\u044F",
     unsport: "\u043D\u0435\u0441\u043F\u043E\u0440\u0442\u0438\u0432\u043D\u043E\u0435 \u043F\u043E\u0432\u0435\u0434\u0435\u043D\u0438\u0435"
   };
-  var clamp2 = (x, a, b) => Math.max(a, Math.min(b, x));
+  var clamp3 = (x, a, b) => Math.max(a, Math.min(b, x));
   var dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  var stickPower = (held) => clamp2(0.6 + held * 1.15, 0.6, 1);
+  var stickPower = (held) => clamp3(0.6 + held * 1.15, 0.6, 1);
   var ONE_TIMER_WINDOW = 0.45;
-  var buttonPower = (held) => clamp2(0.25 + held / 0.6, 0.25, 1);
+  var buttonPower = (held) => clamp3(0.25 + held / 0.6, 0.25, 1);
   var smooth01 = (v) => {
-    const t = clamp2(v, 0, 1);
+    const t = clamp3(v, 0, 1);
     return t * t * (3 - 2 * t);
   };
   var OFFICIAL_AT = 0.75;
@@ -2901,8 +2997,8 @@ var HockeyInteractiveShootout = (() => {
   }
   function inside(p, m = 0.5) {
     const r = RINK.corner;
-    let x = clamp2(p.x, m, L - m), y = clamp2(p.y, m, W2 - m);
-    const cx = clamp2(x, r, L - r), cy = clamp2(y, r, W2 - r);
+    let x = clamp3(p.x, m, L - m), y = clamp3(p.y, m, W2 - m);
+    const cx = clamp3(x, r, L - r), cy = clamp3(y, r, W2 - r);
     if (cx !== x && cy !== y) {
       const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
       if (d > r - m) {
@@ -2914,7 +3010,7 @@ var HockeyInteractiveShootout = (() => {
   }
   function segDist(p, a, b) {
     const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy || 1;
-    const t = clamp2(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0, 1);
+    const t = clamp3(((p.x - a.x) * dx + (p.y - a.y) * dy) / l2, 0, 1);
     return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
   }
   var inBox = (p, c, m) => p.x > c.x0 - m && p.x < c.x1 + m && p.y > c.y0 - m && p.y < c.y1 + m;
@@ -2961,7 +3057,7 @@ var HockeyInteractiveShootout = (() => {
       rbFlick: false
     };
   }
-  var PlayRink = class _PlayRink {
+  var _PlayRink = class _PlayRink {
     constructor(opts) {
       __publicField(this, "plays", []);
       /** frames of the last seconds (the 2D and the 3D rink draw them; goal clips are cut from them) */
@@ -2994,8 +3090,10 @@ var HockeyInteractiveShootout = (() => {
       /** goalie pulled for an extra attacker (the manager's choice for his side, the AI's for the other) */
       __publicField(this, "pulled", [false, false]);
       __publicField(this, "agents", /* @__PURE__ */ new Map());
+      __publicField(this, "agentList", []);
       __publicField(this, "rand");
       __publicField(this, "puck", { x: 30, y: 15, h: 0, vx: 0, vy: 0, vh: 0, carrier: null, last: null, noTouch: null, noTouchUntil: 0, shot: null, passTo: null, passBy: null, icing: null, dead: true, inNet: null, leg: 0, saucer: false });
+      __publicField(this, "humanPassLeg", -1);
       __publicField(this, "stopInfo", { reason: "start", dot: { x: 30, y: 15 }, until: 0.6, icingSide: null });
       /** the faceoff: `gather` while the players skate to their places (spots by id), then the official sets, winds up and throws the puck down
        *  (`drop`: the moment it leaves his hand), and the centres battle for it for a moment (`decide`) */
@@ -3032,6 +3130,7 @@ var HockeyInteractiveShootout = (() => {
       __publicField(this, "twin", null);
       __publicField(this, "z", this.seat0);
       __publicField(this, "lineIdx", [0, 0]);
+      __publicField(this, "seatArr1", []);
       /** the team tactics the manager calls from the d-pad: forecheck (-1 passive 1-2-2, 0 balanced, 1 aggressive 2-1-2) and breakout (0 standard, 1 stretch, 2 safe) */
       __publicField(this, "forecheck", [0, 0]);
       __publicField(this, "breakout", [0, 0]);
@@ -3086,7 +3185,7 @@ var HockeyInteractiveShootout = (() => {
           const a = this.agents.get(id);
           if (a && a.act?.k === "windup" && Math.abs(tau - this.tau) < 0.25) {
             const kind = a.act.what === "pass" ? "pass" : this.tau - a.act.t0 > 0.45 ? "slap" : "wrist";
-            const u = clamp2((this.tau - a.act.t0) / WINDUP[kind], 0, 0.92);
+            const u = clamp3((this.tau - a.act.t0) / WINDUP[kind], 0, 0.92);
             const net = this.netWorld(a.side);
             return { rel: { id, side: a.side, t: this.tau + (1 - u) * WINDUP[kind], kind, windup: WINDUP[kind], follow: FOLLOW[kind], tx: net.x, tz: net.z }, s: -1 + u, aim: smooth01(u * 3) };
           }
@@ -3110,8 +3209,8 @@ var HockeyInteractiveShootout = (() => {
       this.rules = { offside: true, icing: true, penalties: true, ...opts.rules };
       this.difficulty = opts.difficulty ?? "pro";
       this.len = opts.kind === "ot3" ? 300 : 1200;
-      this.rate = 1200 / (60 * clamp2(opts.periodMinutes ?? 5, 1, 20));
-      this.pace = clamp2(1 + 0.45 * Math.log2(20 / clamp2(opts.periodMinutes ?? 5, 1, 20)), 1, 2.2);
+      this.rate = 1200 / (60 * clamp3(opts.periodMinutes ?? 5, 1, 20));
+      this.pace = clamp3(1 + 0.45 * Math.log2(20 / clamp3(opts.periodMinutes ?? 5, 1, 20)), 1, 2.2);
       this.score = [opts.score?.[0] ?? 0, opts.score?.[1] ?? 0];
       this.rand = rng(opts.seed ?? Math.floor(Math.random() * 2 ** 31));
       this.goalieIds = opts.goalies ?? [opts.lineups[0].starterG, opts.lineups[1].starterG];
@@ -3250,7 +3349,6 @@ var HockeyInteractiveShootout = (() => {
     set handleFast(v) {
       this.z.handleFast = v;
     }
-    /** The seats in play now (none: both benches are the AI's). */
     seats() {
       if (this.opts.humans?.length) {
         if (!this.twin || this.twin.length !== this.opts.humans.length) {
@@ -3258,17 +3356,37 @@ var HockeyInteractiveShootout = (() => {
         }
         return this.twin;
       }
-      if (this.opts.userSide === null) return [];
+      if (this.opts.userSide === null) return _PlayRink.NO_SEATS;
       this.seat0.side = this.opts.userSide;
-      return [this.seat0];
+      if (this.seatArr1.length === 0) this.seatArr1.push(this.seat0);
+      return this.seatArr1;
     }
     /** The human playing side s (undefined: the AI's bench). */
     seatFor(s) {
-      return this.seats().find((z) => z.side === s);
+      if (!this.opts.humans?.length) {
+        if (this.opts.userSide === s) {
+          this.seat0.side = s;
+          return this.seat0;
+        }
+        return void 0;
+      }
+      const ss = this.seats();
+      for (let i = 0; i < ss.length; i++) if (ss[i].side === s) return ss[i];
+      return void 0;
     }
     /** The human skating `a` right now. */
     seatOf(a) {
-      return a ? this.seats().find((z) => z.ctl === a.id && z.side === a.side) : void 0;
+      if (!a) return void 0;
+      if (!this.opts.humans?.length) {
+        if (this.opts.userSide === a.side && this.seat0.ctl === a.id) {
+          this.seat0.side = a.side;
+          return this.seat0;
+        }
+        return void 0;
+      }
+      const ss = this.seats();
+      for (let i = 0; i < ss.length; i++) if (ss[i].ctl === a.id && ss[i].side === a.side) return ss[i];
+      return void 0;
     }
     human(s) {
       return !!this.seatFor(s);
@@ -3451,7 +3569,16 @@ var HockeyInteractiveShootout = (() => {
     /** Men in the box per side with the time left on their penalties (period-clock seconds). */
     boxed() {
       if (this.mirror) return this.remote?.boxed ?? [[], []];
-      return [0, 1].map((s) => [...this.agents.values()].filter((a) => a.side === s && a.on === "box" && !a.coin).map((a) => ({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) })).sort((p, q) => p.left - q.left));
+      const list = this.agentList;
+      const b0 = [], b1 = [];
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on !== "box" || a.coin) continue;
+        (a.side === 0 ? b0 : b1).push({ id: a.id, left: Math.max(0, a.boxUntil - this.clock) });
+      }
+      if (b0.length > 1) b0.sort((p, q) => p.left - q.left);
+      if (b1.length > 1) b1.sort((p, q) => p.left - q.left);
+      return [b0, b1];
     }
     /** A delayed penalty is signalled against this side (the referee's arm is up). */
     get delayed() {
@@ -3476,7 +3603,7 @@ var HockeyInteractiveShootout = (() => {
       const context = this.mode === "stop" && st.reason === "goal" && s !== null && lastG?.side === s ? "celebrate" : this.mode === "stop" && st.reason !== "end" && st.reason !== "start" && st.reason !== "goal" && st.reason !== "so" ? "stop" : me && p.carrier === me ? "carry" : s !== null && (p.carrier?.side === s || p.passTo && p.passTo.side === s) ? "support" : "defend";
       const act = me?.act;
       const otLoad = me?.oneTimer && me.otAt !== void 0 && !act ? (me.otBy === "stick" ? stickPower : buttonPower)(this.tau - me.otAt) : 0;
-      const power = act?.k === "windup" ? act.what === "shot" ? this.ss.back >= 0 ? stickPower(this.tau - this.ss.back) : buttonPower(this.tau - act.t0) : clamp2((this.tau - act.t0) / 0.5, 0, 1) : otLoad;
+      const power = act?.k === "windup" ? act.what === "shot" ? this.ss.back >= 0 ? stickPower(this.tau - this.ss.back) : buttonPower(this.tau - act.t0) : clamp3((this.tau - act.t0) / 0.5, 0, 1) : otLoad;
       const labels = context === "celebrate" ? { shoot: "\u0420\u0443\u043A\u0438", pass: "\u041A\u043E\u043B\u0435\u043D\u043E", deke: "\u041F\u0430\u043B\u0435\u0446" } : context === "carry" ? { shoot: "\u0411\u0440\u043E\u0441\u043E\u043A", pass: "\u041F\u0430\u0441", deke: "\u0424\u0438\u043D\u0442" } : context === "support" ? { shoot: "\u0412 \u043A\u0430\u0441\u0430\u043D\u0438\u0435", pass: "\u0414\u0430\u0439 \u043F\u0430\u0441", deke: "\u0424\u0438\u043D\u0442" } : { shoot: "\u0421\u0438\u043B\u043E\u0432\u043E\u0439", pass: "\u0421\u043C\u0435\u043D\u0430", deke: "\u041E\u0442\u0431\u043E\u0440" };
       const mv = me ? this.moveOf(me).mv : null;
       const fo = this.mode === "faceoff" ? this.fo : null;
@@ -3547,20 +3674,37 @@ var HockeyInteractiveShootout = (() => {
       return (this.opts.flip ? L - x : x) / 0.6;
     }
     liveFrame(a, b, u) {
-      const index = new Map(b.ids.map((id, i) => [id, i]));
-      const skaters = a.sk.map((s) => {
-        const j = index.get(s.id), t = j === void 0 ? s : b.sk[j];
-        const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
-        const x = jump ? t.x : s.x + (t.x - s.x) * u, y = jump ? t.y : s.y + (t.y - s.y) * u;
-        const fa = s.fa + angDiff(s.fa, t.fa) * u;
-        return {
+      const flip = this.opts.flip, userSide = this.opts.userSide;
+      const same = a === b || u === 0;
+      const bIds = b.ids, bSk = b.sk, bLen = bIds.length;
+      const skaters = new Array(a.sk.length);
+      for (let i = 0; i < a.sk.length; i++) {
+        const s = a.sk[i];
+        let x = s.x, y = s.y, fa = s.fa, t = s;
+        if (!same) {
+          let j = -1;
+          if (i < bLen && bIds[i] === s.id) j = i;
+          else {
+            for (let k = 0; k < bLen; k++) if (bIds[k] === s.id) {
+              j = k;
+              break;
+            }
+          }
+          t = j < 0 ? s : bSk[j];
+          const jump = Math.hypot(t.x - s.x, t.y - s.y) > 3;
+          x = jump ? t.x : s.x + (t.x - s.x) * u;
+          y = jump ? t.y : s.y + (t.y - s.y) * u;
+          fa = s.fa + angDiff(s.fa, t.fa) * u;
+        }
+        const cf = Math.cos(fa);
+        skaters[i] = {
           id: s.id,
           side: s.side,
           goalie: s.goalie || void 0,
           box: s.box || void 0,
           pos: { x: this.px(x), y: y / 0.3, h: 0 },
-          dir: { x: this.opts.flip ? -Math.cos(fa) : Math.cos(fa), y: Math.sin(fa) },
-          ctrl: t.ctrl && s.side === this.opts.userSide || void 0,
+          dir: { x: flip ? -cf : cf, y: Math.sin(fa) },
+          ctrl: t.ctrl && s.side === userSide || void 0,
           fall: t.fall || void 0,
           fallKind: t.fall ? t.fk : void 0,
           fallSide: t.fall && t.fk === "side" ? t.fs : void 0,
@@ -3568,21 +3712,28 @@ var HockeyInteractiveShootout = (() => {
           poke: t.poke && !t.mv ? t.poke : void 0,
           deke: t.deke || void 0,
           move: t.mv ?? void 0,
-          moveT: t.mv ? s.mv === t.mv ? s.mt + (t.mt - s.mt) * u : t.mt : void 0,
+          moveT: t.mv ? same || s.mv !== t.mv ? t.mt : s.mt + (t.mt - s.mt) * u : void 0,
           stagger: t.stag || void 0,
-          staggerDir: t.stag && t.jk ? { x: this.opts.flip ? -t.jx : t.jx, y: t.jy } : void 0,
+          staggerDir: t.stag && t.jk ? { x: flip ? -t.jx : t.jx, y: t.jy } : void 0,
           staggerK: t.stag && t.jk ? t.jk : void 0,
           stance: t.st ?? void 0,
-          stanceT: t.st ? s.st === t.st ? s.stT + (t.stT - s.stT) * u : t.stT : void 0,
-          handle: t.hl ? s.hl + (t.hl - s.hl) * u : void 0,
-          hop: t.hop ? Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : void 0,
+          stanceT: t.st ? same || s.st !== t.st ? t.stT : s.stT + (t.stT - s.stT) * u : void 0,
+          handle: t.hl ? same ? t.hl : s.hl + (t.hl - s.hl) * u : void 0,
+          hop: t.hop ? same ? Math.max(0, t.hop) : Math.max(0, (s.hop || t.hop) + (t.hop - (s.hop || t.hop)) * u) : void 0,
           gate: t.gate ? true : void 0,
           fightWin: t.mv === "fight" && t.fw ? true : void 0
         };
-      });
-      const cap = [...this.plays].reverse().find((p) => p.tau <= a.tau + 1e-9 && a.tau - p.tau < 2.6);
+      }
+      let cap;
+      for (let i = this.plays.length - 1; i >= 0; i--) {
+        const p = this.plays[i];
+        if (p.tau <= a.tau + 1e-9) {
+          if (a.tau - p.tau < 2.6) cap = p;
+          break;
+        }
+      }
       return {
-        puck: { x: this.px(a.px + (b.px - a.px) * u), y: (a.py + (b.py - a.py) * u) / 0.3, h: a.ph + (b.ph - a.ph) * u },
+        puck: { x: this.px(same ? a.px : a.px + (b.px - a.px) * u), y: (same ? a.py : a.py + (b.py - a.py) * u) / 0.3, h: same ? a.ph : a.ph + (b.ph - a.ph) * u },
         skaters,
         faceoff: a.stop === 1 || void 0,
         stopped: a.stop > 0 || void 0,
@@ -3599,10 +3750,10 @@ var HockeyInteractiveShootout = (() => {
     get soundSeed() {
       const o = this.opts;
       if (o.seed !== void 0) return o.seed >>> 0;
-      const key = `${o.home.id}|${o.away.id}|${o.kind ?? "reg"}|${o.period ?? 1}|${(o.score ?? [0, 0]).join(":")}`;
+      const key2 = `${o.home.id}|${o.away.id}|${o.kind ?? "reg"}|${o.period ?? 1}|${(o.score ?? [0, 0]).join(":")}`;
       let h = 2166136261;
-      for (let i = 0; i < key.length; i++) {
-        h ^= key.charCodeAt(i);
+      for (let i = 0; i < key2.length; i++) {
+        h ^= key2.charCodeAt(i);
         h = Math.imul(h, 16777619);
       }
       return h >>> 0;
@@ -3636,12 +3787,16 @@ var HockeyInteractiveShootout = (() => {
       const frames = this.frames.filter((f, i) => f.tau >= startAt - 1e-9 && f.tau <= endAt + 1e-9 && i % 2 === 0);
       if (frames.length < 3) return null;
       const at = frames.find((f) => f.tau >= e.tau - 1e-9) ?? frames[frames.length - 1];
-      const duration = Math.max(0.5, endAt - startAt), norm2 = (t) => clamp2((t - startAt) / duration, 0, 1);
+      const duration = Math.max(0.5, endAt - startAt), norm2 = (t) => clamp3((t - startAt) / duration, 0, 1);
+      const flip = this.opts.flip;
       const tracks = at.sk.filter((s) => !s.box).map((s) => {
         const keys = [];
         for (const f of frames) {
           const q = f.sk.find((x) => x.id === s.id);
-          if (q && !q.box) keys.push({ t: norm2(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0 });
+          if (q && !q.box) {
+            const cf = Math.cos(q.fa);
+            keys.push({ t: norm2(f.tau), x: this.px(q.x), y: q.y / 0.3, h: 0, dir: { x: flip ? -cf : cf, y: Math.sin(q.fa) } });
+          }
         }
         if (!keys.length) return null;
         if (keys[0].t > 0) keys.unshift({ ...keys[0], t: 0 });
@@ -3739,22 +3894,49 @@ var HockeyInteractiveShootout = (() => {
         dekeR: 6,
         stagger: 0
       };
+      if (this.agents.has(id)) {
+        const prev = this.agents.get(id);
+        const idx = this.agentList.indexOf(prev);
+        if (idx >= 0) this.agentList[idx] = a;
+        else this.agentList.push(a);
+      } else this.agentList.push(a);
       this.agents.set(id, a);
       return a;
     }
     onIce(side) {
-      return [...this.agents.values()].filter((a) => a.on === "ice" && (side === void 0 || a.side === side));
+      const out = [], list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && (side === void 0 || a.side === side)) out.push(a);
+      }
+      return out;
     }
     /** Skaters of a side on the ice (not the goalie); `withLeaving` also counts men on their way to the bench. */
     skaters(side, withLeaving = true) {
-      return this.onIce(side).filter((a) => !a.goalie && (withLeaving || !a.leaving));
+      const out = [], list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && a.side === side && !a.goalie && (withLeaving || !a.leaving)) out.push(a);
+      }
+      return out;
     }
     goalieOf(side) {
-      return this.onIce(side).find((a) => a.goalie && !a.leaving) ?? null;
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.on === "ice" && a.side === side && a.goalie && !a.leaving) return a;
+      }
+      return null;
     }
     /** men serving penalties that leave the team short (a coincidental major — a fight — does not) */
     boxCount(side) {
-      return [...this.agents.values()].filter((a) => a.side === side && a.on === "box" && !a.coin).length;
+      let n = 0;
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        if (a.side === side && a.on === "box" && !a.coin) n++;
+      }
+      return n;
     }
     /** How many skaters side s should have: five (three in the 3-on-3 overtime) less the men in the box. */
     /** Period-clock seconds per real second now: the special-teams clock while the sides are uneven (penalties). */
@@ -3765,7 +3947,7 @@ var HockeyInteractiveShootout = (() => {
     }
     manpower(s) {
       const mine = Math.min(2, this.boxCount(s)), theirs = Math.min(2, this.boxCount(1 - s));
-      if (this.opts.kind === "ot3") return clamp2(3 + Math.max(0, theirs - mine), 3, 5);
+      if (this.opts.kind === "ot3") return clamp3(3 + Math.max(0, theirs - mine), 3, 5);
       return 5 - mine;
     }
     play(kind, side, text, who) {
@@ -4118,7 +4300,7 @@ var HockeyInteractiveShootout = (() => {
         else if (this.held) this.holdPuck();
         else this.deadSlide();
       } else {
-        const k = pr.stage === "place" ? clamp2(1 - t / 0.9, 0, 1) : 0;
+        const k = pr.stage === "place" ? clamp3(1 - t / 0.9, 0, 1) : 0;
         this.held = null;
         p.inNet = null;
         p.carrier = null;
@@ -4542,7 +4724,7 @@ var HockeyInteractiveShootout = (() => {
             a.tx = sp2.x;
             a.ty = sp2.y;
             const d2 = Math.hypot(sp2.x - a.x, sp2.y - a.y);
-            a.urg = d2 > 8 ? 0.85 : 0.6;
+            a.urg = d2 > 5 ? 1 : 0.8;
             if (d2 > 0.6) ready = false;
             const by = d2 > 0.6 ? this.inTheWay(a, sp2) : null;
             if (by) {
@@ -4572,7 +4754,7 @@ var HockeyInteractiveShootout = (() => {
         }
         fo.gather = false;
         fo.setAt = this.tau;
-        fo.drop = this.tau + 1.1 + this.rand() * 0.5;
+        fo.drop = this.tau + 0.6 + this.rand() * 0.35;
         return;
       }
       this.seats().forEach((z, i) => {
@@ -4618,7 +4800,7 @@ var HockeyInteractiveShootout = (() => {
         pr += z.side === 0 ? bonus : -bonus;
         z.foCall = { text: t2 < -0.07 ? "\u0420\u0430\u043D\u043E!" : t2 <= clean ? "\u0418\u0434\u0435\u0430\u043B\u044C\u043D\u043E!" : t2 <= 0.32 ? "\u041D\u0435\u043F\u043B\u043E\u0445\u043E" : z.foPress < 0 ? "\u041D\u0435 \u043D\u0430\u0436\u0430\u043B\u0438" : "\u041F\u043E\u0437\u0434\u043D\u043E", until: this.tau + 1.4 };
       }
-      const r = this.rand(), w = r < clamp2(pr, 0.06, 0.94) ? 0 : 1;
+      const r = this.rand(), w = r < clamp3(pr, 0.06, 0.94) ? 0 : 1;
       const winner = w ? c1 : c0;
       this.faceoffWins[w]++;
       const mates = this.skaters(w).filter((a) => a !== winner);
@@ -4626,7 +4808,7 @@ var HockeyInteractiveShootout = (() => {
       const behind = mates.filter((a) => !a.kindD && loc(w, a).x < loc(w, p).x - 0.4);
       const back = (r * 7.31 % 1 < 0.22 ? near(behind) : void 0) ?? near(mates.filter((a) => a.kindD)) ?? near(behind) ?? mates[0];
       const aim = back ? { x: back.x, y: back.y } : loc(w, { x: loc(w, p).x - 5, y: MID2 });
-      const dx = aim.x - p.x, dy = aim.y - p.y, d = Math.hypot(dx, dy) || 1, sp = clamp2(d * 1.3, 4, 9);
+      const dx = aim.x - p.x, dy = aim.y - p.y, d = Math.hypot(dx, dy) || 1, sp = clamp3(d * 1.3, 4, 9);
       p.dead = false;
       p.h = 0;
       p.vh = 0;
@@ -4724,7 +4906,7 @@ var HockeyInteractiveShootout = (() => {
         this.play("loose", me.side, `${me.name}: \u0440\u044F\u0434\u043E\u043C \u043D\u0435\u0442 \u0441\u043E\u043F\u0435\u0440\u043D\u0438\u043A\u0430 \u0434\u043B\u044F \u0434\u0440\u0430\u043A\u0438`, me);
         return false;
       }
-      const accept = clamp2(0.42 + (o.check - 60) / 90 + (o.bal - 60) / 220, 0.2, 0.85);
+      const accept = clamp3(0.42 + (o.check - 60) / 90 + (o.bal - 60) / 220, 0.2, 0.85);
       if (this.rand() > accept) {
         this.play("hit", o.side, `${o.name} \u043E\u0442\u043A\u0430\u0437\u044B\u0432\u0430\u0435\u0442\u0441\u044F \u043E\u0442 \u0434\u0440\u0430\u043A\u0438 \u2014 ${me.name} \u043D\u0430\u043A\u0430\u0437\u0430\u043D \u0437\u0430 \u0433\u0440\u0443\u0431\u043E\u0441\u0442\u044C`, o);
         if (this.mode === "stop") {
@@ -4734,7 +4916,7 @@ var HockeyInteractiveShootout = (() => {
         return true;
       }
       const power = (a) => a.check + a.bal * 0.6 + (a.kindD ? 4 : 0);
-      const win = this.rand() < clamp2(0.5 + (power(me) - power(o)) / 120, 0.15, 0.85) ? me : o;
+      const win = this.rand() < clamp3(0.5 + (power(me) - power(o)) / 120, 0.15, 0.85) ? me : o;
       me.act = null;
       o.act = null;
       me.foulMv = void 0;
@@ -4866,13 +5048,17 @@ var HockeyInteractiveShootout = (() => {
         this.changes();
       }
       if (this.puck.carrier) this.puck.carrier.ownAt = this.tau;
-      for (const a of this.onIce()) {
+      const agList = this.agentList;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on !== "ice") continue;
         a.manual = false;
         a.protect = false;
         a.boardPlay = false;
         a.keepFa = void 0;
       }
-      for (const x of input) {
+      for (let i = 0; i < input.length; i++) {
+        const x = input[i];
         if (x.z.away) {
           x.z.ctl = null;
           continue;
@@ -4880,7 +5066,10 @@ var HockeyInteractiveShootout = (() => {
         this.as(x.z, () => this.user(x.pad, x.press, x.release));
       }
       this.think();
-      for (const a of this.onIce()) this.move(a);
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice") this.move(a);
+      }
       this.collide();
       this.acts();
       this.puckStep();
@@ -4903,7 +5092,9 @@ var HockeyInteractiveShootout = (() => {
     /* ---------------- penalty box, legs, changes ---------------- */
     /** Players called for a penalty skate to their box door (5.5 m/s, easing in), then take a seat. */
     boxWalk() {
-      for (const a of this.agents.values()) {
+      const list = this.agentList;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
         if (a.on !== "box" || !a.boxGo) continue;
         const door = { x: this.box[a.side].x, y: this.box[a.side].y }, dx = door.x - a.x, dy = door.y - a.y, d = Math.hypot(dx, dy);
         if (d < 0.35) {
@@ -5094,8 +5285,8 @@ var HockeyInteractiveShootout = (() => {
       let best = null;
       for (const b of this.agents.values()) if (b.side === s && !b.goalie && b.on === "bench" && b.kindD === a.kindD && !want.includes(b.id) && b.energy > min && b.energy > (best?.energy ?? -1)) best = b;
       if (!best) return null;
-      const key = [...this.sub[s]].find(([, v]) => v === a.id)?.[0] ?? a.id;
-      this.sub[s].set(key, best.id);
+      const key2 = [...this.sub[s]].find(([, v]) => v === a.id)?.[0] ?? a.id;
+      this.sub[s].set(key2, best.id);
       return best;
     }
     /**
@@ -5307,7 +5498,7 @@ var HockeyInteractiveShootout = (() => {
         const ux = mx / m, uy = my / m;
         const cone = list.map((a) => {
           const dx = a.x - me.x, dy = a.y - me.y, d = Math.hypot(dx, dy) || 1;
-          return { a, d, ang: Math.acos(clamp2((dx * ux + dy * uy) / d, -1, 1)) };
+          return { a, d, ang: Math.acos(clamp3((dx * ux + dy * uy) / d, -1, 1)) };
         }).filter((c) => c.ang < 1.05);
         if (cone.length) return cone.reduce((b, c) => c.ang * 6 + c.d * 0.12 < b.ang * 6 + b.d * 0.12 ? c : b).a;
       }
@@ -5383,6 +5574,21 @@ var HockeyInteractiveShootout = (() => {
       const mx = this.opts.flip ? -pad.mx : pad.mx, my = pad.my, mag = Math.min(1, Math.hypot(mx, my));
       me.wx = mag > 0.12 ? mx / Math.max(mag, 1e-6) * mag : 0;
       me.wy = mag > 0.12 ? my / Math.max(mag, 1e-6) * mag : 0;
+      if (p.passTo === me && this.humanPassLeg === p.leg && !p.carrier && !p.dead && me.stun <= 0 && me.on === "ice") {
+        const c = this.catchAt(me), bt = this.blade2(me, c.at);
+        const pdx = bt.x - me.x, pdy = bt.y - me.y, pd = Math.hypot(pdx, pdy);
+        if (pd > 0.25 && c.t < 1.8) {
+          const ux = pdx / pd, uy = pdy / pd;
+          const wMag = Math.hypot(me.wx, me.wy);
+          const dot = wMag > 0.12 ? (me.wx * ux + me.wy * uy) / wMag : 0;
+          if (wMag < 0.25 || dot > -0.35) {
+            const blend = wMag < 0.25 ? 0.92 : 0.62;
+            const want = clamp3(pd / 1.4, 0.45, 1);
+            me.wx = me.wx * (1 - blend) + ux * want * blend;
+            me.wy = me.wy * (1 - blend) + uy * want * blend;
+          }
+        }
+      }
       if (press.hustle) this.hustleOn = !this.hustleOn;
       if (mag < 0.15 || me.energy <= 0.08) this.hustleOn = false;
       me.sprint = (pad.sprint || this.hustleOn) && me.energy > 0.08;
@@ -5476,7 +5682,7 @@ var HockeyInteractiveShootout = (() => {
           me.act = null;
           if (pad.nhl) {
             if (Math.hypot(pad.sx ?? 0, pad.sy ?? 0) >= 0.3) return;
-            this.passFrom(me, aim, !!pad.lb || !!pad.poke, clamp2(held / 0.6, 0, 1));
+            this.passFrom(me, aim, !!pad.lb || !!pad.poke, clamp3(held / 0.6, 0, 1));
           } else this.passFrom(me, aim, held > 0.35 || !!pad.lb || !!pad.poke);
           return;
         }
@@ -5531,7 +5737,7 @@ var HockeyInteractiveShootout = (() => {
       }
       if (press.poke && ready) {
         const ssx = pad.srx ?? pad.sx ?? 0, ssy = pad.sry ?? pad.sy ?? 0;
-        if (Math.hypot(ssx, ssy) > 0.4) me.fa += clamp2(angDiff(me.fa, Math.atan2(ssy, this.opts.flip ? -ssx : ssx)), -0.9, 0.9);
+        if (Math.hypot(ssx, ssy) > 0.4) me.fa += clamp3(angDiff(me.fa, Math.atan2(ssy, this.opts.flip ? -ssx : ssx)), -0.9, 0.9);
         this.startPoke(me);
         return;
       }
@@ -5566,7 +5772,7 @@ var HockeyInteractiveShootout = (() => {
       const rx0 = pad.srx ?? sx, rx = this.opts.flip ? -rx0 : rx0, ry = pad.sry ?? sy;
       const lat = -Math.sin(me.fa) * rx + Math.cos(me.fa) * ry, fwd = Math.cos(me.fa) * rx + Math.sin(me.fa) * ry;
       const latSign = lat > 0 ? 1 : lat < 0 ? -1 : l > 0 ? 1 : -1;
-      this.handle = hasPuck && m >= 0.3 && ss.back < 0 ? { lat: clamp2(lat, -1, 1), fwd: clamp2(fwd, -1, 1) } : null;
+      this.handle = hasPuck && m >= 0.3 && ss.back < 0 ? { lat: clamp3(lat, -1, 1), fwd: clamp3(fwd, -1, 1) } : null;
       if (this.handleFast && hasPuck) {
         if (this.handle && Math.abs(lat) > 0.5) {
           const sd = lat > 0 ? 1 : -1;
@@ -5774,7 +5980,7 @@ var HockeyInteractiveShootout = (() => {
       }
       if (flick && !me.act && this.tau > me.cool) {
         ss.rest = -9;
-        me.fa += clamp2(angDiff(me.fa, Math.atan2(ry, rx)), -0.7, 0.7);
+        me.fa += clamp3(angDiff(me.fa, Math.atan2(ry, rx)), -0.7, 0.7);
         this.startPoke(me);
         return true;
       }
@@ -5800,17 +6006,24 @@ var HockeyInteractiveShootout = (() => {
       const p = this.puck;
       const update = this.tau >= this.aiTick;
       if (update) this.aiTick = this.tau + 0.1;
-      for (const a of this.onIce()) if (a.goalie) this.goalieTarget(a);
+      const agList = this.agentList;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice" && a.goalie) this.goalieTarget(a);
+      }
       if (!update) {
         if (p.carrier && !p.carrier.manual) this.carrierAct(p.carrier, false);
         return;
       }
-      for (const a of this.onIce()) if (a.leaving && !a.manual && !a.goalie) {
-        const o = this.offSpot(a);
-        a.tx = o.x;
-        a.ty = o.y;
-        a.urg = 1;
-        a.back = false;
+      for (let i = 0; i < agList.length; i++) {
+        const a = agList[i];
+        if (a.on === "ice" && a.leaving && !a.manual && !a.goalie) {
+          const o = this.offSpot(a);
+          a.tx = o.x;
+          a.ty = o.y;
+          a.urg = 1;
+          a.back = false;
+        }
       }
       const carrier = p.carrier;
       if (carrier && !carrier.manual) this.carrierAct(carrier, true);
@@ -5818,7 +6031,7 @@ var HockeyInteractiveShootout = (() => {
       const recv = p.passTo && !p.carrier ? p.passTo : null;
       if (recv && !recv.manual && recv.on === "ice") {
         const c = this.catchAt(recv), t = this.blade2(recv, c.at), dx = t.x - recv.x, dy = t.y - recv.y, d = Math.hypot(dx, dy);
-        const on = d > 0.4 && c.t < 1.6 ? clamp2(Math.hypot(recv.vx, recv.vy) * 0.25, 0, 1.25) / d : 0;
+        const on = d > 0.4 && c.t < 1.6 ? clamp3(Math.hypot(recv.vx, recv.vy) * 0.25, 0, 1.25) / d : 0;
         const g = inside({ x: t.x + dx * on, y: t.y + dy * on }, 1);
         recv.tx = g.x;
         recv.ty = g.y;
@@ -6011,7 +6224,7 @@ var HockeyInteractiveShootout = (() => {
           fs = [{ x: OPP_GOAL - 1.8, y: MID2 - strong * 0.6 }, { x: OPP_GOAL - 8, y: MID2 }, { x: OPP_GOAL - 9.5, y: MID2 + strong * 9 }, { x: OPP_GOAL - 9.5, y: MID2 - strong * 9 }];
           ds = [{ x: OPP_BLUE + 1.8, y: MID2 + strong * 2 }, { x: OPP_BLUE + 2.5, y: MID2 - strong * 7 }];
         } else {
-          fs = [{ x: OPP_GOAL - 2.1, y: MID2 - strong * 0.8 }, { x: OPP_GOAL - 9.5, y: MID2 + strong * 1.5 }, { x: OPP_GOAL - 6.5, y: MID2 - strong * 7.5 }, { x: clamp2(P.x - 3.5, OPP_BLUE + 2, OPP_GOAL - 1), y: clamp2(P.y - strong * 4, 2.5, 27.5) }];
+          fs = [{ x: OPP_GOAL - 2.1, y: MID2 - strong * 0.8 }, { x: OPP_GOAL - 9.5, y: MID2 + strong * 1.5 }, { x: OPP_GOAL - 6.5, y: MID2 - strong * 7.5 }, { x: clamp3(P.x - 3.5, OPP_BLUE + 2, OPP_GOAL - 1), y: clamp3(P.y - strong * 4, 2.5, 27.5) }];
           ds = [{ x: OPP_BLUE + 1.1, y: MID2 + strong * 11.2 }, { x: OPP_BLUE + 1.6, y: MID2 - strong * 2.5 }];
         }
       } else if (P.x > BLUE - 2) {
@@ -6020,11 +6233,11 @@ var HockeyInteractiveShootout = (() => {
         ds = [{ x: Math.max(GOAL2 + 3, P.x - 8), y: 10 }, { x: Math.max(GOAL2 + 3, P.x - 8), y: 20 }];
       } else {
         const bo = this.breakout[s];
-        fs = bo === 1 ? [{ x: BLUE - 3, y: 2.8 }, { x: OPP_BLUE - 1, y: MID2 - strong * 7 }, { x: clamp2(P.x + 6, GOAL2 + 4, RED), y: MID2 - strong * 2 }] : bo === 2 ? [{ x: GOAL2 + 6, y: 2.5 }, { x: GOAL2 + 6, y: 27.5 }, { x: clamp2(P.x + 3, GOAL2 + 3, BLUE - 2), y: MID2 - strong * 3 }] : [{ x: BLUE - 3, y: 2.8 }, { x: BLUE - 3, y: 27.2 }, { x: clamp2(P.x + 5, GOAL2 + 4, BLUE), y: MID2 - strong * 2 }];
-        ds = [{ x: Math.max(GOAL2 + 1.2, P.x - 3.5), y: clamp2(P.y + (MID2 - P.y) * 0.5, 4, 26) }, { x: GOAL2 + 2.5, y: MID2 - strong * 5 }];
+        fs = bo === 1 ? [{ x: BLUE - 3, y: 2.8 }, { x: OPP_BLUE - 1, y: MID2 - strong * 7 }, { x: clamp3(P.x + 6, GOAL2 + 4, RED), y: MID2 - strong * 2 }] : bo === 2 ? [{ x: GOAL2 + 6, y: 2.5 }, { x: GOAL2 + 6, y: 27.5 }, { x: clamp3(P.x + 3, GOAL2 + 3, BLUE - 2), y: MID2 - strong * 3 }] : [{ x: BLUE - 3, y: 2.8 }, { x: BLUE - 3, y: 27.2 }, { x: clamp3(P.x + 5, GOAL2 + 4, BLUE), y: MID2 - strong * 2 }];
+        ds = [{ x: Math.max(GOAL2 + 1.2, P.x - 3.5), y: clamp3(P.y + (MID2 - P.y) * 0.5, 4, 26) }, { x: GOAL2 + 2.5, y: MID2 - strong * 5 }];
       }
       if (this.zoneIn[s] && (P.y < 3 || P.y > 27) && fs.length >= 3) {
-        fs[2] = { x: clamp2(P.x - 3, OPP_BLUE + 1, OPP_GOAL - 2), y: P.y < 3 ? 5 : 25 };
+        fs[2] = { x: clamp3(P.x - 3, OPP_BLUE + 1, OPP_GOAL - 2), y: P.y < 3 ? 5 : 25 };
       }
       if (pp && this.zoneIn[s]) this.assign([...F, ...D], [...fs, ...ds], s, 0.85, true);
       else {
@@ -6062,7 +6275,7 @@ var HockeyInteractiveShootout = (() => {
         const fc = this.opts.lineups ? 1 : 1;
         const pkHold = pk && cl.x < BLUE + 1 && dist(pr ?? carrier, carrier) > 5;
         if (pr && !pkHold && !(cl.x > OPP_BLUE + 6 && dist(pr, carrier) > 14 * fc) && !(pr.kindD && cl.x > BLUE + 2 && !goalSide(pr))) {
-          const lead = clamp2(dist(pr, carrier) / Math.max(1, pr.max), 0, 0.8);
+          const lead = clamp3(dist(pr, carrier) / Math.max(1, pr.max), 0, 0.8);
           const fut = { x: carrier.x + carrier.vx * lead, y: carrier.y + carrier.vy * lead };
           const own2 = loc(s, { x: GOAL2, y: MID2 }), dx = own2.x - fut.x, dy = own2.y - fut.y, d = Math.hypot(dx, dy) || 1;
           let t = inside({ x: fut.x + dx / d * 0.9, y: fut.y + dy / d * 0.9 }, 0.7);
@@ -6143,7 +6356,7 @@ var HockeyInteractiveShootout = (() => {
       const vx = (s ? -1 : 1) * (threat ? threat.vx : p.vx);
       const speedIn = Math.max(0, -vx);
       const k = D.reduce((m, a) => m + this.diffOf(a), 0) / D.length;
-      const gap = (clamp2(3 + 0.33 * (c.x - BLUE), 3.2, 9) + speedIn * 0.3) * (0.8 + 0.2 * k);
+      const gap = (clamp3(3 + 0.33 * (c.x - BLUE), 3.2, 9) + speedIn * 0.3) * (0.8 + 0.2 * k);
       let line = Math.min(cap, c.x - gap);
       for (const a of this.skaters(o, false)) {
         if (a === threat) continue;
@@ -6153,7 +6366,7 @@ var HockeyInteractiveShootout = (() => {
       line = Math.max(GOAL2 + 6, line);
       const strong = c.y < MID2 ? -1 : 1;
       const spots = [
-        { x: line, y: clamp2(c.y + (MID2 - c.y) * 0.35, 4, 26) },
+        { x: line, y: clamp3(c.y + (MID2 - c.y) * 0.35, 4, 26) },
         { x: Math.max(GOAL2 + 5.5, line - (D.length > 1 ? 1.6 : 0)), y: MID2 - strong * 3.8 }
       ];
       const order = D.length > 1 && Math.abs(loc(s, D[1]).y - spots[0].y) < Math.abs(loc(s, D[0]).y - spots[0].y) ? [D[1], D[0]] : D;
@@ -6191,7 +6404,7 @@ var HockeyInteractiveShootout = (() => {
           const q = loc(s, path[i]);
           if (q.x <= OPP_BLUE + 0.5) {
             if (path[i].h < 1.8) {
-              spot = { x: OPP_BLUE + 0.7, y: clamp2(q.y, 0.9, W2 - 0.9) };
+              spot = { x: OPP_BLUE + 0.7, y: clamp3(q.y, 0.9, W2 - 0.9) };
               tCross = (i + 1) * 0.05;
             }
             break;
@@ -6200,7 +6413,7 @@ var HockeyInteractiveShootout = (() => {
       } else {
         const c = loc(s, carrier), vx = (s ? -1 : 1) * carrier.vx, vy = (s ? -1 : 1) * carrier.vy;
         if (c.x < OPP_BLUE + 7 && vx < 0.5) {
-          spot = { x: OPP_BLUE + 0.6, y: clamp2(c.y + vy * 0.3, 1, W2 - 1) };
+          spot = { x: OPP_BLUE + 0.6, y: clamp3(c.y + vy * 0.3, 1, W2 - 1) };
           tCross = Math.max(0.3, (c.x - OPP_BLUE) / Math.max(1, -vx));
         }
       }
@@ -6262,7 +6475,7 @@ var HockeyInteractiveShootout = (() => {
         const held = this.tau - a.act.t0, what = a.act.what;
         if (held > (what === "pass" ? 0.12 : a.act.t0 < 0 ? 0 : this.aiWind(a)) || pressure < 1) {
           a.act = null;
-          if (what === "shot") this.shoot(a, clamp2(held / 0.8, 0.2, 1), held, null);
+          if (what === "shot") this.shoot(a, clamp3(held / 0.8, 0.2, 1), held, null);
           else this.passFrom(a, null, false);
         }
         return;
@@ -6290,13 +6503,13 @@ var HockeyInteractiveShootout = (() => {
           const z = shotZone(me);
           const base = { crease: 0.4, slot: 0.13, circles: 0.022, point: 0.022, perimeter: 4e-3 }[z];
           const traffic = this.skaters(s).some((m) => m !== a && dist(loc(s, m), net) < 3);
-          const urge = (1 + clamp2(this.tau - a.lastPuck - 1.5, 0, 2) * 0.15) * this.pace;
+          const urge = (1 + clamp3(this.tau - a.lastPuck - 1.5, 0, 2) * 0.15) * this.pace;
           let ps = base * (lane ? 1 : 0.3) * (a.shoot / 72) * (z === "point" && traffic ? 1.6 : 1) * urge;
           if (this.tau - this.lastSave < 1.3 && dist(me, net) < 5 && lane) ps = Math.max(ps, 0.55);
           const caught = this.tau - a.lastPuck < 0.45 && this.touches.length > 1 && this.touches[this.touches.length - 2]?.side === s;
-          if (caught && lane && (z === "circles" || z === "slot")) ps = Math.max(ps, (z === "slot" ? 0.3 : 0.1) * clamp2(a.shoot / 72, 0.7, 1.25) * this.pace * this.pace);
+          if (caught && lane && (z === "circles" || z === "slot")) ps = Math.max(ps, (z === "slot" ? 0.3 : 0.1) * clamp3(a.shoot / 72, 0.7, 1.25) * this.pace * this.pace);
           if (this.opts.kind !== "reg" && this.zoneIn[s]) ps *= 1.2;
-          if (prime) ps = (z === "crease" ? 0.8 : 0.6) * clamp2(a.shoot / 72, 0.8, 1.2) * (pressure < 1.2 ? 0.5 : 1);
+          if (prime) ps = (z === "crease" ? 0.8 : 0.6) * clamp3(a.shoot / 72, 0.8, 1.2) * (pressure < 1.2 ? 0.5 : 1);
           ps *= k * roleDecisions(a.arch).shot * (this.attackStyle[s] === "shoot" ? 1.15 : this.attackStyle[s] === "cycle" && !prime ? 0.86 : 1);
           if ((z === "crease" || z === "slot" && dist(me, net) < 6.5) && pressure > 1.6 && this.tau > a.cool && this.tau - a.dekeBeat > 1.5 && this.rand() < 0.22 * (a.hands / 75) * k) {
             this.deke(a, 0, 0, void 0, this.aiDekeKind(a, true));
@@ -6485,7 +6698,7 @@ var HockeyInteractiveShootout = (() => {
       if (P.x < GOAL2 + 0.3) t = { x: GOAL2 + 0.35, y: MID2 + (P.y < MID2 ? -0.7 : 0.7) };
       else {
         const dx = P.x - GOAL2, dy = P.y - MID2, d = Math.hypot(dx, dy) || 1, depth = d < 4 ? 0.45 : d < 12 ? 0.95 : 1.2;
-        t = { x: GOAL2 + dx / d * depth, y: clamp2(MID2 + dy / d * depth, MID2 - 1.25, MID2 + 1.25) };
+        t = { x: GOAL2 + dx / d * depth, y: clamp3(MID2 + dy / d * depth, MID2 - 1.25, MID2 + 1.25) };
       }
       const c = loc(s, t);
       g.tx = c.x;
@@ -6503,8 +6716,8 @@ var HockeyInteractiveShootout = (() => {
      */
     /** A number 0…1 for a choice that only changes how a play looks or its exact moment, from the play itself — not
      *  drawn from the match's random sequence, which would turn the rest of the match into another one. */
-    look(key) {
-      const v = Math.sin(key * 12.9898 + 78.233) * 43758.5453;
+    look(key2) {
+      const v = Math.sin(key2 * 12.9898 + 78.233) * 43758.5453;
       return v - Math.floor(v);
     }
     goalieAct(g) {
@@ -6637,7 +6850,7 @@ var HockeyInteractiveShootout = (() => {
       const to = best?.a ?? null;
       if (to) {
         t = { x: to.x + to.vx * 0.3, y: to.y + to.vy * 0.3 };
-        sp = clamp2(dist(p, t) * 0.9 + 4, 7, 17);
+        sp = clamp3(dist(p, t) * 0.9 + 4, 7, 17);
       } else {
         const f = opps.filter((o) => o.stun <= 0).sort((u, v) => dist(u, p) - dist(v, p))[0];
         const up = f ? loc(s, f).y > MID2 : loc(s, p).y < MID2, rim = (u) => loc(s, { x: GOAL2 + 14, y: u ? 0.6 : W2 - 0.6 });
@@ -6744,7 +6957,7 @@ var HockeyInteractiveShootout = (() => {
     goalieOff(g, from) {
       const s = g.side, P = loc(s, from);
       const dx = P.x - GOAL2, dy = P.y - MID2, d = Math.hypot(dx, dy) || 1, depth = d < 4 ? 0.45 : d < 12 ? 0.95 : 1.2;
-      const ideal = loc(s, { x: GOAL2 + dx / d * depth, y: clamp2(MID2 + dy / d * depth, MID2 - 1.25, MID2 + 1.25) });
+      const ideal = loc(s, { x: GOAL2 + dx / d * depth, y: clamp3(MID2 + dy / d * depth, MID2 - 1.25, MID2 + 1.25) });
       return dist(g, ideal);
     }
     /* ---------------- skating ---------------- */
@@ -6825,11 +7038,11 @@ var HockeyInteractiveShootout = (() => {
         else if (sp > 0.7) face = Math.atan2(a.vy, a.vx);
       } else if (a.back && sp > 1.2 && Math.abs(angDiff(Math.atan2(-a.vy, -a.vx), Math.atan2(this.puck.y - a.y, this.puck.x - a.x))) < 1.9) {
         const rev = Math.atan2(-a.vy, -a.vx);
-        face = rev + clamp2(angDiff(rev, Math.atan2(this.puck.y - a.y, this.puck.x - a.x)), -0.35, 0.35);
+        face = rev + clamp3(angDiff(rev, Math.atan2(this.puck.y - a.y, this.puck.x - a.x)), -0.35, 0.35);
       } else if (a.back || sp < 1.3) face = Math.atan2(this.puck.y - a.y, this.puck.x - a.x);
       else face = Math.atan2(a.vy, a.vx);
       const rate = (sp > 4 ? 5.5 : 9) * dt;
-      a.fa += clamp2(angDiff(a.fa, face), -rate, rate);
+      a.fa += clamp3(angDiff(a.fa, face), -rate, rate);
     }
     /**
      * The manager's man skates backwards by himself in front of a rush (as the AI defencemen do): one of theirs carrying
@@ -6875,26 +7088,31 @@ var HockeyInteractiveShootout = (() => {
       }
     }
     collide() {
-      const list = this.onIce();
-      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-        const a = list[i], b = list[j];
-        const r = (a.goalie ? 0.45 : 0.36) + (b.goalie ? 0.45 : 0.36);
-        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-        if (d >= r || d < 1e-6) continue;
-        const nx = dx / d, ny = dy / d, push = (r - d) / 2;
-        const wa = a.goalie ? 0.2 : 0.5, wb = b.goalie ? 0.2 : 0.5;
-        a.x -= nx * push * (wa / 0.5);
-        a.y -= ny * push * (wa / 0.5);
-        b.x += nx * push * (wb / 0.5);
-        b.y += ny * push * (wb / 0.5);
-        const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
-        if (vn < 0) {
-          a.vx += nx * vn * 0.5;
-          a.vy += ny * vn * 0.5;
-          b.vx -= nx * vn * 0.5;
-          b.vy -= ny * vn * 0.5;
+      const list = this.agentList, n = list.length;
+      for (let i = 0; i < n; i++) {
+        const a = list[i];
+        if (a.on !== "ice") continue;
+        for (let j = i + 1; j < n; j++) {
+          const b = list[j];
+          if (b.on !== "ice") continue;
+          const r = (a.goalie ? 0.45 : 0.36) + (b.goalie ? 0.45 : 0.36);
+          const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+          if (d >= r || d < 1e-6) continue;
+          const nx = dx / d, ny = dy / d, push = (r - d) / 2;
+          const wa = a.goalie ? 0.2 : 0.5, wb = b.goalie ? 0.2 : 0.5;
+          a.x -= nx * push * (wa / 0.5);
+          a.y -= ny * push * (wa / 0.5);
+          b.x += nx * push * (wb / 0.5);
+          b.y += ny * push * (wb / 0.5);
+          const vn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+          if (vn < 0) {
+            a.vx += nx * vn * 0.5;
+            a.vy += ny * vn * 0.5;
+            b.vx -= nx * vn * 0.5;
+            b.vy -= ny * vn * 0.5;
+          }
+          if (a.goalie !== b.goalie && a.side !== b.side && this.mode === "play") this.creaseContact(a.goalie ? a : b, a.goalie ? b : a, -vn);
         }
-        if (a.goalie !== b.goalie && a.side !== b.side && this.mode === "play") this.creaseContact(a.goalie ? a : b, a.goalie ? b : a, -vn);
       }
     }
     creaseContact(g, a, speed) {
@@ -6904,7 +7122,7 @@ var HockeyInteractiveShootout = (() => {
       const p = this.puck, onPuck = !p.dead && dist(a, p) < 1 && !p.carrier;
       g.stagger = Math.max(g.stagger, this.tau + 0.35 + speed * 0.05);
       if (onPuck || a.stun > 0) return;
-      if (this.rand() < clamp2(0.02 + speed * 0.03, 0.06, 0.25)) this.foul(a, PEN_REASON.goalie, g);
+      if (this.rand() < clamp3(0.02 + speed * 0.03, 0.06, 0.25)) this.foul(a, PEN_REASON.goalie, g);
     }
     /**
      * After the whistle: an attacker who crashed the net on a frozen puck, a shove or two — usually nothing, sometimes
@@ -6980,12 +7198,12 @@ var HockeyInteractiveShootout = (() => {
         const sp = Math.hypot(a.vx, a.vy);
         const v = aim && Math.hypot(aim.x, aim.y) > 0.35 ? aim : sp > 1 ? { x: a.vx / sp, y: a.vy / sp } : { x: Math.cos(a.fa), y: Math.sin(a.fa) };
         const tip = loc(s, { x: a.x + v.x, y: a.y + v.y }), dx2 = tip.x - me.x, dy2 = tip.y - me.y;
-        if (dx2 > 0.05) ty = clamp2(me.y + dy2 / dx2 * (OPP_GOAL - me.x), 0.8, W2 - 0.8);
+        if (dx2 > 0.05) ty = clamp3(me.y + dy2 / dx2 * (OPP_GOAL - me.x), 0.8, W2 - 0.8);
       }
       const pressure = Math.min(9, ...this.skaters(o, false).map((x) => dist(x, a)));
       const k = this.diffOf(a);
       const mine = a.manual && !!this.seatOf(a) && !long ? 0.55 : 1;
-      const sig = fatigueExecution(a.energy).shotError * (long ? Math.pow(d / LONG_SHOT, 1.6) : 1) * mine * (0.16 + (88 - a.shoot) * 8e-3) * (kind === "slap" ? 1.25 : kind === "backhand" ? 1.35 : 1) * (1 + Math.hypot(a.vx, a.vy) / 16) * (pressure < 1.4 ? 1.3 : 1) * clamp2(d / 11, 0.5, 2.2) / Math.sqrt(k);
+      const sig = fatigueExecution(a.energy).shotError * (long ? Math.pow(d / LONG_SHOT, 1.6) : 1) * mine * (0.16 + (88 - a.shoot) * 8e-3) * (kind === "slap" ? 1.25 : kind === "backhand" ? 1.35 : 1) * (1 + Math.hypot(a.vx, a.vy) / 16) * (pressure < 1.4 ? 1.3 : 1) * clamp3(d / 11, 0.5, 2.2) / Math.sqrt(k);
       ty += this.gauss() * sig;
       th += long ? 0 : this.gauss() * sig * 0.55;
       th = Math.max(0.02, th);
@@ -6998,23 +7216,23 @@ var HockeyInteractiveShootout = (() => {
       let outcome = onNet ? "save" : "miss";
       const zone = shotZone(me);
       const q = 1 + (a.shoot - 70) * 6e-3;
-      const xg = clamp2((1 - goalieSavePct(77)) * q * ZONE_MULT2[zone], 6e-3, 0.42);
+      const xg = clamp3((1 - goalieSavePct(77)) * q * ZONE_MULT2[zone], 6e-3, 0.42);
       if (onNet) {
         let pg;
         if (!g || dist(g, loc(s, { x: OPP_GOAL, y: MID2 })) > 3.5) pg = 0.92;
         else {
           const sv = goalieSavePct(g.ovr) + (g.rebound - 70) * 2e-4;
-          const corner = 0.55 + 0.75 * Math.pow(Math.abs(ty - MID2) / POST, 2) + 0.25 * clamp2(th / BAR, 0, 1);
+          const corner = 0.55 + 0.75 * Math.pow(Math.abs(ty - MID2) / POST, 2) + 0.25 * clamp3(th / BAR, 0, 1);
           const speedF = Math.pow(speed / 27, 1.3);
           const screen = this.onIce().some((x) => x !== a && x !== g && !x.goalie && segDist(x, a, target) < 0.5 && dist(x, target) < 6 && dist(x, target) > 0.6) ? 1.45 : 1;
-          const off = this.goalieOff(g, p), move = 1 + clamp2(off - 0.3, 0, 2.2) * 1.5;
+          const off = this.goalieOff(g, p), move = 1 + clamp3(off - 0.3, 0, 2.2) * 1.5;
           const rebound = kind === "rebound" ? 1.5 : 1;
           const dekeF = this.tau - a.dekeBeat < 0.7 && d < a.dekeR ? a.dekeF : 1;
           const tip = kind === "tip" ? 1.5 : 1;
           const diff = !this.seats().length ? 1 : this.human(s) ? this.difficulty === "rookie" ? 1.4 : this.difficulty === "star" ? 0.8 : 1 : this.difficulty === "rookie" ? 0.75 : this.difficulty === "star" ? 1.15 : 1;
           const solo = this.ps?.live && this.ps.shooter === a ? PS_CAL : 1;
           pg = GOAL_CAL * (1 - sv) * q * ZONE_MULT2[zone] * corner * speedF * screen * move * rebound * dekeF * tip * diff * solo;
-          pg = clamp2(pg, 8e-3, 0.8);
+          pg = clamp3(pg, 8e-3, 0.8);
           if (long) pg *= 0.15;
         }
         if (this.rand() < pg) outcome = "goal";
@@ -7074,14 +7292,14 @@ var HockeyInteractiveShootout = (() => {
       const zs = this.seatOf(a), s = a.side, manual = a.manual && !!zs;
       const auto = gl ? gl.y > MID2 ? -1 : 1 : preview ? 1 : this.rand() < 0.5 ? -1 : 1;
       let ty = MID2 + auto * (POST - 0.2);
-      if (manual && zs.aimPt) ty = clamp2(loc(s, zs.aimPt).y, MID2 - POST + 0.15, MID2 + POST - 0.15);
+      if (manual && zs.aimPt) ty = clamp3(loc(s, zs.aimPt).y, MID2 - POST + 0.15, MID2 + POST - 0.15);
       else if (aim && Math.hypot(aim.x, aim.y) > 0.35) {
         const n = (loc(s, { x: L / 2 + aim.x, y: W2 / 2 + aim.y }).y - W2 / 2) / Math.hypot(aim.x, aim.y);
         if (!manual) ty = MID2 + (n < 0 ? -1 : 1) * (POST - 0.2);
-        else if (Math.abs(n) > 0.22) ty = MID2 + clamp2(n * 2.2, -1, 1) * (POST - 0.2);
+        else if (Math.abs(n) > 0.22) ty = MID2 + clamp3(n * 2.2, -1, 1) * (POST - 0.2);
       }
       const ph = manual ? zs.aimPt?.h : void 0;
-      if (manual) return { ty, th: ph !== void 0 ? clamp2(ph, 0.1, BAR - 0.14) : power >= 0.62 ? 0.92 : 0.16 };
+      if (manual) return { ty, th: ph !== void 0 ? clamp3(ph, 0.1, BAR - 0.14) : power >= 0.62 ? 0.92 : 0.16 };
       const high = slap ? this.rand() < 0.4 : this.rand() < (power > 0.6 ? 0.55 : 0.3);
       return { ty, th: high ? 0.85 + this.rand() * 0.25 : 0.1 + this.rand() * 0.2 };
     }
@@ -7139,8 +7357,22 @@ var HockeyInteractiveShootout = (() => {
       const p = this.puck;
       if (p.carrier !== a) return;
       const d = dist(p, m), k = this.diffOf(a);
-      const speed = clamp2(9 + d * 0.5, 10, 23) * (0.92 + a.pass / 900) * (0.75 + 0.5 * clamp2(power, 0, 1));
-      const mv = Math.hypot(m.vx, m.vy), ahead = mv > 1.5 ? clamp2(mv * 0.12, 0.25, 0.9) : 0;
+      const speed = clamp3(9 + d * 0.5, 10, 23) * (0.92 + a.pass / 900) * (0.75 + 0.5 * clamp3(power, 0, 1));
+      const mv = Math.hypot(m.vx, m.vy);
+      let ahead = mv > 1.5 ? clamp3(mv * 0.12, 0.25, 0.9) : 0;
+      if (a.manual && mv > 1.2) {
+        const udx = m.vx / mv, udy = m.vy / mv;
+        const probe = inside({ x: m.x + udx * 2.2, y: m.y + udy * 2.2 }, 1.5);
+        const oppNear = this.onIce().some((o) => o.side !== a.side && !o.goalie && dist(o, probe) < 2.2);
+        const wallRoom = Math.min(probe.x - 1.5, L - 1.5 - probe.x, probe.y - 1.5, W2 - 1.5 - probe.y);
+        if (!oppNear && wallRoom > 0.6) {
+          const dirToNet = a.side === 0 ? udx : -udx;
+          const boost = dirToNet > 0.35 ? 1.45 : 1;
+          ahead = clamp3(mv * 0.22 * boost, 0.5, 2.35);
+        } else {
+          ahead = clamp3(mv * 0.08, 0.15, 0.55);
+        }
+      }
       const flight = (D) => {
         const dec = 0.9 + speed * 0.02, disc = speed * speed - 2 * dec * D;
         return disc > 0 ? (speed - Math.sqrt(disc)) / dec : 2 * D / speed;
@@ -7164,6 +7396,7 @@ var HockeyInteractiveShootout = (() => {
       p.leg++;
       p.shot = null;
       p.saucer = saucer;
+      this.humanPassLeg = a.manual ? p.leg : -1;
       p.vx = Math.cos(ang) * speed;
       p.vy = Math.sin(ang) * speed;
       p.h = 0.02;
@@ -7388,7 +7621,7 @@ var HockeyInteractiveShootout = (() => {
       const s = a.side, me = loc(s, a);
       const pressure = Math.min(9, ...this.skaters(1 - s, false).map((x) => dist(x, a)));
       if (!pk && me.x < BLUE - 4 && pressure < 2.2 && this.rand() < 0.4) {
-        const side = me.y < MID2 ? 0 : W2, t2 = loc(s, { x: clamp2(me.x + 9, BLUE - 3, BLUE - 0.5), y: side });
+        const side = me.y < MID2 ? 0 : W2, t2 = loc(s, { x: clamp3(me.x + 9, BLUE - 3, BLUE - 0.5), y: side });
         const speed = 19, d = dist(a, t2), T = d / speed, k = this.diffOf(a);
         const aimH = 1.75 + this.rand() * 0.7 + this.gauss() * (0.7 - a.pass / 400) / Math.sqrt(k);
         this.slide(a, t2, speed, 0);
@@ -7545,7 +7778,7 @@ var HockeyInteractiveShootout = (() => {
     }
     /** An AI defender who sees the carrier's skates between his stick and the puck pulls it back (the better, the surer). */
     holdsBack(a) {
-      return !a.manual && this.rand() < clamp2(0.66 + (a.check - 60) / 120 + (this.diffOf(a) - 1) * 0.2, 0.5, 0.93);
+      return !a.manual && this.rand() < clamp3(0.66 + (a.check - 60) / 120 + (this.diffOf(a) - 1) * 0.2, 0.5, 0.93);
     }
     /** Whether a's poke at the carrier c is a stick lift: from beside or behind him (or always, when asked for). */
     liftFrom(a, c, force = false) {
@@ -7688,7 +7921,7 @@ var HockeyInteractiveShootout = (() => {
      */
     stickInLegs(a, c, sweep = false) {
       const spd = Math.hypot(c.vx, c.vy);
-      const pFall = clamp2(0.12 + spd / 14 - (c.bal - 60) / 160, 0.06, 0.75) * (sweep ? 0.8 : 1);
+      const pFall = clamp3(0.12 + spd / 14 - (c.bal - 60) / 160, 0.06, 0.75) * (sweep ? 0.8 : 1);
       if (this.rand() < pFall) {
         this.knockDown(c, "front", 1, 0.85);
         if (this.rand() < 0.8) this.foul(a, PEN_REASON.trip, c);
@@ -7741,7 +7974,7 @@ var HockeyInteractiveShootout = (() => {
         }
         if (hit.what === "puck") {
           take(lift ? "\u041F\u043E\u0434\u0431\u0438\u043B \u043A\u043B\u044E\u0448\u043A\u0443" : "\u041E\u0442\u0431\u043E\u0440 \u043A\u043B\u044E\u0448\u043A\u043E\u0439");
-          if (this.rand() < clamp2((c.hands - a.check) / 160 + 0.08, 0.02, 0.3)) {
+          if (this.rand() < clamp3((c.hands - a.check) / 160 + 0.08, 0.02, 0.3)) {
             c.stagger = Math.max(c.stagger, this.tau + 0.12);
             return;
           }
@@ -7751,7 +7984,7 @@ var HockeyInteractiveShootout = (() => {
           }
           const n = { x: p.x - hit.at.x, y: p.y - hit.at.y }, nd = Math.hypot(n.x, n.y) || 1;
           const kx = Math.cos(dir) * 0.6 + n.x / nd * 0.4, ky = Math.sin(dir) * 0.6 + n.y / nd * 0.4, kd = Math.hypot(kx, ky) || 1;
-          const sp = 1.6 + 1.8 * clamp2((reachAt - 0.6) / 1, 0, 1) + (a.check - 60) / 50;
+          const sp = 1.6 + 1.8 * clamp3((reachAt - 0.6) / 1, 0, 1) + (a.check - 60) / 50;
           this.loose(c.vx * 0.35 + kx / kd * sp, c.vy * 0.35 + ky / kd * sp);
           p.noTouch = c;
           p.noTouchUntil = this.tau + 0.45;
@@ -7766,7 +7999,7 @@ var HockeyInteractiveShootout = (() => {
           return;
         }
         if (hit.what === "shaft") {
-          if (this.rand() < clamp2(0.35 + (c.hands - 60) / 80, 0.15, 0.8)) {
+          if (this.rand() < clamp3(0.35 + (c.hands - 60) / 80, 0.15, 0.8)) {
             c.stagger = Math.max(c.stagger, this.tau + 0.15);
           } else {
             take("\u0412\u044B\u0431\u0438\u043B \u043A\u043B\u044E\u0448\u043A\u0443");
@@ -7806,13 +8039,13 @@ var HockeyInteractiveShootout = (() => {
       const p = this.puck;
       const late = this.tau - t.ownAt;
       const playing = p.carrier === t || late < 1 || !!act?.onPuck || !p.carrier && !p.shot && !p.dead && dist(t, p) < 1.8 || p.passTo === t && dist(t, p) < 6;
-      const slip = clamp2(0.1 + ((t.hands + t.bal) / 2 - a.check) / 220 + (dk === "spin" ? 0.3 : dk ? 0.15 : 0) + (kind === "shoulder" && closing > 8 ? 0.08 : 0) - (kind === "pin" ? 0.08 : 0), 0.04, 0.5) / k;
-      const pr = clamp2(0.42 + (a.check - t.bal) / 110 + (kind === "hip" ? tsp / 16 : kind === "pin" ? 0.12 : closing / 14), 0.12, 0.92) * k * (t.boardPlay ? 0.6 : t.protect ? 0.8 : 1);
+      const slip = clamp3(0.1 + ((t.hands + t.bal) / 2 - a.check) / 220 + (dk === "spin" ? 0.3 : dk ? 0.15 : 0) + (kind === "shoulder" && closing > 8 ? 0.08 : 0) - (kind === "pin" ? 0.08 : 0), 0.04, 0.5) / k;
+      const pr = clamp3(0.42 + (a.check - t.bal) / 110 + (kind === "hip" ? tsp / 16 : kind === "pin" ? 0.12 : closing / 14), 0.12, 0.92) * k * (t.boardPlay ? 0.6 : t.protect ? 0.8 : 1);
       const r = this.rand();
       if (r < slip) {
         const sp = Math.hypot(a.vx, a.vy);
         a.act = null;
-        this.jolt(a, this.tau + 0.5, a.vx, a.vy, clamp2(sp / 9, 0.3, 0.9));
+        this.jolt(a, this.tau + 0.5, a.vx, a.vy, clamp3(sp / 9, 0.3, 0.9));
         if (sp > 6 && this.rand() < 0.3) this.knockDown(a, "front", 1, 0.95);
         else {
           a.stun = 0.25;
@@ -7833,7 +8066,7 @@ var HockeyInteractiveShootout = (() => {
         } else {
           t.stun = kind === "pin" ? 0.9 : 0.45;
           t.act = null;
-          this.jolt(t, this.tau + 0.45, nx, ny, kind === "pin" ? 0.3 : clamp2(impact / 4.2 * Math.sqrt((a.check + 20) / (t.bal + 20)), 0.25, 1));
+          this.jolt(t, this.tau + 0.45, nx, ny, kind === "pin" ? 0.3 : clamp3(impact / 4.2 * Math.sqrt((a.check + 20) / (t.bal + 20)), 0.25, 1));
         }
         if (kind === "pin") {
           t.vx *= 0.15;
@@ -7869,10 +8102,10 @@ var HockeyInteractiveShootout = (() => {
       }
       a.act = null;
       a.stun = 0.3;
-      this.jolt(a, this.tau + 0.4, -nx, -ny, clamp2(0.3 + closing / 12, 0.3, 0.75));
+      this.jolt(a, this.tau + 0.4, -nx, -ny, clamp3(0.3 + closing / 12, 0.3, 0.75));
       a.vx = a.vx * 0.2 - nx * 1.2;
       a.vy = a.vy * 0.2 - ny * 1.2;
-      this.jolt(t, this.tau + 0.3, nx, ny, clamp2(0.2 + closing / 16, 0.2, 0.5));
+      this.jolt(t, this.tau + 0.3, nx, ny, clamp3(0.2 + closing / 16, 0.2, 0.5));
       this.play("hit", t.side, `${t.name} \u0443\u0441\u0442\u043E\u044F\u043B \u043F\u043E\u0441\u043B\u0435 \u0441\u0438\u043B\u043E\u0432\u043E\u0433\u043E ${a.name}`, t);
       if (!playing && late > 2 && this.rand() < 0.15) this.foul(a, PEN_REASON.interference, t);
       else if (playing && this.rand() < 0.035) {
@@ -7887,7 +8120,7 @@ var HockeyInteractiveShootout = (() => {
       if (d > 1e-6 && (a.stagger <= this.tau || k >= (a.jk ?? 0))) {
         a.jx = nx / d;
         a.jy = ny / d;
-        a.jk = clamp2(k, 0, 1);
+        a.jk = clamp3(k, 0, 1);
       }
       a.stagger = Math.max(a.stagger, until);
     }
@@ -8308,10 +8541,10 @@ var HockeyInteractiveShootout = (() => {
       const blocker = p.h > 0.45 && lat * g.hand < -0.12;
       const catchP = (p.h > 0.45 ? 0.55 : 0.32) * (0.75 + g.rebound / 280) * (shot.kind === "slap" ? 0.75 : 1) * (blocker ? 0.3 : 1);
       {
-        const fwd = Math.cos(g.fa) * (p.x - g.x) + Math.sin(g.fa) * (p.y - g.y), l = clamp2(lat, -1, 1), f = clamp2(fwd, 0.05, 0.6);
+        const fwd = Math.cos(g.fa) * (p.x - g.x) + Math.sin(g.fa) * (p.y - g.y), l = clamp3(lat, -1, 1), f = clamp3(fwd, 0.05, 0.6);
         p.x = g.x + Math.cos(g.fa) * f - Math.sin(g.fa) * l;
         p.y = g.y + Math.sin(g.fa) * f + Math.cos(g.fa) * l;
-        p.h = clamp2(p.h, 0, 1.6);
+        p.h = clamp3(p.h, 0, 1.6);
       }
       if (this.rand() < catchP) {
         const kind = p.h > 0.3 && p.h < 1 && Math.abs(lat) < 0.32 && this.look(p.x + p.y) < 0.6 ? "clutch" : p.h > 0.32 ? "glove" : "cover";
@@ -8370,7 +8603,7 @@ var HockeyInteractiveShootout = (() => {
       p.y = g.y + Math.sin(g.fa) * 0.45;
       const mate = this.skaters(g.side, false).filter((a) => a.kindD).sort((a, b) => dist(a, g) - dist(b, g))[0];
       const t = mate ? { x: mate.x, y: mate.y } : loc(g.side, { x: GOAL2 + 4, y: loc(g.side, g).y < MID2 ? 4 : 26 });
-      const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy) || 1, sp = clamp2(d * 0.9, 5, 14);
+      const dx = t.x - p.x, dy = t.y - p.y, d = Math.hypot(dx, dy) || 1, sp = clamp3(d * 0.9, 5, 14);
       p.vx = dx / d * sp;
       p.vy = dy / d * sp;
       p.h = 0;
@@ -8394,7 +8627,7 @@ var HockeyInteractiveShootout = (() => {
       const strength = shot?.strength ?? this.strength(side);
       const assists = shot?.assists ?? this.assistsFor(last);
       const g = this.goalieOf(1 - side);
-      const xg = shot?.xg ?? clamp2((1 - goalieSavePct(77)) * ZONE_MULT2[zone], 6e-3, 0.42);
+      const xg = shot?.xg ?? clamp3((1 - goalieSavePct(77)) * ZONE_MULT2[zone], 6e-3, 0.42);
       p.shot = null;
       if (this.opts.kind === "so") {
         this.goalsFor.push({ id: last.id, side, tau: this.tau, clock: this.clock });
@@ -8444,7 +8677,7 @@ var HockeyInteractiveShootout = (() => {
         p.x = back;
         p.vx = 0;
       }
-      p.y = clamp2(p.y, MID2 - POST + 0.08, MID2 + POST - 0.08);
+      p.y = clamp3(p.y, MID2 - POST + 0.08, MID2 + POST - 0.08);
       p.h = Math.max(0, p.h - STEP * 1.8);
     }
     /** Pick-ups and interceptions of a free puck (passes included). */
@@ -8479,7 +8712,8 @@ var HockeyInteractiveShootout = (() => {
       for (const a2 of this.onIce()) {
         if (a2.goalie || a2.stun > 0 || a2.leaving || p.noTouch === a2 && this.tau < p.noTouchUntil || a2.rolled === p.leg || a2.hopTo !== void 0 && this.tau < a2.hopTo) continue;
         const kickIt = a2 === p.passTo && (a2.kickRecv ?? 0) > this.tau;
-        const reach = a2 === p.passTo ? kickIt ? 1.25 : 1 : a2.act?.k === "sweep" ? 1.45 : p.passTo && a2.side !== p.passTo.side ? 0.62 : 0.8;
+        const humanRecv = a2 === p.passTo && this.humanPassLeg === p.leg;
+        const reach = a2 === p.passTo ? kickIt ? humanRecv ? 1.55 : 1.25 : humanRecv ? 1.35 : 1 : a2.act?.k === "sweep" ? 1.45 : p.passTo && a2.side !== p.passTo.side ? 0.62 : 0.8;
         const d = Math.min(dist(this.blade(a2), p), dist(a2, p) + 0.15);
         if (d < reach && (!best || d < best.d)) best = { a: a2, d };
       }
@@ -8490,9 +8724,10 @@ var HockeyInteractiveShootout = (() => {
       const a = best.a;
       const rel = Math.hypot(p.vx - a.vx, p.vy - a.vy);
       const intercept = p.passTo && a.side !== p.passTo.side;
-      let pr = rel < 7 ? 1 : clamp2(1.2 - rel / 24 + a.hands / 350, 0.15, 1);
+      let pr = rel < 7 ? 1 : clamp3(1.2 - rel / 24 + a.hands / 350, 0.15, 1);
+      if (a === p.passTo && this.humanPassLeg === p.leg && !intercept) pr = Math.max(pr, 0.88);
       if (intercept) pr *= 0.55 * this.diffOf(a);
-      if (p.saucer && p.h > 0.15) pr *= a === p.passTo ? 0.9 : 0.1;
+      if (p.saucer && p.h > 0.15) pr *= a === p.passTo ? this.humanPassLeg === p.leg ? 0.92 : 0.9 : 0.1;
       if (a === p.passTo && (a.kickRecv ?? 0) > this.tau) {
         pr = 1;
         a.kickRecv = 0;
@@ -8517,7 +8752,8 @@ var HockeyInteractiveShootout = (() => {
      */
     reachFor(sp) {
       const p = this.puck;
-      if (sp > 11 || p.h > 0.3) return;
+      const maxSp = p.passTo && this.humanPassLeg === p.leg ? 18 : 11;
+      if (sp > maxSp || p.h > 0.3) return;
       let best = null;
       for (const a2 of this.onIce()) {
         if (a2.goalie || a2.stun > 0 || a2.leaving || a2.act || a2.cool > this.tau || p.noTouch === a2 && this.tau < p.noTouchUntil) continue;
@@ -8542,7 +8778,7 @@ var HockeyInteractiveShootout = (() => {
       if (d > REACH + 1.35 || Math.cos(angDiff(a.fa, Math.atan2(p.y - a.y, p.x - a.x))) < 0.1) return;
       const intercept = !!p.passTo && a.side !== p.passTo.side;
       const rel = Math.hypot(p.vx - a.vx, p.vy - a.vy);
-      const pr = clamp2(0.62 + a.hands / 400 - (d - 1) * 0.18 - rel / 30, 0.2, 0.92) * (intercept ? 0.7 * this.diffOf(a) : 1);
+      const pr = clamp3(0.62 + a.hands / 400 - (d - 1) * 0.18 - rel / 30, 0.2, 0.92) * (intercept ? 0.7 * this.diffOf(a) : 1);
       a.rolled = p.leg;
       if (this.rand() < pr) {
         p.x = a.x + (p.x - a.x) * 0.55;
@@ -8628,14 +8864,22 @@ var HockeyInteractiveShootout = (() => {
     /** Offside (the puck enters the zone with a teammate already over the line) and zone tracking. */
     zones() {
       const p = this.puck;
-      for (const s of [0, 1]) {
+      for (let si = 0; si < 2; si++) {
+        const s = si;
         const x = loc(s, p).x;
         if (!this.zoneIn[s] && x > OPP_BLUE + 0.15) {
           const by = p.carrier ?? p.last;
           if (this.rules.offside && by && by.side === s) {
-            const over = this.skaters(s).filter((m) => m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving);
-            if (over.length) {
-              const who = over[0];
+            const sks = this.skaters(s);
+            let who;
+            for (let i = 0; i < sks.length; i++) {
+              const m = sks[i];
+              if (m !== p.carrier && loc(s, m).x > OPP_BLUE + 0.35 && !m.leaving) {
+                who = m;
+                break;
+              }
+            }
+            if (who) {
               this.out.push({ type: "offside", side: s });
               this.play("offside", s, `\u041E\u0444\u0441\u0430\u0439\u0434: ${who.name}`, who);
               this.startStop("offside", neutralDot(s, p.y), 1.2);
@@ -8646,21 +8890,24 @@ var HockeyInteractiveShootout = (() => {
         } else if (this.zoneIn[s] && x < OPP_BLUE - 0.3) this.zoneIn[s] = false;
       }
     }
-    /* ---------------- frames ---------------- */
     snapshot() {
-      const list = [...this.agents.values()].filter((a) => a.on === "ice" || a.on === "box");
-      const ids = list.map((a) => a.id);
+      const ids = [];
+      const sk2 = [];
+      const carrierId = this.puck.carrier?.id;
+      let carrierIdx = -1;
       const st = this.mode === "faceoff" ? 1 : this.mode === "stop" || this.mode === "end" || this.mode === "timeout" ? 2 : 0;
       const dot = this.mode === "faceoff" && this.fo ? this.fo.dot : this.stopInfo.dot;
-      return {
-        tau: this.tau,
-        clock: this.clock,
-        px: this.puck.x,
-        py: this.puck.y,
-        ph: this.puck.h,
-        carrier: this.puck.carrier ? ids.indexOf(this.puck.carrier.id) : -1,
-        ids,
-        sk: list.map((a) => ({
+      const tau = this.tau, agents = this.agentList;
+      for (let i = 0; i < agents.length; i++) {
+        const a = agents[i];
+        if (a.on !== "ice" && a.on !== "box") continue;
+        if (a.id === carrierId) carrierIdx = ids.length;
+        ids.push(a.id);
+        const act = a.act;
+        const mv = this.moveOf(a), stc = this.stanceOf(a);
+        const stag = a.stagger > tau ? clamp3((a.stagger - tau) / 0.45, 0, 1) : 0;
+        const hop = a.hopTo !== void 0 && tau < a.hopTo ? a.hopTo - tau : 0;
+        sk2.push({
           id: a.id,
           side: a.side,
           goalie: a.goalie,
@@ -8670,31 +8917,47 @@ var HockeyInteractiveShootout = (() => {
           fa: a.fa,
           ctrl: !!this.seatOf(a),
           // going down takes a moment (the body tips over), getting up the last 0.35 s
-          fall: a.fall > 0 ? smooth01(Math.min(1, (this.tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0,
+          fall: a.fall > 0 ? smooth01(Math.min(1, (tau - a.fallAt) / 0.28)) * smooth01(Math.min(1, a.fall / 0.35)) : 0,
           fk: a.fallK,
           fs: a.fallS,
-          check: a.act?.k === "check" && !a.foulMv ? Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / 0.42, 0, 1)) : 0,
-          poke: a.act?.k === "poke" ? Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / 0.38, 0, 1)) : 0,
-          deke: a.act?.k === "deke" && (a.act.kind === "side" || a.act.kind === "toe") ? a.act.s * Math.sin(Math.PI * clamp2((this.tau - a.act.t0) / DEKE_DUR[a.act.kind], 0, 1)) * 0.55 : 0,
-          ...this.moveOf(a),
-          stag: a.stagger > this.tau ? clamp2((a.stagger - this.tau) / 0.45, 0, 1) : 0,
-          jx: a.stagger > this.tau ? a.jx ?? 0 : 0,
-          jy: a.stagger > this.tau ? a.jy ?? 0 : 0,
-          jk: a.stagger > this.tau ? a.jk ?? 0 : 0,
-          ...this.stanceOf(a),
+          check: act?.k === "check" && !a.foulMv ? Math.sin(Math.PI * clamp3((tau - act.t0) / 0.42, 0, 1)) : 0,
+          poke: act?.k === "poke" ? Math.sin(Math.PI * clamp3((tau - act.t0) / 0.38, 0, 1)) : 0,
+          deke: act?.k === "deke" && (act.kind === "side" || act.kind === "toe") ? act.s * Math.sin(Math.PI * clamp3((tau - act.t0) / DEKE_DUR[act.kind], 0, 1)) * 0.55 : 0,
+          mv: mv.mv,
+          mt: mv.mt,
+          stag,
+          jx: stag ? a.jx ?? 0 : 0,
+          jy: stag ? a.jy ?? 0 : 0,
+          jk: stag ? a.jk ?? 0 : 0,
+          st: stc.st,
+          stT: stc.stT,
           hl: a.manual && this.puck.carrier === a ? this.seatOf(a)?.handle?.lat ?? 0 : 0,
-          hop: a.hopTo !== void 0 && this.tau < a.hopTo ? a.hopTo - this.tau : 0,
-          gate: (a.leaving ? a.outGate ?? (a.outGate = this.viaGate(a, this.mode !== "play")) : a.hopTo !== void 0 && this.tau < a.hopTo && a.inGate) ? 1 : 0,
+          hop,
+          gate: (a.leaving ? a.outGate ?? (a.outGate = this.viaGate(a, this.mode !== "play")) : hop > 0 && a.inGate) ? 1 : 0,
           fw: this.fightOn?.win === a ? 1 : 0
-        })),
+        });
+      }
+      const frame = {
+        tau,
+        clock: this.clock,
+        px: this.puck.x,
+        py: this.puck.y,
+        ph: this.puck.h,
+        carrier: carrierIdx,
+        ids,
+        sk: sk2,
         stop: st,
         ox: dot.x,
         oy: dot.y - OFFICIAL_AT,
         dx: dot.x,
-        dy: dot.y,
-        // a penalty shot being got ready: the referee at the centre spot with the puck, then off to the side (away from the benches)
-        ...this.prep && this.mode === "stop" ? { pst: PST[this.prep.stage], ox: RED, oy: this.prep.stage === "skate" || this.prep.stage === "set" ? MID2 + PS_REF_OFF : MID2 - OFFICIAL_AT } : {}
+        dy: dot.y
       };
+      if (this.prep && this.mode === "stop") {
+        frame.pst = PST[this.prep.stage];
+        frame.ox = RED;
+        frame.oy = this.prep.stage === "skate" || this.prep.stage === "set" ? MID2 + PS_REF_OFF : MID2 - OFFICIAL_AT;
+      }
+      return frame;
     }
     /**
      * The stance a skater shows (the manager's buttons, and the AI doing the same things): blocking — the manager's
@@ -8721,36 +8984,35 @@ var HockeyInteractiveShootout = (() => {
         a.stK = k;
         a.stAt = this.tau;
       }
-      return { st: k, stT: k ? smooth01((this.tau - (a.stAt ?? 0)) / 0.18) : 0 };
+      return k ? { st: k, stT: smooth01((this.tau - (a.stAt ?? 0)) / 0.18) } : _PlayRink.NO_STANCE;
     }
-    /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
     moveOf(a) {
       const act = a.act;
       if (this.held?.g === a) return { mv: this.held.kind, mt: smooth01((this.tau - this.held.t0) / holdIn(this.held.kind)) };
       if (a.goalie && a.gk) {
         const gk = a.gk;
-        if (gk.k === "jump") return { mv: "gjump", mt: clamp2((this.tau - gk.t0) / GK_JUMP, 0, 1) };
-        if (gk.k === "down") return { mv: "gdown", mt: clamp2((this.tau - gk.t0) / (gk.until - gk.t0), 0, 1) };
+        if (gk.k === "jump") return { mv: "gjump", mt: clamp3((this.tau - gk.t0) / GK_JUMP, 0, 1) };
+        if (gk.k === "down") return { mv: "gdown", mt: clamp3((this.tau - gk.t0) / (gk.until - gk.t0), 0, 1) };
         if (gk.k === "have") return { mv: "gplay", mt: smooth01((this.tau - gk.t0) / 0.25) };
       }
       const fg = this.fightOn;
-      if (fg && (fg.a === a || fg.b === a) && a.fall <= 0) return { mv: "fight", mt: clamp2((this.tau - fg.t0) / FIGHT_DUR, 0, 1) };
+      if (fg && (fg.a === a || fg.b === a) && a.fall <= 0) return { mv: "fight", mt: clamp3((this.tau - fg.t0) / FIGHT_DUR, 0, 1) };
       if (this.celeb?.id === a.id && this.mode === "stop") {
         const u = (this.tau - this.celeb.t0) / CELEB_DUR;
         if (u >= 0 && u < 1) return { mv: this.celeb.kind, mt: u };
       }
-      if ((a.diveUntil ?? 0) > this.tau) return { mv: "dive", mt: clamp2(1 - (a.diveUntil - this.tau) / 1.15, 0, 1) };
+      if ((a.diveUntil ?? 0) > this.tau) return { mv: "dive", mt: clamp3(1 - (a.diveUntil - this.tau) / 1.15, 0, 1) };
       if (a.foulMv) {
         const u = (this.tau - a.foulMv.t0) / FOUL_MOVE_DUR[a.foulMv.kind];
         if (u >= 0 && u < 1 && (a.on === "ice" || a.boxGo)) return { mv: a.foulMv.kind, mt: u };
         if (u >= 1) a.foulMv = void 0;
       }
-      if (act?.k === "deke") return { mv: act.kind, mt: clamp2((this.tau - act.t0) / DEKE_DUR[act.kind], 0, 1) };
-      if (act?.k === "check") return { mv: act.light ? "push" : act.kind, mt: clamp2((this.tau - act.t0) / 0.42, 0, 1) };
-      if (act?.k === "poke" && act.lift) return { mv: "lift", mt: clamp2((this.tau - act.t0) / 0.38, 0, 1) };
-      if (act?.k === "reach") return { mv: "reach", mt: clamp2((this.tau - act.t0) / REACH_DUR, 0, 1) };
-      if (act?.k === "kick") return { mv: "kick", mt: clamp2((this.tau - act.t0) / 0.4, 0, 1) };
-      return { mv: null, mt: 0 };
+      if (act?.k === "deke") return { mv: act.kind, mt: clamp3((this.tau - act.t0) / DEKE_DUR[act.kind], 0, 1) };
+      if (act?.k === "check") return { mv: act.light ? "push" : act.kind, mt: clamp3((this.tau - act.t0) / 0.42, 0, 1) };
+      if (act?.k === "poke" && act.lift) return { mv: "lift", mt: clamp3((this.tau - act.t0) / 0.38, 0, 1) };
+      if (act?.k === "reach") return { mv: "reach", mt: clamp3((this.tau - act.t0) / REACH_DUR, 0, 1) };
+      if (act?.k === "kick") return { mv: "kick", mt: clamp3((this.tau - act.t0) / 0.4, 0, 1) };
+      return _PlayRink.NO_MOVE;
     }
     record() {
       this.keep(this.snapshot());
@@ -8763,6 +9025,13 @@ var HockeyInteractiveShootout = (() => {
       }
     }
   };
+  /** The seats in play now (none: both benches are the AI's). */
+  __publicField(_PlayRink, "NO_SEATS", []);
+  /* ---------------- frames ---------------- */
+  __publicField(_PlayRink, "NO_STANCE", { st: null, stT: 0 });
+  /** The move a skater is acting out (a deke, a check, a stick lift) and how far into it he is, 0…1. */
+  __publicField(_PlayRink, "NO_MOVE", { mv: null, mt: 0 });
+  var PlayRink = _PlayRink;
 
   // src/game/uniforms.ts
   var UNIFORM_FIELDS = ["jersey", "trim", "trim2", "pants", "socks", "sockTrim", "helmet", "glove", "numberFill", "numberStroke", "pads"];
@@ -8810,9 +9079,9 @@ var HockeyInteractiveShootout = (() => {
     const parse = (v, id, name) => {
       if (!v || typeof v !== "object" || Array.isArray(v)) return void 0;
       const o = v, colors = {};
-      for (const key of UNIFORM_FIELDS) if (o[key] !== void 0) {
-        if (typeof o[key] === "string" && /^#[\da-f]{6}$/i.test(o[key])) colors[key] = o[key];
-        else warn(`\u0424\u043E\u0440\u043C\u0430 \xAB${name}\xBB: ${key} \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0446\u0432\u0435\u0442\u043E\u043C #RRGGBB`);
+      for (const key2 of UNIFORM_FIELDS) if (o[key2] !== void 0) {
+        if (typeof o[key2] === "string" && /^#[\da-f]{6}$/i.test(o[key2])) colors[key2] = o[key2];
+        else warn(`\u0424\u043E\u0440\u043C\u0430 \xAB${name}\xBB: ${key2} \u0434\u043E\u043B\u0436\u0435\u043D \u0431\u044B\u0442\u044C \u0446\u0432\u0435\u0442\u043E\u043C #RRGGBB`);
       }
       return { id, name: typeof o.name === "string" && o.name.trim() ? o.name.trim().slice(0, 80) : name, ...colors };
     };
@@ -8838,7 +9107,7 @@ var HockeyInteractiveShootout = (() => {
     const kit = uniformOptions(team).find((k) => k.id === id);
     const base = defaultUniform(team, id === "away" ? 1 : id === "home" ? 0 : side);
     const colors = { ...base };
-    for (const key of UNIFORM_FIELDS) if (kit?.[key]) colors[key] = kit[key];
+    for (const key2 of UNIFORM_FIELDS) if (kit?.[key2]) colors[key2] = kit[key2];
     return colors;
   }
 
@@ -9103,7 +9372,14 @@ var HockeyInteractiveShootout = (() => {
     return JSON.stringify({ result: "queued" });
   }
   function recentPlays(rink) {
-    return rink.plays.slice(-6).map((p) => ({ tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text }));
+    const ps = rink.plays, n = ps.length;
+    if (n === 0) return [];
+    const start = n > 6 ? n - 6 : 0, out = new Array(n - start);
+    for (let i = start; i < n; i++) {
+      const p = ps[i];
+      out[i - start] = { tau: p.tau, kind: p.kind, side: p.side, player: p.player ?? null, text: p.text };
+    }
+    return out;
   }
   function benchState(rink, side) {
     return { line: rink.lineOn(side), energy: rink.shiftEnergy(side), pulled: rink.pulled[side], forecheck: rink.forecheck[side], breakout: rink.breakout[side], timeout: rink.timeoutNow(), timeouts: rink.timeoutLeft };
@@ -9503,7 +9779,7 @@ var HockeyInteractiveShootout = (() => {
       },
       tick: (padText) => {
         const raw = JSON.parse(padText);
-        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || ["sprint", "shoot", "deke", "pass", "swap", "faceoff"].some((k) => typeof raw[k] !== "boolean")) throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
+        if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Number.isFinite(raw.mx) || !Number.isFinite(raw.my) || Math.abs(raw.mx) > 1 || Math.abs(raw.my) > 1 || raw.sx !== void 0 && (!Number.isFinite(raw.sx) || Math.abs(raw.sx) > 1) || raw.sy !== void 0 && (!Number.isFinite(raw.sy) || Math.abs(raw.sy) > 1) || typeof raw.sprint !== "boolean" || typeof raw.shoot !== "boolean" || typeof raw.deke !== "boolean" || typeof raw.pass !== "boolean" || typeof raw.swap !== "boolean" || typeof raw.faceoff !== "boolean") throw new Error("\u041D\u0435\u0434\u043E\u043F\u0443\u0441\u0442\u0438\u043C\u043E\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u0435");
         if (phase !== "playing") return state([]);
         const pad = {
           ...NO_PAD,
@@ -9541,6 +9817,344 @@ var HockeyInteractiveShootout = (() => {
         return state(events);
       }
     };
+  }
+  function simulateGoalReplay(stateText, eventText, homeId, awayId, seed = 1) {
+    const state = JSON.parse(stateText), e = JSON.parse(eventText);
+    const homeRaw = state?.teams?.[homeId], awayRaw = state?.teams?.[awayId], playersRaw = state?.players;
+    if (!homeRaw || !awayRaw || !playersRaw || e?.type !== "goal" || e.team !== homeId && e.team !== awayId) return "null";
+    const scorerId = typeof e.player === "string" ? e.player : "";
+    if (!scorerId || !playersRaw[scorerId]) return "null";
+    const side = e.team === awayId ? 1 : 0, other = 1 - side;
+    const period = Number.isFinite(e.period) && e.period >= 1 ? Math.round(e.period) : 1;
+    const flip = endsSwitched(period);
+    const shotType = ["wrist", "snap", "slap", "tip", "rebound", "backhand"].includes(e.shotType) ? e.shotType : "wrist";
+    const isEmptyNet = e.strength === "EN" || e.goalie === null;
+    const isOT3 = period > 3;
+    const teamIds = [homeId, awayId];
+    const rawTeams = [homeRaw, awayRaw];
+    const P = {};
+    const clonePlayer = (id) => {
+      const src = playersRaw[id];
+      if (!src) return null;
+      const p = {
+        id,
+        name: src.name ?? id,
+        position: src.position ?? "C",
+        age: src.age ?? 25,
+        height: src.height ?? 185,
+        weight: src.weight ?? 88,
+        number: src.number ?? 10,
+        country: src.country ?? "\u0420\u043E\u0441\u0441\u0438\u044F",
+        hand: src.hand === "L" ? "L" : "R",
+        overall: src.overall ?? 75,
+        potential: src.potential ?? 75,
+        skills: { skating: 75, shooting: 75, passing: 75, puckControl: 75, checking: 75, defense: 75, ...src.skills ?? {} },
+        contract: { salary: 0, years: 1 },
+        injury: null,
+        morale: 75,
+        teamId: src.teamId ?? null,
+        stats: emptyStats(),
+        history: [],
+        inVhl: false
+      };
+      P[id] = p;
+      return p;
+    };
+    for (const rt of rawTeams) for (const id of rt.players ?? []) clonePlayer(id);
+    for (const id of [scorerId, ...Array.isArray(e.players) ? e.players : [], e.goalie, ...e.ice?.[0] ?? [], ...e.ice?.[1] ?? []]) {
+      if (typeof id === "string" && !P[id]) clonePlayer(id);
+    }
+    const skValid = (id) => typeof id === "string" && !!P[id] && P[id].position !== "G";
+    const helpers = Array.isArray(e.players) ? e.players.filter((id) => skValid(id) && id !== scorerId) : [];
+    const helperId = helpers[0] ?? null;
+    const makeLineup = (s) => {
+      const rt = rawTeams[s];
+      const base = autoLineup((rt.players ?? []).filter((id) => !!P[id]), P);
+      const need = s === side ? [scorerId, ...helperId ? [helperId] : [], ...e.ice?.[s] ?? []] : e.ice?.[s] ?? [];
+      const skaters = [.../* @__PURE__ */ new Set([...need, ...base.F.flat(), ...base.D.flat()])].filter(skValid);
+      const maxN = isOT3 ? 3 : 5;
+      const picked = skaters.slice(0, maxN);
+      const F = [picked.slice(0, Math.min(3, picked.length))];
+      const D = [picked.slice(3, 5)];
+      if (!D[0].length && picked.length >= 2) D[0] = [picked[picked.length - 1]];
+      const gPref = s === other && typeof e.goalie === "string" && P[e.goalie]?.position === "G" ? e.goalie : base.starterG;
+      const starterG = gPref && P[gPref] ? gPref : (rt.players ?? []).find((id) => P[id]?.position === "G") ?? base.starterG;
+      return { ...base, F: [...F, ...base.F.slice(1)], D: [...D, ...base.D.slice(1)], starterG, pp1: picked, pk1: picked.slice(0, 4) };
+    };
+    const lineups = [makeLineup(0), makeLineup(1)];
+    const mkTeam = (s) => {
+      const rt = rawTeams[s];
+      return {
+        id: teamIds[s],
+        name: rt.name ?? teamIds[s],
+        short: rt.short ?? (rt.name ?? teamIds[s]).slice(0, 3).toUpperCase(),
+        city: rt.city ?? "",
+        conference: rt.conference ?? "",
+        division: rt.division ?? "",
+        logo: rt.logo ?? "",
+        primaryColor: rt.primaryColor ?? "#2563eb",
+        secondaryColor: rt.secondaryColor ?? "#ffffff",
+        budget: 0,
+        players: Object.values(P).filter((p) => p.teamId === teamIds[s]).map((p) => p.id),
+        lineup: lineups[s],
+        tactics: { forecheck: "balanced", style: "balanced", pullGoalie: "never" },
+        coaches: []
+      };
+    };
+    const homeTeam = mkTeam(0), awayTeam = mkTeam(1);
+    const rawPctX = typeof e.x === "number" && Number.isFinite(e.x) ? Math.max(58, Math.min(92, side ? 100 - e.x : e.x)) : e.zone === "point" ? 68 : e.zone === "crease" ? 88 : 80;
+    const rawPctY = typeof e.y === "number" && Number.isFinite(e.y) ? Math.max(14, Math.min(86, e.y)) : 50 + (seed & 1 ? 16 : -16);
+    const dir = side === 0 ? 1 : -1;
+    const toWorld = (pctX2, pctY2) => ({ x: (side === 0 ? pctX2 : 100 - pctX2) * 0.6, y: (side === 0 ? pctY2 : 100 - pctY2) * 0.3 });
+    const netWorld = { x: side === 0 ? 56 : 4, y: 15 };
+    const goalPos = { x: side === 0 ? 4 : 56, y: 15 };
+    const MAX_TOTAL_TICKS = 360;
+    let totalTicks = 0;
+    const baseSeed = seed >>> 0 || 1;
+    const celebKinds = ["cel1", "cel2", "cel3", "cel4", "celPump", "celKnee", "celStick"];
+    for (let attempt = 0; attempt < 3 && totalTicks < MAX_TOTAL_TICKS; attempt++) {
+      const rink = new PlayRink({
+        home: homeTeam,
+        away: awayTeam,
+        players: P,
+        lineups,
+        userSide: null,
+        kind: isOT3 ? "ot3" : "reg",
+        period,
+        periodMinutes: 20,
+        rules: { offside: false, icing: false, penalties: false },
+        flip,
+        difficulty: "pro",
+        seed: baseSeed + attempt * 7919 >>> 0
+      });
+      const r = rink;
+      r.mode = "play";
+      r.puck.dead = false;
+      r.puck.inNet = null;
+      r.puck.shot = null;
+      r.puck.passTo = null;
+      r.puck.passBy = null;
+      r.puck.icing = null;
+      if (isEmptyNet) {
+        r.pulled[other] = true;
+        const dg2 = r.goalieOf(other);
+        if (dg2) {
+          dg2.on = "bench";
+          dg2.leaving = false;
+        }
+      }
+      const atkAll = r.skaters(side, false);
+      const defAll = r.skaters(other, false);
+      const scorer = r.agents.get(scorerId) ?? atkAll[0];
+      if (!scorer) break;
+      scorer.on = "ice";
+      scorer.leaving = false;
+      scorer.stun = 0;
+      scorer.fall = 0;
+      scorer.act = null;
+      scorer.energy = 0.95;
+      const helper = helperId ? r.agents.get(helperId) : null;
+      if (helper) {
+        helper.on = "ice";
+        helper.leaving = false;
+        helper.stun = 0;
+        helper.fall = 0;
+        helper.act = null;
+        helper.energy = 0.95;
+      }
+      const shotPctX = isEmptyNet ? Math.min(72, rawPctX) : shotType === "slap" ? Math.max(66, Math.min(76, rawPctX)) : shotType === "rebound" || shotType === "tip" ? Math.max(82, Math.min(89, rawPctX)) : Math.max(72, Math.min(86, rawPctX));
+      const shotPctY = Math.max(24, Math.min(76, rawPctY));
+      const sp = toWorld(shotPctX - (attempt === 0 ? 4 : 2), shotPctY);
+      scorer.x = sp.x;
+      scorer.y = sp.y;
+      scorer.vx = dir * (isEmptyNet ? 4.2 : 4.8);
+      scorer.vy = (15 - scorer.y) * 0.28;
+      scorer.fa = Math.atan2(netWorld.y - scorer.y, netWorld.x - scorer.x);
+      const sideSign = scorer.y >= 15 ? -1 : 1;
+      const useHelper = helper && helper !== scorer && attempt < 2;
+      if (useHelper) {
+        const hx = Math.max(66, Math.min(86, shotPctX - 5));
+        const hy = Math.max(20, Math.min(80, 50 + sideSign * 22));
+        const hp = toWorld(hx, hy);
+        helper.x = hp.x;
+        helper.y = hp.y;
+        helper.vx = dir * 3.4;
+        helper.vy = (scorer.y - helper.y) * 0.08;
+        helper.fa = Math.atan2(scorer.y - helper.y, scorer.x - helper.x);
+      }
+      let ai = 0;
+      const atkSlots = [
+        [87, 50 + sideSign * 10],
+        [66, 50 - sideSign * 28],
+        [64, 50 + sideSign * 16],
+        [79, 50 + sideSign * 34]
+      ];
+      for (const a of atkAll) {
+        if (a === scorer || a === helper) continue;
+        const [sx, sy] = atkSlots[ai++ % atkSlots.length];
+        const w = toWorld(sx, sy);
+        a.x = w.x;
+        a.y = w.y;
+        a.vx = dir * 3.2;
+        a.vy = 0;
+        a.fa = Math.atan2(netWorld.y - a.y, netWorld.x - a.x);
+        a.stun = 0;
+        a.fall = 0;
+        a.act = null;
+        a.energy = 0.92;
+      }
+      const defSlots = [
+        [89, 50 + sideSign * 18],
+        [73, 50 - sideSign * 30],
+        [90, 50 - sideSign * 16],
+        [68, 50 + sideSign * 26],
+        [81, 50 + sideSign * 36]
+      ];
+      let di = 0;
+      for (const d of defAll) {
+        const [dx, dy] = defSlots[di++ % defSlots.length];
+        const w = toWorld(dx, dy);
+        d.x = w.x;
+        d.y = w.y;
+        d.vx = dir * 1.4;
+        d.vy = 0;
+        d.fa = Math.atan2(scorer.y - d.y, scorer.x - d.x);
+        d.stun = 0;
+        d.fall = 0;
+        d.act = null;
+        d.energy = 0.9;
+      }
+      const dg = r.goalieOf(other);
+      if (dg) {
+        const shift = isEmptyNet ? 0 : sideSign * (attempt === 0 ? 0.36 : attempt === 1 ? -0.36 : 0.42);
+        dg.x = side === 0 ? 55.2 : 4.8;
+        dg.y = 15 + shift;
+        dg.vx = 0;
+        dg.vy = 0;
+        dg.fa = side === 0 ? Math.PI : 0;
+      }
+      const og = r.goalieOf(side);
+      if (og) {
+        og.x = goalPos.x + dir * 1.2;
+        og.y = 15;
+        og.vx = 0;
+        og.vy = 0;
+        og.fa = side === 0 ? 0 : Math.PI;
+      }
+      const initialCarrier = useHelper ? helper : scorer;
+      r.puck.carrier = initialCarrier;
+      r.puck.last = initialCarrier;
+      r.puck.x = initialCarrier.x + Math.cos(initialCarrier.fa) * 0.65;
+      r.puck.y = initialCarrier.y + Math.sin(initialCarrier.fa) * 0.65;
+      r.puck.vx = initialCarrier.vx;
+      r.puck.vy = initialCarrier.vy;
+      r.puck.h = 0;
+      r.puck.vh = 0;
+      if (useHelper) {
+        helper.decideAt = 9999;
+        helper.cool = 9999;
+      }
+      scorer.decideAt = 9999;
+      scorer.cool = 9999;
+      r.frames.length = 0;
+      r.clips.length = 0;
+      r.touches.length = 0;
+      r.releases.length = 0;
+      r.goalsFor.length = 0;
+      r.record();
+      const passAt = useHelper ? 18 : -1;
+      let passed = passAt < 0;
+      let shotFired = false;
+      let goalAtTick = -1;
+      const shootDelay = passed ? 22 : 16;
+      let carrierTick = -1;
+      const maxTicksThis = Math.min(200, MAX_TOTAL_TICKS - totalTicks);
+      for (let t = 1; t <= maxTicksThis; t++) {
+        totalTicks++;
+        if (!shotFired && r.puck.carrier === scorer) {
+          const gdx = netWorld.x - scorer.x, gdy = 15 - scorer.y;
+          scorer.tx = scorer.x + gdx * 0.35;
+          scorer.ty = scorer.y + gdy * 0.25;
+          scorer.urg = 0.85;
+          scorer.decideAt = 9999;
+        }
+        if (!passed && r.puck.carrier === helper && helper) {
+          helper.tx = helper.x + dir * 2.5;
+          helper.ty = helper.y;
+          helper.urg = 0.7;
+          helper.decideAt = 9999;
+        }
+        if (!passed && t === passAt && r.puck.carrier === helper) {
+          r.passTo(helper, scorer, false, 0.82);
+          if (r.puck.passTo === scorer) {
+            const pdx = scorer.x + scorer.vx * 0.22 - r.puck.x;
+            const pdy = scorer.y + scorer.vy * 0.22 - r.puck.y;
+            const pd = Math.max(0.1, Math.hypot(pdx, pdy));
+            const ps = Math.max(16, Math.min(24, pd * 2.4));
+            r.puck.vx = pdx / pd * ps;
+            r.puck.vy = pdy / pd * ps;
+          }
+          passed = true;
+        }
+        if (!passed && t > passAt + 14 && r.puck.carrier !== scorer) {
+          passed = true;
+        }
+        if (passed && !shotFired && r.puck.carrier === scorer) {
+          if (carrierTick < 0) carrierTick = t;
+          const distToNet = Math.hypot(netWorld.x - scorer.x, netWorld.y - scorer.y);
+          if (t - carrierTick >= shootDelay || distToNet < 6.8) {
+            const gY = dg ? dg.y : 15;
+            const openSign = gY >= 15 ? -1 : 1;
+            const cornerY = isEmptyNet ? 15 + openSign * 0.22 : 15 + openSign * 0.76;
+            const aim = { x: netWorld.x - scorer.x, y: cornerY - scorer.y };
+            const power = shotType === "slap" ? 0.98 : shotType === "snap" ? 0.92 : shotType === "backhand" ? 0.86 : 0.9;
+            const held = shotType === "slap" ? 0.72 : shotType === "snap" ? 0.4 : 0.18;
+            scorer.cool = 0;
+            scorer.decideAt = 0;
+            r.shoot(scorer, power, held, aim, shotType);
+            shotFired = true;
+            if (r.puck.shot) {
+              r.puck.shot.outcome = "goal";
+              r.puck.shot.post = false;
+              r.puck.shot.by = scorer;
+              const sx = r.puck.x, sy = r.puck.y;
+              const sdx = netWorld.x - sx, sdy = cornerY - sy;
+              const sdist = Math.max(0.5, Math.hypot(sdx, sdy));
+              const speed = shotType === "slap" ? 37 : shotType === "snap" ? 33 : shotType === "backhand" ? 27 : 31;
+              r.puck.vx = sdx / sdist * speed;
+              r.puck.vy = sdy / sdist * speed;
+              if (!isEmptyNet) {
+                const targetH = attempt >= 1 ? 0.98 : 0.92;
+                const flightT = Math.max(0.08, sdist / speed);
+                r.puck.vh = (targetH - r.puck.h) / flightT + 4.9 * flightT * 0.5;
+              }
+              scorer.fa = Math.atan2(sdy, sdx);
+            }
+          }
+        }
+        if (!shotFired && t === (helper && helper !== scorer ? 95 : 65) && r.puck.carrier !== scorer && r.goalsFor.length === 0) {
+          break;
+        }
+        rink.advance(1 / 60, NO_PAD);
+        if (goalAtTick < 0 && r.goalsFor.length > 0) {
+          goalAtTick = t;
+          r.celeb = { id: scorer.id, kind: celebKinds[(baseSeed + attempt) % celebKinds.length], t0: r.tau };
+        }
+        if (goalAtTick >= 0 && t - goalAtTick >= 84) break;
+        if (shotFired && goalAtTick < 0 && r.puck.shot === null && r.puck.inNet === null && t > (carrierTick > 0 ? carrierTick + shootDelay + 42 : 95)) {
+          break;
+        }
+      }
+      if (r.goalsFor.length > 0) {
+        const g = r.goalsFor[r.goalsFor.length - 1];
+        const clip = rink.goalClip(g.tau);
+        if (clip && clip.tracks.length >= 2 && clip.puck.length >= 6) {
+          return JSON.stringify(clip);
+        }
+      }
+    }
+    const fallback = buildReplayClip(e, homeTeam, awayTeam, P);
+    return fallback ? JSON.stringify(fallback) : "null";
   }
   return __toCommonJS(interactive_shootout_exports);
 })();

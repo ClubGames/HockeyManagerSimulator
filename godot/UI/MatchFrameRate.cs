@@ -10,7 +10,7 @@ namespace HockeyManagerSimulator.UI;
 internal static class MatchFrameRate
 {
     private static int _open, _before;
-    internal static int CapFor(string value, bool mobile) => value switch { "30" => 30, "60" => 60, "0" => 0, _ => mobile ? 60 : 0 };
+    internal static int CapFor(string value, bool mobile) => value switch { "30" => 30, "60" => 60, "90" => 90, "120" => 120, "0" => 0, _ => mobile ? 60 : 0 };
     internal static void Enter()
     {
         if (_open++ == 0) { _before = Engine.MaxFps; PreviewSettingsStore.SettingsChanged += Apply; }

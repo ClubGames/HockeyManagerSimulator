@@ -352,6 +352,9 @@ export function SettingsPanel({ onClose, scope = 'all', closeLabel = 'Готов
         <Row k="soundOrgan" label="Органист" hint="Короткие мелодии органа на остановках и после гола хозяев. На некоторые трибуны отвечают хлопками." disabled={!s.sound}>
           <Toggle id="soundOrgan" value={s.soundOrgan} onChange={(v) => set({ soundOrgan: v })} disabled={!s.sound} />
         </Row>
+        <Row k="commentator" label="Комментатор" hint="Голос трансляции в матче и повторах голов: голы, штрафы и финальный свисток. Озвучка — синтез браузера (без записанных голосов); на устройствах без русского голоса комментатор молчит." disabled={!s.sound}>
+          <Toggle id="commentator" value={s.commentator} onChange={(v) => set({ commentator: v })} disabled={!s.sound} />
+        </Row>
       </Section>
 
       <Section tab="other" title="Симуляция">

@@ -65,16 +65,18 @@ public partial class OnlineScreen : Control
         var bg = Background(); AddChild(bg); bg.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         _scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }; AddChild(_scroll);
         var page = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; page.AddThemeConstantOverride("separation", 12); _scroll.AddChild(page);
-        var header = new HBoxContainer(); page.AddChild(header);
+        var header = new HBoxContainer(); header.AddThemeConstantOverride("separation", 10); page.AddChild(header);
         var back = IconButton("back", "Назад"); back.Name = "Back"; back.SizeFlagsVertical = SizeFlags.ShrinkCenter; back.Pressed += GoBack; header.AddChild(back);
-        var title = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; header.AddChild(title);
+        var slash = new Panel { CustomMinimumSize = new Vector2(4, 34), SizeFlagsVertical = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Ignore };
+        slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 0, 0, 0)); header.AddChild(slash);
+        var title = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; title.AddThemeConstantOverride("separation", -2); header.AddChild(title);
         title.AddChild(Label("ВНЕ КАРЬЕРЫ", 11, Ice, true)); title.AddChild(Label("СЕТЕВАЯ ИГРА", 27, Text, true));
         _headerSub = Label("локальная сеть · " + PlatformLabel(), 11, Muted); title.AddChild(_headerSub);
         _body = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _body.AddThemeConstantOverride("separation", 12); page.AddChild(_body);
         var cfg = new ConfigFile(); cfg.Load(ConfigPath);
         _name = cfg.GetValue("online", "name", OS.HasFeature("mobile") ? "Игрок с телефона" : "Игрок с ПК").AsString().Trim();
         if (_name.Length > 24) _name = _name[..24];
-        try { _source = Godot.FileAccess.GetFileAsString("res://assets/runtime/online-match.js"); } catch (Exception) { _source = ""; }
+        try { _source = RuntimeAssets.Read("res://assets/runtime/online-match.js"); } catch (Exception) { _source = ""; }
         try { _choices = LeagueCatalog.Choices(); } catch (Exception) { _choices = new(); }
         Resized += LayoutPage; LayoutPage();
         ShowMenu();
@@ -347,6 +349,7 @@ public partial class OnlineScreen : Control
         // settings
         var setBox = PanelBox(_body, s.IsHost ? "Настройки матча" : "Настройки матча · задаёт хозяин игры");
         _settingsBox = new VBoxContainer(); _settingsBox.AddThemeConstantOverride("separation", 6); setBox.AddChild(_settingsBox);
+        SeasonalTheme.AddVenuePicker(setBox, "OnlineVenuePicker");
         // mods
         if (s.Mods is { } cmp && !cmp.Same)
         {

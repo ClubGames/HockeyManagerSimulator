@@ -10,6 +10,9 @@ namespace HockeyManagerSimulator.Game;
 public sealed class InteractiveShootoutKernel
 {
     private readonly Engine _engine;
+    private readonly Jint.Native.JsValue _session;
+    private readonly Jint.Native.JsValue _tickFn;
+    private readonly Jint.Native.JsValue[] _tickArgs = new Jint.Native.JsValue[1];
     // Jint runs on this session's own big-stack thread (see JsThread): on Android the default stacks are too
     // small for building a rink session, and a stack overflow kills the process.
     private readonly JsThread.Worker _js;
@@ -20,19 +23,26 @@ public sealed class InteractiveShootoutKernel
         _js = new JsThread.Worker("Jint rink");
         try
         {
-            _engine = _js.Invoke(() =>
+            (_engine, _session, _tickFn) = _js.Invoke(() =>
             {
-                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                // Built-in trusted match engine: skip per-statement TimeoutInterval checks in the 60 Hz simulation loop.
+                var engine = new Engine();
                 V8Math.Install(engine); // bit-identical Math with Node/V8, see V8Math
                 engine.Execute(source);
                 engine.SetValue("__roster", roster); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
                 engine.Execute(match ? "var __rinkSession = HockeyInteractiveShootout.createMatch(__roster, __request, __seed);" : period ? "var __rinkSession = HockeyInteractiveShootout.createPeriod(__roster, __request, __seed);" : "var __rinkSession = HockeyInteractiveShootout.create(__roster, __request, __seed);");
-                return engine;
+                var sess = engine.GetValue("__rinkSession");
+                var fn = sess.Get("tick");
+                return (engine, sess, fn);
             });
         }
         catch { _js.Dispose(); throw; }
     }
-    private InteractiveShootoutKernel(Engine engine, JsThread.Worker js) { _engine = engine; _js = js; }
+    private InteractiveShootoutKernel(Engine engine, JsThread.Worker js)
+    {
+        _engine = engine; _js = js;
+        (_session, _tickFn) = js.Invoke(() => { var s = engine.GetValue("__rinkSession"); return (s, s.Get("tick")); });
+    }
     ~InteractiveShootoutKernel() { _js.Dispose(); }
     /// <summary>
     /// A career match played on the ice (career-play.js). Same session API as the friendly match;
@@ -47,7 +57,7 @@ public sealed class InteractiveShootoutKernel
         {
             var engine = js.Invoke(() =>
             {
-                var engine = new Engine(options => options.TimeoutInterval(TimeSpan.FromMinutes(2)));
+                var engine = new Engine();
                 V8Math.Install(engine);
                 engine.Execute(source);
                 engine.SetValue("__careerState", state); engine.SetValue("__request", request); engine.SetValue("__seed", (double)seed);
@@ -162,9 +172,9 @@ public sealed class InteractiveShootoutKernel
     private sealed class Batch
     {
         internal readonly JsonObject[] States; internal int Done; internal Exception? Error;
-        internal readonly ManualResetEventSlim Finished = new(false);
         internal Batch(int n) { States = new JsonObject[n]; }
     }
+    private readonly ManualResetEventSlim _batchDone = new(false);
     private Batch? _batch;
     /// <summary>Called on the screen's thread with a finished batch's states before any other call reads the session.</summary>
     public Action<JsonObject[], Exception?>? Flushing;
@@ -175,13 +185,13 @@ public sealed class InteractiveShootoutKernel
     {
         Flush();
         if (pads.Length == 0) return;
-        var batch = new Batch(pads.Length); _batch = batch; _owner = Thread.CurrentThread.ManagedThreadId;
+        var batch = new Batch(pads.Length); _batch = batch; _batchDone.Reset(); _owner = Thread.CurrentThread.ManagedThreadId;
         _js.Post(() =>
         {
             // (no _gate here: the session's thread runs one queued call at a time, and a caller holding _gate waits for this one)
             try { for (int i = 0; i < pads.Length; i++) { batch.States[i] = TickOnWorker(pads[i]); batch.Done = i + 1; } }
             catch (Exception e) { batch.Error = e; }
-            finally { batch.Finished.Set(); }
+            finally { _batchDone.Set(); }
         });
     }
     /// <summary>The pending batch's states (waits for the rest of it); empty when none. A failed step rethrows.</summary>
@@ -189,8 +199,7 @@ public sealed class InteractiveShootoutKernel
     {
         var batch = _batch; if (batch == null) return Array.Empty<JsonObject>();
         _batch = null;
-        var sw = Stopwatch.StartNew(); batch.Finished.Wait(); Stats.AddWait(sw.Elapsed.TotalMilliseconds);
-        batch.Finished.Dispose();
+        var sw = Stopwatch.StartNew(); _batchDone.Wait(); Stats.AddWait(sw.Elapsed.TotalMilliseconds);
         var done = batch.Done == batch.States.Length ? batch.States : batch.States[..batch.Done];
         if (batch.Error != null) { if (done.Length > 0) Flushing?.Invoke(done, null); throw new InvalidOperationException(batch.Error.Message, batch.Error); }
         return done;
@@ -206,14 +215,13 @@ public sealed class InteractiveShootoutKernel
     private JsonObject TickOnWorker(string padJson)
     {
         long t0 = Stopwatch.GetTimestamp();
-        _engine.SetValue("__pad", padJson);
-        string json = _engine.Evaluate(TickScript).AsString();
+        _tickArgs[0] = padJson;
+        string json = _engine.Call(_tickFn, _session, _tickArgs).AsString();
         long t1 = Stopwatch.GetTimestamp();
         var state = JsonNode.Parse(json) as JsonObject ?? throw new FormatException("Некорректное состояние серии.");
         Stats.AddTick(Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds, Stopwatch.GetElapsedTime(t1).TotalMilliseconds);
         return state;
     }
-    private static readonly Jint.Prepared<Acornima.Ast.Script> TickScript = Engine.PrepareScript("__rinkSession.tick(__pad)");
 
     /// <summary>Where a played match's time goes (the FPS overlay, the session trail, the device smoke).</summary>
     public static class Stats

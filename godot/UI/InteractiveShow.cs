@@ -22,7 +22,8 @@ internal partial class InteractivePeriod
         ["goal"] = "Повтор гола", ["save"] = "Опасный момент", ["post"] = "Штанга!", ["hit"] = "Силовой приём", ["miss"] = "Опасный момент",
         ["penalty"] = "Нарушение", ["shootout"] = "Повтор буллита", ["pshot"] = "Штрафной бросок", // (RE_LABEL in full)
     };
-    private const double ShowKeep = 15, ShowStep = 1 / 30.0;
+    private const double ShowKeep = 15;
+    private static readonly double ShowStep = OS.HasFeature("mobile") ? 1 / 20.0 : 1 / 30.0;
     private readonly List<(double Tau, JsonObject Frame)> showFrames = new();
     private readonly List<LiveShow.Play> showPlays = new();
     private readonly HashSet<double> showGoalsSeen = new();
@@ -35,9 +36,24 @@ internal partial class InteractivePeriod
         internal int Side; internal string? Scorer;
         internal double Fx, Fz; internal bool FocusInit;
         internal LiveCameras.Pose Pose;
+        /// <summary>The ruling from the penalty (the referee's decision: name, reason and length).</summary>
+        internal (string Name, string Reason)? PenaltyCaption;
+        /// <summary>The deciding referee of the penalty (a broadcast camera tracks him).</summary>
+        internal (float X, float Z, float Heading)? Ref;
+        /// <summary>A penalty shot (the caption and the ruling card treat it differently).</summary>
+        internal bool PenaltyShot;
+        /// <summary>The crew index of the deciding referee (the broadcast cameras and announces him).</summary>
+        internal int RefIndex = -1;
+        /// <summary>The infraction's signal (the referee's gesture during the call).</summary>
+        internal string Gesture = "fist";
+        /// <summary>The point the referee points at (centre ice for a penalty shot, else the penalty box).</summary>
+        internal float BoxX; internal float BoxZ = 15.6f;
+        /// <summary>The moment the penalised man first sat down in the box (s into the box phase).</summary>
+        internal double? SeatedAt;
     }
     private Tv? tv;
     private double lastMomentClock = double.NegativeInfinity, stopSeen = double.NaN; private bool stopChecked;
+    private readonly HashSet<double> shownPenalty = new();
     private Control? showOverlay; private Label? showChip, showName, showSub; private PanelContainer? showCard; private StyleBoxFlat? showCardStyle; private Godot.Button? showSkip;
     internal bool ShowRunning => tv != null;
     internal string? ShowPhase => tv?.Phase;
@@ -56,7 +72,23 @@ internal partial class InteractivePeriod
         double mb(double b) => b / 1048576.0;
         SessionTrail.Mark(FormattableString.Invariant($"матч: {LiveTau:0} с льда, {Godot.Engine.GetFramesPerSecond():0} к/с, память {mb(OS.GetStaticMemoryUsage()):0} МБ + .NET {mb(GC.GetTotalMemory(false)):0} МБ, видео {mb(Performance.GetMonitor(Performance.Monitor.RenderVideoMemUsed)):0} МБ; {PerfMeter.Line}"));
     }
-    private bool ShowWanted() => !showBroken && showEnabled && view3d && !Online && Str(state["kind"]) != "so" && !failed && !Ended;
+    private bool ShowWanted() => !showBroken && showEnabled && view3d && !Online && !failed && !Ended;
+    private int _soAttemptsSeen = -1;
+    private void ShowShootoutAttempt(int side, string? shooter, bool goal, int round)
+    {
+        if (showBroken || !showEnabled || !view3d || Online || failed || Ended) return;
+        double tau = LiveTau;
+        double fromTau = Math.Max(showFrames.Count > 0 ? showFrames[0].Tau : tau - 4.0, tau - 4.2);
+        if (showFrames.Count < 8 || tau - fromTau < 0.8) return;
+        if (tv != null) EndShow();
+        double netX = (side == 0 ? 1 : -1) * LiveShow.NetX;
+        string lbl = goal ? $"БУЛЛИТ · Р{round} · ГОЛ!" : $"БУЛЛИТ · Р{round} · СЕЙВ / ПРОМАХ";
+        var spec = LiveShow.GoalReplay(tau, netX, lbl, shooter);
+        tv = new Tv { Kind = "shootout", Phase = "replay", GoalTau = tau, Side = side, Scorer = shooter, Spec = spec };
+        rink3d.CelebrateCamera = false; rink3d.Driven = true; rink3d.ResetMotion();
+        var show = tv; rink3d.PoseOverride = _ => show.Pose;
+        BuildShowOverlay(); UpdateShowOverlay();
+    }
 
     /// <summary>After each tick: the frame (every 1/30 s of rink time, for the last 15 s) and the plays worth a replay.</summary>
     /// <summary>A failure of the broadcast never stops the match: the replays switch off for the rest of it.</summary>
@@ -76,18 +108,28 @@ internal partial class InteractivePeriod
         if (showFrames.Count > 0 && tau < showFrames[^1].Tau - 1e-9) { showFrames.Clear(); showPlays.Clear(); showGoalsSeen.Clear(); }
         if (state["frame"] is JsonObject frame && (showFrames.Count == 0 || tau - showFrames[^1].Tau >= ShowStep - 1e-9))
         {
-            showFrames.Add((tau, (JsonObject)frame.DeepClone()));
+            // Each tick produces a fresh immutable JsonObject from Jint; avoid DeepClone() 30×/s (huge mobile GC win).
+            showFrames.Add((tau, frame));
             int drop = 0; while (drop < showFrames.Count - 2 && tau - showFrames[drop].Tau > ShowKeep) drop++;
             if (drop > 0) showFrames.RemoveRange(0, drop);
         }
         if (state["plays"] is JsonArray plays)
-            foreach (var q in plays)
+            for (int pi = 0; pi < plays.Count; pi++)
             {
+                var q = plays[pi];
                 if (q?["tau"] is not JsonValue tv || !tv.TryGetValue<double>(out double pt)) continue;
                 string kind = Str(q["kind"]), text = Str(q["text"]); string? player = Str(q["player"]) is { Length: > 0 } s ? s : null;
                 if (showPlays.Count > 0 && pt < showPlays[^1].Tau - 1e-9) continue;
-                if (showPlays.Any(o => Math.Abs(o.Tau - pt) < 1e-9 && o.Kind == kind && o.Text == text)) continue;
-                showPlays.Add(new LiveShow.Play(pt, kind, text, player));
+                bool dup = false;
+                for (int j = showPlays.Count - 1; j >= 0; j--)
+                {
+                    var o = showPlays[j];
+                    if (o.Tau < pt - 1e-9) break;
+                    if (Math.Abs(o.Tau - pt) < 1e-9 && o.Kind == kind && o.Text == text) { dup = true; break; }
+                }
+                if (dup) continue;
+                int? side = q["side"] is JsonValue sv && sv.TryGetValue<int>(out int si) && si is 0 or 1 ? si : null;
+                showPlays.Add(new LiveShow.Play(pt, kind, text, player, side));
             }
         while (showPlays.Count > 0 && tau - showPlays[0].Tau > ShowKeep + 10) showPlays.RemoveAt(0);
     }
@@ -114,7 +156,22 @@ internal partial class InteractivePeriod
         {
             var next = new Dictionary<string, JsonNode?>();
             foreach (var s in sb) if (Str(s?["id"]) is { Length: > 0 } id) next[id] = s;
-            foreach (var s in sa) if (Str(s?["id"]) is { Length: > 0 } id && next.TryGetValue(id, out var t)) { Mix(s?["pos"], t?["pos"], u, "x", "y"); Mix(s?["dir"], t?["dir"], u, "x", "y"); }
+            foreach (var s in sa) if (Str(s?["id"]) is { Length: > 0 } id && next.TryGetValue(id, out var t))
+            {
+                Mix(s?["pos"], t?["pos"], u, "x", "y");
+                // Interpolate heading by shortest angle instead of linearly (avoids collapsing through (0,0) on sharp turns).
+                if (s?["dir"] is JsonObject da && t?["dir"] is JsonObject db)
+                {
+                    double ax = D(da["x"]), ay = D(da["y"]), bx = D(db["x"]), by = D(db["y"]);
+                    if (double.IsFinite(ax) && double.IsFinite(ay) && double.IsFinite(bx) && double.IsFinite(by)
+                        && (ax * ax + ay * ay > 1e-4) && (bx * bx + by * by > 1e-4))
+                    {
+                        float ang = Mathf.LerpAngle(Mathf.Atan2((float)ay, (float)ax), Mathf.Atan2((float)by, (float)bx), (float)u);
+                        da["x"] = Math.Cos(ang); da["y"] = Math.Sin(ang);
+                    }
+                    else Mix(da, db, u, "x", "y");
+                }
+            }
         }
         return o;
     }
@@ -151,11 +208,30 @@ internal partial class InteractivePeriod
     private void EndShow()
     {
         if (tv == null) return;
+        bool wasShootout = tv.Kind == "shootout";
         tv = null; SessionTrail.Mark("повтор: конец");
         rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null);
         if (showOverlay != null) showOverlay.Visible = false;
         accumulator = 0; ClearInput();
+        if (wasShootout && !Ended && !failed && state != null && Str(state["kind"]) == "so")
+            FastForwardShootoutPrep();
         if (state != null) { rink.SetFrame(state["frame"] as JsonObject, state["aim"] as JsonObject); if (view3d) PushFrame3D(); }
+    }
+    /// <summary>Advance past the empty skate-off/drop prep after a shootout replay so the puck is already centered
+    /// and the next shooter is ready the instant the replay finishes.</summary>
+    private const string NeutralPad = "{\"mx\":0,\"my\":0,\"sprint\":false,\"shoot\":false,\"deke\":false,\"pass\":false,\"swap\":false,\"faceoff\":false}";
+    private void FastForwardShootoutPrep()
+    {
+        int prevAttempts = (state["attempts"] as JsonArray)?.Count ?? 0;
+        for (int i = 0; i < 60 * 14 && !Ended && !failed; i++)
+        {
+            var so = state["shootout"];
+            if (so?["live"] != null) break;
+            if (so?["next"] == null) break;
+            if (((state["attempts"] as JsonArray)?.Count ?? 0) != prevAttempts) break;
+            state = game.Tick(Online ? IdlePad : NeutralPad);
+        }
+        _soAttemptsSeen = (state["attempts"] as JsonArray)?.Count ?? _soAttemptsSeen;
     }
     private void SkipShow() { if (tv != null) EndShow(); }
 
@@ -175,7 +251,8 @@ internal partial class InteractivePeriod
     {
         if (tv != null && !ShowWanted()) EndShow();
         double dt = Math.Clamp(delta, 0, .1), liveTau = LiveTau;
-        if (tv == null && ShowWanted() && CleanByDefaultOrSmoke) MaybeMoment(liveTau);
+        if (tv == null && ShowWanted() && CleanByDefaultOrSmoke && Str(state["kind"]) != "so") MaybePenalty(liveTau);
+        if (tv == null && ShowWanted() && CleanByDefaultOrSmoke && Str(state["kind"]) != "so") MaybeMoment(liveTau);
         if (tv == null) return false;
         tv.Real += dt;
         if (tv.Phase == "celebrate")
@@ -183,8 +260,45 @@ internal partial class InteractivePeriod
             if (liveTau >= tv.GoalTau + LiveShow.GoalCelebrate || tv.Real > 7) StartReplay();
             else return false;
         }
+        if (tv.Phase == "call")
+        {
+            // the referee's ruling on camera (the clock held): the arm up, the signal of the infraction, the point
+            // at the box — then the infraction's replay.
+            var cur = rink3d.RefNearWorld(new Vector3((float)tv.Fx, 0, (float)tv.Fz));
+            var r = (cur ?? tv.Ref) ?? ((float)tv.Fx, (float)tv.Fz, 0f);
+            tv.Pose = LiveShow.PenaltyCallPose(r.X, r.Z, r.Heading, tv.Real);
+            rink3d.PoseOverride = _ => tv.Pose;
+            rink3d.AnnouncePenalty(tv.RefIndex, tv.Real, tv.Gesture, tv.BoxX, tv.BoxZ);
+            UpdateShowOverlay();
+            if (tv.Real >= LiveShow.PenaltyAnnounceLength) StartReplay();
+            return true; // (the match is held during the call)
+        }
+        if (tv.Phase == "box")
+        {
+            // the man skates to the box (the clock runs): the camera follows him
+            var p = tv.Scorer is string pid && rink3d.PlayerPos(pid) is Vector3 pos ? pos : new Vector3(tv.BoxX, 0, tv.BoxZ);
+            double k = 1 - Math.Exp(-dt * 3.5);
+            if (!tv.FocusInit) { tv.Fx = p.X; tv.Fz = p.Z; tv.FocusInit = true; }
+            else { tv.Fx += (p.X - tv.Fx) * k; tv.Fz += (p.Z - tv.Fz) * k; }
+            tv.Pose = LiveShow.BoxCameraPose(tv.Fx, tv.Fz);
+            rink3d.PoseOverride = _ => tv.Pose;
+            UpdateShowOverlay();
+            if (tv.Scorer is string sp && rink3d.PlayerSeated(sp)) tv.SeatedAt ??= tv.Real;
+            if (tv.SeatedAt is double sat && tv.Real - sat > 0.7 || tv.Real >= 8.0) { EndShow(); return false; }
+            return false; // (the match runs in the box phase)
+        }
         double len = LiveShow.Length(tv.Spec);
-        if (tv.Real >= len || showFrames.Count == 0) { EndShow(); return false; }
+        if (tv.Real >= len || showFrames.Count == 0)
+        {
+            if (tv.Kind == "penalty" && !tv.PenaltyShot)
+            {
+                // the man skates to the box (the clock runs): the camera follows him
+                tv.Phase = "box"; tv.Real = 0; tv.FocusInit = false; tv.SeatedAt = null; tv.PrevTau = double.NaN;
+                UpdateShowOverlay();
+                return false;
+            }
+            EndShow(); return false;
+        }
         double tau = LiveShow.Tau(tv.Spec, tv.Real);
         var frame = ShowFrameAt(tau);
         if (frame == null) { EndShow(); return false; }
@@ -201,6 +315,47 @@ internal partial class InteractivePeriod
         return true;
     }
 
+    /// <summary>The referee's ruling broadcast: on a penalty, the deciding referee on camera (the match runs on, the
+    /// officials signal live), a ruling card above the picture, then the infraction's replay. One penalty per call.</summary>
+    private void MaybePenalty(double liveTau)
+    {
+        foreach (int i = showPlays.Count - 1; i >= 0; i--)
+        {
+            var p = showPlays[i];
+            if (liveTau - p.Tau > 1.5) return;
+            if (p.Kind != "penalty" || p.Text.StartsWith("Отложенный", StringComparison.Ordinal) || p.Tau > liveTau) continue;
+            if (shownPenalty.Contains(Math.Round(p.Tau, 3))) continue;
+            double? inf = null;
+            for (int j = i - 1; j >= 0 && showPlays[j].Tau > p.Tau - 40; j--)
+            { var q = showPlays[j]; if (q.Kind == "penalty" && q.Text.StartsWith("Отложенный", StringComparison.Ordinal) && q.Player == p.Player) { inf = q.Tau; break; } }
+            bool ps = p.Text.StartsWith("Штрафной бросок", StringComparison.Ordinal);
+            shownPenalty.Add(Math.Round(p.Tau, 3));
+            Vector3 anchor = Vector3.Zero;
+            var frame = ShowFrameAt(p.Tau);
+            if (frame is JsonObject fr)
+            {
+                JsonNode? at = null;
+                if (p.Player is string pid && fr["skaters"] is JsonArray sk)
+                    foreach (var s in sk) { if (Str(s?["id"]) == pid) { at = s?["pos"]; break; } }
+                at ??= fr["puck"];
+                var w = WorldOf(at); anchor = new Vector3((float)w.X, 0, (float)w.Z);
+            }
+            int refIndex = rink3d.RefIndexNearWorld(anchor);
+            tv = new Tv
+            {
+                Kind = "penalty", Phase = "call", GoalTau = p.Tau, Side = p.Side ?? 0, Scorer = p.Player,
+                Fx = anchor.X, Fz = anchor.Z,
+                Spec = LiveShow.PenaltyReplay(p.Tau, inf, p.Text, p.Player),
+                PenaltyCaption = ps ? LiveShow.PenaltyShotCaption(p.Text) : LiveShow.PenaltyCaption(p.Text),
+                Ref = rink3d.RefNearWorld(anchor), RefIndex = refIndex,
+                Gesture = OfficialCrew.PenaltyGesture(p.Text),
+                BoxX = ps ? 0f : (p.Side == 1 ? 2.6f : -2.6f), BoxZ = ps ? 0f : 15.6f, PenaltyShot = ps,
+            };
+            BuildShowOverlay(); UpdateShowOverlay();
+            return;
+        }
+    }
+
     /// <summary>A stoppage (the frames' `stopped`) after a moment worth it, at most every 150 s of the game clock.</summary>
     private void MaybeMoment(double liveTau)
     {
@@ -213,6 +368,14 @@ internal partial class InteractivePeriod
         bool due = double.IsNaN(clock) || clock - lastMomentClock >= LiveShow.MomentGap || clock < lastMomentClock;
         if (!due) return;
         var m = LiveShow.Pick(showPlays, stopSeen - 9, stopSeen + .3);
+        if (m == null)
+        {
+            // Also offer slow-motion TV replays of penalties when no bigger chance occurred right before the whistle.
+            // (One already shown as the referee's call in the same stretch is not re-shown as a moment.)
+            var pen = showPlays.LastOrDefault(p => p.Tau > stopSeen - 9 && p.Tau <= stopSeen + .3 && p.Kind == "penalty"
+                && !shownPenalty.Contains(Math.Round(p.Tau, 3)));
+            if (pen != null) m = new LiveShow.Moment(pen, "penalty", 2.0);
+        }
         if (m == null || ShowFrameAt(m.Play.Tau - 3.8) == null || showFrames[0].Tau > m.Play.Tau - 2) return;
         var pk = WorldOf(ShowFrameAt(m.Play.Tau)?["puck"]);
         tv = new Tv { Kind = "moment", Spec = LiveShow.MomentReplay(m, (pk.X >= 0 ? 1 : -1) * LiveShow.NetX, stopSeen + .8) };
@@ -227,29 +390,33 @@ internal partial class InteractivePeriod
         showOverlay.SetAnchorsPreset(LayoutPreset.FullRect);
         rinkArea.AddChild(showOverlay);
         var top = new MarginContainer { Name = "ShowTop", MouseFilter = MouseFilterEnum.Ignore };
-        top.SetAnchorsPreset(LayoutPreset.TopWide);
+        top.SetAnchorsPreset(LayoutPreset.TopRight); top.GrowHorizontal = GrowDirection.Begin;
         foreach (var side in new[] { "left", "right", "top" }) top.AddThemeConstantOverride("margin_" + side, 12);
         showOverlay.AddChild(top);
-        var row = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; top.AddChild(row);
-        var chip = new PanelContainer { Name = "ShowChipPanel", MouseFilter = MouseFilterEnum.Ignore };
-        chip.AddThemeStyleboxOverride("panel", Box(new Color(.72f, .11f, .11f, .9f), new Color(1, 1, 1, .12f), 4));
-        showChip = Label("", 13, Colors.White, true); showChip.Name = "ShowChip"; showChip.AutowrapMode = TextServer.AutowrapMode.Off; showChip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        chip.AddChild(showChip); row.AddChild(chip);
-        row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore });
         showSkip = Button("Пропустить ▸"); showSkip.Name = "ShowSkip"; showSkip.FocusMode = FocusModeEnum.None; showSkip.Pressed += SkipShow;
-        row.AddChild(showSkip);
+        top.AddChild(showSkip);
+        // Place the replay pill cleanly at bottom-left right above the lower-third card so it NEVER overlaps the scorebug!
         var bottom = new MarginContainer { Name = "ShowBottom", MouseFilter = MouseFilterEnum.Ignore };
         bottom.SetAnchorsPreset(LayoutPreset.BottomLeft); bottom.GrowVertical = GrowDirection.Begin;
         foreach (var side in new[] { "left", "bottom" }) bottom.AddThemeConstantOverride("margin_" + side, 14);
         showOverlay.AddChild(bottom);
+        var stack = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; stack.AddThemeConstantOverride("separation", 6);
+        bottom.AddChild(stack);
+        var chip = new PanelContainer { Name = "ShowChipPanel", MouseFilter = MouseFilterEnum.Ignore, SizeFlagsHorizontal = SizeFlags.ShrinkBegin };
+        var chipStyle = new StyleBoxFlat { BgColor = new Color(0.76f, 0.12f, 0.16f, 0.94f), BorderColor = new Color(1, 1, 1, 0.25f), ContentMarginLeft = 10, ContentMarginRight = 10, ContentMarginTop = 3, ContentMarginBottom = 3 };
+        chipStyle.SetCornerRadiusAll(999); chipStyle.SetBorderWidthAll(1);
+        chip.AddThemeStyleboxOverride("panel", chipStyle);
+        showChip = Label("", 11, Colors.White, true); showChip.Name = "ShowChip"; showChip.AutowrapMode = TextServer.AutowrapMode.Off; showChip.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        chip.AddChild(showChip); stack.AddChild(chip);
         showCard = new PanelContainer { Name = "ShowCard", MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(220, 0) };
-        showCardStyle = Box(new Color(.03f, .06f, .1f, .82f), new Color(1, 1, 1, .1f), 10); showCardStyle.BorderWidthLeft = 5;
+        showCardStyle = new StyleBoxFlat { BgColor = new Color(0.03f, 0.06f, 0.11f, 0.92f), BorderColor = new Color(1, 1, 1, 0.12f), ContentMarginLeft = 14, ContentMarginRight = 14, ContentMarginTop = 8, ContentMarginBottom = 8, ShadowColor = new Color(0, 0, 0, 0.5f), ShadowSize = 14 };
+        showCardStyle.SetCornerRadiusAll(10); showCardStyle.SetBorderWidthAll(1); showCardStyle.BorderWidthLeft = 4;
         showCard.AddThemeStyleboxOverride("panel", showCardStyle);
         var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; col.AddThemeConstantOverride("separation", 2); showCard.AddChild(col);
-        showName = Label("", 20, Text, true); showName.Name = "ShowName"; showName.AutowrapMode = TextServer.AutowrapMode.Off;
-        showSub = Label("", 12, Muted); showSub.Name = "ShowSub"; showSub.AutowrapMode = TextServer.AutowrapMode.Off;
+        showName = Label("", 17, Text, true); showName.Name = "ShowName"; showName.AutowrapMode = TextServer.AutowrapMode.Off;
+        showSub = Label("", 11, Muted); showSub.Name = "ShowSub"; showSub.AutowrapMode = TextServer.AutowrapMode.Off;
         col.AddChild(showName); col.AddChild(showSub);
-        bottom.AddChild(showCard);
+        stack.AddChild(showCard);
     }
     private void UpdateShowOverlay()
     {
@@ -259,6 +426,16 @@ internal partial class InteractivePeriod
         string number = who?["number"] is JsonValue nv ? nv.ToJsonString().Trim('"') : "";
         string? named = who == null ? null : (number.Length > 0 && number != "null" ? "#" + number + " " : "") + Str(who["name"], "Игрок");
         var team = metadata[tv.Side == 1 ? "away" : "home"];
+        if (tv.Kind == "penalty")
+        {
+            // the referee's ruling card: whose call, the ruling (length / ДдКМ / матч-штраф)
+            showChip!.Text = tv.Phase == "box" ? "ШТРАФНАЯ СКАМЬЯ" : tv.PenaltyShot ? "ШТРАФНОЙ БРОСОК" : "УДАЛЕНИЕ";
+            showName!.Text = tv.PenaltyCaption?.Name ?? named ?? "";
+            showSub!.Text = tv.PenaltyCaption?.Reason ?? "";
+            showCard!.Visible = true;
+            showCardStyle!.BorderColor = new Color(.72f, .11f, .11f);
+            return;
+        }
         if (tv.Phase == "celebrate")
         {
             showChip.Text = "ГОЛ!";
@@ -269,11 +446,13 @@ internal partial class InteractivePeriod
         else
         {
             bool slow = LiveShow.Slow(tv.Spec, double.IsNaN(tv.PrevTau) ? tv.Spec.From : tv.PrevTau);
-            showChip.Text = "● " + ReplayTitle.GetValueOrDefault(tv.Spec.Kind, "Повтор").ToUpperInvariant() + (slow ? " · ЗАМЕДЛЕНИЕ" : "");
-            string? line = tv.Kind == "goal" ? named : tv.Spec.Text;
+            showChip.Text = tv.Kind == "shootout"
+                ? "● " + tv.Spec.Text + (slow ? " · ПОВТОР" : "")
+                : "● " + ReplayTitle.GetValueOrDefault(tv.Spec.Kind, "Повтор").ToUpperInvariant() + (slow ? " · ЗАМЕДЛЕНИЕ" : "");
+            string? line = tv.Kind is "goal" or "shootout" ? named : tv.Spec.Text;
             showCard.Visible = !string.IsNullOrEmpty(line);
-            showName!.Text = line ?? ""; showSub!.Text = tv.Kind == "goal" ? Str(team?["name"], "") : "";
-            showCardStyle!.BorderColor = tv.Kind == "goal" ? RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey : new Color(.72f, .11f, .11f);
+            showName!.Text = line ?? ""; showSub!.Text = tv.Kind is "goal" or "shootout" ? Str(team?["name"], "") : "";
+            showCardStyle!.BorderColor = tv.Kind is "goal" or "shootout" ? RinkPainter.KitsFrom(metadata)[tv.Side == 1 ? 1 : 0].Jersey : new Color(.72f, .11f, .11f);
         }
     }
 
@@ -369,7 +548,21 @@ internal partial class InteractivePeriod
             if (frame != null && !wasStopped) frame.Remove("stopped");
             if (tv?.Kind != "moment" || tv.Spec.Kind != "post" || showChip!.Text.Contains("ШТАНГА") != true) throw new Exception("Show: the post's replay did not start");
             SkipShow();
-            return $"{showFrames.Count} frames kept over {span:0.0} s, goal replay {frames} frames ({slowSeen} slow)";
+            // a penalty: the referee's call (the match held, the referee announces), then the infraction's replay,
+            // then the man's skate to the box (the clock runs).
+            showPlays.Add(new LiveShow.Play(LiveTau - .2, "penalty", "Удаление: Тест — толчок локтем, 2 мин", null, null));
+            MaybePenalty(LiveTau);
+            if (tv?.Kind != "penalty" || tv.Phase != "call" || tv.Gesture != "elbow" || showChip?.Text != "УДАЛЕНИЕ") throw new Exception("Show: the penalty call did not start");
+            if (!ShowProcess(1 / 60.0)) throw new Exception("Show: the call did not hold the match");
+            int ca = 0;
+            while (tv != null && tv.Phase == "call" && ca < 400) { if (!ShowProcess(1 / 60.0)) throw new Exception("Show: the call did not hold"); ca++; }
+            if (tv?.Phase != "replay") throw new Exception("Show: the call did not hand to the replay");
+            int pr = 0;
+            while (tv != null && tv.Phase != "box" && pr < 1200) { ShowProcess(1 / 60.0); pr++; }
+            if (tv?.Phase != "box") throw new Exception("Show: the replay did not hand to the box");
+            SkipShow();
+            if (tv != null) throw new Exception("Show: the box phase was not skipped");
+            return $"{showFrames.Count} frames kept over {span:0.0} s, goal replay {frames} frames ({slowSeen} slow), penalty call+box";
         }
         finally { EndShow(); showSmoke = false; showEnabled = enabled; SetView3D(was); }
     }

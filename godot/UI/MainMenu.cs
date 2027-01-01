@@ -11,10 +11,21 @@ namespace HockeyManagerSimulator.UI;
 /// </summary>
 public partial class MainMenu : Control
 {
-    private static readonly Color Bg = PreviewUi.Bg, Panel = PreviewUi.Panel, Panel2 = PreviewUi.Panel2, Line = PreviewUi.Line,
-        Text = PreviewUi.Text, Muted = PreviewUi.Muted, Accent = PreviewUi.Accent, Ice = PreviewUi.Ice;
+    /// <summary>The browser-based mod editor: build and edit a mod without code, then download the finished .zip.</summary>
+    internal const string ModEditorUrl = "https://clubgames.github.io/HockeyManager_modEditor/";
+
+    private static Color Bg => PreviewUi.Bg;
+    private static Color Panel => PreviewUi.Panel;
+    private static Color Panel2 => PreviewUi.Panel2;
+    private static Color Line => PreviewUi.Line;
+    private static Color Text => PreviewUi.Text;
+    private static Color Muted => PreviewUi.Muted;
+    private static Color Accent => PreviewUi.Accent;
+    private static Color Ice => PreviewUi.Ice;
     private Control _brand = null!, _nav = null!;
     private TextureRect _arena = null!;
+    private ColorRect _shade = null!;
+    private SnowOverlay? _snow;
     private Tween? _navFade;
     private float _panProgress;
     private TextureRect _logo = null!;
@@ -43,17 +54,21 @@ public partial class MainMenu : Control
         GcMark("menu _Ready entered");
         // First child: it must observe every later dialog/popup through SceneTree.NodeAdded.
         _gamepad = new GamepadUiBridge { Name = "GamepadUiBridge" }; AddChild(_gamepad);
+        // Finger drag-scroll with momentum for every ScrollContainer in the app on mobile.
+        AddChild(new TouchScrollHelper { Name = "TouchScrollHelper" });
         // Sound (synthesized; follows the sound settings) and the FPS counter (showFps), both for the whole session.
         _audio = new GameAudio { Name = "GameAudio" }; AddChild(_audio);
         GcMark("gamepad + audio nodes");
         _fps = new FpsOverlay(); AddChild(_fps);
         ConfigureMobileScale();
-        // One theme for the whole app (dialogs and popups included): fonts, rounded touch-sized controls, scrollbars.
-        GetTree().Root.Theme = UiTheme.Build();
+        // One theme for the whole app (dialogs and popups included): supports Dark, Light, New Year Light (default Dec 25–Jan 10), and New Year Dark.
+        GetTree().Root.Theme = UiTheme.Build(rebuild: true);
+        SeasonalTheme.ApplyWindowIcon();
+        PreviewSettingsStore.SettingsChanged += ApplyActiveTheme;
         _cyrillicBold = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-700-normal.woff2");
         _cyrillicMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-cyrillic-500-normal.woff2");
         _latinMedium = GD.Load<Font>("res://assets/reference/fonts/oswald-latin-500-normal.woff2");
-        _arena = new TextureRect { Name = "Arena", Texture = GD.Load<Texture2D>("res://assets/reference/arena.jpg"),
+        _arena = new TextureRect { Name = "Arena", Texture = GD.Load<Texture2D>(SeasonalTheme.MenuBackgroundPath()),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
             MouseFilter = MouseFilterEnum.Ignore };
         AddChild(_arena); _arena.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -61,17 +76,11 @@ public partial class MainMenu : Control
         var pan = CreateTween().SetLoops().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.InOut);
         pan.TweenMethod(Callable.From<float>(SetPan), 0.0, 1.0, 38);
         pan.TweenMethod(Callable.From<float>(SetPan), 1.0, 0.0, 38);
-        var shade = new ColorRect { Name = "ArenaShade", MouseFilter = MouseFilterEnum.Ignore };
-        var shader = new Shader { Code = @"shader_type canvas_item;
-void fragment() {
-  vec4 base = vec4(0.027, 0.047, 0.086, clamp(max(mix(0.35, 0.97, UV.x), mix(0.30, 0.95, UV.y * UV.y)), 0.0, 0.97));
-  float red = max(0.0, 1.0 - distance(UV, vec2(0.2, 0.0)) / 0.55) * 0.16;
-  float blue = max(0.0, 1.0 - distance(UV, vec2(0.9, 1.0)) / 0.5) * 0.12;
-  base.rgb += vec3(0.90, 0.20, 0.24) * red + vec3(0.56, 0.85, 0.94) * blue;
-  COLOR = base;
-}" };
-        shade.Material = new ShaderMaterial { Shader = shader };
-        AddChild(shade); shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _shade = new ColorRect { Name = "ArenaShade", MouseFilter = MouseFilterEnum.Ignore };
+        UpdateShadeShader();
+        AddChild(_shade); _shade.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _snow = new SnowOverlay { Name = "NewYearSnow", Visible = SeasonalTheme.IsNewYearStyle(), MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(_snow); _snow.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         var glint = new ColorRect { Name = "MenuGlint", MouseFilter = MouseFilterEnum.Ignore };
         glint.Material = new ShaderMaterial { Shader = new Shader { Code = @"shader_type canvas_item;
 void fragment() {
@@ -83,7 +92,7 @@ void fragment() {
         AddChild(glint); glint.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         _brand = new Control { Name = "Brand", MouseFilter = MouseFilterEnum.Ignore }; AddChild(_brand);
-        _logo = new TextureRect { Name = "GameLogo", Texture = GD.Load<Texture2D>("res://assets/reference/icon-game.png"),
+        _logo = new TextureRect { Name = "GameLogo", Texture = GD.Load<Texture2D>(SeasonalTheme.MenuIconPath()),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
             MouseFilter = MouseFilterEnum.Ignore }; _brand.AddChild(_logo);
         _english = Label("HOCKEY SIMULATOR MANAGER", Ice, 12, _latinMedium); _brand.AddChild(_english);
@@ -101,9 +110,9 @@ void fragment() {
         if (UiTheme.Semibold != null) _notice.AddThemeFontOverride("font", UiTheme.Semibold);
         _fullscreen = new Button { Name = "Fullscreen", Text = "Во весь экран", FocusMode = FocusModeEnum.All };
         _fullscreen.AddThemeFontSizeOverride("font_size", 12); _fullscreen.AddThemeColorOverride("font_color", Muted);
-        _fullscreen.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .55f), 99, 12, 4, new Color(1, 1, 1, .08f), 1));
-        _fullscreen.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .9f), 99, 12, 4, new Color(Ice, .5f), 1));
-        _fullscreen.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .25f), 99, 12, 4, Ice, 1));
+        _fullscreen.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .68f), 4, 12, 5, new Color(1, 1, 1, .12f), 1));
+        _fullscreen.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .96f), 4, 12, 5, Ice, 1));
+        _fullscreen.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .22f), 4, 12, 5, Ice, 1));
         _fullscreen.Pressed += ToggleFullscreen; AddChild(_fullscreen); _fullscreen.Text = IsFullscreen ? "Обычный режим" : "Во весь экран"; _fullscreen.TooltipText = "F11"; AppWindow.Changed += FullscreenChanged;
         _unavailable = new AcceptDialog { Title = "Перенос интерфейса", DialogText = "Этот раздел ещё не перенесён в Godot. Исходная игра остаётся доступной." };
         AddChild(_unavailable);
@@ -219,8 +228,8 @@ void fragment() {
             GcMark("catalog loaded");
             string roster = LeagueCatalog.NormalizedRoster().ToJsonString();
             GcMark("roster normalized");
-            string rink = Godot.FileAccess.GetFileAsString("res://assets/runtime/interactive-shootout.js");
-            string quick = Godot.FileAccess.GetFileAsString("res://assets/runtime/quick-simulation.js");
+            string rink = RuntimeAssets.Read("res://assets/runtime/interactive-shootout.js");
+            string quick = RuntimeAssets.Read("res://assets/runtime/quick-simulation.js");
             GcMark("scripts read");
             string request = new System.Text.Json.Nodes.JsonObject { ["mine"] = teams[0].Id, ["theirs"] = teams[1].Id, ["side"] = 0, ["difficulty"] = "pro", ["periodMinutes"] = 1, ["penaltyClock"] = "period", ["autoSwitch"] = true }.ToJsonString();
             foreach (bool bigStack in new[] { false, true })
@@ -260,6 +269,9 @@ void fragment() {
         try
         {
             GD.Print($"Device smoke: menu up, GPU {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterApiVersion()}), {OS.GetName()} {OS.GetVersion()}, {OS.GetProcessorName()}");
+            // The device smoke must exercise the 3D path explicitly — the shipped phones default to 2D (see
+            // PreviewSettingsStore), so the smoke sets 3D itself instead of relying on the default.
+            PreviewSettingsStore.Open().Set("matchView", "3d");
             await ToSignal(GetTree().CreateTimer(2), SceneTreeTimer.SignalName.Timeout);
             if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             foreach (string what in new[] { "match", "period", "shootout" })
@@ -348,6 +360,9 @@ void fragment() {
         _arena.Scale = new Vector2(scale, scale);
         _arena.Position = new Vector2(Mathf.Lerp(-.012f, .012f, progress) * Size.X, -.01f * progress * Size.Y);
     }
+    /// <summary>Open the browser-based mod editor (the link that lives in the game, like the web menu's).</summary>
+    internal static void OpenModEditor() => OS.ShellOpen(ModEditorUrl);
+
     private void Layout()
     {
         float w = Size.X, h = Size.Y;
@@ -365,7 +380,8 @@ void fragment() {
         float leftWidth = columns ? Math.Max(80, content - navWidth - gap) : content;
         float logoSize = landscape ? 64 : w >= 768 ? 160 : w >= 640 ? 112 : 80;
         float brandHeight = columns ? (landscape ? 185 : 370) : 160;
-        float navHeight = (_play ? 35 : 0) + 3 * (landscape ? 66 : 82) + 2 * (landscape ? 8 : 10);
+        int navTiles = _play ? 3 : 4;
+        float navHeight = (_play ? 35 : 0) + navTiles * (landscape ? 66 : 82) + (navTiles - 1) * (landscape ? 8 : 10);
         float brandY = columns ? Math.Max(12, (h - brandHeight) / 2) : Math.Max(45, (h - brandHeight - navHeight - 28) / 2);
         float navY = columns ? Math.Max(12, (h - navHeight) / 2) : brandY + brandHeight + 28;
         _brand.Position = new Vector2(x, brandY); _brand.Size = new Vector2(leftWidth, brandHeight);
@@ -393,14 +409,14 @@ void fragment() {
         float y = 0, height = _compact ? 66 : 82, gap = _compact ? 8 : 10, width = _nav.Size.X;
         if (_play)
         {
-            var back = new Button { Name = "Back", Text = "← Назад", Position = Vector2.Zero, Size = new Vector2(84, 28) };
-            back.AddThemeFontSizeOverride("font_size", 13); back.AddThemeColorOverride("font_color", Text);
-            back.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .7f), 8, 10, 4, Line, 1));
-            back.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Bg, .85f), 8, 10, 4, new Color(Text, .4f), 1));back.AddThemeFontSizeOverride("font_size", 12);back.AddThemeColorOverride("font_color", Muted);back.AddThemeColorOverride("font_hover_color", Text);
+            var back = new Button { Name = "Back", Text = "← Назад", Position = Vector2.Zero, Size = new Vector2(88, 30) };
+            back.AddThemeFontSizeOverride("font_size", 12); back.AddThemeColorOverride("font_color", Text); back.AddThemeColorOverride("font_hover_color", UiTheme.IsLight ? Text : Colors.White);
+            back.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .82f), 3, 10, 4, new Color(1, 1, 1, .12f), 1));
+            back.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .96f), 3, 10, 4, Ice, 1));
             back.Pressed += () => SetLevel(false); _nav.AddChild(back);
-            var slash = new Panel { Position = new Vector2(94, 7), Size = new Vector2(6, 16), MouseFilter = MouseFilterEnum.Ignore }; slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 1, 0, 0)); _nav.AddChild(slash);
-            var title = Label("ИГРАТЬ", Text, 18, _cyrillicMedium); title.Position = new Vector2(106, 0); title.Size = new Vector2(width - 106, 30); title.VerticalAlignment = VerticalAlignment.Center; _nav.AddChild(title);
-            y = 35;
+            var slash = new Panel { Position = new Vector2(98, 6), Size = new Vector2(4, 18), MouseFilter = MouseFilterEnum.Ignore }; slash.AddThemeStyleboxOverride("panel", UiTheme.Flat(Accent, 0, 0, 0)); _nav.AddChild(slash);
+            var title = Label("ИГРАТЬ", Text, 19, _cyrillicBold ?? _cyrillicMedium); title.Position = new Vector2(110, 0); title.Size = new Vector2(width - 110, 30); title.VerticalAlignment = VerticalAlignment.Center; _nav.AddChild(title);
+            y = 38;
             Tile("career", "КАРЬЕРА", "Звенья, обмены, контракты, плей-офф", "trophy", Accent, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Career)); y += height + gap;
             Tile("shootout", "БУЛЛИТЫ", "Вы бьёте, вратарь — компьютер", "1:1", Ice, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Shootout)); y += height + gap;
             Tile("friendly", "ТОВАРИЩЕСКИЙ МАТЧ", "Любые два клуба, вы на льду — без сохранения", "play", Line, y, width, height, () => OpenLeague(LeagueScreen.ScreenKind.Friendly));
@@ -409,7 +425,8 @@ void fragment() {
         {
             Tile("play", "ИГРАТЬ", "Карьера, буллиты и матчи", "play", Accent, y, width, height, () => SetLevel(true)); y += height + gap;
             Tile("online", "ОНЛАЙН", "Матч с другом по Wi-Fi", "online", Ice, y, width, height, OpenOnline); y += height + gap;
-            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings);
+            Tile("settings", "НАСТРОЙКИ", "Графика, звук, управление", "settings", Line, y, width, height, OpenSettings); y += height + gap;
+            Tile("mod-editor", "РЕДАКТОР МОДОВ", "Создайте свою лигу в браузере", "cube", Ice, y, width, height, OpenModEditor);
         }
         for (int i = 0; i < _items.Count; i++)
         {
@@ -420,58 +437,71 @@ void fragment() {
     }
     private void Tile(string id, string title, string subtitle, string icon, Color tone, float y, float width, float height, Action action)
     {
-        // As the original Tile: a dark glass card (bg-panel/85) with the tone's border (accent / ice / line), a 4 px bar of
-        // the tone on the left, the icon in a tinted circle, a display-font title, one muted line, a plain chevron.
-        // Softer than the original: rounder corners and a light shadow.
+        // NHL 27 sharp athletic hub card: 4 px radius, bold vertical left accent stripe, crisp matte slate surface
+        bool isHero = tone == Accent;
+        bool light = UiTheme.IsLight;
+        var accentCol = isHero ? Accent : tone == Ice ? Ice : light ? new Color(0.15f, 0.3f, 0.45f, .45f) : new Color(1, 1, 1, .35f);
         var button = new Button { Name = id, Position = new Vector2(0, y), Size = new Vector2(width, height), FocusMode = FocusModeEnum.All, ClipContents = true };
-        Color edge = tone == Accent ? new Color(Accent, .55f) : tone == Ice ? new Color(Ice, .45f) : Line;
-        Color edgeHover = tone == Accent ? Accent : tone == Ice ? new Color(Ice, .8f) : new Color(Text, .4f);
-        StyleBoxFlat Card(Color c, Color border)
+        Color baseFill = light
+            ? (isHero ? new Color(Color.FromHtml("#fff1f3"), .94f) : new Color(UiTheme.Surface, .92f))
+            : (isHero ? Color.FromHtml("#1f0a11") : new Color(Color.FromHtml("#0b1019"), .93f));
+        Color hoverFill = light
+            ? (isHero ? new Color(Color.FromHtml("#ffe4e8"), .98f) : new Color(UiTheme.Surface2, .98f))
+            : (isHero ? Color.FromHtml("#2d0d17") : new Color(Color.FromHtml("#141d2c"), .97f));
+        Color edge = isHero ? new Color(Accent, light ? .65f : .55f) : tone == Ice ? new Color(Ice, light ? .48f : .35f) : light ? new Color(0, 0.1f, 0.2f, .16f) : new Color(1, 1, 1, .10f);
+        Color edgeHover = isHero ? Accent.Lightened(light ? -.05f : .12f) : tone == Ice ? Ice : new Color(Ice, .65f);
+        StyleBoxFlat Card(Color c, Color border, int bLeft)
         {
-            var box = UiTheme.Flat(c, 10, 0, 0, border, 1);
-            box.ShadowColor = new Color(0, 0, 0, .28f); box.ShadowSize = 10; box.ShadowOffset = new Vector2(0, 3);
+            var box = UiTheme.Flat(c, 4, 0, 0, border, 1);
+            box.BorderWidthLeft = bLeft;
+            box.ShadowColor = isHero ? new Color(Accent, light ? .16f : .18f) : new Color(0, 0, 0, light ? .12f : .35f); box.ShadowSize = isHero ? 14 : 8; box.ShadowOffset = new Vector2(0, 3);
             return box;
         }
-        button.AddThemeStyleboxOverride("normal", Card(new Color(Panel, .85f), edge));
-        button.AddThemeStyleboxOverride("hover", Card(Panel, edgeHover));
-        button.AddThemeStyleboxOverride("pressed", Card(Panel2, edgeHover));
-        button.AddThemeStyleboxOverride("hover_pressed", Card(Panel2, edgeHover));
-        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 12, 0, 0, new Color(Ice, .7f), 2); focus.SetExpandMarginAll(2);
+        button.AddThemeStyleboxOverride("normal", Card(baseFill, edge, 4));
+        button.AddThemeStyleboxOverride("hover", Card(hoverFill, edgeHover, 5));
+        Color pressHero = light ? Color.FromHtml("#ffd0d8") : Color.FromHtml("#18070d");
+        button.AddThemeStyleboxOverride("pressed", Card(isHero ? pressHero : new Color(UiTheme.Raised, .98f), edgeHover, 5));
+        button.AddThemeStyleboxOverride("hover_pressed", Card(isHero ? pressHero : new Color(UiTheme.Raised, .98f), edgeHover, 5));
+        var focus = UiTheme.Flat(new Color(0, 0, 0, 0), 4, 0, 0, Ice, 2); focus.SetExpandMarginAll(1);
         button.AddThemeStyleboxOverride("focus", focus);
-        var bar = new Panel { Position = Vector2.Zero, Size = new Vector2(4, height), MouseFilter = MouseFilterEnum.Ignore };
-        bar.AddThemeStyleboxOverride("panel", UiTheme.Flat(tone, 0, 0, 0)); button.AddChild(bar);
+        // crisp solid left accent strip inside clip bounds
+        var bar = new Panel { Position = new Vector2(0, 0), Size = new Vector2(4, height), MouseFilter = MouseFilterEnum.Ignore };
+        bar.AddThemeStyleboxOverride("panel", UiTheme.Flat(accentCol, 0, 0, 0)); button.AddChild(bar);
+        // razor-thin top specular line
+        var sheen = new Panel { Position = new Vector2(4, 0), Size = new Vector2(Math.Max(0, width - 4), 1), MouseFilter = MouseFilterEnum.Ignore };
+        sheen.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(1, 1, 1, isHero ? .16f : .08f), 0, 0, 0)); button.AddChild(sheen);
         button.Pressed += () => action(); _nav.AddChild(button); _items.Add(button);
-        // Hover/focus: the card slides 4 px (150 ms), as the original tile does.
         Tween? motion = null; bool hovered = false, focused = false;
         void MoveTile()
         {
             motion?.Kill(); motion = button.CreateTween();
-            motion.TweenProperty(button, "position:x", hovered || focused && !GamepadUiBridge.PointerMode ? 4.0 : 0.0, .15).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
+            motion.TweenProperty(button, "position:x", hovered || focused && !GamepadUiBridge.PointerMode ? 6.0 : 0.0, .14).SetTrans(Tween.TransitionType.Quad).SetEase(Tween.EaseType.Out);
         }
         button.MouseEntered += () => { hovered = true; MoveTile(); };
         button.MouseExited += () => { hovered = false; MoveTile(); };
         button.FocusEntered += () => { focused = true; MoveTile(); };
         button.FocusExited += () => { focused = false; MoveTile(); };
-        float iconBox = 44, pad = 16;
-        var iconColor = tone == Line ? new Color(Text, .8f) : tone;
+        float iconBox = _compact ? 40 : 46, pad = 16;
+        var iconColor = isHero ? Colors.White : tone == Line ? new Color(Text, .90f) : tone;
         var square = new Panel { Position = new Vector2(pad, (height - iconBox) / 2), Size = new Vector2(iconBox, iconBox), MouseFilter = MouseFilterEnum.Ignore };
-        square.AddThemeStyleboxOverride("panel", UiTheme.Flat(tone == Line ? Panel2 : new Color(tone, .15f), 22, 0, 0));
+        square.AddThemeStyleboxOverride("panel", isHero
+            ? UiTheme.Flat(Accent, 3, 0, 0, new Color(1, 1, 1, .22f), 1)
+            : UiTheme.Flat(tone == Line ? (light ? new Color(0, 0.1f, 0.2f, .07f) : new Color(1, 1, 1, .06f)) : new Color(tone, .14f), 3, 0, 0, new Color(tone == Line ? (light ? Text : Colors.White) : tone, .28f), 1));
         button.AddChild(square);
-        if (icon is "play" or "settings" or "trophy" or "online")
+        if (icon is "play" or "settings" or "trophy" or "online" or "cube")
         {
-            float g = iconBox * .46f;
-            // ExpandMode before Size: with the default mode the 72 px texture would be the minimum size
+            float g = iconBox * .44f;
             var image = new TextureRect { ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                 Texture = GD.Load<Texture2D>($"res://assets/ui/{icon}.svg"), Modulate = iconColor, MouseFilter = MouseFilterEnum.Ignore };
             square.AddChild(image); image.Position = new Vector2((iconBox - g) / 2, (iconBox - g) / 2); image.Size = new Vector2(g, g);
         }
-        else { var symbol = Label(icon, iconColor, 20, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.VerticalAlignment = VerticalAlignment.Center; symbol.Position = Vector2.Zero; symbol.Size = new Vector2(iconBox, iconBox); square.AddChild(symbol); }
-        float textX = pad + iconBox + 16, textW = width - textX - 30;
-        var header = Label(title, Text, _compact ? 20 : 22, _cyrillicMedium); header.Position = new Vector2(textX, height / 2 - (_compact ? 25 : 29)); header.Size = new Vector2(textW, 28); header.ClipText = true; button.AddChild(header);
-        var sub = Label(subtitle, Muted, 12, UiTheme.Regular); sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; sub.Position = new Vector2(textX, height / 2 + 2); sub.Size = new Vector2(textW, 18); sub.ClipText = true; button.AddChild(sub);
-        var chevron = new Panel { Position = new Vector2(width - 34, (height - 24) / 2), Size = new Vector2(24, 24), MouseFilter = MouseFilterEnum.Ignore };
-        chevron.AddThemeStyleboxOverride("panel", new StyleBoxEmpty()); button.AddChild(chevron);
-        var arrow = Label("›", Muted, 20); arrow.HorizontalAlignment = HorizontalAlignment.Center; arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Position = new Vector2(0, -2); arrow.Size = new Vector2(24, 26); chevron.AddChild(arrow);
+        else { var symbol = Label(icon, iconColor, 19, _latinMedium); symbol.HorizontalAlignment = HorizontalAlignment.Center; symbol.VerticalAlignment = VerticalAlignment.Center; symbol.Position = Vector2.Zero; symbol.Size = new Vector2(iconBox, iconBox); square.AddChild(symbol); }
+        float textX = pad + iconBox + 14, textW = width - textX - 46;
+        var header = Label(title, light ? Text : Colors.White, _compact ? 20 : 22, _cyrillicBold ?? _cyrillicMedium); header.Position = new Vector2(textX, height / 2 - (_compact ? 22 : 25)); header.Size = new Vector2(textW, 28); header.ClipText = true; button.AddChild(header);
+        var sub = Label(subtitle, isHero ? (light ? new Color(Text, .82f) : new Color(1, 1, 1, .78f)) : Muted, 12, UiTheme.Regular); sub.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis; sub.Position = new Vector2(textX, height / 2 + 4); sub.Size = new Vector2(textW, 18); sub.ClipText = true; button.AddChild(sub);
+        var chevron = new Panel { Position = new Vector2(width - 38, (height - 28) / 2), Size = new Vector2(26, 28), MouseFilter = MouseFilterEnum.Ignore };
+        chevron.AddThemeStyleboxOverride("panel", isHero ? UiTheme.Flat(new Color(Accent, light ? .16f : .32f), 3, 0, 0, new Color(Accent, .55f), 1) : UiTheme.Flat(light ? new Color(0, 0.1f, 0.2f, .06f) : new Color(1, 1, 1, .05f), 3, 0, 0, light ? new Color(0, 0.1f, 0.2f, .14f) : new Color(1, 1, 1, .08f), 1)); button.AddChild(chevron);
+        var arrow = Label("›", isHero ? (light ? Accent : Colors.White) : tone == Line ? Muted : tone, 18); arrow.HorizontalAlignment = HorizontalAlignment.Center; arrow.VerticalAlignment = VerticalAlignment.Center; arrow.Position = new Vector2(0, -2); arrow.Size = new Vector2(26, 28); chevron.AddChild(arrow);
     }
     private void SetLevel(bool play)
     {
@@ -590,11 +620,62 @@ void fragment() {
         _fullscreen.FocusMode = FocusModeEnum.All;
         if (_items.Count > 2) _items[2].GrabFocus();
     }
-    private void ShowUnavailable() => _unavailable.PopupCentered();
+    private void ShowUnavailable() => PreviewUi.PopupSized(_unavailable, this);
     private static bool IsFullscreen => AppWindow.IsFullscreen;
     private void ToggleFullscreen() => AppWindow.Toggle();
     private void FullscreenChanged(bool on) { if (IsInstanceValid(_fullscreen)) _fullscreen.Text = on ? "Обычный режим" : "Во весь экран"; }
-    public override void _ExitTree() => AppWindow.Changed -= FullscreenChanged;
+    private void UpdateShadeShader()
+    {
+        if (_shade == null) return;
+        bool light = UiTheme.IsLight, ny = UiTheme.IsNewYear;
+        string code = light
+            ? @"shader_type canvas_item;
+void fragment() {
+  vec4 base = vec4(0.93, 0.96, 0.99, clamp(max(mix(0.28, 0.88, UV.x), mix(0.20, 0.82, UV.y * UV.y)), 0.0, 0.90));
+  float warm = max(0.0, 1.0 - distance(UV, vec2(0.18, 0.05)) / 0.55) * " + (ny ? "0.14" : "0.06") + @";
+  float pine = max(0.0, 1.0 - distance(UV, vec2(0.92, 1.0)) / 0.55) * " + (ny ? "0.12" : "0.08") + @";
+  base.rgb = mix(base.rgb, vec3(1.0, 0.94, 0.84), warm);
+  base.rgb = mix(base.rgb, vec3(0.84, 0.93, 0.90), pine);
+  COLOR = base;
+}"
+            : @"shader_type canvas_item;
+void fragment() {
+  vec4 base = vec4(" + (ny ? "0.024, 0.068, 0.098" : "0.027, 0.047, 0.086") + @", clamp(max(mix(0.35, 0.96, UV.x), mix(0.30, 0.94, UV.y * UV.y)), 0.0, 0.96));
+  float red = max(0.0, 1.0 - distance(UV, vec2(0.2, 0.0)) / 0.55) * 0.16;
+  float gold = max(0.0, 1.0 - distance(UV, vec2(0.9, 1.0)) / 0.5) * 0.14;
+  base.rgb += " + (ny ? "vec3(0.88, 0.22, 0.28) * red + vec3(0.95, 0.78, 0.30) * gold" : "vec3(0.90, 0.20, 0.24) * red + vec3(0.56, 0.85, 0.94) * gold") + @";
+  COLOR = base;
+}";
+        _shade.Material = new ShaderMaterial { Shader = new Shader { Code = code } };
+    }
+
+    private void ApplyActiveTheme()
+    {
+        if (!IsInsideTree()) return;
+        bool wasLight = UiTheme.IsLight, wasNy = UiTheme.IsNewYear;
+        GetTree().Root.Theme = UiTheme.Build(rebuild: true);
+        if (wasLight == UiTheme.IsLight && wasNy == UiTheme.IsNewYear) return;
+        SeasonalTheme.ApplyWindowIcon();
+        _arena.Texture = GD.Load<Texture2D>(SeasonalTheme.MenuBackgroundPath());
+        _logo.Texture = GD.Load<Texture2D>(SeasonalTheme.MenuIconPath());
+        UpdateShadeShader();
+        if (_snow != null) _snow.Visible = UiTheme.IsNewYear;
+        _english.AddThemeColorOverride("font_color", Ice);
+        _heading.AddThemeColorOverride("default_color", Text);
+        _description.AddThemeColorOverride("font_color", Muted);
+        _footer.AddThemeColorOverride("font_color", new Color(Muted.R, Muted.G, Muted.B, .7f));
+        _fullscreen.AddThemeColorOverride("font_color", Muted);
+        _fullscreen.AddThemeStyleboxOverride("normal", UiTheme.Flat(new Color(Bg, .72f), 4, 12, 5, new Color(Line, .55f), 1));
+        _fullscreen.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Panel2, .96f), 4, 12, 5, Ice, 1));
+        _fullscreen.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .22f), 4, 12, 5, Ice, 1));
+        BuildMenu();
+    }
+
+    public override void _ExitTree()
+    {
+        AppWindow.Changed -= FullscreenChanged;
+        PreviewSettingsStore.SettingsChanged -= ApplyActiveTheme;
+    }
     public override void _Input(InputEvent e)
     {
         // F11 everywhere (menu, career, the match): full screen ⇄ window
@@ -609,7 +690,7 @@ void fragment() {
     private async void RunStartupSmoke()
     {
         await ToSignal(GetTree().CreateTimer(3), SceneTreeTimer.SignalName.Timeout);
-        if (_items.Count != 3 || _items[0].Name.ToString() != "play")
+        if (_items.Count != 4 || _items[0].Name.ToString() != "play")
         {
             GD.PushError("Startup smoke: main menu missing"); GetTree().Quit(1); return;
         }
@@ -835,7 +916,7 @@ void fragment() {
                 OpenLeague(LeagueScreen.ScreenKind.Career);
                 if (_screen is not LeagueScreen management || !management.ShowManagementFixtureForSmoke()) throw new Exception("Management fixture missing");
                 await Wait(); if (!management.SaveLayoutIsVisible()) throw new Exception("Management layout exceeds viewport");
-                await Capture("management_" + suffix); if(management.FindChild("ManageTab_preparation",true,false) is Button prepTab){prepTab.EmitSignal(BaseButton.SignalName.Pressed);await Wait();if(management.FindChild("SeasonDesk",true,false) is not CareerSeasonDesk desk)throw new Exception("Season desk missing");for(int q=0;q<60&&!desk.Loaded;q++)await Wait();desk.Smoke();await Wait();management.ScrollControlForSmoke("SeasonDesk");await Wait();if(!management.SaveLayoutIsVisible())throw new Exception("Season desk layout exceeds viewport");await Capture("desk_" + suffix);management.FindChild("ManageTab_staff",true,false)?.EmitSignal(BaseButton.SignalName.Pressed);await Wait();} management.SetSavePageForSmoke("overview"); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Overview layout exceeds viewport"); await Capture("overview_" + suffix);
+                await Capture("management_" + suffix); if(management.OpenSeasonDeskForSmoke()){await Wait();var wrap=management.SeasonDeskWindow();if(wrap?.FindChild("SeasonDesk",true,false) is not CareerSeasonDesk desk)throw new Exception("Season desk missing");for(int q=0;q<60&&!desk.Loaded;q++)await Wait();desk.Smoke();await Wait();management.ScrollSeasonDeskForSmoke();await Wait();if(!management.SaveLayoutIsVisible())throw new Exception("Season desk layout exceeds viewport");await Capture("desk_" + suffix);management.CloseSeasonDeskForSmoke();await Wait();management.FindChild("ManageTab_staff",true,false)?.EmitSignal(BaseButton.SignalName.Pressed);await Wait();} management.SetSavePageForSmoke("overview"); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Overview layout exceeds viewport"); await Capture("overview_" + suffix);
                 foreach (string page in new[] { "lineup", "inbox", "trades", "schedule", "market", "contracts" }) { management.SetSavePageForSmoke(page); await Wait(); if(!management.SaveLayoutIsVisible())throw new Exception("Career " + page + " layout exceeds viewport"); if((page=="market"&&management.FindChild("MarketRows",true,false)==null)||(page=="contracts"&&management.FindChild("ContractRows",true,false)==null))throw new Exception("Career "+page+" player list missing");
                     // Market.tsx asks and interest come from the career kernel on the JS thread
                     if(page=="market"&&management.FindChildren("MarketRow_*","",true,false).Count>0){for(int q=0;q<60&&!CareerPlayerList.MarketQuotesShown(management);q++)await Wait();if(!CareerPlayerList.MarketQuotesShown(management))throw new Exception("Market quotes did not arrive");await Wait();}
@@ -881,7 +962,7 @@ void fragment() {
     private async Task GamepadMenuSmoke()
     {
         for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (_play || _items.Count != 3) throw new Exception("Gamepad smoke needs the top menu");
+        if (_play || _items.Count != 4) throw new Exception("Gamepad smoke needs the top menu");
         GetViewport().GuiReleaseFocus(); await PadForSmoke(JoyButton.DpadDown);
         if (GetViewport().GuiGetFocusOwner() != _items[0]) throw new Exception("D-pad did not restore focus to the first menu item");
         int translated = _gamepad.Translated;
@@ -929,7 +1010,7 @@ void fragment() {
             var coachData = System.Text.Json.Nodes.JsonNode.Parse(Godot.FileAccess.GetFileAsString("res://assets/reference/coaches.json")) as System.Text.Json.Nodes.JsonObject;
             if (coachData?["staff"] is not System.Text.Json.Nodes.JsonObject staff || staff.Count == 0)
                 throw new Exception("Coach resource missing or empty");
-            if (_items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
+            if (_items.Count != 4 || _items[0].Name.ToString() != "play") throw new Exception("Main menu was not built");
             UpdateBanner.Smoke(); if (FindChild("UpdateBanner", false, false) is not UpdateBanner) throw new Exception("Update banner missing");
             if (!LeagueCatalog.IsBuiltIn) LeagueCatalog.Select(LeagueCatalog.BuiltInId);
             _items[0].EmitSignal(Button.SignalName.Pressed);
@@ -949,7 +1030,7 @@ void fragment() {
             SetLevel(false);
             _items[1].EmitSignal(Button.SignalName.Pressed);
             if (_screen is not OnlineScreen online || !online.SmokeMenu()) throw new Exception("Online screen did not open"); CloseScreen(); await OnlineScreen.PairSmoke(this);
-            if (_play || _items.Count != 3 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
+            if (_play || _items.Count != 4 || _items[0].Name.ToString() != "play") throw new Exception("Back navigation failed");
             _items[2].EmitSignal(Button.SignalName.Pressed);
             if (_settings == null) throw new Exception("Settings did not open");
             _settings.Smoke(); CloseSettings();
@@ -966,3 +1047,56 @@ void fragment() {
         catch (Exception e) { GD.PushError(e.ToString()); GetTree().Quit(1); }
     }
 }
+
+/// <summary>Lightweight animated snow flurries & top garland twinkle shown on the main menu during Dec 25–Jan 10.</summary>
+internal sealed partial class SnowOverlay : Control
+{
+    private readonly (float X, float Y, float R, float Speed, float Drift, float Phase)[] _flakes;
+    private float _t;
+    internal SnowOverlay()
+    {
+        var rng = new Random(20261225);
+        _flakes = new (float, float, float, float, float, float)[56];
+        for (int i = 0; i < _flakes.Length; i++)
+            _flakes[i] = ((float)rng.NextDouble(), (float)rng.NextDouble(), 1.2f + (float)rng.NextDouble() * 2.6f,
+                0.03f + (float)rng.NextDouble() * 0.055f, 0.012f + (float)rng.NextDouble() * 0.022f, (float)rng.NextDouble() * Mathf.Tau);
+    }
+    public override void _Process(double delta)
+    {
+        if (!Visible) return;
+        _t += (float)delta;
+        QueueRedraw();
+    }
+    public override void _Draw()
+    {
+        if (!Visible || Size.X < 20 || Size.Y < 20) return;
+        // Soft falling snow
+        Color flakeCol = UiTheme.IsLight ? new Color(1, 1, 1, .82f) : new Color(.94f, .97f, 1f, .62f);
+        for (int i = 0; i < _flakes.Length; i++)
+        {
+            var f = _flakes[i];
+            float y = (f.Y + _t * f.Speed) % 1f;
+            float x = (f.X + Mathf.Sin(_t * 0.9f + f.Phase) * f.Drift + 1f) % 1f;
+            var p = new Vector2(x * Size.X, y * Size.Y);
+            DrawCircle(p, f.R, flakeCol);
+        }
+        // Subtle warm twinkling festive garland lights draped along the top edge
+        int lamps = Math.Clamp((int)(Size.X / 54f), 8, 28);
+        Color[] palette = { Color.FromHtml("#f5c852"), Color.FromHtml("#e63547"), Color.FromHtml("#28c882"), Color.FromHtml("#68c4ff") };
+        Vector2 prev = Vector2.Zero;
+        for (int i = 0; i <= lamps; i++)
+        {
+            float u = i / (float)lamps;
+            float sag = Mathf.Abs(Mathf.Sin(u * Mathf.Pi * 3f)) * 12f + 4f;
+            var pt = new Vector2(u * Size.X, sag);
+            if (i > 0) DrawLine(prev, pt, new Color(0.15f, 0.25f, 0.2f, UiTheme.IsLight ? .38f : .55f), 1.5f, true);
+            prev = pt;
+            if (i == 0 || i == lamps) continue;
+            float pulse = 0.65f + 0.35f * Mathf.Sin(_t * 2.2f + i * 1.1f);
+            var col = palette[i % palette.Length];
+            DrawCircle(pt + new Vector2(0, 3), 7f * pulse, new Color(col, 0.16f * pulse));
+            DrawCircle(pt + new Vector2(0, 3), 2.8f, new Color(col, 0.92f));
+        }
+    }
+}
+

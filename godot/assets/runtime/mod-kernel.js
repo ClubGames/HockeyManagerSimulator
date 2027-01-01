@@ -371,7 +371,7 @@ var HockeyMods = (() => {
     return Math.max(20, 0.35 * (s.defense ?? 65) + 0.3 * (s.checking ?? 65) + 0.2 * (s.skating ?? 65) + 0.15 * (s.passing ?? 65) - pen);
   }
   function fairSalary(ovr) {
-    return Math.round(Math.pow(Math.max(1, ovr - 50), 2) * 0.045) * 1e6;
+    return Math.max(1, Math.round(Math.pow(Math.max(1, ovr - 62), 1.9) * 0.15)) * 1e6;
   }
 
   // src/game/defaults.ts
@@ -557,6 +557,14 @@ var HockeyMods = (() => {
   var BONUS_KINDS = Object.keys(BONUS_DEFS);
   var STAT_KINDS = ["goals", "points", "games", "wins", "svpct", "shutouts"];
   var REGULAR_KINDS = [...STAT_KINDS, "playoffs"];
+  function bonusKindsFor(p) {
+    if (!p) return BONUS_KINDS.filter((k) => BONUS_DEFS[k].group === "team");
+    const g = p.position === "G";
+    return BONUS_KINDS.filter((k) => {
+      const grp = BONUS_DEFS[k].group;
+      return grp === "team" || grp === "any" || grp === "goalie" === g;
+    });
+  }
   function sanitizeBonuses(raw) {
     if (!Array.isArray(raw)) return [];
     const out = [];
@@ -705,7 +713,55 @@ var HockeyMods = (() => {
       const title = typeof e?.title === "string" && e.title.trim() ? e.title.trim() : EVENT_TITLES[type];
       const note = typeof e?.note === "string" && e.note.trim() ? e.note.trim() : void 0;
       const span = type === "allstar" && e?.from === void 0 && e?.to === void 0 ? [scheduleDayToDate(d - 1, season), scheduleDayToDate(d + 1, season)] : [from, to];
-      events.push({ type, title, ...note ? { note } : {}, from: span[0], to: span[1], date: day });
+      const enabled = typeof e?.enabled === "boolean" ? e.enabled : void 0;
+      const rawCfg = e?.config && typeof e.config === "object" && !Array.isArray(e.config) ? e.config : {};
+      const cfgPick = (k) => rawCfg[k] !== void 0 ? rawCfg[k] : e?.[k];
+      const cfg = {};
+      const city = cfgPick("city");
+      if (typeof city === "string" && city.trim()) cfg.city = city.trim();
+      const arena = cfgPick("arena");
+      if (typeof arena === "string" && arena.trim()) cfg.arena = arena.trim();
+      const format = cfgPick("format");
+      if (format === "classic" || format === "fourTeams") cfg.format = format;
+      const teams = cfgPick("teams");
+      if (Array.isArray(teams)) {
+        const list = teams.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim());
+        if (list.length) cfg.teams = list;
+      }
+      const rosterSize = cfgPick("rosterSize");
+      if (typeof rosterSize === "number" && Number.isFinite(rosterSize) && rosterSize >= 4 && rosterSize <= 30) cfg.rosterSize = Math.round(rosterSize);
+      const skillsContest = cfgPick("skillsContest");
+      if (typeof skillsContest === "boolean") cfg.skillsContest = skillsContest;
+      const playable = cfgPick("playable");
+      if (typeof playable === "boolean") cfg.playable = playable;
+      const mediaBonusPerPlayer = cfgPick("mediaBonusPerPlayer");
+      if (typeof mediaBonusPerPlayer === "number" && Number.isFinite(mediaBonusPerPlayer) && mediaBonusPerPlayer >= 0) cfg.mediaBonusPerPlayer = Math.round(mediaBonusPerPlayer);
+      const mvpBonus = cfgPick("mvpBonus");
+      if (typeof mvpBonus === "number" && Number.isFinite(mvpBonus) && mvpBonus >= 0) cfg.mvpBonus = Math.round(mvpBonus);
+      const budgetBonus = cfgPick("budgetBonus");
+      if (typeof budgetBonus === "number" && Number.isFinite(budgetBonus)) cfg.budgetBonus = Math.round(budgetBonus);
+      const moraleBoost = cfgPick("moraleBoost");
+      if (typeof moraleBoost === "number" && Number.isFinite(moraleBoost)) cfg.moraleBoost = Math.round(moraleBoost);
+      const fanBoost = cfgPick("fanBoost");
+      if (typeof fanBoost === "number" && Number.isFinite(fanBoost)) cfg.fanBoost = Math.round(fanBoost);
+      const fatigueRelief = cfgPick("fatigueRelief");
+      if (typeof fatigueRelief === "number" && Number.isFinite(fatigueRelief) && fatigueRelief >= 0) cfg.fatigueRelief = Math.round(fatigueRelief);
+      const injuryRecoveryDays = cfgPick("injuryRecoveryDays");
+      if (typeof injuryRecoveryDays === "number" && Number.isFinite(injuryRecoveryDays) && injuryRecoveryDays >= 0) cfg.injuryRecoveryDays = Math.round(injuryRecoveryDays);
+      const tradeFreeze = cfgPick("tradeFreeze");
+      if (typeof tradeFreeze === "boolean") cfg.tradeFreeze = tradeFreeze;
+      const playMode = cfgPick("playMode");
+      if (playMode === "exhibition" || playMode === "miniTournament" || playMode === "classic" || playMode === "info") cfg.playMode = playMode;
+      events.push({
+        type,
+        title,
+        ...note ? { note } : {},
+        from: span[0],
+        to: span[1],
+        date: day,
+        ...enabled !== void 0 ? { enabled } : {},
+        ...Object.keys(cfg).length ? { config: cfg } : {}
+      });
     });
     for (const t of ["allstar", "deadline", "freeze"]) if (events.filter((e) => e.type === t).length > 1) warnings.push(`\u041A\u0430\u043B\u0435\u043D\u0434\u0430\u0440\u044C: \u0441\u043E\u0431\u044B\u0442\u0438\u0439 \xAB${t}\xBB \u043D\u0435\u0441\u043A\u043E\u043B\u044C\u043A\u043E \u2014 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0435\u0442\u0441\u044F \u043F\u0435\u0440\u0432\u043E\u0435`);
     return { events, warnings };
@@ -1481,8 +1537,29 @@ var HockeyMods = (() => {
     const rawContractType = String(raw?.contract?.type ?? raw?.contractType ?? "").trim().toLowerCase();
     const explicitTwoWay = typeof raw?.contract?.twoWay === "boolean" ? raw.contract.twoWay : typeof raw?.twoWay === "boolean" ? raw.twoWay : rawContractType ? rawContractType.includes("two") || rawContractType.includes("2") || rawContractType.includes("\u0434\u0432\u0443") || rawContractType.includes("\u0432\u0445\u043B") || rawContractType.includes("vhl") ? true : rawContractType.includes("one") || rawContractType.includes("1") || rawContractType.includes("\u043E\u0434\u043D\u043E") ? false : void 0 : void 0;
     const parsedSalary = Math.max(0, Math.round(num(raw?.contract?.salary ?? raw?.salary, 0)));
+    const parsedSigningBonus = Math.max(0, Math.round(num(raw?.contract?.signingBonus ?? raw?.signingBonus, 0)));
+    const parsedBonuses = sanitizeBonuses(raw?.contract?.bonuses ?? raw?.bonuses).filter((b) => bonusKindsFor({ position }).includes(b.kind));
     const inferredTwoWay = explicitTwoWay !== void 0 ? explicitTwoWay : age <= 22 || inVhl && (parsedSalary === 0 || parsedSalary <= 25e6) ? true : void 0;
     const face = normalizeFaceUrl(raw?.face ?? raw?.photo ?? raw?.image ?? raw?.avatar);
+    let preferences;
+    if (raw?.preferences && typeof raw.preferences === "object") {
+      const rp = raw.preferences;
+      const pref = {};
+      if (rp.priority === "money" || rp.priority === "winning" || rp.priority === "role") pref.priority = rp.priority;
+      if (Array.isArray(rp.preferredTeams)) {
+        const list = rp.preferredTeams.filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim());
+        if (list.length) pref.preferredTeams = list;
+      }
+      if (Array.isArray(rp.avoidTeams)) {
+        const list = rp.avoidTeams.filter((x) => typeof x === "string" && x.trim().length > 0).map((x) => x.trim());
+        if (list.length) pref.avoidTeams = list;
+      }
+      if (typeof rp.prefersContender === "boolean") pref.prefersContender = rp.prefersContender;
+      if (typeof rp.prefersBigMarket === "boolean") pref.prefersBigMarket = rp.prefersBigMarket;
+      if (typeof rp.demandMult === "number" && Number.isFinite(rp.demandMult)) pref.demandMult = clampNum(rp.demandMult, 1, 0.7, 1.4);
+      if (typeof rp.note === "string" && rp.note.trim()) pref.note = rp.note.trim();
+      if (Object.keys(pref).length > 0) preferences = pref;
+    }
     const player = {
       id,
       name,
@@ -1500,10 +1577,13 @@ var HockeyMods = (() => {
       contract: {
         salary: parsedSalary,
         years: Math.round(clampNum(raw?.contract?.years ?? raw?.years, 0, 0, 6)),
-        ...inferredTwoWay !== void 0 ? { twoWay: inferredTwoWay } : {}
+        ...inferredTwoWay !== void 0 ? { twoWay: inferredTwoWay } : {},
+        ...parsedSigningBonus > 0 ? { signingBonus: parsedSigningBonus } : {},
+        ...parsedBonuses.length > 0 ? { bonuses: parsedBonuses } : {}
       },
       ...inVhl ? { inVhl: true } : {},
       ...explicitNmc !== void 0 ? { nmc: explicitNmc } : {},
+      ...preferences ? { preferences } : {},
       injury: normalizeInjury(raw?.injury),
       morale: Math.round(clampNum(raw?.morale, 72, 20, 99)),
       teamId,
@@ -1595,6 +1675,36 @@ var HockeyMods = (() => {
         ...rawLogo ? { logo: rawLogo } : {},
         uniforms: parseUniforms(t?.uniforms, (message) => warnings.push(`\xAB${name}\xBB: ${message}`)),
         budget: Math.max(0, num(t?.budget, DEFAULT_BUDGET)),
+        ...(() => {
+          const fin = t?.financials && typeof t.financials === "object" ? t.financials : void 0;
+          const primaryKeys = [
+            "salaryBudget",
+            "playerBudget",
+            "playersBudget",
+            "playerSalaryBudget",
+            "budgetPlayers",
+            "payrollLimit",
+            "wageBudget",
+            "salary_budget",
+            "player_budget",
+            "players_budget",
+            "budget_players",
+            "payroll_limit",
+            "wage_budget"
+          ];
+          const fallbackKeys = ["salaryCap", "playerSalaryCap", "salaryLimit", "salary_cap", "salary_limit"];
+          const toNum = (v) => typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.trim()) : NaN;
+          const pick = (obj, keys) => {
+            if (!obj) return NaN;
+            for (const k of keys) {
+              const n = toNum(obj[k]);
+              if (Number.isFinite(n) && n > 0) return n;
+            }
+            return NaN;
+          };
+          const parsed = [pick(t, primaryKeys), pick(fin, primaryKeys), pick(t, fallbackKeys), pick(fin, fallbackKeys)].find((n) => Number.isFinite(n) && n > 0) ?? NaN;
+          return Number.isFinite(parsed) && parsed > 0 ? { salaryCap: Math.round(parsed) } : {};
+        })(),
         players: ids,
         lineup: emptyLineup(),
         record: emptyRecord(),
@@ -1643,12 +1753,55 @@ var HockeyMods = (() => {
     const freeCoaches = parseFreeCoaches(root, teams, warnings);
     const noGoalies = teams.filter((t) => t.players.filter((id) => isGoalie(players[id])).length === 0);
     if (noGoalies.length) warnings.push(`\u041D\u0435\u0442 \u0432\u0440\u0430\u0442\u0430\u0440\u0435\u0439: ${noGoalies.map((t) => t.name).join(", ")} \u2014 \u0432 \u043C\u0430\u0442\u0447\u0430\u0445 \u0431\u0443\u0434\u0435\u0442 \u0438\u0433\u0440\u0430\u0442\u044C \xAB\u0437\u0430\u043C\u0435\u043D\u0430\xBB (\u0440\u0435\u0439\u0442\u0438\u043D\u0433 55)`);
+    const optNum = (...vals) => {
+      for (const v of vals) {
+        const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v.trim()) : NaN;
+        if (Number.isFinite(n) && n >= 0) return n;
+      }
+      return void 0;
+    };
+    const salaryFloorRaw = optNum(league.salaryFloor, league.salary_floor, root.salaryFloor, root.salary_floor);
+    const minSalaryRaw = optNum(league.minSalary, league.min_salary, league.minPlayerSalary, root.minSalary, root.min_salary);
+    const minSalaryU21Raw = optNum(league.minSalaryU21, league.min_salary_u21, league.minYouthSalary, root.minSalaryU21);
+    const maxSalaryRaw = optNum(league.maxSalary, league.max_salary, league.maxPlayerSalary, root.maxSalary, root.max_salary);
+    const maxBonusShareRaw = optNum(league.maxBonusShare, league.max_bonus_share, root.maxBonusShare);
+    const maxSigningShareRaw = optNum(league.maxSigningShare, league.max_signing_share, root.maxSigningShare);
+    const commercialPoolRaw = optNum(league.commercialPool, league.commercial_pool, root.commercialPool);
+    const bonusCapExemptShareRaw = optNum(league.bonusCapExemptShare, league.bonus_cap_exempt_share, root.bonusCapExemptShare);
+    const salaryFloor = salaryFloorRaw !== void 0 && salaryFloorRaw > 0 ? Math.round(salaryFloorRaw) : void 0;
+    const minSalary = minSalaryRaw !== void 0 && minSalaryRaw > 0 ? Math.round(minSalaryRaw) : void 0;
+    const minSalaryU21 = minSalaryU21Raw !== void 0 && minSalaryU21Raw > 0 ? Math.round(minSalaryU21Raw) : void 0;
+    const maxSalary = maxSalaryRaw !== void 0 && maxSalaryRaw > 0 ? Math.round(maxSalaryRaw) : void 0;
+    const maxBonusShare = maxBonusShareRaw !== void 0 && maxBonusShareRaw > 0 && maxBonusShareRaw <= 5 ? maxBonusShareRaw : void 0;
+    const maxSigningShare = maxSigningShareRaw !== void 0 && maxSigningShareRaw > 0 && maxSigningShareRaw <= 5 ? maxSigningShareRaw : void 0;
+    const commercialPool = commercialPoolRaw !== void 0 && commercialPoolRaw >= 0 ? Math.round(commercialPoolRaw) : void 0;
+    const bonusCapExemptShare = bonusCapExemptShareRaw !== void 0 && bonusCapExemptShareRaw >= 0 && bonusCapExemptShareRaw <= 1 ? bonusCapExemptShareRaw : void 0;
+    if (minSalary !== void 0 || minSalaryU21 !== void 0 || maxSalary !== void 0) {
+      let below = 0, above = 0;
+      for (const t of teams) for (const pid of t.players) {
+        const pl = players[pid];
+        if (!pl || pl.contract.salary <= 0) continue;
+        const lo = pl.age <= 21 && minSalaryU21 !== void 0 ? minSalaryU21 : minSalary;
+        if (lo !== void 0 && pl.contract.salary < lo) below++;
+        if (maxSalary !== void 0 && pl.contract.salary > maxSalary) above++;
+      }
+      if (below > 0) warnings.push(`\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u044B: ${below} \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0438\u043C\u0435\u044E\u0442 \u043E\u043A\u043B\u0430\u0434 \u043D\u0438\u0436\u0435 \u043C\u0438\u043D\u0438\u043C\u0430\u043B\u044C\u043D\u043E\u0439 \u0437\u0430\u0440\u043F\u043B\u0430\u0442\u044B \u043B\u0438\u0433\u0438`);
+      if (above > 0) warnings.push(`\u041A\u043E\u043D\u0442\u0440\u0430\u043A\u0442\u044B: ${above} \u0438\u0433\u0440\u043E\u043A\u043E\u0432 \u0438\u043C\u0435\u044E\u0442 \u043E\u043A\u043B\u0430\u0434 \u0432\u044B\u0448\u0435 \u043C\u0430\u043A\u0441\u0438\u043C\u0430\u043B\u044C\u043D\u043E\u0439 \u0437\u0430\u0440\u043F\u043B\u0430\u0442\u044B \u043B\u0438\u0433\u0438`);
+    }
     return {
       leagueName: String(league.name ?? root.name ?? "").trim() || DEFAULT_LEAGUE_NAME,
       farmName: farm,
       season: String(league.season ?? root.season ?? "2025/26"),
       gamesPerTeam: Math.round(clampNum(league.gamesPerTeam ?? root.gamesPerTeam, DEFAULT_GAMES, 2, 120)),
       salaryCap: Math.max(1, num(league.salaryCap ?? root.salaryCap, DEFAULT_CAP)),
+      ...salaryFloor !== void 0 ? { salaryFloor } : {},
+      ...minSalary !== void 0 ? { minSalary } : {},
+      ...minSalaryU21 !== void 0 ? { minSalaryU21 } : {},
+      ...maxSalary !== void 0 ? { maxSalary } : {},
+      ...maxBonusShare !== void 0 ? { maxBonusShare } : {},
+      ...maxSigningShare !== void 0 ? { maxSigningShare } : {},
+      ...commercialPool !== void 0 ? { commercialPool } : {},
+      ...bonusCapExemptShare !== void 0 ? { bonusCapExemptShare } : {},
       foreignLimit,
       teams,
       players,

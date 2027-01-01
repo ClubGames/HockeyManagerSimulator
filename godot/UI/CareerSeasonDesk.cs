@@ -54,7 +54,7 @@ internal sealed partial class CareerSeasonDesk : VBoxContainer
     private VBoxContainer Card(string title, string name)
     {
         var card = new PanelContainer { Name = name, SizeFlagsHorizontal = SizeFlags.ExpandFill };
-        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color(Bg, .45f), UiTheme.RadiusSmall, 12, 10, new Color(Line, .8f), 1)); AddChild(card);
+        card.AddThemeStyleboxOverride("panel", UiTheme.Flat(new Color("090e17", .88f), 3, 12, 10, new Color(1, 1, 1, .08f), 1)); AddChild(card);
         var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 7); card.AddChild(box);
         var head = Label(title, 14, Text, true); head.Name = name + "Title"; box.AddChild(head); return box;
     }
@@ -83,12 +83,13 @@ internal sealed partial class CareerSeasonDesk : VBoxContainer
         {
             bool selected = B(p["selected"]); string pid = S(p["id"]);
             var b = new Button { Name = "DeskPlan_" + pid, CustomMinimumSize = new Vector2(230, 0), SizeFlagsHorizontal = SizeFlags.ExpandFill, Disabled = played, FocusMode = FocusModeEnum.All, ClipContents = true };
-            var tone = selected ? Ice : Line;
-            b.AddThemeStyleboxOverride("normal", UiTheme.Flat(selected ? new Color(Ice, .1f) : new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 10, 8, tone, 1));
-            b.AddThemeStyleboxOverride("hover", UiTheme.Flat(UiTheme.Raised, UiTheme.RadiusSmall, 10, 8, Ice, 1));
-            b.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .16f), UiTheme.RadiusSmall, 10, 8, Ice, 1));
-            b.AddThemeStyleboxOverride("disabled", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 10, 8, new Color(Line, .5f), 1));
-            b.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), UiTheme.RadiusSmall, 10, 8, Colors.White, 2));
+            var tone = selected ? Ice : new Color(1, 1, 1, .12f);
+            var n = UiTheme.Flat(selected ? new Color(Ice, .11f) : new Color(1, 1, 1, .028f), 3, 10, 8, tone, 1); if (selected) n.BorderWidthLeft = 3;
+            b.AddThemeStyleboxOverride("normal", n);
+            b.AddThemeStyleboxOverride("hover", UiTheme.Flat(new Color(Ice, .16f), 3, 10, 8, Ice, 1));
+            b.AddThemeStyleboxOverride("pressed", UiTheme.Flat(new Color(Ice, .20f), 3, 10, 8, Ice, 1));
+            b.AddThemeStyleboxOverride("disabled", UiTheme.Flat(new Color(0, 0, 0, 0), 3, 10, 8, new Color(Line, .5f), 1));
+            b.AddThemeStyleboxOverride("focus", UiTheme.Flat(new Color(0, 0, 0, 0), 3, 10, 8, Colors.White, 2));
             var col = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore }; col.AddThemeConstantOverride("separation", 2); col.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); col.OffsetLeft = 10; col.OffsetRight = -10; col.OffsetTop = 8; col.OffsetBottom = -8; b.AddChild(col);
             foreach (var (text, color, bold) in new[] { (S(p["label"]) + (recommended == pid ? " · рекомендация" : ""), selected ? Ice : Text, true), (S(p["benefit"]), Text, false), ("Риск: " + S(p["risk"]), Gold, false) })
             { var l = Label(text, 12, color, bold); l.MouseFilter = MouseFilterEnum.Ignore; col.AddChild(l); }

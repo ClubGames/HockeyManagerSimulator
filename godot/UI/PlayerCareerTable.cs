@@ -73,7 +73,7 @@ internal sealed partial class PlayerCareerTable : VBoxContainer
         for (int i = 0; i < clubs.Count; i++)
         {
             var c = clubs[i]; if (i > 0) flow.AddChild(Small("→"));
-            var chip = new PanelContainer { Name = "CareerClub_" + c.Team, TooltipText = $"{Short(c.Team)}: {c.Gp:0} матчей · о клубе", MouseDefaultCursorShape = CursorShape.PointingHand }; chip.AddThemeStyleboxOverride("panel", UiTheme.Flat(UiTheme.Surface, 4, 6, 2, Line, 1)); flow.AddChild(chip);
+        var cs = UiTheme.Flat(new Color("090e17", .86f), 2, 6, 2, new Color(1, 1, 1, .12f), 1); var chip = new PanelContainer { Name = "CareerClub_" + c.Team, TooltipText = $"{Short(c.Team)}: {c.Gp:0} матчей · о клубе", MouseDefaultCursorShape = CursorShape.PointingHand }; chip.AddThemeStyleboxOverride("panel", cs); flow.AddChild(chip);
             string teamId = c.Team;
             chip.GuiInput += e => { if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) TeamRequested?.Invoke(teamId); };
             var row = new HBoxContainer(); row.AddThemeConstantOverride("separation", 4); chip.AddChild(row);
