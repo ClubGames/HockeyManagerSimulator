@@ -26,7 +26,7 @@ public static class LiveShow
         string rest = dash < 0 ? "" : body[(dash + 3)..].Trim();
         // the length: "2 мин", "2+2 мин", "5 мин + ДдКМ", "ДдКМ", "матч-штраф"
         var LEN = @"((?:\d+(?:\+\d+)? мин(?: \+ ДдКМ)?)|ДдКМ|матч-штраф)";
-        var tail = System.Text.RegularExpressions.Regex.Match(head, $"^(.*?),\s*{LEN}$");
+        var tail = System.Text.RegularExpressions.Regex.Match(head, $@"^(.*?),\s*{LEN}$");
         if (tail.Success) return (tail.Groups[1].Value.Trim(), tail.Groups[2].Value);
         return (head, rest);
     }
