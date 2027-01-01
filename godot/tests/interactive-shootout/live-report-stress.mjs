@@ -13,7 +13,7 @@ const roster=JSON.parse(readFileSync('godot/assets/reference/builtin-career-rost
 roster.teams=roster.teams.slice(0,2);const ids=new Set(roster.teams.flatMap(t=>t.players));
 roster.players=Object.fromEntries(Object.entries(roster.players).filter(([id])=>ids.has(id)));
 const text=JSON.stringify(roster),api=context.HockeyInteractiveShootout;
-let ticks=0,reads=0,goals=0,penalties=0,breaks=0,ot=0,shootouts=0,commands=0;
+let ticks=0,reads=0,shootoutReads=0,goals=0,penalties=0,breaks=0,ot=0,shootouts=0,commands=0;
 for(let c=0;c<count;c++){
  const side=c%2,same=c%4>=2,minutes=c%8===7?3:1;
  const request=JSON.stringify({mine:roster.teams[0].id,theirs:roster.teams[same?0:1].id,side,
@@ -22,11 +22,20 @@ for(let c=0;c<count;c++){
  let state=JSON.parse(a.snapshot()),previousEvents=[],previousShots=0;
  assert.equal(a.snapshot(),b.snapshot());
  function checkLive(){
-  const before=a.snapshot(),raw=a.liveReport(),report=JSON.parse(raw);
+  const before=a.snapshot(),raw=a.liveReport(),report=JSON.parse(raw),shootout=state.kind==='so',tally=[0,0];
+  if(shootout)for(const attempt of state.attempts??[])if(attempt.goal)tally[attempt.side]++;
   assert.equal(a.liveReport(),raw);assert.equal(a.snapshot(),before,'report read advanced rink');
   assert.equal(report.phase,'playing');assert.equal(report.period,state.period);assert.deepEqual(report.score,state.score);
-  assert.deepEqual(report.periodScores.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]),state.score,'period scores do not sum to live score');
   assert.equal(report.periodScores.length,state.period,'missing current period');
+  if(shootout){
+   // The series row is the tally, while the score is still the score before the winner's bonus.
+   assert.deepEqual(report.shootout,tally,'live shootout tally differs from attempts');
+   assert.deepEqual(report.attempts,state.attempts??[],'live shootout attempts differ from rink');
+   assert.deepEqual(report.periodScores.at(-1),tally,'shootout row is not the series tally');
+   const completed=report.periodScores.slice(0,-1).reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]);
+   assert.deepEqual(completed,state.score,'completed periods do not match the pre-shootout score');
+   shootoutReads++;
+  }else assert.deepEqual(report.periodScores.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]),state.score,'period scores do not sum to live score');
   assert.deepEqual(report.stats.map(s=>s.shots),state.shots,'live shots do not match rink state');
   assert(report.events.every(e=>e.type==='goal'||e.type==='penalty'));
   assert.equal(report.events.filter(e=>e.type==='goal').length,state.score[0]+state.score[1],'goal events do not match live score');
@@ -42,7 +51,7 @@ for(let c=0;c<count;c++){
    assert.equal(a.report(),b.report());const report=JSON.parse(a.report());assert.deepEqual(report.score,state.score);
    assert.equal(report.events.filter(e=>e.type==='goal').length,state.score[0]+state.score[1]);
    const x=a.next(),y=b.next();assert.equal(x,y,'transition diverged');state=JSON.parse(x);breaks++;
-   if(state.kind==='ot3')ot++;if(state.kind==='so')shootouts++;else checkLive();
+   if(state.kind==='ot3')ot++;if(state.kind==='so')shootouts++;checkLive();
    continue;
   }
   if(state.kind!=='so'&&i%911===17){
@@ -54,10 +63,11 @@ for(let c=0;c<count;c++){
   const x=a.tick(pad),y=b.tick(pad);assert.equal(x,y,`state diverged in case ${c}, tick ${i}`);state=JSON.parse(x);ticks++;
   for(const event of state.events){if(event.type==='shot'&&event.outcome==='goal')goals++;if(event.type==='penalty')penalties++;}
   if(state.phase==='playing'&&state.kind!=='so'&&(i%173===0||state.events.some(e=>e.type==='penalty'||(e.type==='shot'&&e.outcome==='goal'))))checkLive();
-  if(state.phase==='playing'&&state.kind==='so'&&i%997===0){const before=a.snapshot();assert.throws(()=>a.liveReport());assert.equal(a.snapshot(),before);}
+  if(state.phase==='playing'&&state.kind==='so'&&(i%997===0||state.events.some(e=>e.type==='soAttempt')))checkLive();
  }
  assert(state.ended,`case ${c} did not finish`);assert.equal(a.snapshot(),b.snapshot());assert.equal(a.report(),b.report());
  assert.throws(()=>a.liveReport());const result=JSON.parse(a.report());assert.deepEqual(result.score,state.score);
  if(count>8&&(c+1)%8===0)console.log(`Completed ${c+1}/${count}: ${ticks} identical ticks, ${reads} live reads, ${goals} goals, ${penalties} penalties.`);
 }
-console.log(`Live report stress: ${count} completed matches, ${ticks} identical ticks, ${reads} live reads, ${goals} goals, ${penalties} penalties, ${breaks} breaks, ${ot} OTs, ${shootouts} shootouts, ${commands} paired bench commands; both sides, identical clubs, varied settings.`);
+assert(shootouts===0||shootoutReads>0,'shootout fixture never read a live series report');
+console.log(`Live report stress: ${count} completed matches, ${ticks} identical ticks, ${reads} live reads (${shootoutReads} shootout), ${goals} goals, ${penalties} penalties, ${breaks} breaks, ${ot} OTs, ${shootouts} shootouts, ${commands} paired bench commands; both sides, identical clubs, varied settings.`);

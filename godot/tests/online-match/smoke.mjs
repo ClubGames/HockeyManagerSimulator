@@ -102,11 +102,15 @@ class Wire { constructor(lag) { this.lag = lag; this.q = []; } push(text, now) {
 // 2. The web's own match code against a Godot side, both ways (one period each).
 const dir = mkdtempSync(join(tmpdir(), 'online-web-'));
 const entry = join(dir, 'entry.ts');
-writeFileSync(entry, `export { buildCtx, HostMatch, GuestMatch } from '${process.cwd()}/src/net/match';\nexport { NO_PAD } from '${process.cwd()}/src/game/playRink';\nexport { validPack } from '${process.cwd()}/src/net/teamPack';\n`);
+writeFileSync(entry, `export { buildCtx, HostMatch, GuestMatch } from '${process.cwd()}/src/net/match';\nexport { NO_PAD } from '${process.cwd()}/src/game/playRink';\nexport { validPack } from '${process.cwd()}/src/net/teamPack';\nexport { periodScoresForReport } from '${process.cwd()}/src/game/periodReport';\n`);
 const webFile = join(dir, 'web.cjs');
 await build({ entryPoints: [entry], bundle: true, platform: 'node', format: 'cjs', outfile: webFile, logLevel: 'error', define: { 'import.meta.env.DEV': 'false' } });
 const web = (await import(webFile)).default;
 assert(web.validPack(JSON.parse(packA)), 'the web refuses the Godot build\'s club');
+// Existing peers may omit the active row; new peers must not duplicate or overwrite one already published.
+assert.deepEqual(web.periodScoresForReport([[1, 0]], [2, 0], 2, true), [[1, 0], [1, 0]]);
+assert.deepEqual(web.periodScoresForReport([[1, 0]], [1, 1], 2, true, [1, 0]), [[1, 0], [1, 0]]);
+assert.deepEqual(web.periodScoresForReport([[1, 0], [1, 0]], [1, 1], 2, true, [0, 1]), [[1, 0], [1, 0]]);
 
 function webSide(role, settings) {
   const out = [], ctx = web.buildCtx(JSON.parse(packs), settings, role);

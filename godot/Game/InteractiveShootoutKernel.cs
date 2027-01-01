@@ -128,7 +128,7 @@ public sealed class InteractiveShootoutKernel
     /// <summary>«Досимулировать»: the rest of the period by the rink AI, the rest of the match by the engine.</summary>
     public JsonObject SimRest() => Read("__rinkSession.simRest()");
     public JsonObject Report() => Read("__rinkSession.report()");
-    /// <summary>Already-booked match statistics and events during live regulation/overtime.</summary>
+    /// <summary>Already-booked match statistics and events during live regulation, overtime, or a shootout.</summary>
     public JsonObject LiveReport() => Read("__rinkSession.liveReport()");
     /// <summary>Live period/match: the last goal seen so far, without advancing the rink.</summary>
     public JsonObject LastGoalReplay() => Read("__rinkSession.lastGoalReplay()");

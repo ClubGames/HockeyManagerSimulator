@@ -5,7 +5,7 @@ import { GameSim } from '../../src/game/engine';
 import { PlayRink, NO_PAD, type PadState, type PlayOut } from '../../src/game/playRink';
 import { endsSwitched } from '../../src/game/rinkGeometry';
 import { EJECT_END } from '../../src/game/penalties';
-import { soNext } from '../../src/game/shootout';
+import { soNext, soTally } from '../../src/game/shootout';
 import { matchTeam } from '../../src/net/teamPack';
 import type { NormalizedRoster } from '../../src/game/roster';
 import type { Lineup, Player, Team } from '../../src/types';
@@ -14,6 +14,7 @@ import { archivedGoalReplay, goalClipBounds, goalReplayIndex, goalReplayList, go
 import type { TeamPack } from '../../src/net/wire';
 import { outroSpecOf, type OutroInfo } from './outro-spec';
 import { buildReplayClip } from '../../src/game/rinkPlayback';
+import { periodScoresForReport } from '../../src/game/periodReport';
 
 // Mirrors packTeam's synchronous match data; it intentionally omits fetching a logo and the
 // network-only hash. matchTeam namespaces all ids, including when a club plays itself.
@@ -330,18 +331,22 @@ export function playedMatchSession(setup: PlayedSetup) {
     // Career commit needs the books and the actual goal clips (in goal-event order).
     finished: () => { if (phase !== 'done') throw new Error('Матч ещё не завершён'); return { result:sim.result(), clips:replays.map(r => r.clip) }; },
     // A read-only snapshot of the already-booked match; never call result() or advance the rink.
-    // Shootout attempts and the next shooter are intentionally excluded from this live view.
+    // A live shootout also includes its attempts and series tally, but not the final bonus point.
     liveReport: () => {
-      if (phase !== 'playing' || kind === 'so') throw new Error('Текущий протокол сейчас недоступен');
-      const totals = sim.periodScores.reduce((sum, score) => [sum[0] + score[0], sum[1] + score[1]], [0, 0]);
-      const periodScores = [...sim.periodScores, [sim.score[0] - totals[0], sim.score[1] - totals[1]]];
-      return JSON.stringify({ phase:'playing', period:sim.period, score:sim.score, periodScores,
-        stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty') });
+      if (phase !== 'playing') throw new Error('Текущий протокол сейчас недоступен');
+      const shootout = kind === 'so';
+      const period = shootout ? rink.opts.period ?? sim.period + 1 : sim.period;
+      const attempts = shootout ? rink.soAttempts : [];
+      const tally = shootout ? soTally(attempts) : null;
+      const periodScores = periodScoresForReport(sim.periodScores, sim.score, period, true, tally ?? undefined);
+      return JSON.stringify({ phase:'playing', period, score:sim.score, periodScores,
+        stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
+        ...(shootout ? { attempts, shootout:tally } : {}) });
     },
     // Only already-played events. Reading never calls result(), consumes randomness, or changes the match.
     report: () => {
       if (phase === 'playing') throw new Error('Протокол доступен в перерыве или после матча');
-      return JSON.stringify({ phase, period:sim.period, score:sim.score, periodScores:sim.periodScores,
+      return JSON.stringify({ phase, period:sim.period, score:sim.score, periodScores:periodScoresForReport(sim.periodScores, sim.score, sim.period, false),
         stats:sim.stats, shotMap:sim.shotMap, events:sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
         carry:phase === 'break' ? playedCarryReport(sim.playedBox(),sim.sec) : [[],[]],
         attempts:kind === 'so' ? rink.soAttempts : [], shootout:kind === 'so' ? rink.shootout?.so ?? null : null });

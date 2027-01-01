@@ -214,7 +214,8 @@ foreach (var item in root["cases"]!.AsArray())
             foreach(string forbidden in new[]{"change","pull","forecheck","breakout"})
                 try { game.Command(forbidden); throw new Exception("Bench command accepted during shootout"); } catch(Jint.Runtime.JavaScriptException) { }
             try{game.LastGoalReplay();throw new Exception("Live goal replay accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
-            try{game.LiveReport();throw new Exception("Live report accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
+            // The live protocol is available during a shootout too; parity samples compare its series row.
+            game.LiveReport();
             try{game.LiveGoalCount();throw new Exception("Live history accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalList();throw new Exception("Live goal list accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}
             try{game.LiveGoalReplay(0);throw new Exception("Live history clip accepted during shootout");}catch(Jint.Runtime.JavaScriptException){}

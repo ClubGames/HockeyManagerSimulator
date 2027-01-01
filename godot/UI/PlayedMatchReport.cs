@@ -129,8 +129,6 @@ internal partial class PlayedMatchReport : Control
         if(periods!=null)
         {
             var pills=new HFlowContainer();pills.AddThemeConstantOverride("h_separation",6);pills.AddThemeConstantOverride("v_separation",4);heroCol.AddChild(pills);
-            int hTotal=0,aTotal=0;
-            for(int i=0;i<periods.Count;i++){hTotal+=Int(periods[i]?[0]);aTotal+=Int(periods[i]?[1]);}
             var parts=new System.Collections.Generic.List<string>();
             for(int i=0;i<periods.Count;i++)
             {
@@ -147,10 +145,12 @@ internal partial class PlayedMatchReport : Control
                 col.AddChild(Label($"{homeP}:{awayP}",13,winner==0?hAccent:winner==1?aAccent:Colors.White,true));
                 pills.AddChild(pChip);
             }
-            string winnerLine=done ? (hTotal>aTotal?" · Х выиграл":aTotal>hTotal?" · Г выиграл":" · ничья") : " · текущий отрезок не завершён";
+            // The shootout row is a series tally, not a goal scored in regulation/overtime. The final
+            // score already contains the winner's one-point bonus, so use it for the result line.
+            string winnerLine=done ? (Int(score?[0])>Int(score?[1])?" · Х выиграл":Int(score?[0])<Int(score?[1])?" · Г выиграл":" · ничья") : " · текущий отрезок не завершён";
             var line=Label("По отрезкам: "+string.Join(" · ",parts)+winnerLine,11,Muted);line.Name="PlayedReportPeriods";line.AutowrapMode=TextServer.AutowrapMode.WordSmart;line.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroCol.AddChild(line);
         }
-        if(shootout){var so=(JsonArray)data["shootout"]!;heroCol.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])} · победителю добавлена одна шайба.",11,Muted));}
+        if(shootout){var so=(JsonArray)data["shootout"]!;heroCol.AddChild(Label($"Буллиты {Int(so[0])}:{Int(so[1])} · {(live?"текущая серия":"победителю добавлена одна шайба")}.",11,Muted));}
         heroCol.AddChild(Label("Только сыгранные события · время до конца периода · вне карьеры.",10,Muted));
         body.AddChild(hero);
 

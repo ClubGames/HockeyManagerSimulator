@@ -9234,6 +9234,15 @@ var HockeyInteractiveShootout = (() => {
     return { winner, kind, score: [res.homeScore, res.awayScore], end: res.so ? "so" : res.ot ? "ot" : void 0, star, series, cup: ctx.cup, season: ctx.season };
   }
 
+  // src/game/periodReport.ts
+  function periodScoresForReport(completed, score, period, includeActive, activeDelta) {
+    const rows = completed.map((p) => [p[0], p[1]]);
+    if (!includeActive || rows.length >= Math.max(1, period)) return rows;
+    const totals = rows.reduce((sum, p) => [sum[0] + p[0], sum[1] + p[1]], [0, 0]);
+    const active = activeDelta ? [activeDelta[0], activeDelta[1]] : [score[0] - totals[0], score[1] - totals[1]];
+    return [...rows, active];
+  }
+
   // godot/runtime/interactive-shootout.ts
   function pack(roster, id) {
     const t = roster.teams.find((x) => x.id === id);
@@ -9641,19 +9650,23 @@ var HockeyInteractiveShootout = (() => {
         return { result: sim.result(), clips: replays.map((r) => r.clip) };
       },
       // A read-only snapshot of the already-booked match; never call result() or advance the rink.
-      // Shootout attempts and the next shooter are intentionally excluded from this live view.
+      // A live shootout also includes its attempts and series tally, but not the final bonus point.
       liveReport: () => {
-        if (phase !== "playing" || kind === "so") throw new Error("\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
-        const totals = sim.periodScores.reduce((sum, score) => [sum[0] + score[0], sum[1] + score[1]], [0, 0]);
-        const periodScores = [...sim.periodScores, [sim.score[0] - totals[0], sim.score[1] - totals[1]]];
+        if (phase !== "playing") throw new Error("\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        const shootout = kind === "so";
+        const period = shootout ? rink.opts.period ?? sim.period + 1 : sim.period;
+        const attempts = shootout ? rink.soAttempts : [];
+        const tally = shootout ? soTally(attempts) : null;
+        const periodScores = periodScoresForReport(sim.periodScores, sim.score, period, true, tally ?? void 0);
         return JSON.stringify({
           phase: "playing",
-          period: sim.period,
+          period,
           score: sim.score,
           periodScores,
           stats: sim.stats,
           shotMap: sim.shotMap,
-          events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty")
+          events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty"),
+          ...shootout ? { attempts, shootout: tally } : {}
         });
       },
       // Only already-played events. Reading never calls result(), consumes randomness, or changes the match.
@@ -9663,7 +9676,7 @@ var HockeyInteractiveShootout = (() => {
           phase,
           period: sim.period,
           score: sim.score,
-          periodScores: sim.periodScores,
+          periodScores: periodScoresForReport(sim.periodScores, sim.score, sim.period, false),
           stats: sim.stats,
           shotMap: sim.shotMap,
           events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty"),

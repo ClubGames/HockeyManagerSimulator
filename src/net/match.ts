@@ -10,7 +10,9 @@ import { NO_PAD, PlayRink, type PadState, type PlayOut, type PlayRinkOptions, ty
 import { matchTeam } from './teamPack';
 import { packTick, unpackTick, type BlockInit, type MatchSettings, type MatchView, type NetMsg, type TeamPack } from './wire';
 import { penLength } from '../game/penalties';
+import { soTally } from '../game/shootout';
 import { outroSpecOf } from '../components/matchOutro';
+import { periodScoresForReport } from '../game/periodReport';
 
 /** Both clubs as this match knows them (the same on both devices). */
 export interface OnlineCtx {
@@ -92,9 +94,19 @@ export class HostMatch implements MatchSide {
   /** The view from the books (and pushed to the guest). */
   private push(patch: Partial<MatchView> = {}) {
     const s = this.sim, r = s.result();
+    const phase = patch.phase ?? this.view.phase;
+    const block = this.rink;
+    const liveBlock = block != null && (phase === 'playing' || phase === 'loading');
+    const shootout = liveBlock && block.opts.kind === 'so';
+    // The shootout rink gets its own block number before GameSim.applyShootout increments the books' period.
+    const period = liveBlock ? block.opts.period ?? Math.max(1, s.period) : Math.max(1, s.period);
+    // While a played block is live, publish its row too. A shootout row is the series tally; its winning bonus
+    // point is added to the score only when the completed series is committed to the books.
+    const active = liveBlock && s.status !== 'done';
+    const activeDelta = shootout ? soTally(block.soAttempts) : undefined;
     this.view = {
-      ...this.view, ...patch, period: Math.max(1, s.period), status: s.status, score: [s.score[0], s.score[1]], shots: [s.shots[0], s.shots[1]], hits: [r.homeStats.hits, r.awayStats.hits],
-      periodScores: r.periodScores.map(p => [p[0], p[1]] as [number, number]), events: s.events.filter(e => e.type !== 'info' && e.type !== 'hit' && e.type !== 'miss'),
+      ...this.view, ...patch, period, status: s.status, score: [s.score[0], s.score[1]], shots: [s.shots[0], s.shots[1]], hits: [r.homeStats.hits, r.awayStats.hits],
+      periodScores: periodScoresForReport(r.periodScores, s.score, period, active, activeDelta), events: s.events.filter(e => e.type !== 'info' && e.type !== 'hit' && e.type !== 'miss'),
       beyond: s.status === 'done' && s.period > 3 ? (s.hadSO ? 'Б' : 'ОТ') : '',
     };
     this.ev.view(this.view);
@@ -183,6 +195,7 @@ export class HostMatch implements MatchSide {
           changed = true;
         }
       } else if (o.type === 'penalty' || o.type === 'hit' || o.type === 'penaltyShot') { this.sim.recordPlayed(k.clock, o); if (o.type !== 'hit') changed = true; }
+      else if (o.type === 'soAttempt') changed = true; // publish the active shootout row; applyShootout commits it at the end
       else if (o.type === 'waived') this.sim.recordPlayed(k.clock, { type: 'info', side: o.side, text: o.text });
       else if (o.type === 'timeout') { this.sim.recordPlayed(k.clock, { type: 'info', side: o.side, text: `Тайм-аут: ${(o.side ? this.ctx.away : this.ctx.home).name}` }); this.view = { ...this.view, timeouts: [k.timeoutLeft[0], k.timeoutLeft[1]] }; changed = true; }
     }
