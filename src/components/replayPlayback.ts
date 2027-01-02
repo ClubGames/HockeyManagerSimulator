@@ -1,4 +1,4 @@
-import { attackDir, type ReplayClip } from '../game/rinkPlayback';
+import { attackDir, replayMotionDuration, type ReplayClip } from '../game/rinkPlayback';
 import { RINK } from '../game/rinkGeometry';
 import type { ReplayCamera } from './replayCameras';
 
@@ -8,7 +8,7 @@ export function goalImpact(clip: ReplayClip) {
   const hits: { t: number; x: number; y: number; h: number }[] = [];
   for (let i = 1; i < clip.puck.length; i++) {
     const a = clip.puck[i - 1], b = clip.puck[i];
-    if (b.t < clip.release || a.t > clip.goal + .2 / Math.max(.5, clip.duration) || (b.x - a.x) * dir <= 0) continue;
+    if (b.t < clip.release || a.t > clip.goal + .2 / replayMotionDuration(clip) || (b.x - a.x) * dir <= 0) continue;
     const u = (line - a.x) / (b.x - a.x);
     if (u < 0 || u > 1) continue;
     const h = a.h + (b.h - a.h) * u, y = a.y + (b.y - a.y) * u;
@@ -27,11 +27,11 @@ export function replayPoseSteps(previous: number | null, target: number, duratio
   return { reset, times: Array.from({ length: count + (reset ? 1 : 0) }, (_, i) => reset ? start + (target - start) * i / count : start + (target - start) * (i + 1) / count) };
 }
 
-export const replayAutoSlow = (clip: ReplayClip, time: number, camera: ReplayCamera) => camera === 'auto' && time >= clip.release - .12 / clip.duration && time <= clip.goal + .35 / clip.duration;
+export const replayAutoSlow = (clip: ReplayClip, time: number, camera: ReplayCamera) => camera === 'auto' && time >= clip.release - .12 / replayMotionDuration(clip) && time <= clip.goal + .35 / replayMotionDuration(clip);
 /** Integrate through rate boundaries so crossing release/goal is stable across frame rates. */
 export function advanceReplay(clip: ReplayClip, time: number, elapsed: number, speed: number, camera: ReplayCamera) {
   let at = time;
   const n = Math.max(1, Math.ceil(elapsed * 120));
-  for (let i = 0; i < n; i++) at = Math.min(1, at + elapsed / n * speed * (speed === 1 && replayAutoSlow(clip, at, camera) ? .45 : 1) / Math.max(.5, clip.duration));
+  for (let i = 0; i < n; i++) at = Math.min(1, at + elapsed / n * speed * (speed === 1 && replayAutoSlow(clip, at, camera) ? .45 : 1) / replayMotionDuration(clip));
   return at;
 }

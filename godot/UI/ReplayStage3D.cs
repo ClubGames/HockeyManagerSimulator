@@ -166,7 +166,7 @@ internal partial class BroadcastOverlay : Control
             DrawRect(new Rect2(x, y, 1, h), new Color(1, 1, 1, .15f)); x += 1;
             Team(b.Away, b.AwayColor, 1, score?.A);
             string per = b.Period == "" ? "" : b.Period == "ОТ" ? "ОТ" : b.Period + "-й";
-            string clock = b.GoalClock is double gc ? ReplayBroadcast.FormatClock(gc + Math.Max(0, _clip.Goal - _time) * _clip.Duration) : "";
+            string clock = b.GoalClock is double gc ? ReplayBroadcast.FormatClock(gc + Math.Max(0, _clip.Goal - _time) * _clip.MotionDuration) : "";
             if (per.Length + clock.Length > 0)
             {
                 float w = (per.Length > 0 ? Width(per, small) + 6 * s : 0) + (clock.Length > 0 ? Width("00:00", fs, true) : 0) + 12 * s;
@@ -220,7 +220,6 @@ internal partial class ReplayStage3D : Control
     internal double Zoom { get; set; } = 1;
     /// <summary>The clip time shown (0…1).</summary>
     internal double Time { get; private set; } = -1;
-    private readonly Dictionary<string, Vector2> _heading = new();
     internal ReplayStage3D(ReplayClip clip, RecordedReplayAnnotations? info, ReplayBroadcast? broadcast, JsonObject? metadata, RinkPainter.Kit[]? kits, Func<string, string?>? number)
     {
         Clip = clip; _info = info; _broadcast = broadcast; _metadata = metadata; _kits = kits; _number = number;
@@ -275,29 +274,8 @@ internal partial class ReplayStage3D : Control
     /// <summary>The exact facing recorded at clip time `t` (the player as the match had him, not a motion estimate).</summary>
     private static Vector2? RecordedHeading(IReadOnlyList<ReplayPaths.Key> keys, double t)
     {
-        int n = keys.Count;
-        if (n == 0) return null;
-        Vector2? N((double X, double Y)? d)
-        {
-            if (d is not { } x) return null;
-            var v = new Vector2((float)x.X, (float)x.Y);
-            double m = v.Length();
-            return m > 1e-4 ? v / (float)m : null;
-        }
-        if (t <= keys[0].T) return N(keys[0].Dir);
-        if (t >= keys[n - 1].T) return N(keys[n - 1].Dir);
-        int i = 1;
-        while (i < n - 1 && t > keys[i].T) i++;
-        var p1 = keys[i - 1]; var p2 = keys[i];
-        var d1 = N(p1.Dir); var d2 = N(p2.Dir);
-        if (d1 != null && d2 != null)
-        {
-            double u = Math.Clamp((t - p1.T) / Math.Max(1e-9, p2.T - p1.T), 0, 1);
-            var v = d1.Value * (float)(1 - u) + d2.Value * (float)u;
-            double m = v.Length();
-            return m > 1e-4 ? v / (float)m : (d1 ?? d2);
-        }
-        return d1 ?? d2;
+        var h = ReplayPaths.HeadingAt(keys, t);
+        return h is { } d ? new Vector2((float)d.X, (float)d.Y) : null;
     }
 
     /// <summary>Picture quality (ReplayScene QUALITY): «standard» — the light setup for phones; «high» — 4× MSAA;
@@ -314,7 +292,7 @@ internal partial class ReplayStage3D : Control
     internal JsonObject FrameAt(double t)
     {
         var skaters = new JsonArray();
-        double dur = Math.Max(.5, Clip.Duration);
+        double dur = Clip.MotionDuration;
         bool synthetic = _info?.HasTouches != true;
         double look = Math.Min((synthetic ? .22 : .15) / dur, .07);
         string? carrier = !synthetic ? _info!.CarrierAt(t) : null;
@@ -358,9 +336,10 @@ internal partial class ReplayStage3D : Control
             // A clip that recorded each player's facing shows exactly that facing: the player turns exactly
             // as the match had him (slipped-into reset, dive, celebration), not a motion estimate.
             Vector2? recorded = RecordedHeading(tr.Keys, t);
-            if (recorded != null)
+            Vector2 h;
+            if (recorded is Vector2 r)
             {
-                _heading[tr.Id] = recorded.Value;
+                h = r;
             }
             else
             {
@@ -376,39 +355,38 @@ internal partial class ReplayStage3D : Control
                     double sdx = (sp2.X - p.X) * .6, sdy = (sp2.Y - p.Y) * .3;
                     if (sdx * sdx + sdy * sdy > .01) { dx = sdx; dy = sdy; }
                 }
-                // Always store a unit-length heading so Rink3DView never rejects slow-moving skaters' headings.
+                // Always produce a unit-length heading so Rink3DView never rejects slow-moving skaters' headings.
                 if (dx * dx + dy * dy > .0002)
-                    _heading[tr.Id] = new Vector2((float)dx, (float)dy).Normalized();
+                {
+                    h = new Vector2((float)dx, (float)dy).Normalized();
+                }
                 else
                 {
                     // Fall back to facing the puck so stationary skaters stay visually engaged instead of frozen sideways.
                     double pdx = (puck.X - p.X) * .6, pdy = (puck.Y - p.Y) * .3;
                     if (pdx * pdx + pdy * pdy > .0004)
-                        _heading[tr.Id] = new Vector2((float)pdx, (float)pdy).Normalized();
-                    else if (!_heading.ContainsKey(tr.Id))
                     {
+                        h = new Vector2((float)pdx, (float)pdy).Normalized();
+                    }
+                    else
+                    {
+                        // Do not use the previous frame here: FrameAt(t) must be the same after a seek as it is
+                        // during playback. A wider, deterministic neighbourhood supplies a heading for a player
+                        // who is stationary for the short window but moves elsewhere in the clip.
+                        h = Vector2.Zero;
                         for (double step = look; step <= 1.0; step += Math.Max(look, .04))
                         {
                             var fA = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t - step, 0, 1));
                             var fB = ReplayCameras.SampleSmooth(tr.Keys, Math.Clamp(t + step, 0, 1));
                             double sdx = (fB.X - fA.X) * .6, sdy = (fB.Y - fA.Y) * .3;
-                            if (sdx * sdx + sdy * sdy > .0004) { _heading[tr.Id] = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
+                            if (sdx * sdx + sdy * sdy > .0004) { h = new Vector2((float)sdx, (float)sdy).Normalized(); break; }
                         }
                     }
                 }
                 // A stationary player with no usable motion anywhere and no visible puck must still face the
                 // clip's attack direction: a frame without dir would leave the player at the rink's identity
                 // (facing sideways) and could freeze him at an arbitrary stale angle.
-                if (!_heading.TryGetValue(tr.Id, out var hF))
-                {
-                    hF = new Vector2((float)Clip.AttackDir, 0);
-                    _heading[tr.Id] = hF;
-                }
-            }
-            if (!_heading.TryGetValue(tr.Id, out var h))
-            {
-                h = new Vector2((float)Clip.AttackDir, 0);
-                _heading[tr.Id] = h;
+                if (h.LengthSquared() <= .0001f) h = new Vector2((float)Clip.AttackDir, 0);
             }
             o["dir"] = new JsonObject { ["x"] = h.X, ["y"] = h.Y };
             if (synthetic)
@@ -424,7 +402,7 @@ internal partial class ReplayStage3D : Control
                 {
                     // Scorer drives hard with stickhandling before releasing the shot.
                     double relDx = (puck.X - p.X) * .6, relDy = (puck.Y - p.Y) * .3;
-                    if (relDx * relDx + relDy * relDy > .0025 && t >= Clip.Release - releaseWindow)
+                    if (recorded == null && relDx * relDx + relDy * relDy > .0025 && t >= Clip.Release - releaseWindow)
                     {
                         var rv = new Vector2((float)relDx, (float)relDy).Normalized();
                         o["dir"] = new JsonObject { ["x"] = rv.X, ["y"] = rv.Y };
@@ -450,22 +428,28 @@ internal partial class ReplayStage3D : Control
 
     private void Place(double t)
     {
-        View.ClockUsec = 1_000_000UL + (ulong)Math.Round(Math.Max(0, t) * Clip.Duration * 1e6);
-        View.ReplayGoal(Clip.Attacking, (t - Clip.Goal) * Clip.Duration, Clip.Scorer);
-        View.SetFrame(FrameAt(t), null);
+        // `Show` and the video timeline use the web's minimum half-second motion duration.  Keep the
+        // absolute replay clock on that same duration: for a short clip, mixing Clip.Duration here with
+        // dur in Drive made the springs and the recorded-effect clocks advance at different rates.
+        double dur = Clip.MotionDuration;
+        double motionTime = Math.Max(0, t) * dur;
+        View.ClockUsec = 1_000_000UL + (ulong)Math.Round(motionTime * 1e6);
+        View.ReplayGoal(Clip.Attacking, (t - Clip.Goal) * dur, Clip.Scorer);
+        View.SetFrame(FrameAt(t), null, motionTime);
     }
 
     /// <summary>Show clip time `t`: forward by a little — one step of the bodies' motion; a jump (a seek, a restart,
     /// backwards) — the last 0.6 s replayed at 60 steps a second so the strides, the stick and the shot are where they
-    /// would be (replayPlayback.ts replayPoseSteps), never a different moment's springs.</summary>
-    internal void Show(double t)
+    /// would be (replayPlayback.ts replayPoseSteps), never a different moment's springs. `seek` also requests that
+    /// bounded reconstruction for a small forward scrub, which is otherwise indistinguishable from playback.</summary>
+    internal void Show(double t, bool seek = false)
     {
         if (View == null) return;
         t = Math.Clamp(t, 0, 1);
-        double dur = Math.Max(.5, Clip.Duration);
-        if (Time < 0 || t < Time - 1e-9 || (t - Time) * dur > .25)
+        double dur = Clip.MotionDuration;
+        if (seek || Time < 0 || t < Time - 1e-9 || (t - Time) * dur > .25)
         {
-            View.ResetMotion(); _heading.Clear();
+            View.ResetMotion();
             double start = Math.Max(0, t - .6 / dur); int count = Math.Max(1, (int)Math.Ceiling((t - start) * dur * 60 - 1e-8));
             for (int i = 0; i <= count; i++) { double at = start + (t - start) * i / count; Time = at; Place(at); View.Drive(i == 0 ? 0 : (t - start) * dur / count); }
         }

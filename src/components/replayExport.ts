@@ -1,6 +1,6 @@
 import { isApp, saveFile } from '../platform';
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
-import type { ReplayClip } from '../game/rinkPlayback';
+import { replayMotionDuration, type ReplayClip } from '../game/rinkPlayback';
 import { viewFor, type ReplayCamera, type ReplayView } from './replayCameras';
 import { clockAt, fmtGameClock, ppClockAt, STRENGTH_TEXT, type Broadcast } from './replayBroadcast';
 import { LG } from '../brand';
@@ -50,15 +50,16 @@ type Shot = { time: number; view: ReplayView; replay: boolean; speed: number };
 /** The edit: the whole clip in real time, then the shot and the goal again in slow motion from another angle. */
 export function exportTimeline(clip: ReplayClip, camera: ReplayCamera, fps: number, slowmo = true): Shot[] {
   const out: Shot[] = [];
-  const n = Math.max(1, Math.round(clip.duration * fps));
+  const dur = replayMotionDuration(clip);
+  const n = Math.max(1, Math.round(dur * fps));
   for (let i = 0; i <= n; i++) { const time = i / n; out.push({ time, view: viewFor(camera, clip, time), replay: false, speed: 1 }); }
   if (!slowmo) return out;
-  const s = (sec: number) => sec / clip.duration, speed = .35;
+  const s = (sec: number) => sec / dur, speed = .35;
   const from = Math.max(0, clip.release - s(1.3)), to = Math.min(1, clip.goal + s(.7));
   const replayView: ReplayView = camera !== 'auto' ? camera : 'finish';
   // A short hold on the last live frame, then the slow-motion replay.
   for (let i = 0; i < Math.round(fps * .4); i++) out.push({ ...out[out.length - 1] });
-  const m = Math.max(1, Math.round(((to - from) * clip.duration / speed) * fps));
+  const m = Math.max(1, Math.round(((to - from) * dur / speed) * fps));
   for (let i = 0; i <= m; i++) out.push({ time: from + (to - from) * (i / m), view: replayView, replay: true, speed });
   return out;
 }
@@ -161,7 +162,7 @@ export function drawGraphics(ctx: CanvasRenderingContext2D, w: number, h: number
   pill(w - 40 * u - tagW - 8 * u, y, g.label, 26, 'rgba(10,26,51,.9)', '#ffffff', 'right');
   // Lower third once the puck is in: ГОЛ + scorer (+ assists).
   if (goal) {
-    const k = Math.min(1, (shot.time - clip.goal) * clip.duration / .35 / (shot.replay ? 1 / shot.speed : 1));
+    const k = Math.min(1, (shot.time - clip.goal) * replayMotionDuration(clip) / .35 / (shot.replay ? 1 / shot.speed : 1));
     const by = h - 170 * u, bx = 40 * u - (1 - k) * 60 * u;
     ctx.globalAlpha = k;
     ctx.fillStyle = '#d8314b'; ctx.beginPath(); ctx.roundRect(bx, by, 190 * u, 92 * u, 10 * u); ctx.fill();

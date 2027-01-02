@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { parseRosterText } from '../src/game/roster';
-import { advanceRinkClock, buildReplayClip, buildRinkTimeline, clipFrame, timelineFrame, timelineGoalClip, liveRinkFrame, samplePath } from '../src/game/rinkPlayback';
+import { advanceRinkClock, buildReplayClip, buildRinkTimeline, clipFrame, headingAt, timelineFrame, timelineGoalClip, liveRinkFrame, samplePath } from '../src/game/rinkPlayback';
 import type { GameEvent } from '../src/types';
 const r = parseRosterText(readFileSync((existsSync('public/mods/KHL_2627/roster.json') ? 'public/mods/KHL_2627/roster.json' : 'scripts/fixtures/test-roster.json'), 'utf8'));
 const home = r.teams.find(t => t.id === 'ska')!, away = r.teams.find(t => t.id === 'avangard')!;
@@ -18,6 +18,23 @@ test('deterministic reconstruction never changes engine event or roster', () => 
   assert.deepEqual(clip(), clip());
   assert.equal(JSON.stringify({ base, home, away, p: r.players }), before);
 });
+test('recorded headings interpolate on the circle, including opposite and wrapped directions', () => {
+  const path = [
+    { t: 0, x: 50, y: 50, h: 0, dir: { x: 1, y: 0 } },
+    { t: 1, x: 50, y: 50, h: 0, dir: { x: -1, y: 0 } },
+  ];
+  const middle = headingAt(path, .5)!;
+  assert.ok(Math.abs(middle.x) < 1e-9 && Math.abs(middle.y) > .999999999);
+  assert.deepEqual(headingAt(path, 0), { x: 1, y: 0 });
+  assert.deepEqual(headingAt(path, 1), { x: -1, y: 0 });
+  const wrapped = [
+    { t: 0, x: 50, y: 50, h: 0, dir: { x: Math.cos(Math.PI * 17 / 18), y: Math.sin(Math.PI * 17 / 18) } },
+    { t: 1, x: 50, y: 50, h: 0, dir: { x: Math.cos(-Math.PI * 17 / 18), y: Math.sin(-Math.PI * 17 / 18) } },
+  ];
+  assert.ok(headingAt(wrapped, .5)!.x < -.999999999, 'heading took the long way around');
+  assert.equal(headingAt(path.map(k => ({ ...k, dir: undefined })), .5), null);
+});
+
 test('release is the actual shot location, scorer and on-ice identities preserved', () => {
   const c = clip(); const p = samplePath(c.puck, c.release);
   assert.equal(p.x, base.x); assert.equal(p.y, base.y);

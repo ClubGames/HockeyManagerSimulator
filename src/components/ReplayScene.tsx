@@ -11,7 +11,7 @@ import { newGait, stepGait, styleOf, type Gait, type SkateStyle } from './skateG
 import * as T from 'three';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { Player, Team } from '../types';
-import { attackDir, clamp, samplePath, sampleSmooth, type Key, type ReplayClip } from '../game/rinkPlayback';
+import { attackDir, clamp, headingAt, replayMotionDuration, samplePath, sampleSmooth, type Key, type ReplayClip } from '../game/rinkPlayback';
 import { clipFrame, RinkSvg } from './RinkView';
 import type { PlayerFigure } from './playerModel';
 import { acquireRenderer, addStageLights, compileScene, loadModel, modelLoaded, onCacheRedraw, releaseRenderer, sharedProps, sharedReflector, takeArena, takeFigures } from './replayCache';
@@ -279,12 +279,12 @@ export function ReplayScene(props: Props) {
       lamp.position.set(dir * 27.5, 3, 0);
 
       // Passes, shots, dekes and saves of this clip (who releases the puck when and where to, what reaches the goalies).
-      const plan = planMotion(clip), dur = Math.max(.5, clip.duration);
+      const plan = planMotion(clip), dur = replayMotionDuration(clip);
       const sideOf = new Map(clip.tracks.map(t => [t.id, t.side]));
       // +1 the rig's own side (a right shot; a goalie catching left), −1 mirrored
       const handOf = (track: { id: string; goalie?: boolean }): 1 | -1 => track.goalie ? (players[track.id]?.hand === 'R' ? -1 : 1) : (players[track.id]?.hand === 'L' ? -1 : 1);
       const puckWorld = new T.Vector3(), local = new T.Vector3(), vecUp = new T.Vector3(0, 1, 0), legacy = new T.Vector3();
-      const ahead = .2 / Math.max(.5, clip.duration); // ±0.2 s window for headings and speeds
+      const ahead = .2 / dur; // ±0.2 s window for headings and speeds
       let exporting = false, posedAt: number | null = null, poseSeek = live.current.seek;
       const update = (time: number, viewOverride?: ReplayView, drawFrame = true) => {
         if (stopped || !renderer) return;
@@ -306,7 +306,8 @@ export function ReplayScene(props: Props) {
           if (track.goalie) {
             // Faces out of his net, turned a little toward the puck.
             const out = w.x > 0 ? Math.PI : 0, toPuck = Math.atan2(-(pw.z - w.z), pw.x - w.x);
-            const body = out + clamp(angleDiff(out, toPuck), -.6, .6);
+            const recordedGoalie = headingAt(track.keys, time);
+            const body = recordedGoalie ? Math.atan2(-recordedGoalie.y, recordedGoalie.x) : out + clamp(angleDiff(out, toPuck), -.6, .6);
             group.rotation.y = body;
             if (figure) {
               group.updateMatrixWorld(true);
@@ -340,14 +341,17 @@ export function ReplayScene(props: Props) {
           // Heading from the motion over ±0.2 s (no jitter on every 0.1 s key); idle players face the puck.
           const a = toWorld(sampleSmooth(track.keys, clamp(time - ahead, 0, 1))), b = toWorld(sampleSmooth(track.keys, clamp(time + ahead, 0, 1)));
           const a2 = toWorld(sampleSmooth(track.keys, clamp(time - ahead * 2, 0, 1))), b2 = toWorld(sampleSmooth(track.keys, clamp(time + ahead * 2, 0, 1)));
-          const moved = Math.hypot(b.x - a.x, b.z - a.z), span = Math.max(.001, (Math.min(1, time + ahead) - Math.max(0, time - ahead)) * clip.duration);
+          const moved = Math.hypot(b.x - a.x, b.z - a.z), span = Math.max(.001, (Math.min(1, time + ahead) - Math.max(0, time - ahead)) * dur);
           const speed = moved / span;
           const motion = Math.atan2(-(b.z - a.z), b.x - a.x), facePuck = Math.atan2(-(pw.z - w.z), pw.x - w.x);
-          let heading = angleLerp(facePuck, motion, smooth01(moved / .35));
+          // Played-match clips record the AI's facing. Use it instead of averaging the motion (which is wrong
+          // for a skater sliding backwards or holding a stance), with the same wrapped interpolation as Godot.
+          const recorded = headingAt(track.keys, time);
+          let heading = recorded ? Math.atan2(-recorded.y, recorded.x) : angleLerp(facePuck, motion, smooth01(moved / .35));
           // Passing or shooting: the body turns side-on to where the puck goes (never a shot with his back to the net).
           const hand = handOf(track), rel = releaseAt(plan, track.id, time, dur);
           let turnAway = 0;
-          if (rel) {
+          if (rel && !recorded) {
             const target = releaseHeading(rel.rel, w.x, w.z, hand, rel.s > 0 ? clamp(rel.s / .5, 0, 1) : 0);
             turnAway = rel.aim * smooth01(Math.abs(angleDiff(heading, target)) / 1.5);
             heading = angleLerp(heading, target, rel.aim);
@@ -387,7 +391,7 @@ export function ReplayScene(props: Props) {
             }
             // how he skates (a start, a stop, crossovers, backwards…): replayed from the last 0.7 s of his track (a replay
             // can be scrubbed, so nothing is carried from frame to frame)
-            const style = styleOf(track.id, players[track.id]), gait = newGait(style), dtn = 1 / 30 / clip.duration, ch = Math.cos(heading), sh = Math.sin(heading);
+            const style = styleOf(track.id, players[track.id]), gait = newGait(style), dtn = 1 / 30 / dur, ch = Math.cos(heading), sh = Math.sin(heading);
             let q0 = toWorld(sampleSmooth(track.keys, clamp(time - 24 * dtn, 0, 1))), q1 = toWorld(sampleSmooth(track.keys, clamp(time - 23 * dtn, 0, 1))), v0 = Math.hypot(q1.x - q0.x, q1.z - q0.z) * 30;
             for (let k = 22; k >= 0; k--) {
               const q2 = toWorld(sampleSmooth(track.keys, clamp(time - k * dtn, 0, 1)));
@@ -399,8 +403,8 @@ export function ReplayScene(props: Props) {
             poses.push({ figure, args: [phase, amp, shot, cheer, bank, reach, reachWeight], kind: rel?.rel.kind, threat, receive: replayReception(clip, plan, track.id, time), deke: deke && deke.id === track.id ? deke.offset : 0, gait, style, celebration });
             return;
           }
-          group.position.y = Math.abs(Math.sin(time * 65 + index)) * .045 * (time < clip.goal ? 1 : .3);
-          legs.forEach((leg, i) => { leg.rotation.z = Math.sin(time * 65 + i * Math.PI + index) * .16; });
+          group.position.y = Math.abs(Math.sin(time * dur * 65 + index)) * .045 * (time < clip.goal ? 1 : .3);
+          legs.forEach((leg, i) => { leg.rotation.z = Math.sin(time * dur * 65 + i * Math.PI + index) * .16; });
           const windup = time < clip.release ? clamp((time - clip.release + .10) / .10, 0, 1) : clamp(1 - (time - clip.release) / .10, 0, 1);
           if (track.id === clip.scorer) {
             stick.rotation.y = time <= clip.release ? -.8 * Math.sin(windup * Math.PI) : .6 * Math.sin(windup * Math.PI);
@@ -409,15 +413,15 @@ export function ReplayScene(props: Props) {
           }
         });
         for (const { figure, args: [phase, amp, shot, cheer, bank, reach, w], kind, threat, receive, deke: dk, gait, style, celebration } of poses) {
-          figure.skate(phase, amp, shot, cheer, { ...celebration, bank, reach, reachWeight: w >= carrierW - 1e-6 ? w : w * .35, threat, receive, kind, deke: dk, gait, style, now: time * clip.duration });
-          for (const side of ['L', 'R'] as const) tracks.sample(figure.root.uuid + side, figure.skateContactWorld(side, skateContact), time * clip.duration);
+          figure.skate(phase, amp, shot, cheer, { ...celebration, bank, reach, reachWeight: w >= carrierW - 1e-6 ? w : w * .35, threat, receive, kind, deke: dk, gait, style, now: time * dur });
+          for (const side of ['L', 'R'] as const) tracks.sample(figure.root.uuid + side, figure.skateContactWorld(side, skateContact), time * dur);
         }
         if (!drawFrame) return;
         const attr = trailGeometry.getAttribute('position');
         for (let i = 0; i < 18; i++) { const v = toWorld(samplePath(clip.puck, Math.max(0, time - i * .008 / dur))); attr.setXYZ(i, v.x, v.y + PUCK_H, v.z); } attr.needsUpdate = true;
         // The trail only shows a flying puck (shots and hard passes), not a carried one.
         const prev = toWorld(samplePath(clip.puck, Math.max(0, time - .01)));
-        trail.visible = Math.hypot(pw.x - prev.x, pw.z - prev.z) / Math.max(.001, .01 * clip.duration) > 14;
+        trail.visible = Math.hypot(pw.x - prev.x, pw.z - prev.z) / Math.max(.001, .01 * dur) > 14;
         lamp.intensity = time >= clip.goal ? 14 : 0;
         const pose = cameraPose(clip, time, view, live.current.zoom, camera.aspect);
         camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
@@ -433,7 +437,7 @@ export function ReplayScene(props: Props) {
           marker.scale.setScalar(1 + .15 * Math.sin((time - (impact?.t ?? 0)) * dur * 12));
         }
         renderReflection();
-        arena.view(camera); arena.lights(1); arena.tick(performance.now());
+        arena.view(camera); arena.lights(1); arena.tick(time * dur * 1000);
         tracks.flush();
         renderer.render(scene, camera);
         if (!exporting) { countRenderedFrame(renderer.domElement); const fs = readFrameStats(); recordLoadSample(buildLoadSample(renderer, performance.now(), fs.frames, fs.source, fs.is3d, 0)); }

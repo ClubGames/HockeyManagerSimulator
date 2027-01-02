@@ -911,7 +911,9 @@ internal partial class InteractivePeriod : Control
     private void PushFrame3D()
     {
         int side=metadata["userSide"]?.GetValue<int>()??0;bool flip=state["flip"] is JsonValue fv&&fv.TryGetValue<bool>(out bool f)&&f;
-        rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+        rink3d.Attack=(side==0)!=flip?1:-1;
+        double? matchTime=state["tau"] is JsonValue tau&&tau.TryGetValue<double>(out double t)?t:null;
+        rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject,matchTime);
     }
     private string _lastTitle="",_lastScore="",_lastPeriod="",_lastClock="",_lastStatus="",_lastDetail="",_lastTotals="",_lastBoardKey="",_lastPlayerId="",_lastPlayerLabel="",_lastMen="";
     private int _lastMen0=-1,_lastMen1=-1,_lastHome=-1,_lastAway=-1,_lastRemain=-1,_lastPeriodNum=-1;

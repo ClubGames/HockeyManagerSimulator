@@ -55,6 +55,10 @@ public sealed record ReplayClip(double Duration, double Release, double Goal, IR
         return new ReplayClip(duration, release, goal, tracks, puck, scorer, attacking, dir, label, bodies) { Celebrations = celebrations };
     }
 
+    /// <summary>Presentation duration used by motion, cameras and playback. The recorded duration itself is
+    /// still used by match/event timelines; very short synthetic clips get a bounded visual interval.</summary>
+    public double MotionDuration => Math.Max(.5, Duration);
+
     /// <summary>attackDir: +1 toward the right-hand net (x = 100), −1 toward the left one.</summary>
     public int AttackDir => Dir ?? (Attacking != 0 ? -1 : 1);
 }
@@ -112,7 +116,7 @@ public static class ReplayCameras
     /// angle, then a close-up of the celebration. Each goal gets its own mix.</summary>
     public static string AutoCamera(ReplayClip clip, double time)
     {
-        double S(double sec) => sec / Math.Max(.5, clip.Duration);
+        double S(double sec) => sec / clip.MotionDuration;
         uint seed = Hash($"{clip.Scorer ?? "undefined"}:{clip.Goal.ToString("F4", CultureInfo.InvariantCulture)}:{clip.Release.ToString("F4", CultureInfo.InvariantCulture)}");
         double finish = clip.Release - S(.7);
         if (time < finish) return new[] { "broadcast", "sky", "broadcast", "stands" }[seed % 4];
@@ -124,13 +128,13 @@ public static class ReplayCameras
     /// <summary>Where the broadcast camera aims: the smoothed puck, pulled slightly toward the attacked net.</summary>
     public static (double X, double Z) BroadcastFocus(ReplayClip clip, double time)
     {
-        double x = 0, z = 0, n = 0, span = .25 / Math.Max(.5, clip.Duration);
+        double x = 0, z = 0, n = 0, span = .25 / clip.MotionDuration;
         for (int i = -6; i <= 6; i++) { var p = W(ReplayPaths.Sample(clip.Puck, Clamp(time + i / 6.0 * span, 0, 1))); double w = 7 - Math.Abs(i); x += p.X * w; z += p.Z * w; n += w; }
         return (Clamp(x / n + clip.AttackDir * 2, -21, 21), Clamp(z / n * .55, -6, 6));
     }
     private static (double X, double Z, double Vx, double Vz) PuckSmooth(ReplayClip clip, double time)
     {
-        double span = .15 / Math.Max(.5, clip.Duration), x = 0, z = 0, n = 0;
+        double span = .15 / clip.MotionDuration, x = 0, z = 0, n = 0;
         for (int i = -3; i <= 3; i++) { var p = W(ReplayPaths.Sample(clip.Puck, Clamp(time + i / 3.0 * span, 0, 1))); double w = 4 - Math.Abs(i); x += p.X * w; z += p.Z * w; n += w; }
         var a = W(ReplayPaths.Sample(clip.Puck, Clamp(time - span, 0, 1))); var b = W(ReplayPaths.Sample(clip.Puck, Clamp(time + span, 0, 1)));
         return (x / n, z / n, b.X - a.X, b.Z - a.Z);
@@ -139,7 +143,7 @@ public static class ReplayCameras
     {
         var track = clip.Tracks.FirstOrDefault(t => t.Id == id) ?? clip.Tracks.FirstOrDefault();
         if (track == null) return (0, 0, 1, 0);
-        double span = window / Math.Max(.5, clip.Duration), x = 0, z = 0, n = 0;
+        double span = window / clip.MotionDuration, x = 0, z = 0, n = 0;
         for (int i = -4; i <= 4; i++) { var p = W(SampleSmooth(track.Keys, Clamp(time + i / 4.0 * span, 0, 1))); double w = 5 - Math.Abs(i); x += p.X * w; z += p.Z * w; n += w; }
         var a = W(SampleSmooth(track.Keys, Clamp(time - span, 0, 1))); var b = W(SampleSmooth(track.Keys, Clamp(time + span, 0, 1)));
         return (x / n, z / n, b.X - a.X, b.Z - a.Z);
@@ -150,7 +154,7 @@ public static class ReplayCameras
     public static LiveCameras.Pose Pose(ReplayClip clip, double time, string view, double zoom, double aspect)
     {
         int dir = clip.AttackDir; double netX = dir * (RinkLength / 2 - GoalLine);
-        double S(double sec) => sec / Math.Max(.5, clip.Duration);
+        double S(double sec) => sec / clip.MotionDuration;
         double wide = Clamp(1.65 / Math.Max(.4, aspect), 1, 2.1);
         double z = Clamp(zoom, ZoomMin, ZoomMax);
         var focus = BroadcastFocus(clip, time);
@@ -257,7 +261,7 @@ public static class ReplayCameras
         for (int i = 1; i < clip.Puck.Count; i++)
         {
             var a = clip.Puck[i - 1]; var b = clip.Puck[i];
-            if (b.T < clip.Release || a.T > clip.Goal + .2 / Math.Max(.5, clip.Duration) || (b.X - a.X) * dir <= 0) continue;
+            if (b.T < clip.Release || a.T > clip.Goal + .2 / clip.MotionDuration || (b.X - a.X) * dir <= 0) continue;
             double u = (line - a.X) / (b.X - a.X);
             if (u < 0 || u > 1) continue;
             double h = a.H + (b.H - a.H) * u, y = a.Y + (b.Y - a.Y) * u;
@@ -273,12 +277,12 @@ public static class ReplayCameras
     public static (double Cheer, string? Move, double MoveT, double Pump, double Kneel, double T) Celebration(ReplayClip clip, string id, int side, double time)
     {
         static double Sm(double v) { double x = Math.Max(0, Math.Min(1, v)); return x * x * (3 - 2 * x); }
-        double seconds = (time - clip.Goal) * clip.Duration;
+        double seconds = (time - clip.Goal) * clip.MotionDuration;
         double cheer = side == clip.Attacking && seconds > 0 ? Sm(seconds / .3) * (1 - Sm((seconds - 4) / 1.5)) * (id == clip.Scorer ? 1 : .7) : 0;
         for (int i = clip.Celebrations.Count - 1; i >= 0; i--)
         {
             var c = clip.Celebrations[i];
-            if (c.Id == id && time >= c.T0 && time < c.T1) return (cheer, c.Kind, Math.Max(0, Math.Min(1, (time - c.Start) * clip.Duration / 2.8)), 0, 0, seconds);
+            if (c.Id == id && time >= c.T0 && time < c.T1) return (cheer, c.Kind, Math.Max(0, Math.Min(1, (time - c.Start) * clip.MotionDuration / 2.8)), 0, 0, seconds);
         }
         bool scorer = id == clip.Scorer && seconds > 0;
         int kneeStyle = 0; foreach (char ch in id) kneeStyle += ch; kneeStyle %= 2;
@@ -287,12 +291,12 @@ public static class ReplayCameras
     }
 
     /// <summary>replayAutoSlow: the director's slow motion (×0.45) from just before the release to just after the goal.</summary>
-    public static bool AutoSlow(ReplayClip clip, double time, string camera) => camera == "auto" && time >= clip.Release - .12 / clip.Duration && time <= clip.Goal + .35 / clip.Duration;
+    public static bool AutoSlow(ReplayClip clip, double time, string camera) => camera == "auto" && time >= clip.Release - .12 / clip.MotionDuration && time <= clip.Goal + .35 / clip.MotionDuration;
     /// <summary>advanceReplay: integrates through the slow-motion boundaries so crossing them is frame-rate independent.</summary>
     public static double Advance(ReplayClip clip, double time, double elapsed, double speed, string camera)
     {
         double at = time; int n = Math.Max(1, (int)Math.Ceiling(elapsed * 120));
-        for (int i = 0; i < n; i++) at = Math.Min(1, at + elapsed / n * speed * (speed == 1 && AutoSlow(clip, at, camera) ? .45 : 1) / Math.Max(.5, clip.Duration));
+        for (int i = 0; i < n; i++) at = Math.Min(1, at + elapsed / n * speed * (speed == 1 && AutoSlow(clip, at, camera) ? .45 : 1) / clip.MotionDuration);
         return at;
     }
 }

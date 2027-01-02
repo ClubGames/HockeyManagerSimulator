@@ -59,6 +59,11 @@ internal partial class InteractiveShootout : Control
     private double accumulator;
     private bool paused, failed, replaying, pausedBeforeReplay, replayPlaying, updatingSeek;
     private double replayTime;
+    // The last clip time actually sent to the 3D view.  Keeping it separate from replayTime lets a
+    // paused redraw use Drive(0), while a seek can reconstruct the bounded pre-roll instead of
+    // inheriting springs from the previous attempt.
+    private double replayRenderedTime = double.NaN;
+    private int replayRenderedIndex = -1;
     private const string ControlsHint="WASD · Shift рывок · пробел/ЛКМ бросок · L финт · геймпад: стики · золото: ваш игрок";
     internal event Action? Closed;
     internal event Action? RestartRequested;
@@ -105,7 +110,7 @@ internal partial class InteractiveShootout : Control
         replayCount=Label("",11,Ice);replayCount.Name="InteractiveReplayCount";replayCount.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;replayNav.AddChild(replayCount);
         replaySeek=new HSlider{Name="InteractiveReplaySeek",MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill,FocusMode=FocusModeEnum.None};replayNav.AddChild(replaySeek);
         replayNext=Button("▶");replayNext.Name="InteractiveReplayNext";replayNext.FocusMode=FocusModeEnum.None;replayNav.AddChild(replayNext);replayNext.Pressed+=()=>SelectReplay(replayIndex+1);
-        replaySeek.ValueChanged+=value=>{if(!replaying||updatingSeek)return;var frames=SelectedReplay.Frames;replayTime=frames[0].Time+(frames[^1].Time-frames[0].Time)*value;ShowReplayFrame();};
+        replaySeek.ValueChanged+=value=>{if(!replaying||updatingSeek)return;var frames=SelectedReplay.Frames;replayTime=frames[0].Time+(frames[^1].Time-frames[0].Time)*value;ShowReplayFrame(true);};
         var settings=PreviewSettingsStore.Open();
         // transparent pads over the lower part of the ice
         touch=new ShootoutTouch{ Name="InteractiveTouch",MouseFilter=MouseFilterEnum.Ignore };rinkStack.AddChild(touch);ShootoutTouch.DockBottom(touch);
@@ -181,8 +186,9 @@ internal partial class InteractiveShootout : Control
     {
         if(!replaying){TogglePause();return;}
         var frames=SelectedReplay.Frames;
-        if(!replayPlaying&&replayTime>=frames[^1].Time)replayTime=frames[0].Time;
-        replayPlaying=!replayPlaying;pause.Text=replayPlaying?"Пауза повтора":"Играть повтор";ShowReplayFrame();
+        bool restart=!replayPlaying&&replayTime>=frames[^1].Time;
+        if(restart)replayTime=frames[0].Time;
+        replayPlaying=!replayPlaying;pause.Text=replayPlaying?"Пауза повтора":"Играть повтор";ShowReplayFrame(restart);
     }
     private void ToggleReplay()
     {
@@ -190,11 +196,16 @@ internal partial class InteractiveShootout : Control
         if(replaying){EndReplay();return;}
         if(replay.Frames.Count<2)return;
         pausedBeforeReplay=paused;paused=true;replaying=true;replayPlaying=true;accumulator=0;ClearInput();pause.Disabled=false;pause.Text="Пауза повтора";replayButton.Text="Закрыть повтор";replayNav.Visible=true;if(Ended)restart.Disabled=true;
+        replayRenderedTime=double.NaN;replayRenderedIndex=-1;
         SelectReplay(replay.History.Count-1);ApplyClean();
     }
     private void EndReplay()
     {
         if(!replaying)return;replaying=false;replayPlaying=false;replayNav.Visible=false;paused=pausedBeforeReplay;accumulator=0;ClearInput();pause.Disabled=Ended||failed;if(Ended&&!failed)restart.Disabled=false;
+        // A recorded attempt is not a second live simulation.  Leave driven mode before restoring the
+        // current live frame, otherwise the next live frame would smooth from the replay's last pose.
+        rink3d.Driven=false;rink3d.ClockUsec=null;rink3d.ResetMotion();rink3d.ReplayGoal(-1,-1,null);
+        replayRenderedTime=double.NaN;replayRenderedIndex=-1;
         pause.Text=paused?"Продолжить":"Пауза";replayButton.Text="▶ Повтор";detail.Text=ControlsHint;UpdateState();
     }
     private InteractiveReplayBuffer.Recording SelectedReplay => replay.History[replayIndex];
@@ -202,18 +213,61 @@ internal partial class InteractiveShootout : Control
     {
         if(!replaying||index<0||index>=replay.History.Count)return;
         replayIndex=index;replayTime=SelectedReplay.Frames[0].Time;
-        replayPrev.Disabled=index==0;replayNext.Disabled=index==replay.History.Count-1;replayCount.Text=$"{index+1}/{replay.History.Count}";ShowReplayFrame();
+        replayPrev.Disabled=index==0;replayNext.Disabled=index==replay.History.Count-1;replayCount.Text=$"{index+1}/{replay.History.Count}";ShowReplayFrame(true);
     }
     private void SeekReplay(double seconds)
     {
-        var frames=SelectedReplay.Frames;replayTime=Math.Clamp(replayTime+seconds,frames[0].Time,frames[^1].Time);ShowReplayFrame();
+        var frames=SelectedReplay.Frames;replayTime=Math.Clamp(replayTime+seconds,frames[0].Time,frames[^1].Time);ShowReplayFrame(true);
     }
-    private void ShowReplayFrame()
+    private void ResetReplayMotion()
     {
-        var selected=SelectedReplay;var frames=selected.Frames;int lo=0,hi=frames.Count-1;
-        while(hi-lo>1){int mid=(lo+hi)/2;if(frames[mid].Time<=replayTime)lo=mid;else hi=mid;}
-        if(replayTime>=frames[hi].Time)lo=hi;
-        rink.SetFrame(frames[lo].Frame);if(view3d)rink3d.SetFrame(frames[lo].Frame,null);double duration=frames[^1].Time-frames[0].Time;
+        // Driven mode is what stops Rink3DView._Process from integrating a second, wall-clock animation.
+        // ResetMotion also clears the coaches, officials, puck trail and the figures' gait/fight springs.
+        rink3d.Driven=true;rink3d.CelebrateCamera=false;rink3d.ResetMotion();rink3d.ReplayGoal(-1,-1,null);
+        replayRenderedTime=double.NaN;replayRenderedIndex=-1;
+    }
+    private void RenderReplayFrame(InteractiveReplayBuffer.Recording selected,double at,double step)
+    {
+        var frames=selected.Frames;int lo=0,hi=frames.Count-1;
+        while(hi-lo>1){int mid=(lo+hi)/2;if(frames[mid].Time<=at)lo=mid;else hi=mid;}
+        if(at>=frames[hi].Time)lo=hi;
+        var frame=frames[lo].Frame;
+        rink.SetFrame(frame);
+        if(view3d)
+        {
+            // The recorded tau is absolute match time.  Use the same offset and absolute clock as
+            // InteractiveShow, and pass the actual frame step to Drive (zero while paused).
+            rink3d.ClockUsec=1_000_000UL+(ulong)Math.Round(Math.Max(0,at)*1e6);
+            rink3d.SetFrame(frame,null,at);rink3d.Drive(Math.Max(0,step));
+        }
+    }
+    private void ShowReplayFrame(bool seek = false)
+    {
+        if(!replaying||replay.History.Count==0)return;
+        var selected=SelectedReplay;var frames=selected.Frames;
+        double previous=replayRenderedTime;
+        bool changed=replayRenderedIndex!=replayIndex||!double.IsFinite(previous);
+        bool reset=seek||changed||replayTime<previous-1e-9||(double.IsFinite(previous)&&replayTime-previous>.25);
+        if(reset)
+        {
+            ResetReplayMotion();
+            // Rebuild the last 0.6 s at a fixed rate.  Besides avoiding a stale gait, this makes a
+            // small forward scrub deterministic just like a backwards seek or a restart.
+            double start=Math.Max(frames[0].Time,replayTime-.6);
+            int count=Math.Max(1,(int)Math.Ceiling((replayTime-start)*60-1e-8));
+            for(int i=0;i<=count;i++)
+            {
+                double at=start+(replayTime-start)*i/count;
+                RenderReplayFrame(selected,at,i==0?0:(replayTime-start)/count);
+            }
+        }
+        else
+        {
+            double step=double.IsFinite(previous)?Math.Max(0,replayTime-previous):0;
+            RenderReplayFrame(selected,replayTime,step);
+        }
+        replayRenderedTime=replayTime;replayRenderedIndex=replayIndex;
+        double duration=frames[^1].Time-frames[0].Time;
         updatingSeek=true;replaySeek.Value=duration>0?(replayTime-frames[0].Time)/duration:0;updatingSeek=false;
         status.Text=FormattableString.Invariant($"Повтор · {replayTime-frames[0].Time:0.0} / {duration:0.0} с · реальное движение")+(selected.Truncated?" · начало обрезано":"");
         var attempt=selected.Attempt;int side=attempt?["side"]?.GetValue<int>()??0;
@@ -268,8 +322,9 @@ internal partial class InteractiveShootout : Control
     {
         int liveSide = state?["shootout"]?["live"]?["side"]?.GetValue<int>() ?? userSide;
         rink3d.Attack = liveSide == 1 ? -1 : 1;
-        if (replaying) { if (replay.History.Count > 0) ShowReplayFrame(); return; }
-        rink3d.SetFrame(state?["frame"] as JsonObject, state?["aim"] as JsonObject);
+        if (replaying) { if (replay.History.Count > 0) ShowReplayFrame(true); return; }
+        double? matchTime = state?["tau"] is JsonValue tau && tau.TryGetValue<double>(out double t) ? t : null;
+        rink3d.SetFrame(state?["frame"] as JsonObject, state?["aim"] as JsonObject, matchTime);
     }
     public override void _Process(double delta)
     {

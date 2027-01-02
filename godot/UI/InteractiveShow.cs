@@ -210,7 +210,7 @@ internal partial class InteractivePeriod
         if (tv == null) return;
         bool wasShootout = tv.Kind == "shootout";
         tv = null; SessionTrail.Mark("повтор: конец");
-        rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null);
+        rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null); rink3d.RequestFaceoff();
         if (showOverlay != null) showOverlay.Visible = false;
         accumulator = 0; ClearInput();
         if (wasShootout && !Ended && !failed && state != null && Str(state["kind"]) == "so")

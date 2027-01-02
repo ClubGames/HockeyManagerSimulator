@@ -99,9 +99,16 @@ internal sealed class PlayerFigure3D
     /// <summary>Clears cached velocity/heading/gait springs after a replay jump or seek.</summary>
     internal void ResetMotion()
     {
-        _hasLast = false; _vel = Vector2.Zero; _velSample = Vector2.Zero; _sinceMove = 0;
+        _hasLast = false; _lastWorld = Vector3.Zero; _heading = 0;
+        _vel = Vector2.Zero; _velSample = Vector2.Zero; _sinceMove = 0; _phase = 0;
         _turn = 0; _bank = 0; _lastSpeed = 0; _acc = 0; _stopHold = 0; _stop = 0;
         _burst = 0; _cross = 0; _shuffle = 0; _oneHand = 0;
+        _release = 0; _releaseKind = 0; _drop = 0; _dribbleT = 0; _windPeak = 0;
+        _save = 0; _saveAt = Vector3.Zero; _lastCarry = Vector3.Zero; _carrySince = 9; _sitUp = 0;
+        _lastBladeCenter = Vector3.Zero; _lastBladeNormal = Vector3.Right; LastBlade = Vector3.Zero; _lastPuckChar = null;
+        Array.Clear(LastGrip); _stickDir = Vector3.Up; ReachPull = 0; _offGear = 0; _offSide = 1; _act = new Action();
+        Array.Clear(_legAt); Array.Clear(_legPole); Array.Clear(_legW); Array.Clear(_legYaw);
+        _sent = false; _sentHand[0] = _sentHand[1] = -1;
     }
     /// <summary>His velocity from the moves between frames (world x, z; m/s).</summary>
     internal Vector2 Velocity => _vel;
@@ -597,20 +604,26 @@ internal sealed class PlayerFigure3D
     }
     internal void Update(double delta, Vector3 world, float heading, Vector3? puckChar, float windup, bool faceoff)
     {
-        float dt = (float)Math.Clamp(delta, 1e-4, .1);
+        bool poseOnly = delta <= 0;
+        float dt = poseOnly ? 0 : (float)Math.Clamp(delta, 1e-4, .1);
+        float safeDt = Math.Max(dt, 1e-4f);
         // velocity from the moves between frames (paused → it settles to standing)
         // (the match's frames come at their own rate, not every drawn frame: a move is measured over the time since the
         // last one, and a figure that has not moved for a while is standing)
         bool moved = false; _sinceMove += dt;
-        if (!_hasLast) _lastWorld = world;
-        else if (new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z).LengthSquared() > 1e-10f)
+        bool firstSample = !_hasLast;
+        if (firstSample) { _lastWorld = world; _heading = heading; }
+        else if (!poseOnly && new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z).LengthSquared() > 1e-10f)
         {
-            var v = new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z) / Math.Max(_sinceMove, dt);
+            var v = new Vector2(world.X - _lastWorld.X, world.Z - _lastWorld.Z) / Math.Max(_sinceMove, safeDt);
             _velSample = v.Length() > 25 ? Vector2.Zero : v; _lastWorld = world; _sinceMove = 0; moved = true;
         }
-        else if (_sinceMove > .15f) { _velSample = Vector2.Zero; _lastWorld = world; }
+        else if (!poseOnly && _sinceMove > .15f) { _velSample = Vector2.Zero; _lastWorld = world; }
         _vel += (_velSample - _vel) * Math.Min(1, dt * 8);
-        float dHead = Mathf.Wrap(heading - _heading, -Mathf.Pi, Mathf.Pi); _turn += (dHead / dt - _turn) * Math.Min(1, dt * 5);
+        // A replay seek resets the motion springs but not the old heading. Do not turn
+        // through that stale angle on the first sample of the new frame.
+        float dHead = firstSample ? 0 : Mathf.Wrap(heading - _heading, -Mathf.Pi, Mathf.Pi);
+        _turn += (dHead / safeDt - _turn) * Math.Min(1, dt * 5);
         _heading = heading; _hasLast = true;
         var fwd = new Vector2(Mathf.Cos(heading), -Mathf.Sin(heading)); // world (x, z) of his facing
         float vf = _vel.Dot(fwd), speed = _vel.Length();
@@ -618,7 +631,11 @@ internal sealed class PlayerFigure3D
         float amp = Smooth(speed / (ReplayBoost ? 2.4f : 6.5f));
         // the hard stop: not while shooting, at a faceoff, nor for goalies and officials
         bool busy = _goalie || _official || windup > 0 || _release > 0 || faceoff;
-        _acc += (Mathf.Clamp((speed - _lastSpeed) / dt, -20, 20) - _acc) * (1 - Mathf.Exp(-7 * dt)); _lastSpeed = speed;
+        if (!poseOnly)
+        {
+            _acc += (Mathf.Clamp((speed - _lastSpeed) / safeDt, -20, 20) - _acc) * (1 - Mathf.Exp(-7 * dt));
+            _lastSpeed = speed;
+        }
         if (!busy && moved && _acc < -7 && speed > 3 && vf > .5f) _stopHold = .3f; else _stopHold = Math.Max(0, _stopHold - dt);
         if (speed < .5f || busy) _stopHold = 0;
         float stopT = _stopHold > 0 ? 1 : 0;

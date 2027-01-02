@@ -1,4 +1,4 @@
-import { samplePath, type ReplayClip } from '../game/rinkPlayback';
+import { replayMotionDuration, samplePath, type ReplayClip } from '../game/rinkPlayback';
 import { toWorld } from './replayCameras';
 import type { MotionPlan, Release } from './replayMotion';
 import type { LiveSource } from './liveMotion';
@@ -9,17 +9,18 @@ export const receptionEnvelope = (seconds: number) => smooth((seconds + .14) / .
 
 /** An incoming pass, not the first carrier at clip start or an ordinary carry. */
 export function replayReception(clip: ReplayClip, plan: MotionPlan, id: string, time: number): number {
+  const dur = replayMotionDuration(clip);
   let weight = 0;
   for (const touch of plan.touches) {
     if (touch.id !== id || touch.t0 <= 0) continue;
-    const sec = (time - touch.t0) * clip.duration;
+    const sec = (time - touch.t0) * dur;
     if (sec < -.14 || sec > .42) continue;
     const side = clip.tracks.find(t => t.id === id)?.side;
     let from: Release | undefined;
     for (let i = plan.releases.length - 1; i >= 0; i--) {
       const r = plan.releases[i];
       if (r.id !== id && (r.kind === 'pass' || r.kind === 'saucer') && r.t < touch.t0
-        && (touch.t0 - r.t) * clip.duration < 2.5 && clip.tracks.find(t => t.id === r.id)?.side === side) { from = r; break; }
+        && (touch.t0 - r.t) * dur < 2.5 && clip.tracks.find(t => t.id === r.id)?.side === side) { from = r; break; }
     }
     if (!from) continue;
     const p = toWorld(samplePath(clip.puck, touch.t0));

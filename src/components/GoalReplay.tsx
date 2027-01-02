@@ -2,7 +2,7 @@ import { goalImpact, replayAutoSlow } from './replayPlayback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GameEvent, Player, Team } from '../types';
-import { buildReplayClip, clamp, type ReplayClip } from '../game/rinkPlayback';
+import { buildReplayClip, clamp, replayMotionDuration, type ReplayClip } from '../game/rinkPlayback';
 import { CAMERAS, QUALITY_LABEL, ReplayScene, resolveReplayQuality, VIEW_LABEL, viewFor, ZOOM, type ReplayCamera, type ReplayQuality } from './ReplayScene';
 import { canExportMp4, exportReplayMp4, saveVideo, videoFileName, type ExportGraphics, type ReplayFrameSource } from './replayExport';
 import { REPLAY_SPEEDS, setSettings, useSettings } from '../game/settings';
@@ -87,6 +87,7 @@ export function GoalReplay({ event, events, home, away, players, onClose, motion
   }, [commentary, event]);
 
   const clip = useMemo(() => motionClip ?? buildReplayClip(event, home, away, players), [motionClip, event, home, away, players]);
+  const presentationDuration = clip ? replayMotionDuration(clip) : 0;
   const impact = useMemo(() => clip ? goalImpact(clip) : null, [clip]);
   const reduced = useRef(typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches).current;
   const [time, setTime] = useState(reduced ? .8 : 0);
@@ -242,11 +243,11 @@ export function GoalReplay({ event, events, home, away, players, onClose, motion
           </div>}
         </div>
         <div className="px-3 py-1.5 sm:py-2.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 shrink-0">
-          <div className="flex items-center gap-2 text-xs flex-1 min-w-[180px]"><span className="tabular text-muted w-[4.5rem] shrink-0 whitespace-nowrap">{(time * clip.duration).toFixed(1)} / {clip.duration.toFixed(1)} c</span><input className="flex-1 min-w-0 accent-sky-300" type="range" min="0" max="1000" step="1" value={Math.round(time * 1000)} aria-label="Позиция повтора" onChange={e => { setPlaying(false); seekTo(clamp(Number(e.target.value) / 1000, 0, 1)); }} /></div>
+          <div className="flex items-center gap-2 text-xs flex-1 min-w-[180px]"><span className="tabular text-muted w-[4.5rem] shrink-0 whitespace-nowrap">{(time * presentationDuration).toFixed(1)} / {presentationDuration.toFixed(1)} c</span><input className="flex-1 min-w-0 accent-sky-300" type="range" min="0" max="1000" step="1" value={Math.round(time * 1000)} aria-label="Позиция повтора" onChange={e => { setPlaying(false); seekTo(clamp(Number(e.target.value) / 1000, 0, 1)); }} /></div>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button size="sm" onClick={() => { if (time >= 1) seekTo(0); setPlaying(p => !p); }}>{playing ? 'Пауза повтора' : 'Воспроизвести'}</Button>
             <Button size="sm" onClick={() => { seekTo(0); setPlaying(true); }}>↻ Повторить</Button>
-            <Button size="sm" onClick={() => { setCamera('finish'); setZoom(1); setSpeed(.5); seekTo(Math.max(0, clip.release - .5 / clip.duration)); setPlaying(true); }} data-replay-shot>Бросок крупно</Button>
+            <Button size="sm" onClick={() => { setCamera('finish'); setZoom(1); setSpeed(.5); seekTo(Math.max(0, clip.release - .5 / presentationDuration)); setPlaying(true); }} data-replay-shot>Бросок крупно</Button>
             <Button size="sm" onClick={() => { setCamera('finish'); setZoom(1); seekTo(impact?.t ?? clip.goal); setPlaying(false); }} data-replay-impact>Момент гола</Button>
             <label className="text-xs text-muted">Скорость <select aria-label="Скорость повтора" value={speed} onChange={e => setSpeed(Number(e.target.value))} className="bg-[#15283d] rounded p-1 text-white">{REPLAY_SPEEDS.map(v => <option key={v} value={v}>×{v}</option>)}</select></label>
             <div className="flex rounded border border-line overflow-hidden text-xs" role="group" aria-label="Режим повтора">

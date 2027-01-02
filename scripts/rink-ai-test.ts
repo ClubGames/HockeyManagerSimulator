@@ -6,7 +6,7 @@ import { parseRosterText } from '../src/game/roster';
 import { GameSim } from '../src/game/engine';
 import { RINK_M, RinkAI } from '../src/game/rinkAI';
 import { FACEOFF_SPOTS } from '../src/game/rinkGeometry';
-import { foulMove } from '../src/game/rinkPlayback';
+import { foulMove, headingAt } from '../src/game/rinkPlayback';
 import type { GameEvent } from '../src/types';
 
 const r = parseRosterText(readFileSync('scripts/fixtures/test-roster.json', 'utf8'));
@@ -148,6 +148,11 @@ test('frames, clips and replans are deterministic and consistent', () => {
   if (goal) {
     const clip = goal.ai.goalClip(goal.e)!;
     assert.ok(clip.bodies && clip.tracks.some(t => t.id === goal.e.player));
+    for (const track of clip.tracks) for (const k of track.keys) {
+      assert.ok(k.dir, `${track.id} lost its recorded facing`);
+      assert.ok(Math.abs(Math.hypot(k.dir.x, k.dir.y) - 1) < 1e-9);
+      assert.ok(headingAt(track.keys, k.t), `${track.id} has no interpolated heading`);
+    }
     assert.ok(clip.release < clip.goal && clip.goal < 1);
     // The 3D clip is the 2D rink: the puck at the goal moment is the same point.
     const live = goal.ai.frameAt(goal.ai.tauOf(goal.e)!);

@@ -24,7 +24,30 @@ internal partial class Rink3DView
     internal Func<string, int, Celebrate>? CelebrationOf { get; set; }
     /// <summary>Shirt numbers of players the metadata does not name (the career's own lookup).</summary>
     private Func<string, string?>? _numberOf;
-    private ulong Now() => ClockUsec ?? Time.GetTicksUsec();
+    private ulong Now()
+    {
+        if (ClockUsec is ulong rc) return rc;
+        // A driven picture without an explicit clock must not acquire wall-time history. Live puck
+        // interpolation still uses the engine clock when the caller supplied no match time.
+        return Driven ? 0 : Time.GetTicksUsec();
+    }
+    private double? ReplayMotionClock
+    {
+        get
+        {
+            if (!Driven || ClockUsec is not ulong rc) return null;
+            return rc >= 1_000_000UL ? (rc - 1_000_000UL) / 1e6 : 0;
+        }
+    }
+    private double PresentationClock => Driven ? ReplayMotionClock ?? 0 : _matchTime ?? Now() / 1e6;
+    private double CrewClock()
+    {
+        if (Driven) return ReplayMotionClock ?? 0;
+        if (ClockUsec is ulong rc) return rc / 1e6;
+        if (_matchTime is double tau) return tau;
+        // Only callers without a match clock use the live fallback. Replay seeks always recreate the crew.
+        return (Time.GetTicksUsec() - _crewT0) / 1e6;
+    }
     private string NumberOf(string id) => _numbers.TryGetValue(id, out var n) ? n : _numberOf?.Invoke(id) ?? "";
     internal SubViewport? Picture => _viewport;
     internal Camera3D? CameraNode => _camera;
@@ -46,7 +69,7 @@ internal partial class Rink3DView
     {
         if (_world == null) return;
         ApplyCamera(Math.Max(0, dt), true);
-        if (_arena != null) _arena.View(_camera);
+        if (_arena != null) { _arena.Tick(PresentationClock); _arena.View(_camera); }
         Animate(Math.Clamp(dt, 0, .1));
     }
 
@@ -60,8 +83,25 @@ internal partial class Rink3DView
     /// <summary>Forget the bodies' motion (a replay jumped): the next frames start them afresh.</summary>
     internal void ResetMotion()
     {
-        _carrier = null; _released = null; _pickupT = 1; _puckAt = 0; _puckVel = Vector2.Zero; _puckSpeed = 0; _trailPts.Clear(); _tracks?.Clear();
-        foreach (var fig in _figures.Values) fig.Rig?.ResetMotion();
+        _carrier = null; _lastCarrier = null; _released = null; _releaseFrames = 0; _pickupT = 1; _pickupFrom = Vector3.Zero;
+        _puckAt = 0; _puckWorld = _puckPrev = _puckTarget = Vector3.Zero; _puckVel = Vector2.Zero; _puckSpeed = 0;
+        _puckHasPos = false; _puckCarried = false;
+        _trailPts.Clear(); _lastTrailPt = Vector3.Zero; _trailShown = false;
+        if (_trail != null) _trail.Visible = false;
+        _trailMesh.ClearSurfaces(); _tracks?.Clear(); _spray?.Clear();
+        _speed = 0; _hasFocus = false; _focus = Vector2.Zero; _lastPuck = Vector2.Zero;
+        _iceClock = 0; _stopT = 0; _stopStart = 0; _wasStopped = false; _animFrame = 0; _shake = 0; _shakeT = 0;
+        _goalSide = -1; _goalT = 0; _goalLightNet = -1; _scorer = null;
+        _faceoff = false; ResetFaceoffCamera();
+        _celebHas = false; _celebPos = Vector3.Zero; _celebT = 0;
+        // Officials and coaches have their own gesture clocks. Recreate/reset them rather than letting the
+        // preceding moment choose the next gesture after a seek.
+        _crew = new OfficialCrew(); _calls.Clear(); _lastCaption = null; _crewFrame.Skaters.Clear(); _crewT0 = Time.GetTicksUsec();
+        // _onIce and _benchSlot are match history, not animation state. Keep them so players who were
+        // already on the ice before a seek still return to their seats when they leave the replay frame.
+        foreach (var fig in _figures.Values) fig.ResetMotion();
+        foreach (var fig in _crewFigs) fig?.ResetMotion();
+        foreach (var (_, coach) in _coaches) coach.ResetMotion();
     }
 
     /* ---------- the goal's close-up in the played match (liveShow.ts: the scorer's celebration) ---------- */

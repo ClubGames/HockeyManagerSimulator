@@ -38,6 +38,7 @@ internal partial class Rink3DView
     {
         if (_world == null || _frame == null || spec == null) return false;
         if (_intro != null) EndIntro();
+        ResetFaceoffCamera();
         static string? S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var t) && t.Length > 0 ? t : null;
         static int[]? Pair(JsonNode? n) => n is JsonArray a && a.Count == 2 ? new[] { (int)D(a[0]), (int)D(a[1]) } : null;
         var sp = new MatchOutro.Spec(D(spec["winner"]) == 1 ? 1 : 0, S(spec["kind"]) is "series" or "cup" ? S(spec["kind"])! : "win", Pair(spec["score"]) ?? new[] { 0, 0 },
@@ -88,6 +89,7 @@ internal partial class Rink3DView
         var inNet = new[] { sp.Winner, 1 - sp.Winner }.Select(sd => list.FirstOrDefault(x => x.Goalie && x.OnIce && x.Side == sd && Math.Abs(x.X) > netX - 6)).FirstOrDefault(x => x != null);
         if (inNet != null) { double own = Math.Sign(inNet.X) * netX; nets = inNet.Side == 0 ? new[] { own, -own } : new[] { -own, own }; }
         _outro = MatchOutro.PlanOutro(sp, list, nets); _outroT = 0; _outroOver = false;
+        foreach (var (_, coach) in _coaches) coach.ResetMotion();
         foreach (var s in list) { var fig = _figures[s.Id]; fig.Seated = false; fig.Act = default; }
         EnsureCrew(); _outroCrew.Clear();
         for (int i = 0; i < 4; i++) _outroCrew.Add(new MatchOutro.P2(_crew.Crew[i].X, _crew.Crew[i].Z));
@@ -135,7 +137,7 @@ internal partial class Rink3DView
     private bool OutroProcess(double dt)
     {
         if (_outro == null) return false;
-        if (_outroOver) { if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); } return true; }
+        if (_outroOver) { if (_arena != null) { _arena.Tick(_outroT); _arena.View(_camera); } return true; }
         if (OutroHold) dt = 0;
         _outroT += dt;
         if (_outroT >= _outro.T.Length) { EndOutro(); return true; }
@@ -196,7 +198,7 @@ internal partial class Rink3DView
         foreach (var (team, coach) in _coaches)
         {
             var mood = t < 6 ? (team == plan.Spec.Winner ? CoachFigure.Mood.GoalFor : CoachFigure.Mood.GoalAgainst) : CoachFigure.Mood.Stop;
-            coach.Update((float)t, (float)dt, new Vector2(0, 5), mood, (float)(t < 6 ? t : t - 6), 0);
+            coach.Update((float)t, (float)dt, new Vector2(0, 5), mood, (float)(t < 6 ? t : t - 6), 0, true);
         }
         _puck.Visible = _puckShadow.Visible = _trail.Visible = _aim.Visible = false;
         // the show and the lights
@@ -207,9 +209,10 @@ internal partial class Rink3DView
         var cam = MatchOutro.Camera(plan, t, poses);
         _camera.Fov = (float)cam.Fov;
         var pos = new Vector3((float)cam.Pos.X, (float)cam.Pos.Y, (float)cam.Pos.Z); var look = new Vector3((float)cam.Look.X, (float)cam.Look.Y, (float)cam.Look.Z);
-        var up = Math.Abs((look - pos).Normalized().Dot(Vector3.Up)) > .999f ? Vector3.Right : Vector3.Up;
+        _foLastPose = new LiveCameras.Pose(new(cam.Pos.X, cam.Pos.Y, cam.Pos.Z), new(cam.Look.X, cam.Look.Y, cam.Look.Z), cam.Fov);
+        var up = CameraUp(pos, look);
         if (_camera.IsInsideTree() && pos.DistanceSquaredTo(look) > 1e-6f) _camera.LookAtFromPosition(pos, look, up);
-        if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
+        if (_arena != null) { _arena.Tick(t); _arena.View(_camera); }
     }
 
     /// <summary>

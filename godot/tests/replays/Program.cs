@@ -91,4 +91,20 @@ foreach(int size in new[]{32,33}){
  using var document=JsonDocument.Parse(clip.ToJsonString());var info=RecordedReplayAnnotations.Read(document.RootElement);bool accepted=size==32;
  if((info.Scorer!=null)!=accepted||info.HasTouches!=accepted)throw new Exception("Recorded track size limit failed: "+size);
 }
+// Recorded body facing is angular data. In particular, opposite directions must not be
+// linearly blended through (0,0): the midpoint is a quarter turn, not a frozen player.
+using(var headingDocument=JsonDocument.Parse("""
+[
+ {"t":0,"x":50,"y":50,"h":0,"dir":{"x":1,"y":0}},
+ {"t":1,"x":50,"y":50,"h":0,"dir":{"x":-1,"y":0}}
+]
+"""))
+{
+ var path=ReplayPaths.Read(headingDocument.RootElement);var mid=ReplayPaths.HeadingAt(path,.5);
+ if(mid==null)throw new Exception("Opposite replay headings collapsed");
+ var h=mid.Value;if(Math.Abs(h.X*h.X+h.Y*h.Y-1)>1e-9||Math.Abs(h.Y)<.9)throw new Exception("Opposite replay headings collapsed");
+ var start=ReplayPaths.HeadingAt(path,0);var end=ReplayPaths.HeadingAt(path,1);
+ if(start==null||end==null)throw new Exception("Replay heading endpoints missing");
+ var s=start.Value;var e=end.Value;if(Math.Abs(s.X-1)>1e-9||Math.Abs(e.X+1)>1e-9)throw new Exception("Replay heading endpoints changed");
+}
 Console.WriteLine($"Replay bridge: {count} original goal reconstructions, {samples} path samples, {paths} randomized paths with {pathSamples} samples, {annotations} recorded annotation fixtures and {annotationSamples} original interval comparisons passed.");

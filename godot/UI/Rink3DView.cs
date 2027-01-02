@@ -73,7 +73,7 @@ internal partial class Rink3DView : Control
     internal void SetScoreboard(int home, int away, string clock) => _arena?.SetScore(home, away, clock);
     private readonly Figure?[] _crewFigs = new Figure?[4];
     private readonly List<OfficialCrew.Call> _calls = new();
-    private string? _lastCaption; private readonly ulong _crewT0 = Time.GetTicksUsec();
+    private string? _lastCaption; private ulong _crewT0 = Time.GetTicksUsec();
     private readonly Dictionary<string, Figure> _figures = new();
     private RinkPainter.Kit[] _kits = { RinkPainter.DefaultHome, RinkPainter.DefaultAway };
     private readonly Dictionary<string, string> _numbers = new();
@@ -113,13 +113,15 @@ internal partial class Rink3DView : Control
     internal string CameraMode { get; set; } = "broadcast";
 
     /* ---- the faceoff camera ----
-       While the players arrive at the circle the camera hovers above it (~10 s), then returns smoothly over ~2 s
-       to the live camera (LiveScene3D's faceoffCamera/mixCam), edited down in the 60 fps 3D build. */
-    private const double FaceoffHoverSeconds = 10.0;
-    private const double FaceoffReturnSeconds = 2.0;
-    private const double FaceoffStartGraceSeconds = .5;
-    private bool _prevFaceoff;
-    private double? _foStart; private double? _foReturnStart; private Vector3 _foDot; private bool _foHoverSpent;
+       LiveScene3D's sequence: after a stoppage the camera descends over the dot for 3.2 s, then play takes the
+       picture back over 1.1 s. Presentation time, not the wall clock, drives it so pauses and seeks are stable. */
+    private const double FaceoffDescendSeconds = LiveShow.FaceoffCameraSequence.Descend;
+    private const double FaceoffEnterSeconds = .8;
+    private readonly LiveShow.FaceoffCameraSequence _faceoffSequence = new();
+    private double? _matchTime;
+    private Vector3 _foDot;
+    private LiveCameras.Pose? _foEntryFrom, _foLastPose;
+    private double _foEntryStart;
 
     private Vector3 FaceoffDotWorld()
     {
@@ -133,10 +135,16 @@ internal partial class Rink3DView : Control
 
     private static double Smooth01(double v) { double t = Math.Clamp(v, 0, 1); return t * t * (3 - 2 * t); }
 
-    private static LiveCameras.Pose FaceoffHoverPose(Vector3 dot) => new(
-        new(dot.X, 17, dot.Z + .05),
-        new(dot.X, 0, dot.Z),
-        46);
+    private static LiveCameras.Pose FaceoffHoverPose(Vector3 dot, double k)
+    {
+        // MatchIntro.FaceoffCamera is the pure port of liveShow.ts: the slight near-side tilt
+        // keeps the far side at the top and avoids a perpendicular, mirrored overhead picture.
+        var c = MatchIntro.FaceoffCamera(new MatchIntro.P2(dot.X, dot.Z), k);
+        return new LiveCameras.Pose(
+            new(c.Pos.X, c.Pos.Y, c.Pos.Z),
+            new(c.Look.X, c.Look.Y, c.Look.Z),
+            c.Fov);
+    }
 
     private static LiveCameras.Pose BlendPose(LiveCameras.Pose a, LiveCameras.Pose b, double k)
     {
@@ -147,46 +155,67 @@ internal partial class Rink3DView : Control
             a.Fov + (b.Fov - a.Fov) * u);
     }
 
+    private void ResetFaceoffCamera()
+    {
+        // Keep _foLastPose: it is the picture actually on screen and is the safe start of an interrupted blend.
+        _faceoffSequence.Reset(); _foEntryFrom = null; _foEntryStart = 0;
+    }
+
+    /// <summary>Request the overhead shot after the entrance or a broadcast. The entrance has already descended.</summary>
+    internal void RequestFaceoff(double descendOffset = 0) => _faceoffSequence.Request(descendOffset);
+
+    /// <summary>The camera effects are part of the displayed pose, not a separate afterthought: the face-off
+    /// handoff must start from this same pose (including shake and the speed FOV boost).</summary>
+    private LiveCameras.Pose PresentCamera(LiveCameras.Pose pose)
+    {
+        float fovBoost = !Driven && PoseOverride == null ? (float)Math.Clamp((_speed - 10) * .12, 0, 3.2) : 0f;
+        var pos = new Vector3((float)pose.Pos.X, (float)pose.Pos.Y, (float)pose.Pos.Z);
+        var look = new Vector3((float)pose.Look.X, (float)pose.Look.Y, (float)pose.Look.Z);
+        if (_shake > .001f && !Driven && PoseOverride == null)
+        {
+            float amp = _shake * _shake * .6f;
+            var offset = new Vector3(Mathf.Sin((float)_shakeT * 1.7f) * amp, Mathf.Cos((float)_shakeT * 2.3f) * amp * .7f, Mathf.Sin((float)_shakeT * 2.9f) * amp * .5f);
+            pos += offset; look += offset * .35f;
+        }
+        return new LiveCameras.Pose(
+            new(pos.X, pos.Y, pos.Z), new(look.X, look.Y, look.Z), pose.Fov + fovBoost);
+    }
+
     private LiveCameras.Pose ApplyFaceoffCamera(LiveCameras.Pose pose)
     {
-        // A replay or any own camera wins; the faceoff camera rides the live one.
-        if (Driven || PoseOverride != null || CelebrationOf != null) return pose;
-        double now = Now() / 1e6;
-        bool justBecame = _faceoff && !_prevFaceoff; _prevFaceoff = _faceoff;
-        if (justBecame) { _foStart = now; _foReturnStart = null; _foHoverSpent = false; }
-        if (_faceoff)
+        pose = PresentCamera(pose);
+        // A replay, an entrance/outro, or a missing live clock owns the picture. Do not let a stale stoppage
+        // from the previous picture start a camera on the next live frame.
+        if (Driven || PoseOverride != null || CelebrationOf != null || _intro != null || _outro != null || _matchTime is not double tau)
+        {
+            ResetFaceoffCamera(); _foLastPose = pose;
+            return pose;
+        }
+
+        bool stopped = _frame?["stopped"]?.GetValue<bool>() == true;
+        _faceoffSequence.Update(tau, stopped);
+        if (_faceoffSequence.Started)
         {
             _foDot = FaceoffDotWorld();
-            if (_foStart != null)
-            {
-                double holding = now - _foStart.Value;
-                if (holding >= FaceoffStartGraceSeconds && !_foHoverSpent && holding < FaceoffHoverSeconds)
-                {
-                    var hover = FaceoffHoverPose(_foDot);
-                    // glide (~0.8 s) up from the live pose into the hover
-                    return BlendPose(pose, hover, Smooth01(holding / .8));
-                }
-                if (holding >= FaceoffStartGraceSeconds && !_foHoverSpent)
-                {
-                    // the ~10 s hover spent — the return starts now, even if the stoppage holds
-                    _foHoverSpent = true;
-                    if (_foReturnStart == null) _foReturnStart = now;
-                }
-            }
+            _foEntryFrom = _foLastPose ?? pose;
+            _foEntryStart = tau;
+            // An entrance request starts with the descent already complete; there is no reason to blend back up.
+            if (_faceoffSequence.Descent >= .999) _foEntryStart = tau - FaceoffEnterSeconds;
         }
-        else if (_foStart != null)
+        if (!_faceoffSequence.Active) { _foLastPose = pose; return pose; }
+        if (stopped) _foDot = FaceoffDotWorld();
+
+        var hover = PresentCamera(FaceoffHoverPose(_foDot, _faceoffSequence.Descent));
+        var result = hover;
+        if (_foEntryFrom is LiveCameras.Pose from)
         {
-            // the play resumed — the camera comes back to the live one over ~2 s
-            if (now - _foStart.Value >= FaceoffStartGraceSeconds && _foReturnStart == null) _foReturnStart = now;
-            _foStart = null;
+            double entry = Math.Clamp((tau - _foEntryStart) / FaceoffEnterSeconds, 0, 1);
+            if (entry < 1) result = BlendPose(from, hover, Smooth01(entry));
         }
-        if (_foReturnStart != null)
-        {
-            double k = (now - _foReturnStart.Value) / FaceoffReturnSeconds;
-            if (k >= 1) { _foReturnStart = null; _foStart = null; return pose; }
-            return BlendPose(FaceoffHoverPose(_foDot), pose, Smooth01(k));
-        }
-        return pose;
+        double handover = _faceoffSequence.HandoverProgress;
+        if (handover > 0) result = BlendPose(result, pose, Smooth01(handover));
+        _foLastPose = result;
+        return result;
     }
     internal double Zoom { get; set; } = 1;
     /// <summary>The way the manager's team attacks (+1 toward +x): the vertical camera looks up the ice with it.</summary>
@@ -280,7 +309,11 @@ internal partial class Rink3DView : Control
         ClearFigures();
     }
     private void ClearFigures() { foreach (var f in _figures.Values) f.Node.QueueFree(); _figures.Clear(); _onIce.Clear(); _benchSlot.Clear(); _tracks?.Clear(); }
-    internal void SetFrame(JsonObject? frame, JsonObject? aim) { _frame = frame; _aimMarker = aim; if (IsInsideTree() && _world != null && _intro == null && _outro == null) Sync(); }
+    internal void SetFrame(JsonObject? frame, JsonObject? aim, double? matchTime = null)
+    {
+        _frame = frame; _aimMarker = aim; _matchTime = matchTime;
+        if (IsInsideTree() && _world != null && _intro == null && _outro == null) Sync();
+    }
 
     /* ---- the picture's own resolution ----
        The picture used to be a SubViewportContainer's: the 3D drawn at the control's size in interface units — on a
@@ -399,16 +432,18 @@ internal partial class Rink3DView : Control
         if (_intro != null && IntroProcess(Math.Clamp(delta, 0, .1))) return;
         if (_outro != null && OutroProcess(Math.Clamp(delta, 0, .1))) return;
         // a replay drives the picture itself (Drive): only the building lives on its own clock
-        if (Driven) { if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); } return; }
+        if (Driven) { if (_arena != null) { _arena.Tick(PresentationClock); _arena.View(_camera); } return; }
         ApplyCamera(Math.Clamp(delta, 0, .1), false);
-        if (_arena != null) { using var _p2 = PerfMeter.Scope("арена"); _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
+        if (_arena != null) { using var _p2 = PerfMeter.Scope("арена"); _arena.Tick(PresentationClock); _arena.View(_camera); }
         Animate(Math.Clamp(delta, 0, .1));
     }
     /// <summary>The rigs' motion between frames: stride from their speed, the blade on the puck, a charged shot.</summary>
     private void Animate(double dt)
     {
         using var _prof = PerfMeter.Scope("анимация"); 
-        if (dt <= 0) return;
+        // A zero-delta redraw in a driven replay must still pose the exact displayed frame (a seek, pause,
+        // or first frame).  Only live presentation skips it: there is no new motion to apply.
+        if (dt <= 0 && !Driven) return;
         double charge = Math.Clamp(D(_aimMarker?["charge"]), 0, 1);
         if (_shake > 0) { _shake = Math.Max(0, _shake - (float)dt * 1.15f); _shakeT += dt * 46; }
         if (_puck.Visible && _puckHasPos && !Driven && !_puckCarried)
@@ -419,7 +454,9 @@ internal partial class Rink3DView : Control
             UpdatePuckShadow();
             UpdatePuckTrail(Now());
         }
-        if (_goalSide >= 0 && (_goalT += dt) > 6) { _goalSide = -1; _goalLightNet = -1; }
+        // ReplayGoal supplies the exact clip time on every driven frame; adding dt here would count the
+        // reconstruction pre-roll a second time. Live play still advances its own celebration clock.
+        if (_goalSide >= 0 && !Driven && (_goalT += dt) > 6) { _goalSide = -1; _goalLightNet = -1; }
         for (int n = 0; n < 2; n++)
             if (_goalLightMats[n] is StandardMaterial3D gm)
             {
@@ -439,6 +476,7 @@ internal partial class Rink3DView : Control
         bool isMobile = OS.HasFeature("mobile");
         foreach (var (id, fig) in _figures)
         {
+            fig.MotionClock = ReplayMotionClock;
             if (!fig.Node.Visible) { fig.SeatDt = -1; continue; }
             nth++;
             bool carrier = _carrier == id;
@@ -484,7 +522,9 @@ internal partial class Rink3DView : Control
         }
         // Glue carried puck 0.00 mm flush against the stick blade AFTER the carrier rig posed this frame (eliminates
         // all frame lag & sideways drift between the smoothed 3D skater and the physics puck). Smoothly pulls in on pickup.
-        if (_puck.Visible && _puckCarried && _puckHasPos)
+        // A driven replay already records the puck's world position.  Do not glue it to the posed blade:
+        // doing so changes the recorded position (and makes a paused/seeked frame drift) instead of drawing it.
+        if (_puck.Visible && _puckCarried && _puckHasPos && !Driven)
         {
             Vector3 desired = _puckTarget;
             if (_puckTarget.Y < .12f && !_faceoff && _carrier != null
@@ -512,8 +552,11 @@ internal partial class Rink3DView : Control
             if (lod && isMobile && !_faceoff && ((_animFrame + oi) % 3) != 0) continue;
             o.Animate(isMobile && lod && !_faceoff ? Math.Min(.1, dt * 3) : dt, null, false, 0, false);
         }
-        // Ice cuts and spray: sample every other frame on mobile to halve blade matrix math
-        _iceClock += dt;
+        // Ice cuts and spray: sample every other frame on mobile to halve blade matrix math.
+        // A driven replay's clock is absolute clip time, not a quantity to integrate a second time.
+        if (Driven && ClockUsec is ulong replayClock)
+            _iceClock = replayClock >= 1_000_000UL ? (replayClock - 1_000_000UL) / 1e6 : 0;
+        else _iceClock += dt;
         if (!isMobile || (_animFrame & 1) == 0)
         {
             foreach (var (id, fig) in _figures)
@@ -528,17 +571,19 @@ internal partial class Rink3DView : Control
         { using var _p2 = PerfMeter.Scope("следы"); _tracks?.Flush(dt); _spray?.Step(dt); }
         // the coaches: update every 6th frame on mobile (far in the background behind the benches)
         bool stopped = _frame?["stopped"]?.GetValue<bool>() == true || _faceoff;
-        if (stopped != _wasStopped) { _stopT = 0; _wasStopped = stopped; } else _stopT += dt;
+        if (stopped != _wasStopped) { _stopT = 0; _stopStart = _iceClock; _wasStopped = stopped; }
+        else if (Driven) _stopT = stopped ? Math.Max(0, _iceClock - _stopStart) : 0;
+        else _stopT += dt;
         if (!isMobile || !lod || _goalSide >= 0 || (_animFrame % 6) == 0)
         {
             float excite = _puck.Visible ? Mathf.Clamp((Math.Abs(_puckWorld.X) - 15) / 10, 0, 1) : 0;
-            float cdt = (float)(isMobile && lod && _goalSide < 0 ? dt * 6 : dt);
+            float cdt = Driven ? 0 : (float)(isMobile && lod && _goalSide < 0 ? dt * 6 : dt);
             foreach (var (team, coach) in _coaches)
             {
                 var mood = _goalSide >= 0 ? (_goalSide == team ? CoachFigure.Mood.GoalFor : CoachFigure.Mood.GoalAgainst) : stopped ? CoachFigure.Mood.Stop : CoachFigure.Mood.Play;
                 float moodT = (float)(_goalSide >= 0 ? _goalT : _stopT);
                 var rel = _puckWorld - coach.Position;
-                coach.Update((float)_iceClock, cdt, new Vector2(rel.X, rel.Z), mood, moodT, excite);
+                coach.Update((float)_iceClock, cdt, new Vector2(rel.X, rel.Z), mood, moodT, excite, Driven);
             }
         }
     }
@@ -582,7 +627,7 @@ internal partial class Rink3DView : Control
     private SkateTracks? _tracks; private IceSpray? _spray; private double _iceClock;
     /// <summary>The coaches behind each bench (team, figure) and how long since the whistle went.</summary>
     private readonly List<(int Team, CoachFigure Coach)> _coaches = new();
-    private double _stopT; private bool _wasStopped;
+    private double _stopT, _stopStart; private bool _wasStopped;
     private readonly Dictionary<string, int> _benchSlot = new();
     private long _animFrame;
     private readonly Plane[] _frustum = new Plane[6];
@@ -632,6 +677,7 @@ internal partial class Rink3DView : Control
     {
         using var _prof = PerfMeter.Scope("3D-кадр");
         _seen.Clear();
+        foreach (var fig in _figures.Values) fig.Driven = Driven;
         string? carrier = _frame?["carrier"]?.GetValue<string>();
         string? prevCarrier = _carrier;
         // the puck left his stick: a shot or a pass shows in its speed over the next frames
@@ -652,7 +698,7 @@ internal partial class Rink3DView : Control
                 int side = o["side"]?.GetValue<int>() ?? 0; bool goalie = o["goalie"]?.GetValue<bool>() == true;
                 if (!_figures.TryGetValue(id, out var fig))
                 {
-                    fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, NumberOf(id), _hands.GetValueOrDefault(id, 'L')); fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
+                    fig = new Figure(_kits[side == 1 ? 1 : 0], _kits3d[side == 1 ? 1 : 0], goalie, NumberOf(id), _hands.GetValueOrDefault(id, 'L')) { Driven = Driven }; fig.Node.Name = "Skater_" + id.Replace("/", "_").Replace(":", "_");
                     _world.AddChild(fig.Node); _figures[id] = fig;
                 }
                 _seen.Add(id); fig.Side = side;
@@ -668,7 +714,10 @@ internal partial class Rink3DView : Control
                 }
                 fig.Seated = false; _onIce.Add(id);
                 Vector2? heading = o["dir"] is JsonObject d ? new Vector2((float)D(d["x"]), (float)D(d["y"])) : null;
-                var act = ActionOf(o, fig.Heading);
+                // Action vectors (notably staggerDir) are in this frame's body space too. Use the
+                // incoming recorded heading, not the previous frame's, before Place snaps the rig.
+                float frameHeading = heading is Vector2 h && h.LengthSquared() > .0004f ? Mathf.Atan2(-h.Y, h.X) : fig.Heading;
+                var act = ActionOf(o, frameHeading);
                 // A replay poses exactly the frame it shows (like the web reference's group.rotation.y per frame):
                 // the body faces the frame's own heading at every moment — the start, a pause, a seek, slow motion, a
                 // video frame — instead of lerping a stale heading toward the current one.
@@ -752,7 +801,9 @@ internal partial class Rink3DView : Control
             }
         }
         else { _puck.Visible = false; _trail.Visible = false; _puckShadow.Visible = false; _trailPts.Clear(); _puckHasPos = false; _puckSpeed = 0; }
-        if (_puck.Visible) AimGoalies();
+        // A driven replay already contains each body's recorded facing. In live play the
+        // goalie may additionally turn toward the puck; never overwrite replay data here.
+        if (_puck.Visible && !Driven) AimGoalies();
         SyncCrew();
         if (LiveShootoutRink.PositionForAim(_aimMarker) is Vector2 target)
         {
@@ -815,6 +866,22 @@ internal partial class Rink3DView : Control
         _trail.Visible = show;
     }
 
+    /// <summary>A stable camera up vector, including the vertical singularity. Projecting world-up onto
+    /// the image plane keeps the far side at the top without a threshold flip; the horizontal viewing
+    /// direction is its continuous limit when the view is exactly vertical.</summary>
+    internal static Vector3 CameraUp(Vector3 pos, Vector3 look)
+    {
+        var view = look - pos;
+        if (view.LengthSquared() <= 1e-12f) return Vector3.Up;
+        view = view.Normalized();
+        var up = Vector3.Up - view * view.Dot(Vector3.Up);
+        if (up.LengthSquared() > 1e-8f) return up.Normalized();
+        var horizontal = new Vector3(view.X, 0, view.Z);
+        if (horizontal.LengthSquared() <= 1e-8f) return Vector3.Forward;
+        // Looking down and up have opposite continuous limits of projected world-up.
+        return (-Math.Sign(view.Y) * horizontal).Normalized();
+    }
+
     /// <summary>The camera follows the smoothed puck like the original's live picture; the dynamic one also reads its speed.</summary>
     private void ApplyCamera(double dt, bool snap)
     {
@@ -864,17 +931,10 @@ internal partial class Rink3DView : Control
         }
         pose = ApplyFaceoffCamera(pose);
         LastPose = pose;
-        float fovBoost = !Driven && PoseOverride == null ? (float)Math.Clamp((_speed - 10) * .12, 0, 3.2) : 0f;
-        _camera.Fov = (float)pose.Fov + fovBoost;
+        _camera.Fov = (float)pose.Fov;
         var pos = new Vector3((float)pose.Pos.X, (float)pose.Pos.Y, (float)pose.Pos.Z); var look = new Vector3((float)pose.Look.X, (float)pose.Look.Y, (float)pose.Look.Z);
-        if (_shake > .001f && !Driven && PoseOverride == null)
-        {
-            float amp = _shake * _shake * .6f;
-            var offset = new Vector3(Mathf.Sin((float)_shakeT * 1.7f) * amp, Mathf.Cos((float)_shakeT * 2.3f) * amp * .7f, Mathf.Sin((float)_shakeT * 2.9f) * amp * .5f);
-            pos += offset; look += offset * .35f;
-        }
-        // Straight down (overhead) would make «up» undefined: the original tilts it a touch; keep +x as a fallback up.
-        var up = Math.Abs((look - pos).Normalized().Dot(Vector3.Up)) > .999f ? Vector3.Right : Vector3.Up;
+        // Never switch to +x at the vertical singularity: that rotates/mirrors the rink.
+        var up = CameraUp(pos, look);
         if (_camera.IsInsideTree()) _camera.LookAtFromPosition(pos, look, up);
         // which way the picture looks along the ice, snapped to the rink's axes (the sticks turn with it)
         var f = look - pos; f.Y = 0;
@@ -1299,6 +1359,10 @@ internal partial class Rink3DView : Control
         internal readonly bool Goalie;
         /// <summary>Off the ice: on his team's bench or in the penalty box.</summary>
         internal bool Seated;
+        /// <summary>Driven by recorded frames: use their exact action time rather than a live-only fight clock.</summary>
+        internal bool Driven;
+        /// <summary>Absolute replay time for the fall track; null for the live drawn-time clock.</summary>
+        internal double? MotionClock;
         internal Figure(RinkPainter.Kit kit, Kit3D kit3d, bool goalie, string number, char hand = 'L', bool official = false)
         {
             Goalie = goalie;
@@ -1344,6 +1408,17 @@ internal partial class Rink3DView : Control
             if (number.Length > 0)
                 Node.AddChild(new Label3D { Text = number, Billboard = BaseMaterial3D.BillboardModeEnum.Enabled, FontSize = 64, PixelSize = .005f, OutlineSize = 12, Modulate = kit.NumberFill, OutlineModulate = kit.NumberStroke, Position = new Vector3(0, 2.15f, 0), NoDepthTest = true, FixedSize = false });
         }
+        /// <summary>Forget the live/seek springs before the next frame is placed. The next Place snaps both the
+        /// transform and the heading, so a replay seek cannot inherit the preceding moment's body or fight state.</summary>
+        internal void ResetMotion()
+        {
+            _hasTarget = false; _targetPos = World; _targetHeading = Heading;
+            _clock = 0; MotionClock = null; _track.Reset(); _fall = 0; _fallKind = "back"; _fallSide = 1; _dive = false; Down = false;
+            _fightS = -1; FightMe = null; FightFoe = null; FightFoeId = null; FightPlannedWin = false; FightWin = false;
+            Act = new PlayerFigure3D.Action(); Act.Fight = null; PickupReach = 0; _aimH = float.NaN;
+            SeatDt = -1; LodSeated = false; LodEvery = 1; Controlled = false; _ring.Visible = false;
+            Rig?.ResetMotion();
+        }
         /// <param name="heading">Facing, a unit vector in metres (x along the rink, y across) — world (x, z).</param>
         /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide + to his left).</param>
         /// <param name="fallKind">How he goes down (career-play.js fallK): "front" onto his chest, "back", "side" (fallSide +1 onto his right).</param>
@@ -1365,7 +1440,9 @@ internal partial class Rink3DView : Control
             _fall = (float)Math.Clamp(fall, 0, 1); _fallKind = fallKind ?? "back"; _fallSide = fallSide < 0 ? -1 : 1; _dive = dive && fallKind == "front";
             Down = fall > .05; _ring.Visible = controlled;
             _ = carrier;
-            Tilt(0);
+            // Drive/StepPlacement is the single fall-clock sample for a driven frame. Sampling here as well
+            // would initialize/advance the track twice during every replay pre-roll step.
+            if (!Driven) Tilt(0);
         }
         private Vector3 _targetPos; private float _targetHeading; private bool _hasTarget;
         private float _fall; private string _fallKind = "back"; private int _fallSide = 1; private bool _dive;
@@ -1379,7 +1456,9 @@ internal partial class Rink3DView : Control
         /// </summary>
         private void Tilt(double dt)
         {
-            _clock += dt;
+            // A driven frame already carries absolute clip time. Using it here keeps the fall's landing and
+            // rebound phases on the same clock as the recorded bodies, including a zero-delta paused frame.
+            if (Driven && MotionClock is double tau) _clock = tau; else _clock += dt;
             var t = _track.Step(_fall, _clock);
             var (pitch, roll, fwd, right) = FallTrack.Tilt(_fallKind, _fallSide, _fall, t, _dive);
             // a goalie out after a loose puck: laid out flat forward (his move, not a fall)
@@ -1435,7 +1514,9 @@ internal partial class Rink3DView : Control
             if (Act.Move == "fight" && FightMe != null && FightFoe != null)
             {
                 float target = Math.Clamp(Act.MoveT, 0, 1) * FightMotion.Dur;
-                _fightS = _fightS < 0 || Math.Abs(target - _fightS) > .4f ? target : Math.Min(_fightS + (float)dt, target + .2f);
+                // A recorded moveT is already the choreography's exact time. Advancing a second clock makes a
+                // paused frame or a seek depend on how many frames happened to reach it.
+                _fightS = Driven ? target : _fightS < 0 || Math.Abs(target - _fightS) > .4f ? target : Math.Min(_fightS + (float)dt, target + .2f);
                 Act.Fight = FightMotion.PoseAt(FightMe, FightFoe, _fightS, FightWin);
             }
             else { _fightS = -1; Act.Fight = null; }
@@ -1482,7 +1563,7 @@ internal partial class Rink3DView : Control
         string? caption = _frame["caption"] is JsonValue cv && cv.TryGetValue<string>(out var ct) ? ct : null;
         if (caption != null && caption != _lastCaption && OfficialCrew.CallOf(caption) is string kind) _calls.Add(new OfficialCrew.Call(kind, caption, _puckWorld.X, _puckWorld.Z));
         _lastCaption = caption;
-        _crew.Update(f, _calls, (float)(ClockUsec is ulong rc ? rc / 1e6 : (Time.GetTicksUsec() - _crewT0) / 1e6)); _calls.Clear();
+        _crew.Update(f, _calls, (float)CrewClock()); _calls.Clear();
         for (int i = 0; i < 4; i++)
         {
             var o = _crew.Crew[i];
@@ -1491,7 +1572,7 @@ internal partial class Rink3DView : Control
                 _crewFigs[i] = new Figure(new RinkPainter.Kit(Colors.White, Color.FromHtml("#111111"), Colors.Black, Colors.White), Kit3D.Official, false, "", official: true);
                 _crewFigs[i]!.Node.Name = "Official" + i; _world.AddChild(_crewFigs[i]!.Node);
             }
-            var fig = _crewFigs[i]!; var at = new Vector3(o.X, 0, o.Z);
+            var fig = _crewFigs[i]!; fig.Driven = Driven; fig.MotionClock = ReplayMotionClock; var at = new Vector3(o.X, 0, o.Z);
             fig.Node.Visible = true; fig.Place(at, new Vector2(Mathf.Cos(o.Heading), -Mathf.Sin(o.Heading)), 0, false, false, snap: true);
             Vector3? aim = o.Aim is { } am ? PlayerFigure3D.ToCharSpace(new Vector3(am.X, 1.2f, am.Z) - at, fig.Heading) : null;
             // at the dot: the hand with the puck comes up for the windup before the throw
@@ -1541,7 +1622,10 @@ internal partial class Rink3DView : Control
                 fig.FightMe = FightMotion.PlanFor(id, foeId, fig.FightWin); fig.FightFoe = FightMotion.PlanFor(foeId, id, !fig.FightWin);
                 fig.FightFoeId = foeId; fig.FightPlannedWin = fig.FightWin;
             }
-            fig.Act.FoeAhead = best; fig.FaceToward(foe.World);
+            fig.Act.FoeAhead = best;
+            // Keep the choreography, but not its live-only facing override: a replay's
+            // recorded direction is the body orientation for every frame, including fights.
+            if (!Driven) fig.FaceToward(foe.World);
         }
     }
 
@@ -1591,6 +1675,31 @@ internal partial class Rink3DView : Control
         _arena.SetScore(2, 1, "2 ПЕРИОД · 12:34");
         if (_arena.ScoreText != "2:1 2 ПЕРИОД · 12:34") throw new Exception("Scoreboard score: " + _arena.ScoreText);
         if (club.Short != "ТСТ" || club.Primary != Color.FromHtml("#2a8a3a") || club.Secondary != Arena3D.DefaultHome.Secondary) throw new Exception("Arena club colours not read");
+        {
+            // The face-off shot must keep its slight near-side tilt, and the vertical fallback must
+            // not rotate the rink by 90 degrees (which used to mirror the picture).
+            var dot = new Vector3(4, 0, -2);
+            var start = FaceoffHoverPose(dot, 0); var end = FaceoffHoverPose(dot, 1);
+            if (Math.Abs(end.Pos.X - dot.X) > 1e-9 || Math.Abs(end.Pos.Y - 12.5) > 1e-9
+                || Math.Abs(end.Pos.Z - (dot.Z + 2.15)) > 1e-9 || end.Pos.Z - dot.Z < start.Pos.Z - dot.Z + 2)
+                throw new Exception("3D faceoff camera is not angled");
+            var up = CameraUp(new Vector3(0, 17, .05f), Vector3.Zero);
+            var vertical = CameraUp(new Vector3(0, 17, 0), Vector3.Zero);
+            var upward = CameraUp(new Vector3(0, -17, .05f), Vector3.Zero);
+            if (Math.Abs(up.X) > 1e-6 || up.Z >= 0 || vertical != Vector3.Forward || upward.Z <= 0) throw new Exception("3D camera up vector is mirrored");
+            // Check the resulting camera basis, not just the input vector: Godot forms screen-right as
+            // up.Cross(backward).  Every point of the descent must keep the rink's +x on screen-right.
+            for (int i = 0; i <= 20; i++)
+            {
+                var p = FaceoffHoverPose(dot, i / 20.0);
+                var pos = new Vector3((float)p.Pos.X, (float)p.Pos.Y, (float)p.Pos.Z);
+                var look = new Vector3((float)p.Look.X, (float)p.Look.Y, (float)p.Look.Z);
+                var right = Basis.LookingAt(look - pos, CameraUp(pos, look)).X;
+                if (right.X < .99f) throw new Exception("3D faceoff camera rolls or mirrors during descent");
+            }
+            var overheadRight = Basis.LookingAt(Vector3.Down, vertical).X;
+            if (overheadRight.X < .99f) throw new Exception("3D overhead camera is mirrored");
+        }
         {
             var keep = _camera.GlobalTransform;
             _camera.LookAtFromPosition(new Vector3(0, 40, .5f), Vector3.Zero, Vector3.Up); _arena.View(_camera);
@@ -1711,13 +1820,19 @@ internal partial class Rink3DView : Control
 internal sealed class FallTrack
 {
     private float _prev, _peak, _seed; private double _land = -1;
+    private float _lastFall; private double _lastTau; private State _lastState; private bool _hasLastState;
     internal readonly record struct State(float Tip, float Up, float Impact, float Settle, float Seed);
     private static float Smooth(float v) { float t = Math.Clamp(v, 0, 1); return t * t * (3 - 2 * t); }
+    internal void Reset() { _prev = 0; _peak = 0; _seed = 0; _land = -1; _hasLastState = false; }
 
     /// <summary>The phase of the fall now (`tau` s of drawn time): going over, the rebound off the ice, getting up.</summary>
     internal State Step(float fall, double tau)
     {
-        if (fall <= 0) { _prev = 0; _peak = 0; _land = -1; return new State(0, 0, 0, 0, _seed); }
+        // Drive(0) is a redraw, not another simulation step.  In particular, do not let a repeated
+        // fall sample re-run the landing/rebound transition while the picture is paused.
+        if (_hasLastState && fall == _lastFall && tau == _lastTau) return _lastState;
+        State Done(State state) { _lastFall = fall; _lastTau = tau; _lastState = state; _hasLastState = true; return state; }
+        if (fall <= 0) { _prev = 0; _peak = 0; _land = -1; return Done(new State(0, 0, 0, 0, _seed)); }
         // a new fall: going down again after having started back up
         if (_prev <= 0 || (fall > _prev + .02f && _peak > _prev + .3f)) { _peak = 0; _land = -1; _seed = (float)(tau * 7.31 % 1); }
         _peak = Math.Max(_peak, fall);
@@ -1728,7 +1843,7 @@ internal sealed class FallTrack
         float up = _land >= 0 && fall < _peak - .01f ? Math.Clamp(1 - fall / _peak, 0, 1) : 0;
         float dt = _land >= 0 ? (float)(tau - _land) : -1;
         float impact = dt >= 0 && up == 0 ? MathF.Exp(-dt * 7) * MathF.Sin(dt * 25) : 0;
-        return new State(fall, up, impact, dt >= 0 ? Smooth(dt / .5f) : 0, _seed);
+        return Done(new State(fall, up, impact, dt >= 0 ? Smooth(dt / .5f) : 0, _seed));
     }
 
     /// <summary>How far over (rad): forward + / back −, onto his right + / left −; and how far the body's middle lies from

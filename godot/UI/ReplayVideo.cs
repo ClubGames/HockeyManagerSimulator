@@ -40,7 +40,7 @@ internal static class ReplayVideo
     internal static List<Shot> Timeline(ReplayClip clip, string camera, int fps, bool slowmo)
     {
         var o = new List<Shot>();
-        double dur = Math.Max(.5, clip.Duration);
+        double dur = clip.MotionDuration;
         int n = Math.Max(1, (int)Math.Round(dur * fps));
         for (int i = 0; i <= n; i++) o.Add(new Shot((double)i / n, camera, false, 1));
         if (!slowmo) return o;

@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import { readFileSync } from 'node:fs';
 import { parseRosterText } from '../src/game/roster';
-import { buildReplayClip, samplePath, attackDir } from '../src/game/rinkPlayback';
+import { buildReplayClip, samplePath, attackDir, replayMotionDuration } from '../src/game/rinkPlayback';
 import { cameraPose, autoCamera, toWorld } from '../src/components/replayCameras';
-import { advanceReplay, goalImpact, replayPoseSteps } from '../src/components/replayPlayback';
+import { advanceReplay, goalImpact, replayAutoSlow, replayPoseSteps } from '../src/components/replayPlayback';
 import { planMotion, releaseAt } from '../src/components/replayMotion';
 import { RINK } from '../src/game/rinkGeometry';
 import type { GameEvent } from '../src/types';
@@ -59,3 +59,16 @@ for (const dir of [1, -1] as const) {
   assert.equal(goalImpact({ ...clip, puck: clip.puck.map(k => ({ ...k, x: 100 - k.x })) }), null);
 }
 console.log('✓ sparse recorded paths: exact crossing time/height, no crossbar miss or reverse-crossing marker');
+
+// Recorded clips can be shorter than the presentation minimum.  Keep the JSON duration intact,
+// but use the same bounded clock for playback and the director's slow-motion boundaries.
+const short = {
+  label: 'short recorded clip', duration: .2, release: .4, goal: .6, attacking: 0, dir: 1,
+  scorer: 'p', tracks: [], puck: [{ t: .4, x: 80, y: 50, h: 0 }, { t: .6, x: 97, y: 50, h: 0 }],
+} as Parameters<typeof advanceReplay>[0];
+assert.equal(short.duration, .2);
+assert.equal(replayMotionDuration(short), .5);
+assert.ok(Math.abs(advanceReplay(short, .2, .1, .5, 'finish') - (.2 + .05 / .5)) < 1e-12);
+assert.equal(replayAutoSlow(short, short.release - .12 / .5, 'auto'), true);
+assert.equal(replayAutoSlow(short, short.release - .12 / .2, 'auto'), false);
+console.log('✓ short recorded clips keep their raw duration and use the bounded presentation clock');
