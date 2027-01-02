@@ -611,7 +611,7 @@ public partial class LegacyStandingsPreview : Control
         // The coaching bench is an overview action, never a second page root. Keep this assertion next
         // to the layout smoke check so a future reparent cannot make it appear over every section.
         if (_sim != null && _overview != null && _sim.GetParent() != _overview.Actions) return false;
-        if (_matchInProgress && _page != "overview" && FindChild("CareerMatchPanel", true, false) is Control match && match.IsVisibleInTree()) return false;
+        if (_matchInProgress && _page != "overview" && FindChild("CareerMatchPanel", true, false) is Control matchPanel && matchPanel.IsVisibleInTree()) return false;
         if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarGameLine", "Label", true, false))
             if (node is Label line && (line.Size.X < 100 || line.GetVisibleLineCount() < line.GetLineCount())) return false;
         Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, "offseason" when _offseason != null => _offseason, "overview" when _overview != null => _overview, "leaders" => _leaders, _ => _standings };

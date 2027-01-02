@@ -1890,7 +1890,8 @@ internal partial class Rink3DView : Control
         }
         CameraMode = old; ClearFigures(); _frame = null; Sync(); ApplyCamera(0, true);
         if (IceTexture().GetWidth() != 1200 || IceTexture().GetHeight() != 600) throw new Exception("Ice texture size");
-        if (FindChild("Ice", true, false) is not MeshInstance3D iceMesh || iceMesh.Mesh == null || iceMesh.Mesh.SurfaceGetArrayLen(0) != Outline(0).Count * 3)
+        var iceArray = FindChild("Ice", true, false) is MeshInstance3D iceMesh ? iceMesh.Mesh as ArrayMesh : null;
+        if (iceArray == null || iceArray.SurfaceGetArrayLen(0) != Outline(0).Count * 3)
             throw new Exception("Ice is not a closed rounded triangle mesh");
         var icePixels = IceTexture().GetImage();
         if (icePixels.GetPixel(0, 0).A > .01f || icePixels.GetPixel(icePixels.GetWidth() / 2, icePixels.GetHeight() / 2).A < .99f)
