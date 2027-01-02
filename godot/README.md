@@ -258,7 +258,7 @@ Windows ZIP нужно распаковать целиком. Экспорт н�
   получают только такие малые фиксы.
 - `[publish preview:next]` — **версия для разработчиков и тестировщиков** (новые возможности
   и крупные изменения): обновляет `godot-preview-next`. Это публичный prerelease, а не draft:
-  его карточка видна на странице [GitHub Releases](https://github.com/ClubGames/HockeyManagerSimulator/releases),
+  его карточка видна на странице [Hockey Manager developer preview](https://github.com/ClubGames/HockeyManagerSimulator/releases/tag/godot-preview-next),
   и с неё можно скачать Windows ZIP и Android APK. Прямые ссылки:
   `releases/download/godot-preview-next/HockeyManager-Windows.zip` и
   `releases/download/godot-preview-next/HockeyManager-Android-arm64.apk`.
