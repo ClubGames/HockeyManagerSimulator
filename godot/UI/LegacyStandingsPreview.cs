@@ -156,7 +156,9 @@ public partial class LegacyStandingsPreview : Control
                 sim.AddChild(Label("Симуляция остановится, если появится важная задача.", 11, Muted));
             }
             if (_matchInProgress) foreach(var advance in _advanceButtons) advance.Disabled=true;
-            var matchPanel = new CareerMatchPanel(_state); if (_matchInProgress) page.AddChild(matchPanel); else sim.AddChild(matchPanel); matchPanel.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
+            // The match bench belongs to the overview's action column, not to the page root. In particular,
+            // an in-progress match must disappear with the other sections when the user changes page.
+            var matchPanel = new CareerMatchPanel(_state); sim.AddChild(matchPanel); matchPanel.ActionRequested += (action,args) => CareerAction?.Invoke(action,args);
             int pending=0; foreach(string key in new[]{"roomEvents","offers","rfaOffers"}) if(_state.TryGetProperty(key,out var list) && list.ValueKind==JsonValueKind.Array)pending+=list.GetArrayLength();
             if(_state.TryGetProperty("press",out var currentPress)&&currentPress.ValueKind==JsonValueKind.Object)pending++;
             if(pending>0)sim.AddChild(Label($"Ожидают решения: {pending} · откройте вкладку «Входящие».",13,Accent,true));
@@ -606,6 +608,10 @@ public partial class LegacyStandingsPreview : Control
     }
     internal bool LayoutIsVisible()
     {
+        // The coaching bench is an overview action, never a second page root. Keep this assertion next
+        // to the layout smoke check so a future reparent cannot make it appear over every section.
+        if (_sim != null && _overview != null && _sim.GetParent() != _overview.Actions) return false;
+        if (_matchInProgress && _page != "overview" && FindChild("CareerMatchPanel", true, false) is Control match && match.IsVisibleInTree()) return false;
         if (_page == "schedule") foreach (Node node in _calendar.FindChildren("CalendarGameLine", "Label", true, false))
             if (node is Label line && (line.Size.X < 100 || line.GetVisibleLineCount() < line.GetLineCount())) return false;
         Control visible = _page switch { "roster" => _roster, "lineup" => _lineup, "schedule" => _calendar, "club" => _club, "manage" when _management != null => _management, "inbox" when _inbox != null => _inbox, "offseason" when _offseason != null => _offseason, "overview" when _overview != null => _overview, "leaders" => _leaders, _ => _standings };

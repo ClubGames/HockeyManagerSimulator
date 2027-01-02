@@ -13,7 +13,9 @@ try {
     const f = fixture.make(hand), parent = new Group();
     parent.position.set(3, 0, -2); parent.rotation.y = .7; parent.scale.setScalar(1.15); parent.add(f.root);
     const P = n => f.root.worldToLocal(f.bones[n].getWorldPosition(new Vector3()));
-    const palm = sd => f.root.worldToLocal(f.gloveGrp[sd].children[0].getWorldPosition(new Vector3()));
+    // Use the same shaft-channel landmark as production. The visible glove is merged with the cuff,
+    // so its first child origin is not the grip contact and produces a spurious 0.1 m shaft offset.
+    const palm = sd => f.root.worldToLocal(f.gloveModel[sd].contact.getWorldPosition(new Vector3()));
     const topSd = hand === 'R' ? 'L' : 'R', previous = {};
     let normalHip, normalWidth;
     for (let i = 0; i <= fps * 5; i++) {

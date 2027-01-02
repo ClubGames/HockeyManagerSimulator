@@ -550,7 +550,14 @@ internal partial class Rink3DView : Control
             var o = _crewFigs[oi];
             if (o?.Node.Visible != true) continue;
             if (lod && isMobile && !_faceoff && ((_animFrame + oi) % 3) != 0) continue;
-            o.Animate(isMobile && lod && !_faceoff ? Math.Min(.1, dt * 3) : dt, null, false, 0, false);
+            bool selectedDropper = _crew.Crew[oi].Dropper;
+            bool dropping = selectedDropper && (o.Act.Gesture is "ready" or "drop");
+            float officialWindup = o.Act.Windup;
+            // Only the selected official making the draw needs a hand target. The puck node origin is the
+            // recorded bottom; its visible cylinder is centred .019 m higher. Use that displayed centre for
+            // the hand, without changing the engine puck track or PuckH. Official/dot are different fields.
+            Vector3? handPuck = dropping && _puck.Visible ? _puckWorld + Vector3.Up * .019f : null;
+            o.Animate(isMobile && lod && !_faceoff ? Math.Min(.1, dt * 3) : dt, handPuck, false, officialWindup, _faceoff);
         }
         // Ice cuts and spray: sample every other frame on mobile to halve blade matrix math.
         // A driven replay's clock is absolute clip time, not a quantity to integrate a second time.
@@ -1001,12 +1008,14 @@ internal partial class Rink3DView : Control
         _outdoor = SeasonalTheme.IsOutdoorSelected();
         ApplyArenaEnvironment();
         // Ice with the IIHF markings baked into one texture and glossy broadcast sheen (skip double-BRDF clearcoat and 16x aniso on mobile).
-        var ice = new MeshInstance3D { Name = "Ice", Mesh = new PlaneMesh { Size = new Vector2(L, W) }, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var ice = new MeshInstance3D { Name = "Ice", Mesh = IceMesh(), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         ice.MaterialOverride = new StandardMaterial3D
         {
             AlbedoTexture = IceTexture(), AlbedoColor = Color.FromHtml("#d5e1ed"), Roughness = .34f, Metallic = .03f, MetallicSpecular = .28f,
             ClearcoatEnabled = !mobile, Clearcoat = .12f, ClearcoatRoughness = .38f,
             // Opaque (no AlphaScissor/discard): keeps hardware Early-Z / HSR active on mobile tile GPUs across the whole ice sheet.
+            // The rounded mesh is double-sided so its winding cannot hide the ice on a different Godot renderer.
+            CullMode = BaseMaterial3D.CullModeEnum.Disabled,
             TextureFilter = mobile ? BaseMaterial3D.TextureFilterEnum.LinearWithMipmaps : BaseMaterial3D.TextureFilterEnum.LinearWithMipmapsAnisotropic,
         };
         _world.AddChild(ice);
@@ -1068,17 +1077,21 @@ internal partial class Rink3DView : Control
             }
             segs.Add((new Vector2(from, a0.Y), new Vector2(hi, a0.Y)));
         }
-        // Batch static boards/kickplates/glass per visibility bucket (near / far / ends) into 9 ArrayMeshes instead of ~144 MeshInstance3Ds.
+        // Batch static boards/kickplates/glass per visibility bucket (near / far / two ends / corners) into 15 ArrayMeshes instead of ~144 MeshInstance3Ds.
         int WallBucket(float x, float z)
         {
             float c = (float)RinkGeometry.Corner;
             if (z > W / 2 - 2.2f && Math.Abs(x) < L / 2 - c + 1.0f) return 0;
             if (z < -(W / 2 - 2.2f) && Math.Abs(x) < L / 2 - c + 1.0f) return 1;
-            return 2;
+            // Keep the two ends independent. The old three-bucket version lumped them together and,
+            // more importantly, never registered that batch with either cutaway list.
+            if (x < -(L / 2 - 2.5f) && Math.Abs(z) < W / 2 - c + 2.0f) return 2;
+            if (x > L / 2 - 2.5f && Math.Abs(z) < W / 2 - c + 2.0f) return 3;
+            return 4; // rounded corners / any remaining wall segment
         }
-        var boardSt = new SurfaceTool[3]; var kickSt = new SurfaceTool[3]; var glassSt = new SurfaceTool[3];
-        var boardHas = new bool[3]; var kickHas = new bool[3]; var glassHas = new bool[3];
-        for (int b = 0; b < 3; b++)
+        var boardSt = new SurfaceTool[5]; var kickSt = new SurfaceTool[5]; var glassSt = new SurfaceTool[5];
+        var boardHas = new bool[5]; var kickHas = new bool[5]; var glassHas = new bool[5];
+        for (int b = 0; b < 5; b++)
         {
             boardSt[b] = new SurfaceTool(); boardSt[b].Begin(Godot.Mesh.PrimitiveType.Triangles);
             kickSt[b] = new SurfaceTool(); kickSt[b].Begin(Godot.Mesh.PrimitiveType.Triangles);
@@ -1113,18 +1126,21 @@ internal partial class Rink3DView : Control
                 glassHas[bk] = true;
             }
         }
-        void AddWallBatch(int bk, SurfaceTool st, bool has, Material mat)
+        void AddWallBatch(int bk, SurfaceTool st, bool has, Material mat, string kind)
         {
             if (!has) return;
-            var mi = new MeshInstance3D { Mesh = st.Commit(), MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            var mi = new MeshInstance3D { Name = $"Wall{bk}_{kind}", Mesh = st.Commit(), MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             _world.AddChild(mi);
-            if (bk == 0) _boardsNear.Add(mi); else if (bk == 1) _boardsFar.Add(mi);
+            if (bk == 0) _boardsNear.Add(mi);
+            else if (bk == 1) _boardsFar.Add(mi);
+            else if (bk == 2) _boardsLeft.Add(mi);
+            else if (bk == 3) _boardsRight.Add(mi);
         }
-        for (int bk = 0; bk < 3; bk++)
+        for (int bk = 0; bk < 5; bk++)
         {
-            AddWallBatch(bk, boardSt[bk], boardHas[bk], boardMat);
-            AddWallBatch(bk, kickSt[bk], kickHas[bk], kickMat);
-            AddWallBatch(bk, glassSt[bk], glassHas[bk], glassMat);
+            AddWallBatch(bk, boardSt[bk], boardHas[bk], boardMat, "boards");
+            AddWallBatch(bk, kickSt[bk], kickHas[bk], kickMat, "kick");
+            AddWallBatch(bk, glassSt[bk], glassHas[bk], glassMat, "glass");
         }
         // The players' benches on the −z side, the penalty boxes opposite them across the ice (arenaBenches.ts): a rubber
         // floor behind the boards, the bench (seat .48 m over the floor) along a back wall; the boxes walled at the ends.
@@ -1205,6 +1221,9 @@ internal partial class Rink3DView : Control
         {
             float gx = dir * (float)(RinkGeometry.Length / 2 - RinkGeometry.GoalLine), hw = (float)RinkGeometry.GoalWidth / 2, gh = (float)RinkGeometry.GoalHeight, depth = (float)RinkGeometry.GoalDepth;
             var net = new Node3D { Name = dir < 0 ? "NetLeft" : "NetRight", Position = new Vector3(gx, 0, 0) }; _world.AddChild(net);
+            // The cage is a single visibility unit like replayArena's GoalLeft/GoalRight. Its origin is on the
+            // goal line (x = ±26), inside the wall partition threshold, so register it by end explicitly.
+            if (dir < 0) _boardsLeft.Add(net); else _boardsRight.Add(net);
             // Front posts & crossbar + rounded top corners
             foreach (float z in new[] { -hw, hw })
             {
@@ -1263,13 +1282,29 @@ internal partial class Rink3DView : Control
     }
 
     /// <summary>The boards' inner outline (world x, z) round the 8.5 m corners.</summary>
-    private static List<Vector2> Outline()
+    private static List<Vector2> Outline(float extra = .06f)
     {
         const float hl = (float)RinkGeometry.Length / 2, hw = (float)RinkGeometry.Width / 2, r = (float)RinkGeometry.Corner;
         var pts = new List<Vector2>(); const int seg = 10;
-        void Arc(Vector2 c, float from) { for (int i = 0; i <= seg; i++) { float a = from + Mathf.Pi / 2 * i / seg; pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (r + .06f)); } }
+        void Arc(Vector2 c, float from) { for (int i = 0; i <= seg; i++) { float a = from + Mathf.Pi / 2 * i / seg; pts.Add(c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (r + extra)); } }
         Arc(new Vector2(hl - r, hw - r), 0); Arc(new Vector2(-hl + r, hw - r), Mathf.Pi / 2); Arc(new Vector2(-hl + r, -hw + r), Mathf.Pi); Arc(new Vector2(hl - r, -hw + r), Mathf.Pi * 1.5f);
         return pts;
+    }
+
+    /// <summary>The ice is a rounded outline, not a rectangular plane with dark corners painted on it.
+    /// UVs use the same 0…60 × 0…30 metre coordinates as <see cref="IceTexture"/>.</summary>
+    private static ArrayMesh IceMesh()
+    {
+        var outline = Outline(0); var st = new SurfaceTool(); st.Begin(Godot.Mesh.PrimitiveType.Triangles);
+        const double L = RinkGeometry.Length, W = RinkGeometry.Width;
+        void Vertex(Vector2 p)
+        {
+            st.SetNormal(Vector3.Up);
+            st.SetUV(new Vector2((float)((p.X + L / 2) / L), (float)((p.Y + W / 2) / W)));
+            st.AddVertex(new Vector3(p.X, 0, p.Y));
+        }
+        for (int i = 0; i < outline.Count; i++) { Vertex(Vector2.Zero); Vertex(outline[i]); Vertex(outline[(i + 1) % outline.Count]); }
+        return st.Commit();
     }
 
     private static ImageTexture? _iceTexture;
@@ -1293,13 +1328,22 @@ internal partial class Rink3DView : Control
         var dots = new List<(double X, double Y, bool Red)> { (L / 2, cy, false) };
         foreach (double x in new[] { RinkGeometry.EndDot, L - RinkGeometry.EndDot, RinkGeometry.NeutralDot, L - RinkGeometry.NeutralDot })
             foreach (double y in new[] { cy - RinkGeometry.DotOffset, cy + RinkGeometry.DotOffset }) dots.Add((x, y, true));
+        bool NearSegment(double x, double y, double ax, double ay, double bx, double by, double width)
+        {
+            double pad = width / 2;
+            if (x < Math.Min(ax, bx) - pad || x > Math.Max(ax, bx) + pad || y < Math.Min(ay, by) - pad || y > Math.Max(ay, by) + pad) return false;
+            double dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+            double t = len2 < 1e-12 ? 0 : Math.Clamp(((x - ax) * dx + (y - ay) * dy) / len2, 0, 1);
+            double px = ax + dx * t, py = ay + dy * t;
+            return (x - px) * (x - px) + (y - py) * (y - py) <= width * width / 4;
+        }
         for (int py = 0; py < h; py++)
             for (int px = 0; px < w; px++)
             {
                 double x = (px + .5) / ppm, y = (py + .5) / ppm;
                 double qx = Math.Clamp(x, RinkGeometry.Corner, L - RinkGeometry.Corner), qy = Math.Clamp(y, RinkGeometry.Corner, Wd - RinkGeometry.Corner);
                 Color c;
-                if ((x - qx) * (x - qx) + (y - qy) * (y - qy) > RinkGeometry.Corner * RinkGeometry.Corner) c = Color.FromHtml("#0d1620");
+                if ((x - qx) * (x - qx) + (y - qy) * (y - qy) > RinkGeometry.Corner * RinkGeometry.Corner) c = new Color(0, 0, 0, 0);
                 else
                 {
                     c = ice; double lw = Math.Max(RinkGeometry.LineWidth, .08);
@@ -1319,6 +1363,27 @@ internal partial class Rink3DView : Control
                             if (Math.Abs(Math.Sqrt((x - fx) * (x - fx) + (y - fy) * (y - fy)) - RinkGeometry.CircleRadius) <= lw / 2) c = red;
                     if (Math.Abs(Math.Sqrt((x - L / 2) * (x - L / 2) + (y - cy) * (y - cy)) - RinkGeometry.CircleRadius) <= lw / 2) c = blue;
                     foreach (var d in dots) if ((x - d.X) * (x - d.X) + (y - d.Y) * (y - d.Y) <= RinkGeometry.DotRadius * RinkGeometry.DotRadius) c = d.Red ? red : blue;
+                    // The small markings are easy to lose in a texture-only review: hash marks around each
+                    // end-zone circle, the goalkeeper's trapezoid and crease ticks, and the referee's crease.
+                    foreach (double fx in new[] { RinkGeometry.EndDot, L - RinkGeometry.EndDot })
+                        foreach (double fy in new[] { cy - RinkGeometry.DotOffset, cy + RinkGeometry.DotOffset })
+                            foreach (double sx in new[] { -1.0, 1.0 }) foreach (double sy in new[] { -1.0, 1.0 })
+                            {
+                                if (NearSegment(x, y, fx + sx * .85, fy + sy * (RinkGeometry.CircleRadius - .05), fx + sx * .85, fy + sy * (RinkGeometry.CircleRadius + .6), lw * 1.5)) c = red;
+                                if (NearSegment(x, y, fx + sx * .6, fy + sy * .9, fx + sx * .6, fy + sy * .45, lw * 1.5)
+                                    || NearSegment(x, y, fx + sx * .6, fy + sy * .45, fx + sx * 1.8, fy + sy * .45, lw * 1.5)) c = red;
+                            }
+                    foreach (double gx in new[] { RinkGeometry.GoalLine, L - RinkGeometry.GoalLine })
+                    {
+                        double side = gx < L / 2 ? 1 : -1, end = side > 0 ? 0 : L;
+                        foreach (double sy in new[] { -1.0, 1.0 })
+                        {
+                            if (NearSegment(x, y, gx, cy + sy * RinkGeometry.TrapezoidAtGoalLine, end, cy + sy * RinkGeometry.TrapezoidAtBoards, lw * 1.5)) c = red;
+                            if (NearSegment(x, y, gx + side * 1.22, cy + sy * 1.22, gx + side * 1.22, cy + sy * 1.07, lw * 1.5)) c = red;
+                        }
+                    }
+                    double refereeDistance = Math.Sqrt((x - L / 2) * (x - L / 2) + (y - Wd) * (y - Wd));
+                    if (y <= Wd && Math.Abs(refereeDistance - 3) <= lw / 2) c = red;
                 }
                 if (c.A > 0)
                 {
@@ -1498,7 +1563,7 @@ internal partial class Rink3DView : Control
                     rel = fromRel.Lerp(rel, pickupPull);
                     puck = rel;
                 }
-                else if (carrier || (Rig.Goalie && rel.Length() < 4f) || (!puckCarried && rel.Length() < 2.25f))
+                else if (carrier || Rig.Official || (Rig.Goalie && rel.Length() < 4f) || (!puckCarried && rel.Length() < 2.25f))
                 {
                     puck = rel;
                     // Approaching a loose puck in front: organically reach the stick blade out toward it before claiming it.
@@ -1575,8 +1640,9 @@ internal partial class Rink3DView : Control
             var fig = _crewFigs[i]!; fig.Driven = Driven; fig.MotionClock = ReplayMotionClock; var at = new Vector3(o.X, 0, o.Z);
             fig.Node.Visible = true; fig.Place(at, new Vector2(Mathf.Cos(o.Heading), -Mathf.Sin(o.Heading)), 0, false, false, snap: true);
             Vector3? aim = o.Aim is { } am ? PlayerFigure3D.ToCharSpace(new Vector3(am.X, 1.2f, am.Z) - at, fig.Heading) : null;
-            // at the dot: the hand with the puck comes up for the windup before the throw
-            float windup = o.Gesture == "ready" && _faceoff ? Math.Clamp((_puckWorld.Y - 1.1f) / .22f, 0, 1) : 0;
+            // At the dot only the selected dropper holds the displayed puck and lifts it for the windup.
+            bool selectedDropper = o.Dropper;
+            float windup = selectedDropper && o.Gesture == "ready" && _faceoff ? Math.Clamp((_puckWorld.Y - 1.1f) / .22f, 0, 1) : 0;
             fig.Act = new PlayerFigure3D.Action { Gesture = o.Gesture, GestureT = o.Gt, Aim = aim, Windup = windup };
         }
     }
@@ -1706,7 +1772,18 @@ internal partial class Rink3DView : Control
             if (_arena.ScoreboardShown) throw new Exception("Scoreboard drawn under the overhead camera");
             _camera.LookAtFromPosition(new Vector3(0, 2.6f, 14.6f), new Vector3(0, .6f, 0), Vector3.Up); _arena.View(_camera);
             if (!_arena.ScoreboardShown) throw new Exception("Scoreboard hidden from the ice-level camera");
-            _camera.GlobalTransform = keep;
+            foreach(string name in new[]{"Wall2_boards","Wall2_glass","Wall3_boards","Wall3_glass","NetLeft","NetRight"})
+                if(FindChild(name,true,false) == null)throw new Exception("Arena cage/board/glass/goal geometry missing: " + name);
+            Node3D leftNet = FindChild("NetLeft", true, false) as Node3D ?? throw new Exception("Left goal cage missing");
+            Node3D rightNet = FindChild("NetRight", true, false) as Node3D ?? throw new Exception("Right goal cage missing");
+            _camera.LookAtFromPosition(new Vector3(-40, 5, 0), Vector3.Zero, Vector3.Up); _arena.View(_camera);
+            if(FindChild("Wall2_glass",true,false) is Node3D endGlass && endGlass.Visible)throw new Exception("End-wall glass is not registered for cutaway");
+            if(leftNet.Visible || !rightNet.Visible)throw new Exception("Left end cutaway must hide only the left goal cage");
+            _camera.LookAtFromPosition(new Vector3(40, 5, 0), Vector3.Zero, Vector3.Up); _arena.View(_camera);
+            if(!leftNet.Visible || rightNet.Visible)throw new Exception("Right end cutaway must hide only the right goal cage");
+            _camera.LookAtFromPosition(new Vector3(0, 35, 0), Vector3.Zero, Vector3.Up); _arena.View(_camera);
+            if(!leftNet.Visible || !rightNet.Visible)throw new Exception("Goal cages did not restore from the high camera");
+            _camera.GlobalTransform = keep; _arena.View(_camera);
         }
         ClearFigures();
         var frame = new JsonObject
@@ -1813,6 +1890,11 @@ internal partial class Rink3DView : Control
         }
         CameraMode = old; ClearFigures(); _frame = null; Sync(); ApplyCamera(0, true);
         if (IceTexture().GetWidth() != 1200 || IceTexture().GetHeight() != 600) throw new Exception("Ice texture size");
+        if (FindChild("Ice", true, false) is not MeshInstance3D iceMesh || iceMesh.Mesh == null || iceMesh.Mesh.SurfaceGetArrayLen(0) != Outline(0).Count * 3)
+            throw new Exception("Ice is not a closed rounded triangle mesh");
+        var icePixels = IceTexture().GetImage();
+        if (icePixels.GetPixel(0, 0).A > .01f || icePixels.GetPixel(icePixels.GetWidth() / 2, icePixels.GetHeight() / 2).A < .99f)
+            throw new Exception("Ice rounded-corner alpha or centre coverage is wrong");
     }
 }
 

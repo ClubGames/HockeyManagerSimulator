@@ -37,6 +37,23 @@ internal partial class PlayedMatchReport : Control
         int seconds=(int)Math.Ceiling(Math.Clamp(value,0,100000));
         return $"{seconds/60:00}:{seconds%60:00}";
     }
+    // PreviewUi.Label deliberately wraps paragraphs. Short report badges and scoreboard values instead keep
+    // their intrinsic width. In Godot, ClipText/OverrunBehavior deliberately reduces a Label/Button minimum
+    // width to 1/0 px; using it here makes an HBox collapse the text instead of keeping it readable.
+    private static Label SingleLine(Label label)
+    {
+        label.AutowrapMode = TextServer.AutowrapMode.Off;
+        label.ClipText = false;
+        label.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        return label;
+    }
+    private static Button SingleLine(Button button)
+    {
+        button.AutowrapMode = TextServer.AutowrapMode.Off;
+        button.ClipText = false;
+        button.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        return button;
+    }
     private static StyleBoxFlat CardBox(Color bg, Color border, int r = 12, int px = 14, int py = 11, int leftBar = 1)
     {
         var sb = new StyleBoxFlat
@@ -55,15 +72,15 @@ internal partial class PlayedMatchReport : Control
         panel.AddThemeStyleboxOverride("panel", CardBox(new Color(0.05f, 0.085f, 0.145f, 0.94f), new Color(1, 1, 1, 0.10f)));
         var col = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; col.AddThemeConstantOverride("separation", 6);
         panel.AddChild(col);
-        var hdr = new HBoxContainer(); hdr.AddThemeConstantOverride("separation", 8); col.AddChild(hdr);
+        var hdr = new HFlowContainer(); hdr.AddThemeConstantOverride("h_separation", 8); hdr.AddThemeConstantOverride("v_separation", 4); col.AddChild(hdr);
         hdr.AddChild(new ColorRect { Color = c, CustomMinimumSize = new Vector2(3, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter });
-        hdr.AddChild(Label(title.ToUpperInvariant(), 11, c, true));
+        hdr.AddChild(SingleLine(Label(title.ToUpperInvariant(), 11, c, true)));
         if (!string.IsNullOrEmpty(badge))
         {
-            var pill = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            var pill = new PanelContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter, SizeFlagsHorizontal = SizeFlags.ShrinkEnd };
             var ps = new StyleBoxFlat { BgColor = new Color(c, 0.16f), BorderColor = new Color(c, 0.35f), ContentMarginLeft = 7, ContentMarginRight = 7, ContentMarginTop = 1, ContentMarginBottom = 1 };
             ps.SetCornerRadiusAll(999); ps.SetBorderWidthAll(1); pill.AddThemeStyleboxOverride("panel", ps);
-            pill.AddChild(Label(badge, 10, Colors.White, true)); hdr.AddChild(pill);
+            pill.AddChild(SingleLine(Label(badge, 10, Colors.White, true))); hdr.AddChild(pill);
         }
         body.AddChild(panel);
         return col;
@@ -76,10 +93,10 @@ internal partial class PlayedMatchReport : Control
     private static void StatBarRow(VBoxContainer parent, string labelText, int hVal, int aVal, string hText, string aText, Color hCol, Color aCol)
     {
         var row = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; row.AddThemeConstantOverride("separation", 2); parent.AddChild(row);
-        var top = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; row.AddChild(top);
-        var hl = Label(hText, 12, Colors.White, true); hl.AutowrapMode = TextServer.AutowrapMode.Off; top.AddChild(hl);
-        var mid = Label(labelText, 11, Muted); mid.HorizontalAlignment = HorizontalAlignment.Center; mid.SizeFlagsHorizontal = SizeFlags.ExpandFill; top.AddChild(mid);
-        var al = Label(aText, 12, Colors.White, true); al.AutowrapMode = TextServer.AutowrapMode.Off; top.AddChild(al);
+        var top = new HFlowContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; top.AddThemeConstantOverride("h_separation", 6); top.AddThemeConstantOverride("v_separation", 2); row.AddChild(top);
+        var hl = SingleLine(Label(hText, 12, Colors.White, true)); hl.SizeFlagsHorizontal = SizeFlags.ShrinkBegin; top.AddChild(hl);
+        var mid = SingleLine(Label(labelText, 11, Muted)); mid.HorizontalAlignment = HorizontalAlignment.Center; mid.SizeFlagsHorizontal = SizeFlags.ExpandFill; top.AddChild(mid);
+        var al = SingleLine(Label(aText, 12, Colors.White, true)); al.SizeFlagsHorizontal = SizeFlags.ShrinkEnd; top.AddChild(al);
         float sum = Math.Max(1, hVal + aVal);
         var bar = new HBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, 5) }; bar.AddThemeConstantOverride("separation", 3); row.AddChild(bar);
         var hBox = new ColorRect { Color = hCol, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsStretchRatio = Math.Max(0.06f, hVal / sum) };
@@ -92,18 +109,17 @@ internal partial class PlayedMatchReport : Control
         scroll=new ScrollContainer{Name="PlayedReportScroll",HorizontalScrollMode=ScrollContainer.ScrollMode.Disabled,FollowFocus=true};AddChild(scroll);scroll.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         scroll.OffsetLeft=14;scroll.OffsetTop=10;scroll.OffsetRight=-14;scroll.OffsetBottom=-10;
         var body=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};body.AddThemeConstantOverride("separation",10);scroll.AddChild(body);
-        // Header row: back button + phase badge + clear escape to the menu
-        var topRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};topRow.AddThemeConstantOverride("separation",10);body.AddChild(topRow);
-        back=Button("← Назад к матчу");MakeGhost(back);back.Name="PlayedReportBack";back.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;topRow.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
+        // Header controls flow as whole buttons on a phone instead of being squeezed into vertical text.
+        var topRow=new HFlowContainer{Name="PlayedReportHeader",SizeFlagsHorizontal=SizeFlags.ExpandFill};topRow.AddThemeConstantOverride("h_separation",10);topRow.AddThemeConstantOverride("v_separation",6);body.AddChild(topRow);
+        back=SingleLine(Button("← Назад к матчу"));MakeGhost(back);back.Name="PlayedReportBack";back.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;topRow.AddChild(back);back.Pressed+=()=>Closed?.Invoke();
         bool done=Str(data["phase"])=="done",live=Str(data["phase"])=="playing";
-        var spacer=new Control{SizeFlagsHorizontal=SizeFlags.ExpandFill};topRow.AddChild(spacer);
-        var phasePill=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ShrinkEnd,SizeFlagsVertical=SizeFlags.ShrinkCenter};
+        var phasePill=new PanelContainer{Name="PlayedReportPhase",SizeFlagsHorizontal=SizeFlags.ShrinkEnd,SizeFlagsVertical=SizeFlags.ShrinkCenter};
         Color phaseCol=done?Color.FromHtml("#34d399"):live?Color.FromHtml("#fbbf24"):Ice;
         var ppSb=new StyleBoxFlat{BgColor=new Color(phaseCol,0.16f),BorderColor=new Color(phaseCol,0.45f),ContentMarginLeft=10,ContentMarginRight=10,ContentMarginTop=3,ContentMarginBottom=3};
         ppSb.SetCornerRadiusAll(999);ppSb.SetBorderWidthAll(1);phasePill.AddThemeStyleboxOverride("panel",ppSb);
-        phasePill.AddChild(Label(done?"ИТОГИ МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",10,phaseCol,true));
+        phasePill.AddChild(SingleLine(Label(done?"ИТОГИ МАТЧА":live?"ПРОТОКОЛ · ПАУЗА":"ПРОТОКОЛ · ПЕРЕРЫВ",10,phaseCol,true)));
         topRow.AddChild(phasePill);
-        var menuButton=Button("В меню");menuButton.Name="PlayedReportMenu";menuButton.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;
+        var menuButton=SingleLine(Button("В меню"));menuButton.Name="PlayedReportMenu";menuButton.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;
         menuButton.TooltipText="Завершить и выйти в меню";
         menuButton.Pressed+=()=>MenuClose?.Invoke();
         topRow.AddChild(menuButton);
@@ -116,11 +132,13 @@ internal partial class PlayedMatchReport : Control
         var hero=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
         hero.AddThemeStyleboxOverride("panel",CardBox(new Color(0.055f,0.085f,0.14f,0.9f),new Color(0.49f,0.91f,1f,0.14f),12,14,12));
         var heroCol=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroCol.AddThemeConstantOverride("separation",10);hero.AddChild(heroCol);
-        var heroRow=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};heroRow.AddThemeConstantOverride("separation",10);heroCol.AddChild(heroRow);
-        var hLbl=Label(home,17,Colors.White,true);hLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroRow.AddChild(hLbl);
-        var scoreLabel=Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",26,Colors.White,true);scoreLabel.Name="PlayedReportScore";scoreLabel.Visible=false;heroCol.AddChild(scoreLabel);
-        var bigScore=Label($"{Int(score?[0])} : {Int(score?[1])}",34,Colors.White,true);bigScore.AutowrapMode=TextServer.AutowrapMode.Off;bigScore.HorizontalAlignment=HorizontalAlignment.Center;heroRow.AddChild(bigScore);
-        var aLbl=Label(away,17,Colors.White,true);aLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;aLbl.HorizontalAlignment=HorizontalAlignment.Right;heroRow.AddChild(aLbl);
+        // Flow whole labels rather than squeezing them into one HBox. In particular, a narrow phone gets
+        // the score on its own line instead of one-pixel-wide team names.
+        var heroRow=new HFlowContainer{Name="PlayedReportHero",SizeFlagsHorizontal=SizeFlags.ExpandFill};heroRow.AddThemeConstantOverride("h_separation",10);heroRow.AddThemeConstantOverride("v_separation",4);heroCol.AddChild(heroRow);
+        var hLbl=SingleLine(Label(home,17,Colors.White,true));hLbl.Name="PlayedReportHome";hLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;heroRow.AddChild(hLbl);
+        var scoreLabel=SingleLine(Label($"Х {home}  {Int(score?[0])} : {Int(score?[1])}  {away} Г",26,Colors.White,true));scoreLabel.Name="PlayedReportScore";scoreLabel.Visible=false;heroCol.AddChild(scoreLabel);
+        var bigScore=SingleLine(Label($"{Int(score?[0])} : {Int(score?[1])}",34,Colors.White,true));bigScore.SizeFlagsHorizontal=SizeFlags.ShrinkCenter;bigScore.HorizontalAlignment=HorizontalAlignment.Center;heroRow.AddChild(bigScore);
+        var aLbl=SingleLine(Label(away,17,Colors.White,true));aLbl.Name="PlayedReportAway";aLbl.SizeFlagsHorizontal=SizeFlags.ExpandFill;aLbl.HorizontalAlignment=HorizontalAlignment.Right;heroRow.AddChild(aLbl);
         var accentBar=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};accentBar.AddThemeConstantOverride("separation",4);heroCol.AddChild(accentBar);
         accentBar.AddChild(new ColorRect{Color=hAccent,CustomMinimumSize=new Vector2(0,4),SizeFlagsHorizontal=SizeFlags.ExpandFill});
         accentBar.AddChild(new ColorRect{Color=aAccent,CustomMinimumSize=new Vector2(0,4),SizeFlagsHorizontal=SizeFlags.ExpandFill});
@@ -128,21 +146,21 @@ internal partial class PlayedMatchReport : Control
         var periods=data["periodScores"] as JsonArray;bool shootout=data["shootout"] is JsonArray;
         if(periods!=null)
         {
-            var pills=new HFlowContainer();pills.AddThemeConstantOverride("h_separation",6);pills.AddThemeConstantOverride("v_separation",4);heroCol.AddChild(pills);
+            var pills=new HFlowContainer{Name="PlayedReportPeriodChips"};pills.AddThemeConstantOverride("h_separation",6);pills.AddThemeConstantOverride("v_separation",4);heroCol.AddChild(pills);
             var parts=new System.Collections.Generic.List<string>();
             for(int i=0;i<periods.Count;i++)
             {
                 var p=periods[i];int homeP=Int(p?[0]),awayP=Int(p?[1]);
                 string label=shootout&&i==periods.Count-1?"Б":i<3?(i+1).ToString(CultureInfo.InvariantCulture):"ОТ";
                 parts.Add($"{label} {homeP}:{awayP}");
-                var pChip=new PanelContainer();
+                var pChip=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ShrinkBegin,SizeFlagsVertical=SizeFlags.ShrinkCenter};
                 int winner=homeP>awayP?0:awayP>homeP?1:-1;
                 Color winnerAccent=winner==0?hAccent:winner==1?aAccent:Ice;
                 var pSb=new StyleBoxFlat{BgColor=new Color(winner>-1?winnerAccent:Color.FromHtml("#1e293b"),0.14f),BorderColor=new Color(winnerAccent,winner>-1?0.55f:0.30f),ContentMarginLeft=8,ContentMarginRight=8,ContentMarginTop=2,ContentMarginBottom=2};
                 pSb.SetCornerRadiusAll(999);pSb.SetBorderWidthAll(1);pChip.AddThemeStyleboxOverride("panel",pSb);
-                var col=new VBoxContainer();col.AddThemeConstantOverride("separation",0);pChip.AddChild(col);
-                col.AddChild(Label($"{label} · {(winner==0?"Х":winner==1?"Г":"—")}",8,new Color(0.86f,0.92f,0.98f),true));
-                col.AddChild(Label($"{homeP}:{awayP}",13,winner==0?hAccent:winner==1?aAccent:Colors.White,true));
+                var col=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ShrinkBegin};col.AddThemeConstantOverride("separation",0);pChip.AddChild(col);
+                col.AddChild(SingleLine(Label($"{label} · {(winner==0?"Х":winner==1?"Г":"—")}",8,new Color(0.86f,0.92f,0.98f),true)));
+                col.AddChild(SingleLine(Label($"{homeP}:{awayP}",13,winner==0?hAccent:winner==1?aAccent:Colors.White,true)));
                 pills.AddChild(pChip);
             }
             // The shootout row is a series tally, not a goal scored in regulation/overtime. The final
@@ -197,14 +215,14 @@ internal partial class PlayedMatchReport : Control
                 bool available=entry?["available"]?.GetValue<bool>()==true;
                 var rowCard=new PanelContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};
                 rowCard.AddThemeStyleboxOverride("panel",CardBox(new Color(0.08f,0.125f,0.20f,0.66f),new Color(1,1,1,0.075f),10,12,8,0));
-                var row=new HBoxContainer{Name=$"PlayedGoalReplayRow_{i}",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ShrinkCenter};row.AddThemeConstantOverride("separation",12);row.AddThemeConstantOverride("alignment",0);rowCard.AddChild(row);section.AddChild(rowCard);
+                var row=new HFlowContainer{Name=$"PlayedGoalReplayRow_{i}",SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ShrinkCenter};row.AddThemeConstantOverride("h_separation",12);row.AddThemeConstantOverride("v_separation",6);rowCard.AddChild(row);section.AddChild(rowCard);
                 var badge=Label((i+1).ToString(CultureInfo.InvariantCulture),15,Colors.White,true);
                 badge.HorizontalAlignment=HorizontalAlignment.Center;badge.VerticalAlignment=VerticalAlignment.Center;
                 badge.CustomMinimumSize=new Vector2(38,38);badge.SizeFlagsVertical=SizeFlags.ShrinkCenter;badge.SizeFlagsHorizontal=SizeFlags.ShrinkBegin;
                 var badgeSb=new StyleBoxFlat{BgColor=new Color(Ice,0.16f),BorderColor=new Color(Ice,0.5f),ContentMarginLeft=0,ContentMarginRight=0,ContentMarginTop=0,ContentMarginBottom=0};
                 badgeSb.SetCornerRadiusAll(999);badgeSb.SetBorderWidthAll(1);badge.AddThemeStyleboxOverride("normal",badgeSb);
                 row.AddChild(badge);
-                var middle=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};middle.AddThemeConstantOverride("separation",3);row.AddChild(middle);
+                var middle=new VBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(160,0)};middle.AddThemeConstantOverride("separation",3);row.AddChild(middle);
                 var summary=Label($"Гол {i+1} · {goals[i]}",12,Text);summary.Name=$"PlayedGoalReplaySummary_{i}";summary.AutowrapMode=TextServer.AutowrapMode.WordSmart;summary.SizeFlagsHorizontal=SizeFlags.ExpandFill;middle.AddChild(summary);
                 var open=Button(available?"▶ Смотреть":"Нет записи");open.Name=$"PlayedGoalReplay_{i}";open.Disabled=!available;open.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;open.SizeFlagsVertical=SizeFlags.ShrinkCenter;open.CustomMinimumSize=new Vector2(150,34);row.AddChild(open);
                 string note=Str(entry?["reason"])=="limit"?"Запись удалена из памяти: лимит 20 голов.":"Запись недоступна.";
@@ -417,6 +435,16 @@ internal partial class PlayedMatchReport : Control
     {
         var bounds=GetViewport().GetVisibleRect();
         foreach(Control c in new Control[]{scroll,back}){var r=c.GetGlobalRect();if(r.Size.X<=0||r.Size.Y<=0||r.Position.X<bounds.Position.X-1||r.Position.Y<bounds.Position.Y-1||r.End.X>bounds.End.X+1||r.End.Y>bounds.End.Y+1)throw new Exception($"Played report control {c.Name} exceeds viewport: {r}/{bounds}");}
+        // Check the actual header and period widgets, not just the scroll container. A short label that has
+        // collapsed to a narrow column is a layout failure even when the scrollbar itself fits the viewport.
+        foreach(string name in new[]{"PlayedReportHeader","PlayedReportPhase","PlayedReportHero","PlayedReportPeriodChips","PlayedReportHome","PlayedReportAway","PlayedReportMenu"})
+        {
+            if(FindChild(name,true,false) is not Control c||!c.IsVisibleInTree())continue;
+            if(c.Size.X<=0||c.Size.X>scroll.Size.X+1)throw new Exception($"Played report {name} exceeds the content width: {c.Size.X}/{scroll.Size.X}");
+            foreach(Node node in c.FindChildren("*","Label",true,false))
+                if(node is Label label&&label.IsVisibleInTree()&&label.GetVisibleLineCount()<label.GetLineCount())
+                    throw new Exception($"Played report label {label.Text} is vertically clipped");
+        }
         return true;
     }
 }

@@ -78,27 +78,47 @@ function outline(offset: number, seg = 14) {
 
 /** `y` may depend on the position around the rink (e.g. taller glass behind the nets). */
 type ProfilePoint = { o: number; y: number | ((x: number, z: number) => number); v: number };
-/** Sweeps profile segments around the rink: one merged geometry, u = metres along the outline / uMetres. */
-function sweep(segments: [ProfilePoint, ProfilePoint][], uMetres: number, seg = 14) {
+/** Sweeps profile segments around the rink: one merged geometry, u = metres along the outline / uMetres.
+ * `acceptMid` partitions the swept quads without changing the outline or its UVs. */
+function sweep(segments: [ProfilePoint, ProfilePoint][], uMetres: number, seg = 14, acceptMid?: (x: number, z: number) => boolean) {
   const parts = segments.map(([a, b]) => {
     const ra = outline(a.o, seg), rb = outline(b.o, seg);
     const pos: number[] = [], uv: number[] = [], index: number[] = [];
-    ra.forEach((p, i) => {
-      const q = rb[i];
+    for (let i = 0; i < ra.length; i++) {
+      const p = ra[i], q = rb[i];
       const ya = typeof a.y === 'function' ? a.y(p.x, p.z) : a.y, yb = typeof b.y === 'function' ? b.y(q.x, q.z) : b.y;
       pos.push(p.x, ya, p.z, q.x, yb, q.z);
-      uv.push(ra[i].u / uMetres, a.v, ra[i].u / uMetres, b.v);
-      if (i) { const k = i * 2; index.push(k - 2, k - 1, k, k - 1, k + 1, k); }
-    });
+      uv.push(p.u / uMetres, a.v, p.u / uMetres, b.v);
+      if (i && (!acceptMid || acceptMid((ra[i - 1].x + p.x) / 2, (ra[i - 1].z + p.z) / 2))) {
+        const k = i * 2; index.push(k - 2, k - 1, k, k - 1, k + 1, k);
+      }
+    }
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
     g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
     g.setIndex(index); g.computeVertexNormals();
     return g;
   });
+  if (!parts.length) {
+    const empty = new T.BufferGeometry();
+    empty.setAttribute('position', new T.Float32BufferAttribute([], 3));
+    empty.setAttribute('uv', new T.Float32BufferAttribute([], 2));
+    empty.setIndex([]);
+    return empty;
+  }
   const merged = mergeGeometries(parts, false)!;
   parts.forEach(g => g.dispose());
   return merged;
+}
+
+type WallSide = 'near' | 'far' | 'left' | 'right' | 'other';
+/** The same wall partition as Arena3D: corners stay solid while a camera cuts one side. */
+function wallSideOf(x: number, z: number): WallSide {
+  if (z > HALF_W - 2.2 && Math.abs(x) < HALF_L - CORNER + 1) return 'near';
+  if (z < -(HALF_W - 2.2) && Math.abs(x) < HALF_L - CORNER + 1) return 'far';
+  if (x < -(HALF_L - 2.5) && Math.abs(z) < HALF_W - CORNER + 2) return 'left';
+  if (x > HALF_L - 2.5 && Math.abs(z) < HALF_W - CORNER + 2) return 'right';
+  return 'other';
 }
 
 function canvas(w: number, h: number) {
@@ -425,32 +445,53 @@ export function buildArena(scene: T.Object3D, home: Team, away: Team, anisotropy
   // Floor around the rink.
   const hidden: T.Object3D[] = [ice];
   const bowl = (m: T.Mesh) => { hidden.push(m); return m; };
+  // Keep the four dynamic cutaway lists separate from the static bowl. Each wall layer is
+  // partitioned by the same zone predicates as Godot's Arena3D, while corners remain solid.
+  const walls: Record<Exclude<WallSide, 'other'>, T.Object3D[]> = { near: [], far: [], left: [], right: [] };
+  const wallSweep = (segments: [ProfilePoint, ProfilePoint][], uMetres: number, material: T.Material, name: string, receive = true, reflection = true) => {
+    for (const side of ['near', 'far', 'left', 'right', 'other'] as const) {
+      const m = mesh(sweep(segments, uMetres, 20, (x, z) => wallSideOf(x, z) === side), material, receive);
+      m.name = `${name}_${side}`;
+      if (reflection) bowl(m);
+      if (side !== 'other') walls[side].push(m);
+    }
+  };
   bowl(mesh(sweep([[{ o: .2, y: -.02, v: 0 }, { o: 5, y: -.02, v: 1 }]], 10), mat(new T.MeshStandardMaterial({ color: '#2a3542', roughness: .9 }))));
   // Boards: inner face with advertising, white cap, dark outside.
   const boardCanvas = canvas(1536 * K, 136 * K);
   if (boardCanvas.ctx) paintBoards(boardCanvas.ctx, 1536 * K, 136 * K, home, away);
   const boardTex = tex(boardCanvas.c, true);
   iceBoards.value = boardTex;
-  const boards = mesh(sweep([
+  const boardMat = mat(new T.MeshStandardMaterial({ map: boardTex, roughness: .5, side: T.DoubleSide }));
+  wallSweep([
     [{ o: 0, y: 0, v: 0 }, { o: 0, y: 1.07, v: 1 }],
     [{ o: 0, y: 1.07, v: .985 }, { o: .2, y: 1.07, v: .985 }],
     [{ o: .2, y: 1.07, v: .985 }, { o: .2, y: 0, v: .985 }],
-  ], 12, 20), mat(new T.MeshStandardMaterial({ map: boardTex, roughness: .5, side: T.DoubleSide })));
-  boards.castShadow = false;
+  ], 12, boardMat, 'Boards', true, false);
   // Glass: 1.8 m along the sides, rising through the corners to 2.4 m behind the nets (as in hockey arenas).
   // (none in front of the players' benches: they step over the boards there — rinkGeometry.glassTop)
   const glassTop = (x: number, z: number) => glassTopAt(x, z);
-  bowl(mesh(sweep([[{ o: .1, y: 1.07, v: 0 }, { o: .1, y: glassTop, v: 1 }]], 10, 20), mat(new T.MeshStandardMaterial({ color: '#cfe8f4', transparent: true, opacity: .12, roughness: .05, metalness: .1, depthWrite: false, side: T.DoubleSide })), false));
+  const glassMat = mat(new T.MeshStandardMaterial({ color: '#cfe8f4', transparent: true, opacity: .12, roughness: .05, metalness: .1, depthWrite: false, side: T.DoubleSide }));
+  wallSweep([[{ o: .1, y: 1.07, v: 0 }, { o: .1, y: glassTop, v: 1 }]], 10, glassMat, 'Glass', false);
   // Thin aluminium top rail along the glass edge.
-  bowl(mesh(sweep([[{ o: .07, y: glassTop, v: 0 }, { o: .13, y: glassTop, v: 1 }]], 10, 20), mat(new T.MeshStandardMaterial({ color: '#c3ced6', metalness: .5, roughness: .35, side: T.DoubleSide })), false));
+  const railMat = mat(new T.MeshStandardMaterial({ color: '#c3ced6', metalness: .5, roughness: .35, side: T.DoubleSide }));
+  wallSweep([[{ o: .07, y: glassTop, v: 0 }, { o: .13, y: glassTop, v: 1 }]], 10, railMat, 'GlassRail', false);
   // Glass stanchions: one instanced mesh, each as tall as the glass where it stands.
   const ring = outline(.1, 20), posts: { x: number; z: number; top: number }[] = [];
   for (let i = 1, acc = 0; i < ring.length; i++) { acc += ring[i].u - ring[i - 1].u; if (acc > 2.4) { acc = 0; if (!inBenchFront(ring[i].x, ring[i].z)) posts.push({ x: ring[i].x, z: ring[i].z, top: glassTop(ring[i].x, ring[i].z) }); } }
   const postGeo = new T.BoxGeometry(.05, 1, .05); own.geometries.push(postGeo);
-  const stanchions = new T.InstancedMesh(postGeo, mat(new T.MeshStandardMaterial({ color: '#b7c4cc', metalness: .4, roughness: .4 })), posts.length);
-  const m4 = new T.Matrix4();
-  posts.forEach((p, i) => { const hgt = p.top - 1.07; stanchions.setMatrixAt(i, m4.makeScale(1, hgt, 1).setPosition(p.x, 1.07 + hgt / 2, p.z)); });
-  group.add(stanchions);
+  const postMat = mat(new T.MeshStandardMaterial({ color: '#b7c4cc', metalness: .4, roughness: .4 }));
+  const postMeshes: T.InstancedMesh[] = [], m4 = new T.Matrix4();
+  for (const side of ['near', 'far', 'left', 'right', 'other'] as const) {
+    const selected = posts.filter(p => wallSideOf(p.x, p.z) === side);
+    if (!selected.length) continue;
+    const inst = new T.InstancedMesh(postGeo, postMat, selected.length);
+    inst.name = `GlassStanchions_${side}`;
+    selected.forEach((p, i) => { const hgt = p.top - 1.07; inst.setMatrixAt(i, m4.makeScale(1, hgt, 1).setPosition(p.x, 1.07 + hgt / 2, p.z)); });
+    inst.instanceMatrix.needsUpdate = true;
+    group.add(inst); postMeshes.push(inst);
+    if (side !== 'other') walls[side].push(inst);
+  }
   // Protective netting above the end glass (a puck that flies into it is out of play): a fine dark mesh, 5 m up.
   {
     const net = canvas(64, 64);
@@ -458,7 +499,10 @@ export function buildArena(scene: T.Object3D, home: Team, away: Team, anisotropy
     const nt = tex(net.c, true); nt.wrapT = T.RepeatWrapping; nt.repeat.set(160, 22);
     // full height behind the nets, fading out round the corners (zero height along the sides)
     const top = (x: number, z: number) => glassTop(x, z) + 4.9 * T.MathUtils.smoothstep(Math.abs(x), HALF_L - CORNER * 1.2, HALF_L - CORNER * .5);
-    bowl(mesh(sweep([[{ o: .1, y: glassTop, v: 0 }, { o: .1, y: top, v: 1 }]], 10, 20), mat(new T.MeshBasicMaterial({ map: nt, transparent: true, opacity: .5, depthWrite: false, side: T.DoubleSide, alphaTest: .02 })), false));
+    const netMat = mat(new T.MeshBasicMaterial({ map: nt, transparent: true, opacity: .5, depthWrite: false, side: T.DoubleSide, alphaTest: .02 }));
+    const netSegments: [ProfilePoint, ProfilePoint][] = [[{ o: .1, y: glassTop, v: 0 }, { o: .1, y: top, v: 1 }]];
+    const netLeft = mesh(sweep(netSegments, 10, 20, x => x < 0), netMat, false); netLeft.name = 'EndNetting_left'; bowl(netLeft); walls.left.push(netLeft);
+    const netRight = mesh(sweep(netSegments, 10, 20, x => x >= 0), netMat, false); netRight.name = 'EndNetting_right'; bowl(netRight); walls.right.push(netRight);
   }
   // Stands: two crowd tiers (seats in the club colour, stair aisles) above a dark wall with an LED ribbon,
   // a ring of lit VIP boxes between the tiers, a dark upper wall and the roof.
@@ -540,7 +584,7 @@ export function buildArena(scene: T.Object3D, home: Team, away: Team, anisotropy
   }
   const screen = mat(new T.MeshBasicMaterial({ map: tex(scoreCanvas.c) })), frame = mat(new T.MeshStandardMaterial({ color: '#1a1f27', roughness: .6 }));
   const cube = mesh(new T.BoxGeometry(6.4, 3.4, 4.4), [screen, screen, frame, frame, screen, screen] as unknown as T.Material, false);
-  cube.position.set(0, 15.5, 0); hidden.push(cube, stanchions);
+  cube.position.set(0, 15.5, 0); hidden.push(cube, ...postMeshes);
   // LED rings above and below the screens (club colour), a smaller lower tier with the league name, the hoist.
   const ledCanvas = canvas(512, 32);
   if (ledCanvas.ctx) {
@@ -564,6 +608,7 @@ export function buildArena(scene: T.Object3D, home: Team, away: Team, anisotropy
   // The scoreboard hangs over centre ice: from the high cameras it would hide the play, so it steps aside then.
   const scoreboard = [cube, low, hoist, ...rings];
   const boardBox = new T.Box3(new T.Vector3(-3.35, 12.2, -2.35), new T.Vector3(3.35, 22.3, 2.35));
+  const viewPos = new T.Vector3();
 
   // Goals.
   const netCanvas = canvas(64, 64);
@@ -575,7 +620,8 @@ export function buildArena(scene: T.Object3D, home: Team, away: Team, anisotropy
     net: mat(new T.MeshStandardMaterial({ color: '#f4f6f8', alphaMap: netTex, alphaTest: .35, side: T.DoubleSide, roughness: .9 })),
     skirt: mat(new T.MeshStandardMaterial({ color: '#fbfcfd', side: T.DoubleSide, roughness: .9 })),
   };
-  buildGoal(group, 1, own, goalMats); buildGoal(group, -1, own, goalMats);
+  const goalRight = buildGoal(group, 1, own, goalMats); goalRight.name = 'GoalRight'; walls.right.push(goalRight);
+  const goalLeft = buildGoal(group, -1, own, goalMats); goalLeft.name = 'GoalLeft'; walls.left.push(goalLeft);
 
   // Static geometry: no per-frame matrix updates.
   group.updateMatrixWorld(true);
@@ -591,7 +637,18 @@ export function buildArena(scene: T.Object3D, home: Team, away: Team, anisotropy
       benchParts.doors.forEach(d => d.set(0));
       benchParts.coaches.forEach(c => { c.group.visible = true; c.group.position.set(c.x, 0, c.z); c.group.rotation.set(0, c.yaw, 0); c.group.updateMatrix(); c.rig.rest(); });
     },
-    view: camera => { const show = !scoreboardBlocks(camera, boardBox); scoreboard.forEach(o => { o.visible = show; }); },
+    view: camera => {
+      const show = !scoreboardBlocks(camera, boardBox); scoreboard.forEach(o => { o.visible = show; });
+      camera.getWorldPosition(viewPos);
+      const y = viewPos.y;
+      const cuts = {
+        near: viewPos.z > HALF_W - .5 && y < 30,
+        far: viewPos.z < -(HALF_W - .5) && y < 30,
+        left: viewPos.x < -(HALF_L - .5) && y < 26,
+        right: viewPos.x > HALF_L - .5 && y < 26,
+      };
+      for (const side of ['near', 'far', 'left', 'right'] as const) walls[side].forEach(o => { o.visible = !cuts[side]; });
+    },
     tick: now => { ribbonTex.offset.x = (now / 1000 * .045) % 1; ledTex.offset.x = (now / 1000 * .06) % 1; },
     lights: k => { iceLamps.value = k; lampMat.color.setRGB(1, .965, .88).multiplyScalar(.12 + .88 * k); glowMat.opacity = .8 * k; glow.visible = k > .02; },
     dispose: () => { disposed = true; own.geometries.forEach(g => g.dispose()); own.materials.forEach(m => m.dispose()); own.textures.forEach(t => t.dispose()); group.removeFromParent(); },

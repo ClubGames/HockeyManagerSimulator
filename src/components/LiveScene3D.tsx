@@ -519,7 +519,7 @@ export function LiveScene3D(props: Props) {
         const last = crewHist.at(-1);
         if (last && tau < last.tau) crewHist.length = 0;
         if (last && tau - last.tau < .04) return;
-        crewHist.push({ tau, crew: crew.map(o => ({ role: o.role, x: o.x, z: o.z, vx: o.vx, vz: o.vz, heading: o.heading, phase: o.phase, gesture: o.gesture, gt: o.gt, aim: o.aim ? { ...o.aim } : null })) });
+        crewHist.push({ tau, crew: crew.map(o => ({ role: o.role, x: o.x, z: o.z, vx: o.vx, vz: o.vz, heading: o.heading, phase: o.phase, gesture: o.gesture, gt: o.gt, aim: o.aim ? { ...o.aim } : null, dropper: o.dropper })) });
         while (crewHist.length > 2 && tau - crewHist[0].tau > 24) crewHist.shift();
       };
       const crewAt = (tau: number): readonly Official[] => {
@@ -529,7 +529,7 @@ export function LiveScene3D(props: Props) {
         if (tau >= crewHist[hi].tau) return crewHist[hi].crew;
         while (hi - lo > 1) { const m = (lo + hi) >> 1; if (crewHist[m].tau <= tau) lo = m; else hi = m; }
         const a = crewHist[lo], b = crewHist[hi], u = (tau - a.tau) / (b.tau - a.tau || 1);
-        return a.crew.map((o, i) => { const q = b.crew[i]; return { ...o, x: o.x + (q.x - o.x) * u, z: o.z + (q.z - o.z) * u, heading: angleLerp(o.heading, q.heading, u), phase: o.phase + (q.phase - o.phase) * u, gt: o.gt + (tau - a.tau) }; });
+        return a.crew.map((o, i) => { const q = b.crew[i]; return { ...o, x: o.x + (q.x - o.x) * u, z: o.z + (q.z - o.z) * u, heading: angleLerp(o.heading, q.heading, u), phase: o.phase + (q.phase - o.phase) * u, gt: o.gt + (tau - a.tau), dropper: o.dropper }; });
       };
       const goalPlay = (ai: LiveSource, tau: number) => { for (let i = ai.plays.length - 1; i >= 0; i--) { const p = ai.plays[i]; if (p.kind === 'goal' && Math.abs(p.tau - tau) < 1e-6) return p; if (p.tau < tau - 1) break; } return undefined; };
 
@@ -776,9 +776,13 @@ export function LiveScene3D(props: Props) {
           if (calling && i === tv!.ref) { gesture = calling.phase === 'armUp' ? 'armUp' : calling.phase === 'signal' ? tv!.gesture ?? 'fist' : 'point'; gt = calling.t; aimAt = calling.phase === 'point' ? tv!.box ?? null : null; }
           const aim = aimAt ? o.figure.root.worldToLocal(new T.Vector3(aimAt.x, 1.2, aimAt.z)) : null;
           const look = angleDiff(c.heading, Math.atan2(-(pw.z - c.z), pw.x - c.x));
-          // at the dot: the hand with the puck comes up for the windup before the throw
-          const windup = gesture === 'ready' && f.faceoff ? clamp((pw.y - 1.1) / .22, 0, 1) : 0;
-          o.figure.officiate({ phase: c.phase, amp: clamp(Math.hypot(c.vx, c.vz) / 6, 0, 1), gesture, t: gt, aim, look, windup });
+          // Only the selected dropper holds the displayed puck. A penalty-call override on another
+          // official must not turn their gesture into a second hand target.
+          const calledOfficial = !!calling && i === tv!.ref;
+          const windup = c.dropper && !calledOfficial && gesture === 'ready' && f.faceoff ? clamp((pw.y - 1.1) / .22, 0, 1) : 0;
+          const dropping = c.dropper && !calledOfficial && (gesture === 'ready' || gesture === 'drop');
+          const handPuck = dropping ? o.figure.root.worldToLocal(puckWorld.clone()) : null;
+          o.figure.officiate({ phase: c.phase, amp: clamp(Math.hypot(c.vx, c.vz) / 6, 0, 1), gesture, t: gt, aim, look, windup, puck: handPuck });
         });
 
         const goal = motion.goalAt(tau);

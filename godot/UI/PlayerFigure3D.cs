@@ -119,6 +119,7 @@ internal sealed class PlayerFigure3D
     internal float LegLength => _legLen;
     internal float ArmReach => _armReach;
     internal bool Goalie => _goalie;
+    internal bool Official => _official;
     internal float Drop => _drop;
     internal float ReleaseLeft => _release;
     internal Vector3 LastBlade { get; private set; }
@@ -1067,7 +1068,7 @@ internal sealed class PlayerFigure3D
             Leg(1, new Vector3(-.16f, .1f, -.62f), -.1f, kneel);
         }
         Stride(amp, backward, crouch, .15f + .03f * idle);
-        if (_official) { Officiate(amp, crouch, lean); return; }
+        if (_official) { Officiate(amp, crouch, lean, puckChar); return; }
         // where the blade and the top hand go, in the original's right-shot frame (playerModel.ts skate): the blade on the
         // ice about a metre ahead and half a metre out on the forehand, the top hand at the waist a little in front
         _lastPuckChar = puckChar;
@@ -1238,7 +1239,7 @@ internal sealed class PlayerFigure3D
     /// behind, kneeing, delay of game; at a faceoff bent over with the puck held out, then the drop; breaking up a fight,
     /// both arms round the man. Character space, x his left (the right hand, index 1, at −x).
     /// </summary>
-    private void Officiate(float amp, float crouch, float lean)
+    private void Officiate(float amp, float crouch, float lean, Vector3? puckChar)
     {
         static Vector3 V(float x, float y, float z) => new(x, y, z);
         var a = _act; string g = a.Gesture ?? "none"; float t = a.GestureT;
@@ -1296,6 +1297,14 @@ internal sealed class PlayerFigure3D
                 if (g == "drop" && t < .1f) R.Y += .26f * (1 - t / .1f) * (1 - d);
                 L = V(.22f, sy - .55f + .05f * w, sz + .25f); break;
             }
+        }
+        if (puckChar is Vector3 puck && (g == "ready" || g == "drop"))
+        {
+            // The glove approaches from behind/below the puck centre. During the throw blend back to
+            // the authored follow-through instead of chasing the puck all the way onto the ice.
+            var target = puck + new Vector3(0, -.035f, -.055f);
+            float attach = g == "ready" ? 1 : 1 - Smooth(C01(t / .12f));
+            R = R.Lerp(target, attach);
         }
         // the arms swing into a signal from his sides
         if (g != "none" && g != "ready" && g != "drop") { float into = Smooth(Math.Min(1, t / .22f)); L = Rest(0).Lerp(L, into); R = Rest(1).Lerp(R, into); }

@@ -36,6 +36,8 @@ export type Official = {
   gesture: Gesture; /** seconds (rink time) into the current gesture */ gt: number;
   /** where a pointing arm points (world metres) */
   aim: { x: number; z: number } | null;
+  /** true only for the official selected to hold/drop the puck at this faceoff */
+  dropper: boolean;
 };
 type Step = { g: Gesture; dur: number; aim?: { x: number; z: number } };
 type Inner = Official & {
@@ -102,7 +104,7 @@ export class OfficialCrew {
   private fight: { ids: [string, string]; until: number; split: boolean } | null = null;
 
   constructor() {
-    const mk = (role: OfficialRole, x: number, z: number): Inner => ({ role, x, z, vx: 0, vz: 0, heading: z > 0 ? Math.PI / 2 : -Math.PI / 2, phase: 0, gesture: 'none', gt: 0, aim: null,
+    const mk = (role: OfficialRole, x: number, z: number): Inner => ({ role, x, z, vx: 0, vz: 0, heading: z > 0 ? Math.PI / 2 : -Math.PI / 2, phase: 0, gesture: 'none', gt: 0, aim: null, dropper: false,
       queue: [], until: 0, hold: false, holdAt: 0, since: 0, go: null });
     this.crew = [mk('ref', 12, -(HW - 2.6)), mk('ref', -12, HW - 2.6), mk('line', BLUE + .6, HW - 1.3), mk('line', -(BLUE + .6), -(HW - 1.3))];
   }
@@ -229,6 +231,8 @@ export class OfficialCrew {
       let { x: tx, z: tz } = targets[i];
       const fs = fightSpot(i), breaking = !!fs && !!fightNow?.split;
       const dropping = i === this.dropper && !!dot && !fs;
+      // Keep this identity on the public snapshot: replay history must not infer the dropper from a gesture.
+      o.dropper = dropping;
       // step out of the way: skaters (not around the dot the dropper skates to, not the man he pulls off) and the puck
       if (!dropping && !breaking) {
         for (const s of skaters) {
