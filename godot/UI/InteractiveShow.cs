@@ -566,7 +566,7 @@ internal partial class InteractivePeriod
             while (tv != null && tv.Phase != "box" && pr < 1200) { ShowProcess(1 / 60.0); pr++; }
             if (tv?.Phase != "box") throw new Exception("Show: the replay did not hand to the box");
             if (rink3d.Driven || rink3d.ClockUsec != null) throw new Exception("Show: the penalty box retained the replay clock");
-            if (!ShowProcess(1 / 60.0)) throw new Exception("Show: the penalty box stopped returning to live play");
+            if (ShowProcess(1 / 60.0) || tv?.Phase != "box" || showBroken) throw new Exception("Show: the penalty box did not return to live play");
             if (rink3d.PoseOverride == null) throw new Exception("Show: the penalty box camera missing");
             SkipShow();
             if (tv != null) throw new Exception("Show: the box phase was not skipped");
