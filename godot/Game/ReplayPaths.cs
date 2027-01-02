@@ -33,4 +33,33 @@ public static class ReplayPaths
         }
         var last=path[^1];return new Point(last.X,last.Y,last.H);
     }
+
+    /// <summary>The recorded facing at `time`, interpolated on the circle rather than through the origin.
+    /// Linearly blending opposite unit vectors would collapse them to zero and make a skater turn the wrong way.</summary>
+    public static (double X,double Y)? HeadingAt(IReadOnlyList<Key> path,double time)
+    {
+        if(path.Count==0)return null;
+        (double X,double Y)? N((double X,double Y)? d)
+        {
+            if(d is not { } v)return null;
+            double m=Math.Sqrt(v.X*v.X+v.Y*v.Y);
+            return m>1e-12?(v.X/m,v.Y/m):null;
+        }
+        if(time<=path[0].T)return N(path[0].Dir);
+        for(int i=1;i<path.Count;i++)
+        {
+            var p1=path[i-1];var p2=path[i];if(time>p2.T)continue;
+            var d1=N(p1.Dir);var d2=N(p2.Dir);
+            // A repeated key is an exact pose, not an interval with zero length.
+            if(time==p2.T)return d2??d1;
+            if(d1==null||d2==null)return d1??d2;
+            var a=d1.Value;var b=d2.Value;
+            double u=Math.Clamp((time-p1.T)/Math.Max(1e-12,p2.T-p1.T),0,1);
+            double a1=Math.Atan2(a.Y,a.X),a2=Math.Atan2(b.Y,b.X);
+            double delta=Math.Atan2(Math.Sin(a2-a1),Math.Cos(a2-a1));
+            double angle=a1+delta*u;
+            return (Math.Cos(angle),Math.Sin(angle));
+        }
+        return N(path[^1].Dir);
+    }
 }

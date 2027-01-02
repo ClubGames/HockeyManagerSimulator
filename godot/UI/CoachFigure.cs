@@ -29,6 +29,7 @@ internal sealed partial class CoachFigure : Node3D
     private readonly float[] _elbowOut = { 1, 1 };
     private float _lean, _twist, _nod, _turn, _sway;
     private string _gesture = "none"; private float _gestureEnd;
+    private bool _scheduleValid; private float _scheduleAt, _scheduleEnd; private string _scheduleGesture = "none";
     private bool _ready;
     internal Pose Kind { get; private set; }
     internal bool Head { get; private set; }
@@ -110,13 +111,40 @@ internal sealed partial class CoachFigure : Node3D
         };
     }
 
+    /// <summary>Deterministic gesture schedule for absolute-time playback.  Live playback keeps its incremental
+    /// schedule below; a snapped frame evaluates the same schedule instead of inheriting a prior seek.  The current
+    /// interval is cached so long replays do not rescan their entire history on every drawn frame.</summary>
+    private string GestureAt(float t, out float end)
+    {
+        if (t < 0 || !float.IsFinite(t)) { _scheduleValid = false; end = 0; return "none"; }
+        if (!_scheduleValid || t < _scheduleAt)
+        {
+            _scheduleValid = true; _scheduleAt = 0; _scheduleEnd = 0; _scheduleGesture = "none";
+        }
+        string[] pool = { "none", "none", "point", "talk", "hips", "bench", "chin" };
+        while (t >= _scheduleEnd)
+        {
+            float at = _scheduleEnd;
+            float r = Frac(MathF.Sin((at + Seed) * 12.9898f) * 43758.5453f);
+            _scheduleGesture = _scheduleGesture == "none" ? pool[Math.Min(pool.Length - 1, (int)(r * pool.Length))] : "none";
+            var (a, b) = _scheduleGesture switch { "point" => (1.2f, 2.2f), "talk" => (1.8f, 3.2f), "hips" => (2.5f, 5f), "bench" => (1.2f, 2.2f), "chin" => (2f, 4f), _ => (3f, 7f) };
+            _scheduleAt = at;
+            _scheduleEnd = at + a + (b - a) * Frac(r * 7.13f);
+            if (_scheduleEnd <= at) _scheduleEnd = at + .001f; // float precision guard at very large times
+        }
+        end = _scheduleEnd;
+        return _scheduleGesture;
+    }
+
     /// <param name="t">Real seconds (the idle life).</param>
     /// <param name="puck">The puck, coach-local (x, z toward the ice).</param>
     /// <param name="moodT">Seconds since the mood began (a goal, the whistle).</param>
     /// <param name="excite">0…1 how dangerous the play is (he leans in).</param>
-    internal void Update(float t, float dt, Vector2 puck, Mood mood, float moodT, float excite)
+    internal void Update(float t, float dt, Vector2 puck, Mood mood, float moodT, float excite, bool snap = false)
     {
-        float k = _ready ? 1 - MathF.Exp(-Math.Max(0, dt) * 7) : 1; _ready = true;
+        // Driven replays supply absolute clip time; snap to that pose instead of integrating a second
+        // spring clock (which would make a paused frame depend on how it was reached).
+        float k = snap || !_ready ? 1 : 1 - MathF.Exp(-Math.Max(0, dt) * 7); _ready = true;
         float look = MathF.Atan2(puck.X, Math.Max(.3f, puck.Y));
         var (hl, hr) = Base(t);
         float lean = excite * .1f, twist = Math.Clamp(look * .3f, -.35f, .35f), turn = Math.Clamp(look - twist, -1, 1), nod = .12f;
@@ -156,16 +184,30 @@ internal sealed partial class CoachFigure : Node3D
         }
         else
         {
-            // play: gestures now and then
-            if (t >= _gestureEnd)
+            // play: gestures now and then.  Snapped frames use the pure absolute-time schedule;
+            // live frames retain the incremental schedule and its natural frame-rate behaviour.
+            string gesture;
+            if (snap)
             {
-                float r = Frac(MathF.Sin((t + Seed) * 12.9898f) * 43758.5453f);
-                string[] pool = { "none", "none", "point", "talk", "hips", "bench", "chin" };
-                _gesture = _gesture != "none" ? "none" : pool[Math.Min(pool.Length - 1, (int)(r * pool.Length))];
-                var (a, b) = _gesture switch { "point" => (1.2f, 2.2f), "talk" => (1.8f, 3.2f), "hips" => (2.5f, 5f), "bench" => (1.2f, 2.2f), "chin" => (2f, 4f), _ => (3f, 7f) };
-                _gestureEnd = t + a + (b - a) * Frac(r * 7.13f);
+                gesture = GestureAt(t, out float end);
+                // Keep the handoff to live playback coherent without letting that state affect this pose.
+                _gesture = gesture; _gestureEnd = end;
             }
-            switch (_gesture)
+            else
+            {
+                // Live incremental gestures are a different clock; never reuse a snapped schedule across the handoff.
+                _scheduleValid = false;
+                if (t >= _gestureEnd)
+                {
+                    float r = Frac(MathF.Sin((t + Seed) * 12.9898f) * 43758.5453f);
+                    string[] pool = { "none", "none", "point", "talk", "hips", "bench", "chin" };
+                    _gesture = _gesture != "none" ? "none" : pool[Math.Min(pool.Length - 1, (int)(r * pool.Length))];
+                    var (a, b) = _gesture switch { "point" => (1.2f, 2.2f), "talk" => (1.8f, 3.2f), "hips" => (2.5f, 5f), "bench" => (1.2f, 2.2f), "chin" => (2f, 4f), _ => (3f, 7f) };
+                    _gestureEnd = t + a + (b - a) * Frac(r * 7.13f);
+                }
+                gesture = _gesture;
+            }
+            switch (gesture)
             {
                 case "point":
                 {
@@ -186,11 +228,30 @@ internal sealed partial class CoachFigure : Node3D
                 case "chin": hr = new(.03f, 1.74f, .1f); eR = .6f; if (Kind == Pose.Cross) hl = new(.1f, 1.36f, .15f); break;
             }
         }
-        _hands[0] = _hands[0].Lerp(hl, k); _hands[1] = _hands[1].Lerp(hr, k);
-        _elbowOut[0] += (eL - _elbowOut[0]) * k; _elbowOut[1] += (eR - _elbowOut[1]) * k;
-        _lean += (lean - _lean) * k * .6f; _twist += (twist - _twist) * k * .5f; _nod += (nod - _nod) * k * .6f; _turn += (turn - _turn) * k * .45f;
+        if (snap)
+        {
+            // Absolute-time playback must not depend on the preceding frame's springs.
+            _hands[0] = hl; _hands[1] = hr; _elbowOut[0] = eL; _elbowOut[1] = eR;
+            _lean = lean; _twist = twist; _nod = nod; _turn = turn;
+        }
+        else
+        {
+            _hands[0] = _hands[0].Lerp(hl, k); _hands[1] = _hands[1].Lerp(hr, k);
+            _elbowOut[0] += (eL - _elbowOut[0]) * k; _elbowOut[1] += (eR - _elbowOut[1]) * k;
+            _lean += (lean - _lean) * k * .6f; _twist += (twist - _twist) * k * .5f; _nod += (nod - _nod) * k * .6f; _turn += (turn - _turn) * k * .45f;
+        }
         _sway = MathF.Sin(t * .37f + Seed) * .018f;
         Place(t, _hands[0], _hands[1], true, 0);
+    }
+
+    /// <summary>Restore the same initial springs and gesture schedule used when the coach was built.</summary>
+    internal void ResetMotion()
+    {
+        _lean = _twist = _nod = _turn = 0; _sway = 0;
+        _gesture = "none"; _gestureEnd = 0; _scheduleValid = false; _ready = false;
+        _elbowOut[0] = _elbowOut[1] = 1;
+        var b = Base(0); _hands[0] = b.L; _hands[1] = b.R;
+        Place(0, _hands[0], _hands[1], false, 0);
     }
 
     private void Place(float t, Vector3 handL, Vector3 handR, bool live, float unused)

@@ -1,4 +1,4 @@
-import { attackDir, clamp, samplePath, sampleSmooth, type Point, type ReplayClip } from '../game/rinkPlayback';
+import { attackDir, clamp, replayMotionDuration, samplePath, sampleSmooth, type Point, type ReplayClip } from '../game/rinkPlayback';
 import { RINK } from '../game/rinkGeometry';
 
 /**
@@ -34,7 +34,7 @@ const smooth01 = (v: number) => { const t = clamp(v, 0, 1); return t * t * (3 - 
  * the net from the goal (or the corner), then a close-up of the celebration. Each goal gets its own mix.
  */
 export function autoCamera(clip: ReplayClip, time: number): ReplayView {
-  const s = (sec: number) => sec / Math.max(.5, clip.duration);
+  const s = (sec: number) => sec / replayMotionDuration(clip);
   const seed = hash(`${clip.scorer}:${clip.goal.toFixed(4)}:${clip.release.toFixed(4)}`);
   // Do not cut to a net camera on the instant the puck leaves the blade.
   // One elevated angle owns the windup, flight, crossing and aftermath.
@@ -48,14 +48,14 @@ export const viewFor = (camera: ReplayCamera, clip: ReplayClip, time: number): R
 /** Where the broadcast camera aims: the smoothed puck position, pulled slightly toward the attacked net. */
 export function broadcastFocus(clip: ReplayClip, time: number): { x: number; z: number } {
   let x = 0, z = 0, n = 0;
-  const span = .25 / Math.max(.5, clip.duration);
+  const span = .25 / replayMotionDuration(clip);
   for (let i = -6; i <= 6; i++) { const p = toWorld(samplePath(clip.puck, clamp(time + (i / 6) * span, 0, 1))); const w = 7 - Math.abs(i); x += p.x * w; z += p.z * w; n += w; }
   return { x: clamp(x / n + attackDir(clip) * 2, -21, 21), z: clamp((z / n) * .55, -6, 6) };
 }
 
 /** The puck smoothed over ±0.15 s and its direction of travel (for the cameras that ride along with it). */
 function puckSmooth(clip: ReplayClip, time: number): V3 & { vx: number; vz: number } {
-  const span = .15 / Math.max(.5, clip.duration);
+  const span = .15 / replayMotionDuration(clip);
   let x = 0, z = 0, n = 0;
   for (let i = -3; i <= 3; i++) { const p = toWorld(samplePath(clip.puck, clamp(time + (i / 3) * span, 0, 1))); const w = 4 - Math.abs(i); x += p.x * w; z += p.z * w; n += w; }
   const a = toWorld(samplePath(clip.puck, clamp(time - span, 0, 1))), b = toWorld(samplePath(clip.puck, clamp(time + span, 0, 1)));
@@ -66,7 +66,7 @@ function puckSmooth(clip: ReplayClip, time: number): V3 & { vx: number; vz: numb
 function follow(clip: ReplayClip, id: string, time: number, window = .3): V3 & { vx: number; vz: number } {
   const track = clip.tracks.find(t => t.id === id) ?? clip.tracks[0];
   if (!track) return { x: 0, y: 0, z: 0, vx: 1, vz: 0 };
-  const span = window / Math.max(.5, clip.duration);
+  const span = window / replayMotionDuration(clip);
   let x = 0, z = 0, n = 0;
   for (let i = -4; i <= 4; i++) { const p = toWorld(sampleSmooth(track.keys, clamp(time + (i / 4) * span, 0, 1))); const w = 5 - Math.abs(i); x += p.x * w; z += p.z * w; n += w; }
   const a = toWorld(sampleSmooth(track.keys, clamp(time - span, 0, 1))), b = toWorld(sampleSmooth(track.keys, clamp(time + span, 0, 1)));
@@ -75,7 +75,7 @@ function follow(clip: ReplayClip, id: string, time: number, window = .3): V3 & {
 
 export function cameraPose(clip: ReplayClip, time: number, view: ReplayView, zoom: number, aspect: number): CameraPose {
   const dir = attackDir(clip), net = { x: dir * (RINK.length / 2 - RINK.goalLine), y: 0, z: 0 };
-  const s = (sec: number) => sec / Math.max(.5, clip.duration);
+  const s = (sec: number) => sec / replayMotionDuration(clip);
   const wide = clamp(1.65 / Math.max(.4, aspect), 1, 2.1); // portrait screens pull back
   const z = clamp(zoom, ZOOM.min, ZOOM.max);
   const focus = broadcastFocus(clip, time);

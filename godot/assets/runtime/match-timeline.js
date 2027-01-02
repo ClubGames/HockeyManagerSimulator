@@ -2912,6 +2912,28 @@ var HockeyMatchTimeline = (() => {
     }
     return { ...path[path.length - 1] };
   }
+  function headingAt(path, time) {
+    if (!path.length) return null;
+    const unit = (d) => {
+      if (!d) return null;
+      const m = Math.hypot(d.x, d.y);
+      return m > 1e-12 ? { x: d.x / m, y: d.y / m } : null;
+    };
+    if (time <= path[0].t) return unit(path[0].dir);
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      if (time > b.t) continue;
+      const da = unit(a.dir), db = unit(b.dir);
+      if (time === b.t) return db ?? da;
+      if (!da || !db) return da ?? db;
+      const u = clamp2((time - a.t) / Math.max(1e-12, b.t - a.t), 0, 1);
+      const a1 = Math.atan2(da.y, da.x), a2 = Math.atan2(db.y, db.x);
+      const delta = Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1));
+      const angle = a1 + delta * u;
+      return { x: Math.cos(angle), y: Math.sin(angle) };
+    }
+    return unit(path[path.length - 1].dir);
+  }
   function eventSeed(e) {
     let n = e.sec * 101 + e.period * 17 | 0;
     for (const c of `${e.team}:${e.player}:${e.shotType}`) n = Math.imul(n ^ c.charCodeAt(0), 16777619);
@@ -2994,7 +3016,13 @@ var HockeyMatchTimeline = (() => {
     return { label: e.strength === "EN" ? "\u0411\u0440\u043E\u0441\u043E\u043A \u0432 \u043F\u0443\u0441\u0442\u044B\u0435 \u0432\u043E\u0440\u043E\u0442\u0430" : labels[shot], duration, release: release * ratio, goal: goal * ratio, tracks: tracks.map((tr) => ({ ...tr, keys: tail(tr.keys) })), puck: tail(puck), scorer: e.player, attacking: side, dir: flip ? -1 : 1, shot };
   }
   function clipFrame(clip, time) {
-    return { puck: samplePath(clip.puck, time), skaters: clip.tracks.map((tr) => ({ id: tr.id, side: tr.side, goalie: tr.goalie, pos: samplePath(tr.keys, time) })) };
+    return {
+      puck: samplePath(clip.puck, time),
+      skaters: clip.tracks.map((tr) => {
+        const dir = headingAt(tr.keys, time);
+        return { id: tr.id, side: tr.side, goalie: tr.goalie, pos: samplePath(tr.keys, time), ...dir ? { dir } : {} };
+      })
+    };
   }
   function liveRinkFrame(sec, ids, goalies, _event, _homeId) {
     const skaters = [];

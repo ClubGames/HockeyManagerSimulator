@@ -17,6 +17,9 @@ export type Track = { id: string; side: 0 | 1; goalie?: boolean; keys: Key[] };
 export type ReplayCelebration = { id: string; kind: CelebKind; t0: number; t1: number; start: number };
 export type ReplayClip = { celebrations?: ReplayCelebration[]; label: string; duration: number; release: number; goal: number; tracks: Track[]; puck: Key[]; scorer: string; attacking: 0 | 1; bodies?: boolean; dir?: 1 | -1; touches?: { id: string; t0: number; t1: number }[]; shot?: GameEvent['shotType'] };
 export const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+/** Presentation time of a clip. Very short synthetic recordings still need a bounded motion interval;
+ *  the recorded duration remains untouched for match/event timelines. */
+export const replayMotionDuration = (clip: Pick<ReplayClip, 'duration'>): number => Math.max(.5, clip.duration);
 /** Direction of the attack in a clip: +1 toward the right-hand net (x = 100), -1 toward the left one. */
 export const attackDir = (clip: Pick<ReplayClip, 'attacking' | 'dir'>): 1 | -1 => clip.dir ?? (clip.attacking ? -1 : 1);
 const key = (t: number, x: number, y: number, h = 0): Key => ({ t, x, y, h });
@@ -49,6 +52,32 @@ export function sampleSmooth(path: Key[], time: number): Point {
     return (2 * u3 - 3 * u2 + 1) * b + (u3 - 2 * u2 + u) * t1 + (-2 * u3 + 3 * u2) * c + (u3 - u2) * t2;
   };
   return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), h: p1.h + (p2.h - p1.h) * u };
+}
+
+/** The recorded facing at `time`, interpolated on the circle rather than through the origin.
+ *  Opposite directions must not collapse to a zero vector and leave a skater frozen. */
+export function headingAt(path: Key[], time: number): { x: number; y: number } | null {
+  if (!path.length) return null;
+  const unit = (d: { x: number; y: number } | undefined) => {
+    if (!d) return null;
+    const m = Math.hypot(d.x, d.y);
+    return m > 1e-12 ? { x: d.x / m, y: d.y / m } : null;
+  };
+  if (time <= path[0].t) return unit(path[0].dir);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    if (time > b.t) continue;
+    const da = unit(a.dir), db = unit(b.dir);
+    // A repeated key is an exact pose, not an interval with zero length.
+    if (time === b.t) return db ?? da;
+    if (!da || !db) return da ?? db;
+    const u = clamp((time - a.t) / Math.max(1e-12, b.t - a.t), 0, 1);
+    const a1 = Math.atan2(da.y, da.x), a2 = Math.atan2(db.y, db.x);
+    const delta = Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1));
+    const angle = a1 + delta * u;
+    return { x: Math.cos(angle), y: Math.sin(angle) };
+  }
+  return unit(path[path.length - 1].dir);
 }
 export function eventSeed(e: GameEvent): number {
   let n = (e.sec * 101 + e.period * 17) | 0;
@@ -199,7 +228,13 @@ export type LiveFrame = { puck: Point; skaters: { id: string; side: 0 | 1; pos: 
    * shooter coming out, set for the whistle */
   psStage?: 'away' | 'place' | 'skate' | 'set' };
 export function clipFrame(clip: ReplayClip, time: number): LiveFrame {
-  return { puck: samplePath(clip.puck, time), skaters: clip.tracks.map(tr => ({ id: tr.id, side: tr.side, goalie: tr.goalie, pos: samplePath(tr.keys, time) })) };
+  return {
+    puck: samplePath(clip.puck, time),
+    skaters: clip.tracks.map(tr => {
+      const dir = headingAt(tr.keys, time);
+      return { id: tr.id, side: tr.side, goalie: tr.goalie, pos: samplePath(tr.keys, time), ...(dir ? { dir } : {}) };
+    }),
+  };
 }
 /** Stable formation, used before play and at faceoffs. No event-triggered teleport logic. */
 export function liveRinkFrame(sec: number, ids: [string[], string[]], goalies: [string | null, string | null], _event: GameEvent | null, _homeId: string): LiveFrame {

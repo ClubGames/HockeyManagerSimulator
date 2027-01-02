@@ -339,7 +339,8 @@ export class RinkAI {
       for (const f of frames) {
         const j = f.ids === at.ids ? i : f.ids.indexOf(id);
         if (j < 0 || f.flags[j] & 2) continue;
-        last = { t: norm(f.tau), x: this.px(f.pos[j * 2]), y: f.pos[j * 2 + 1] / 0.3, h: 0 };
+        const cf = Math.cos(f.face[j]);
+        last = { t: norm(f.tau), x: this.px(f.pos[j * 2]), y: f.pos[j * 2 + 1] / 0.3, h: 0, dir: { x: this.opts.flip ? -cf : cf, y: Math.sin(f.face[j]) } };
         keys.push(last);
       }
       if (!keys.length) return null;

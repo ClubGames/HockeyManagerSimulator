@@ -120,18 +120,23 @@ public partial class CareerMatchPanel : VBoxContainer
                 adviceStatus=Label("Подготовка рекомендаций…",11,Muted);adviceHost.AddChild(adviceStatus);
             }
             var tacticsCard=PanelBox(box,"Тактика на следующий отрезок");
+            var choiceFlow=new HFlowContainer{Name="CareerMatchChoiceFlow"};choiceFlow.AddThemeConstantOverride("h_separation",8);choiceFlow.AddThemeConstantOverride("v_separation",8);tacticsCard.AddChild(choiceFlow);
             var tactics=view.GetProperty("tactics");
             OptionButton Choice(string label,string current,params (string key,string text)[] choices)
             {
-                tacticsCard.AddChild(Label(label,12,Muted));var option=new OptionButton { SizeFlagsHorizontal=SizeFlags.ExpandFill, CustomMinimumSize=new Vector2(0,40), FitToLongestItem=false, ClipText=true };tacticsCard.AddChild(option);
+                // A small floor lets HFlowContainer wrap whole choices. A 210 px minimum forces overflow on
+                // narrow phones; clipping the caption instead would reduce its minimum width to 1 px again.
+                var field=new VBoxContainer{CustomMinimumSize=new Vector2(140,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};field.AddThemeConstantOverride("separation",4);choiceFlow.AddChild(field);
+                var caption=Label(label,12,Muted);caption.AutowrapMode=TextServer.AutowrapMode.WordSmart;caption.ClipText=false;caption.TextOverrunBehavior=TextServer.OverrunBehavior.NoTrimming;field.AddChild(caption);
+                var option=new OptionButton { SizeFlagsHorizontal=SizeFlags.ExpandFill, CustomMinimumSize=new Vector2(0,40), FitToLongestItem=false, ClipText=true, TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis };field.AddChild(option);
                 for(int i=0;i<choices.Length;i++){option.AddItem(choices[i].text);option.SetItemMetadata(i,choices[i].key);if(choices[i].key==current)option.Select(i);}return option;
             }
             string Selected(OptionButton b)=>b.GetItemMetadata(b.Selected).AsString();
             var fore=Choice("Форчек",S(tactics,"forecheck"),("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));
             var style=Choice("Атака",S(tactics,"style"),("balanced","Сбалансированная"),("shoot","Броски"),("cycle","Контроль шайбы"));
             var pull=Choice("Автоматическое снятие вратаря",S(tactics,"pullGoalie"),("normal","Обычное"),("early","Раннее"),("never","Не снимать"));
-            var toggles=new GridContainer{Columns=2,SizeFlagsHorizontal=SizeFlags.ExpandFill};toggles.AddThemeConstantOverride("h_separation",10);toggles.AddThemeConstantOverride("v_separation",6);tacticsCard.AddChild(toggles);
-            CheckButton Check(string text,bool on=false,bool disabled=false){var c=new CheckButton{Text=text,ButtonPressed=on,Disabled=disabled,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,38)};toggles.AddChild(c);return c;}
+            var toggles=new HFlowContainer{Name="CareerMatchToggles"};toggles.AddThemeConstantOverride("h_separation",10);toggles.AddThemeConstantOverride("v_separation",6);tacticsCard.AddChild(toggles);
+            CheckButton Check(string text,bool on=false,bool disabled=false){var c=new CheckButton{Text=text,ButtonPressed=on,Disabled=disabled,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(150,38),ClipText=true,TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis};toggles.AddChild(c);return c;}
             var shortBench=Check("В три звена",B(view,"shortBench"));var empty=Check("Снять вратаря",B(view,"emptyNet"));
             var timeout=Check("Тайм-аут",false,B(view,"timeoutUsed"));var swap=Check("Смена вратаря",false,backup.Length==0);
             tacticsCard.AddChild(Label("Снятие вратаря действует в следующем игровом отрезке.",11,Muted));

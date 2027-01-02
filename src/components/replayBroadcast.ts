@@ -1,5 +1,5 @@
 import type { GameEvent } from '../types';
-import type { ReplayClip } from '../game/rinkPlayback';
+import { replayMotionDuration, type ReplayClip } from '../game/rinkPlayback';
 import { foldEvents, manpower } from '../game/live';
 
 /**
@@ -52,10 +52,10 @@ export function broadcastFor(event: GameEvent, homeId: string, events?: GameEven
 
 /** The penalty clock next to «БОЛ» / «МЕН» at clip time `t`: it runs down with the game clock («1:24»), '' when unknown. */
 export const ppClockAt = (b: Broadcast, clip: ReplayClip, t: number): string =>
-  b.ppLeft === null ? '' : fmtGameClock(b.ppLeft + Math.max(0, clip.goal - t) * clip.duration);
+  b.ppLeft === null ? '' : fmtGameClock(b.ppLeft + Math.max(0, clip.goal - t) * replayMotionDuration(clip));
 
 /** The game clock at clip time `t` (0..1): it runs during the play and stops on the goal. */
-export const clockAt = (b: Broadcast, clip: ReplayClip, t: number): number => b.goalClock + Math.max(0, clip.goal - t) * clip.duration;
+export const clockAt = (b: Broadcast, clip: ReplayClip, t: number): number => b.goalClock + Math.max(0, clip.goal - t) * replayMotionDuration(clip);
 
 export const STRENGTH_TEXT: Record<Exclude<BroadcastStrength, null>, string> = { pp: 'БОЛ', pk: 'МЕН', en: 'ПУСТ', '4v4': '4×4' };
 export const STRENGTH_TITLE: Record<Exclude<BroadcastStrength, null>, string> = { pp: 'в большинстве', pk: 'в меньшинстве', en: 'без вратаря', '4v4': 'четыре на четыре' };

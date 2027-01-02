@@ -158,4 +158,72 @@ public static class LiveShow
         double d = 4.8 - Math.Min(1, t / 3) * .8;
         return new(new(Clamp(sx + Math.Cos(a) * d, -28.5, 28.5), 1.9, Clamp(sz + Math.Sin(a) * d, -13.5, 13.5)), new(sx, 1.2, sz), 34);
     }
+
+    /// <summary>The face-off camera's timing, ported from LiveScene3D. Presentation time (`tau`) is used instead of
+    /// the wall clock: a paused match therefore pauses the descent and handover too. The view supplies the dot and
+    /// poses; this class only decides when the overhead shot starts and when play takes the picture back.</summary>
+    public sealed class FaceoffCameraSequence
+    {
+        public const double Descend = 3.2, Handover = 1.1, After = 1.1, Timeout = 20;
+        private double? _lastTau, _stopAt, _shownStop, _startAt, _playAt;
+        private bool _stopped;
+        private double _request = -1;
+
+        public bool Active => _startAt is not null;
+        public bool Started { get; private set; }
+        public double Descent => _startAt is double start && _lastTau is double tau
+            ? Math.Clamp((tau - start) / Descend, 0, 1) : 0;
+        public double HandoverProgress => _startAt is not null && _playAt is double play && _lastTau is double tau
+            ? Math.Clamp((tau - play) / Handover, 0, 1) : 0;
+
+        /// <summary>Ask for the shot after a broadcast or the entrance. `descendOffset` is the amount of the descent
+        /// already shown (the entrance asks for a full 3.2 s, so it starts on the circle already descended).</summary>
+        public void Request(double descendOffset = 0)
+        {
+            CancelActive();
+            _request = Math.Max(0, descendOffset);
+        }
+
+        public void CancelActive() { _startAt = null; _playAt = null; }
+        public void Cancel() { CancelActive(); _request = -1; }
+        public void Reset()
+        {
+            Cancel(); _lastTau = null; _stopAt = null; _shownStop = null; _stopped = false; Started = false;
+        }
+
+        private void Start(double tau) { _startAt = tau; _playAt = null; Started = true; }
+
+        /// <summary>Advance the sequence to presentation time `tau`. A backwards jump starts a fresh sequence.</summary>
+        public void Update(double tau, bool stopped)
+        {
+            Started = false;
+            if (!double.IsFinite(tau)) { Reset(); return; }
+            if (_lastTau is double last && tau < last - 1e-9) Reset();
+
+            bool newStop = stopped && (!_stopped || _stopAt is null);
+            if (newStop)
+            {
+                _stopAt = tau; _shownStop = null; CancelActive();
+            }
+            if (!stopped) { _stopAt = null; _shownStop = null; }
+            _stopped = stopped; _lastTau = tau;
+
+            if (_request >= 0)
+            {
+                // Like LiveScene3D, a request is consumed even if the frame is not stopped: a later stoppage gets
+                // its own delayed shot rather than an unrelated camera from the previous broadcast.
+                if (stopped && _stopAt is double requestedStop)
+                {
+                    Start(tau - _request); _shownStop = requestedStop;
+                }
+                _request = -1;
+            }
+            if (!Active && stopped && _stopAt is double stoppedAt && _shownStop != stoppedAt && tau - stoppedAt >= After - 1e-9)
+            {
+                Start(tau); _shownStop = stoppedAt;
+            }
+            if (Active && !stopped && _playAt is null) _playAt = tau;
+            if (Active && ((_playAt is double play && tau - play >= Handover - 1e-9) || tau - _startAt > Timeout)) CancelActive();
+        }
+    }
 }

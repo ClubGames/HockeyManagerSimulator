@@ -76,9 +76,9 @@ internal partial class CareerPeriodPlayback : VBoxContainer
         GameAudio.EnterMatch(this);
         AddThemeConstantOverride("separation",8);
         var scoreCard=PanelBox(this,"СЧЁТ И ВРЕМЯ");
-        var scoreTop=new HBoxContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};scoreTop.AddThemeConstantOverride("separation",10);scoreCard.AddChild(scoreTop);
-        scoreLabel=Label("",24,Ice,true);scoreLabel.Name="PeriodScore";scoreLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;scoreTop.AddChild(scoreLabel);
-        clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";clockLabel.SizeFlagsVertical=SizeFlags.ShrinkCenter;scoreTop.AddChild(clockLabel);
+        var scoreTop=new HFlowContainer{SizeFlagsHorizontal=SizeFlags.ExpandFill};scoreTop.AddThemeConstantOverride("h_separation",10);scoreTop.AddThemeConstantOverride("v_separation",4);scoreCard.AddChild(scoreTop);
+        scoreLabel=Label("",24,Ice,true);scoreLabel.Name="PeriodScore";scoreLabel.AutowrapMode=TextServer.AutowrapMode.Off;scoreLabel.ClipText=false;scoreLabel.TextOverrunBehavior=TextServer.OverrunBehavior.NoTrimming;scoreLabel.SizeFlagsHorizontal=SizeFlags.ExpandFill;scoreTop.AddChild(scoreLabel);
+        clockLabel=Label("",12,Muted);clockLabel.Name="PeriodClock";clockLabel.AutowrapMode=TextServer.AutowrapMode.Off;clockLabel.ClipText=false;clockLabel.TextOverrunBehavior=TextServer.OverrunBehavior.NoTrimming;clockLabel.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;clockLabel.SizeFlagsVertical=SizeFlags.ShrinkCenter;scoreTop.AddChild(clockLabel);
         if(!shootout){manpowerLabel=Label("",11,Ice);manpowerLabel.Name="PeriodManpower";scoreCard.AddChild(manpowerLabel);}
         soLabel=Label(shootout?"Буллиты: 0 : 0":"",12,Ice);soLabel.Name="ShootoutTally";soLabel.Visible=shootout;scoreCard.AddChild(soLabel);
         if(shootout){homeAttempts=Label("",12,Text);homeAttempts.Name="ShootoutHome";scoreCard.AddChild(homeAttempts);awayAttempts=Label("",12,Text);awayAttempts.Name="ShootoutAway";scoreCard.AddChild(awayAttempts);}
@@ -130,9 +130,12 @@ internal partial class CareerPeriodPlayback : VBoxContainer
             }
             if(advanced)
             {
+                var choiceFlow=new HFlowContainer{Name="PeriodCoachChoiceFlow"};choiceFlow.AddThemeConstantOverride("h_separation",8);choiceFlow.AddThemeConstantOverride("v_separation",8);coachCard.AddChild(choiceFlow);
                 OptionButton Choice(Control parent,string label,string name,string current,params (string key,string text)[] choices)
                 {
-                    parent.AddChild(Label(label,11,Muted));var choice=new OptionButton{Name=name,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,40),FitToLongestItem=false,ClipText=true};parent.AddChild(choice);coachButtons.Add(choice);
+                    var field=new VBoxContainer{CustomMinimumSize=new Vector2(140,0),SizeFlagsHorizontal=SizeFlags.ExpandFill};field.AddThemeConstantOverride("separation",4);
+                    var caption=Label(label,11,Muted);caption.AutowrapMode=TextServer.AutowrapMode.WordSmart;caption.ClipText=false;caption.TextOverrunBehavior=TextServer.OverrunBehavior.NoTrimming;field.AddChild(caption);
+                    var choice=new OptionButton{Name=name,SizeFlagsHorizontal=SizeFlags.ExpandFill,CustomMinimumSize=new Vector2(0,40),FitToLongestItem=false,ClipText=true,TextOverrunBehavior=TextServer.OverrunBehavior.TrimEllipsis};field.AddChild(choice);if(parent==coachCard)choiceFlow.AddChild(field);else parent.AddChild(field);coachButtons.Add(choice);
                     for(int i=0;i<choices.Length;i++){choice.AddItem(choices[i].text);choice.SetItemMetadata(i,choices[i].key);if(choices[i].key==current)choice.Select(i);}return choice;
                 }
                 var fore=foreChoice=Choice(coachCard,"Форчек","PeriodCoachForecheck",activeFore,("balanced","Сбалансированный"),("aggressive","Агрессивный"),("trap","Ловушка"));

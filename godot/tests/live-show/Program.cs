@@ -1,6 +1,39 @@
 using System.Text.Json;
 using HockeyManagerSimulator.Game;
 
+void FaceoffRegression()
+{
+    var faceoff = new LiveShow.FaceoffCameraSequence();
+    faceoff.Update(0, true); if (faceoff.Active) throw new Exception("stoppage started too early");
+    faceoff.Update(1, true); if (faceoff.Active) throw new Exception("delay was not applied");
+    faceoff.Update(1.1, true); if (!faceoff.Active || !faceoff.Started) throw new Exception("delayed camera did not start");
+    if (faceoff.Descent != 0) throw new Exception("descent start");
+    faceoff.Update(2.7, true);
+    if (Math.Abs(faceoff.Descent - .5) > 1e-9) throw new Exception("descent midpoint");
+    faceoff.Update(2.7, true);
+    if (Math.Abs(faceoff.Descent - .5) > 1e-9) throw new Exception("pause advanced descent");
+    faceoff.Update(4.3, true);
+    if (Math.Abs(faceoff.Descent - 1) > 1e-9) throw new Exception("descent end");
+    faceoff.Update(4.3, false); if (!faceoff.Active || faceoff.HandoverProgress != 0) throw new Exception("handover start");
+    faceoff.Update(4.85, false);
+    if (Math.Abs(faceoff.HandoverProgress - .5) > 1e-9) throw new Exception("handover midpoint");
+    faceoff.Update(5.4, false); if (faceoff.Active) throw new Exception("handover did not finish");
+    var introSequence = new LiveShow.FaceoffCameraSequence();
+    introSequence.Request(LiveShow.FaceoffCameraSequence.Descend);
+    introSequence.Update(10, true); if (!introSequence.Active || !introSequence.Started || introSequence.Descent != 1) throw new Exception("intro request");
+    introSequence.Update(10, false); if (introSequence.HandoverProgress != 0) throw new Exception("intro handover missing");
+    introSequence.Update(11.1, false); if (introSequence.Active) throw new Exception("intro handover did not finish");
+    var nextStop = new LiveShow.FaceoffCameraSequence();
+    nextStop.Update(0, true); nextStop.Update(1.1, true); if (!nextStop.Active) throw new Exception("first stop missing");
+    nextStop.Update(2, false); nextStop.Update(2, true); if (nextStop.Active) throw new Exception("new stop started immediately");
+    nextStop.Update(3.1, true); if (!nextStop.Active) throw new Exception("new stop did not start after delay");
+    nextStop.Update(2, true); if (nextStop.Active) throw new Exception("backward seek retained camera");
+    var consumedRequest = new LiveShow.FaceoffCameraSequence();
+    consumedRequest.Request(); consumedRequest.Update(0, false); if (consumedRequest.Active) throw new Exception("request started without stoppage");
+    consumedRequest.Update(1, true); consumedRequest.Update(2.1, true); if (!consumedRequest.Active) throw new Exception("later stop did not start");
+    Console.WriteLine("Face-off sequence regression passed.");
+}
+if(args.Length==0) { FaceoffRegression(); return; }
 using var doc = JsonDocument.Parse(File.ReadAllText(args[0]));
 var root = doc.RootElement;
 int checks = 0;

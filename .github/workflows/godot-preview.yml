@@ -2,7 +2,10 @@ name: Godot experimental preview exports
 
 on:
   push:
-    branches: [arena/83bd66e9-hockeymanagersimulator, arena/2292ed0a-hockeymanagersimulator]
+    branches:
+      - arena/83bd66e9-hockeymanagersimulator
+      - arena/2292ed0a-hockeymanagersimulator
+      - arena/4864ee44-hockeymanagersimulator
     paths: ['godot/**', '.github/workflows/godot-preview.yml', '!godot/tools/captures-run.txt']
   workflow_dispatch:
 
@@ -327,16 +330,16 @@ jobs:
           }
 
   publish-preview:
-    name: Publish stable preview release
+    name: Publish preview release
     needs: [export, windows-smoke]
     if: github.event_name == 'push' && (startsWith(github.event.head_commit.message, '[publish preview]') || startsWith(github.event.head_commit.message, '[publish preview:next]'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # Two channels, chosen by the commit message (the publish step re-reads it):
-    #   [publish preview]      → godot-preview    — small fixes; the stable link and the in-app banner point here.
-    #   [publish preview:next] → godot-preview-next — big updates/experimental builds; NOT offered in-game.
-    # The tag is one of two fixed names so the in-app banner (built against the stable tag) never offers a big update.
+    # Two public channels, chosen by the commit message (the publish step re-reads it):
+    #   [publish preview]      → godot-preview     — public stable links and the in-app update banner.
+    #   [publish preview:next] → godot-preview-next — developer builds with a public GitHub Releases card.
+    # The in-app banner remains stable-only; the developer release has its own public release card.
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -358,7 +361,7 @@ jobs:
           case "$FIRST_LINE" in
             "[publish preview:next]"*)
               TAG=godot-preview-next
-              NEW_TITLE="Hockey Manager godot-preview (next)"
+              NEW_TITLE="Hockey Manager developer preview"
               ;;
             "[publish preview]"*)
               TAG=godot-preview
@@ -386,7 +389,7 @@ jobs:
           )
           else
             NOTES_BODY=$(cat <<'PREVIEW_NOTES_NEXT'
-          NEXT — experimental next-build channel (Windows ZIP + Android arm64 APK). Not the stable / main link: big updates go here; the stable link stays on small fixes only and is never offered as the stable channel. The "app" release stays unchanged.
+          DEVELOPER PREVIEW — experimental builds for developers and testers (Windows ZIP + Android arm64 APK). This is a public GitHub Releases card with downloadable files. It does not change the stable godot-preview links or the in-app update banner. The stable release remains available at https://github.com/ClubGames/HockeyManagerSimulator/releases/tag/godot-preview. The "app" release stays unchanged.
           PREVIEW_NOTES_NEXT
           )
           fi

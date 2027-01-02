@@ -26,6 +26,8 @@ internal sealed class OfficialCrew
     {
         public Role Role; public float X, Z, Vx, Vz, Heading, Phase;
         public string Gesture = "none"; public float Gt; public (float X, float Z)? Aim;
+        /// <summary>True only while this official is the one holding/dropping the draw puck.</summary>
+        public bool Dropper;
         internal readonly Queue<(string G, float Dur, (float X, float Z)? Aim)> Queue = new();
         internal float Until, Since, HoldAt; internal bool Hold;
         internal (float X, float Z, float Until)? Go;
@@ -47,6 +49,8 @@ internal sealed class OfficialCrew
 
     /// <summary>Referee of the +x end, referee of the −x end, linesman of the +x blue line, linesman of the −x blue line.</summary>
     internal readonly Official[] Crew;
+    /// <summary>The selected faceoff official, or −1 when no official is selected; Official.Dropper marks the active hand target.</summary>
+    internal int DropperIndex => _dropper;
     private float _lastTau = float.NaN, _peak, _stoppedAt = float.NaN;
     private int _dropper = -1; private bool _wasStop, _dropped; private string? _psWas;
     private (string A, string B, float Until, bool Split)? _fight;
@@ -216,6 +220,9 @@ internal sealed class OfficialCrew
             }
             bool breaking = fs != null && _fight?.Split == true;
             bool dropping = i == _dropper && dot != null && fs == null;
+            // Keep the same public per-official identity as officialCrew.ts. The selected faceoff index
+            // alone is not enough: a fight or an interrupted stoppage must clear the hand target.
+            o.Dropper = dropping;
             // step out of the way: skaters and the puck (not around the dot, not the man he pulls off)
             if (!dropping && !breaking)
             {
@@ -284,8 +291,11 @@ internal sealed class OfficialCrew
         // a faceoff at the −x end dot: a linesman goes and sets there
         var fo = new Frame { PuckX = -20, PuckZ = 7, Stopped = true, Faceoff = true, Dot = (-20, 6.25f) };
         for (int i = 0; i <= 300; i++) crew.Update(fo, none, 6 + i / 60f);
-        var dropper = crew.Crew[crew._dropper];
+        if (crew.DropperIndex < 0 || crew.DropperIndex >= crew.Crew.Length) throw new Exception("officials: no faceoff dropper");
+        var dropper = crew.Crew[crew.DropperIndex];
         if (dropper.Role != Role.Line || Math.Abs(dropper.X + 20) > .6f || dropper.Gesture != "ready") throw new Exception($"officials: faceoff ({dropper.Role}, {dropper.X:0.0}, {dropper.Gesture})");
+        int droppingCount = 0; foreach (var o in crew.Crew) if (o.Dropper) droppingCount++;
+        if (droppingCount != 1 || !dropper.Dropper) throw new Exception("officials: hand target must belong to exactly one dropper");
         // a fight at the end: the linesmen in behind their men, the arms round them
         var fight = new Frame { PuckX = 0, PuckZ = 0, Stopped = true };
         fight.Skaters.Add(new Skater("x", 5, 0, "fight", .9f)); fight.Skaters.Add(new Skater("y", 6, 0, "fight", .9f));

@@ -210,7 +210,7 @@ internal partial class InteractivePeriod
         if (tv == null) return;
         bool wasShootout = tv.Kind == "shootout";
         tv = null; SessionTrail.Mark("повтор: конец");
-        rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null);
+        rink3d.CelebrateCamera = false; rink3d.PoseOverride = null; rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null); rink3d.RequestFaceoff();
         if (showOverlay != null) showOverlay.Visible = false;
         accumulator = 0; ClearInput();
         if (wasShootout && !Ended && !failed && state != null && Str(state["kind"]) == "so")
@@ -292,8 +292,13 @@ internal partial class InteractivePeriod
         {
             if (tv.Kind == "penalty" && !tv.PenaltyShot)
             {
-                // the man skates to the box (the clock runs): the camera follows him
+                // The replay held the match and owned the 3D clock.  The box phase is live again: restore the
+                // current live frame before following the penalised man, rather than leaving the view driven by
+                // the last historical replay frame (which would freeze its camera and rig animation).
                 tv.Phase = "box"; tv.Real = 0; tv.FocusInit = false; tv.SeatedAt = null; tv.PrevTau = double.NaN;
+                rink3d.Driven = false; rink3d.ClockUsec = null; rink3d.ResetMotion(); rink3d.ReplayGoal(-1, -1, null);
+                if (state != null) { rink.SetFrame(state["frame"] as JsonObject, state["aim"] as JsonObject); if (view3d) PushFrame3D(); }
+                rink3d.PoseOverride = _ => tv.Pose;
                 UpdateShowOverlay();
                 return false;
             }
@@ -560,6 +565,9 @@ internal partial class InteractivePeriod
             int pr = 0;
             while (tv != null && tv.Phase != "box" && pr < 1200) { ShowProcess(1 / 60.0); pr++; }
             if (tv?.Phase != "box") throw new Exception("Show: the replay did not hand to the box");
+            if (rink3d.Driven || rink3d.ClockUsec != null) throw new Exception("Show: the penalty box retained the replay clock");
+            if (ShowProcess(1 / 60.0) || tv?.Phase != "box" || showBroken) throw new Exception("Show: the penalty box did not return to live play");
+            if (rink3d.PoseOverride == null) throw new Exception("Show: the penalty box camera missing");
             SkipShow();
             if (tv != null) throw new Exception("Show: the box phase was not skipped");
             return $"{showFrames.Count} frames kept over {span:0.0} s, goal replay {frames} frames ({slowSeen} slow), penalty call+box";

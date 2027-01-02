@@ -13,7 +13,7 @@ internal sealed partial class IceSpray : MultiMeshInstance3D
     private readonly int _max;
     private readonly Vector3[] _pos, _vel; private readonly float[] _life;
     private int _next; private double _owed;
-    private readonly Random _rng = new(7);
+    private Random _rng = new(7);
     internal int Alive { get; private set; }
 
     public IceSpray()
@@ -39,6 +39,17 @@ internal sealed partial class IceSpray : MultiMeshInstance3D
             _pos[i] = new Vector3(x + dx * .35f + ((float)_rng.NextDouble() - .5f) * .3f, .03f, z + dz * .35f + ((float)_rng.NextDouble() - .5f) * .3f);
             _vel[i] = new Vector3(ax / n * sp, .8f + (float)_rng.NextDouble() * 1.6f, az / n * sp);
             _life[i] = .55f + (float)_rng.NextDouble() * .45f;
+        }
+    }
+
+    /// <summary>Forget particles and their random sequence before a replay seek reconstructs the same clip.</summary>
+    internal void Clear()
+    {
+        _next = 0; _owed = 0; Alive = 0; Array.Clear(_life); _rng = new Random(7);
+        for (int i = 0; i < _max; i++)
+        {
+            Multimesh.SetInstanceTransform(i, new Transform3D(Basis.Identity.Scaled(Vector3.Zero), new Vector3(0, -50, 0)));
+            Multimesh.SetInstanceColor(i, Colors.White);
         }
     }
 

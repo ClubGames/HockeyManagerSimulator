@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 const playsOf=r=>r.plays.slice(-6).map(p=>({tau:p.tau,kind:p.kind,side:p.side,player:p.player??null,text:p.text}));
+const tallyOf=attempts=>attempts.reduce((t,a)=>{if(a.goal)t[a.side]++;return t;},[0,0]);
 const dir=mkdtempSync(join(tmpdir(),'hms-interactive-'));
 try {
  const file=join(dir,'original.mjs');
@@ -262,10 +263,11 @@ try {
    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),carry:phase==='break'?sim.playedBox().map(team=>team.map(([id,end,coin])=>({id,left:Math.max(0,end-sim.sec),fullStrength:!!coin,ejected:end>1000000}))):[[],[]],
    attempts:kind==='so'?rink.soAttempts:[],shootout:kind==='so'?rink.shootout?.so??null:null}));}
   function checkLiveReport(){
-   const before=session.snapshot(), totals=sim.periodScores.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]);
-   const expected=JSON.parse(JSON.stringify({phase:'playing',period:sim.period,score:sim.score,
-    periodScores:[...sim.periodScores,[sim.score[0]-totals[0],sim.score[1]-totals[1]]],stats:sim.stats,shotMap:sim.shotMap,
-    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty')}));
+   const before=session.snapshot(),shootout=kind==='so',period=shootout?sim.period+1:sim.period,attempts=shootout?rink.soAttempts:[],tally=shootout?tallyOf(attempts):null;
+   const totals=sim.periodScores.reduce((s,p)=>[s[0]+p[0],s[1]+p[1]],[0,0]);
+   const expected=JSON.parse(JSON.stringify({phase:'playing',period,score:sim.score,
+    periodScores:shootout?[...sim.periodScores,tally]:[...sim.periodScores,[sim.score[0]-totals[0],sim.score[1]-totals[1]]],stats:sim.stats,shotMap:sim.shotMap,
+    events:sim.events.filter(e=>e.type==='goal'||e.type==='penalty'),...(shootout?{attempts,shootout:tally}:{})}));
    assert.deepEqual(JSON.parse(session.liveReport()),expected,'live report differs from played books');
    assert.equal(session.liveReport(),JSON.stringify(expected));assert.equal(session.snapshot(),before,'live report changed match');
    pads.push({liveReport:true});samples.push({step:pads.length-1,expected});
@@ -325,7 +327,7 @@ try {
     }else {assert.deepEqual(JSON.parse(session.shooters()),{available:false});assert.throws(()=>session.setShooters('[]'));}
     start();const got=JSON.parse(session.next()),expected=get();assert.deepEqual(got,expected,'transition mismatch');
     pads.push({next:true});samples.push({step:pads.length-1,expected});
-    if(kind==='so'){const beforeSo=session.snapshot();assert.throws(()=>session.liveReport());assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));assert.throws(()=>session.lastGoalReplay());assert.throws(()=>session.liveGoalCount());assert.throws(()=>session.liveGoalList());assert.throws(()=>session.liveGoalReplay(0));for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),beforeSo);}
+    if(kind==='so'){const beforeSo=session.snapshot();checkLiveReport();assert.throws(()=>session.command('timeout'));assert.throws(()=>session.command('change'));assert.throws(()=>session.lastGoalReplay());assert.throws(()=>session.liveGoalCount());assert.throws(()=>session.liveGoalList());assert.throws(()=>session.liveGoalReplay(0));for(const command of ['pull','forecheck','breakout'])assert.throws(()=>session.command(command));assert.equal(session.snapshot(),beforeSo);}
     else {
      checkLiveReport();checkLiveHistory();
      const last=recorded.at(-1), clip=last?.clip??null;
@@ -380,6 +382,7 @@ try {
    const expected=get(events),got=JSON.parse(session.tick(JSON.stringify(pad)));
    assert.deepEqual(got,expected,`match mismatch side ${side} step ${i}`);
    pads.push(pad);matchSteps++;if(i%120===0||phase!=='playing')samples.push({step:pads.length-1,expected});
+   if(kind==='so'&&phase==='playing'&&(i%1200===0||events.some(e=>e.type==='soAttempt')))checkLiveReport();
    if(kind!=='so'&&phase==='playing'){
     if(i%1200===0||events.some(e=>(e.type==='shot'&&e.outcome==='goal')||e.type==='penalty'))checkLiveReport();
     if(events.some(e=>e.type==='shot'&&e.outcome==='goal'))liveGoalStep=i;

@@ -9148,6 +9148,15 @@ var HockeyOnlineMatch = (() => {
     return { winner, kind, score: [res.homeScore, res.awayScore], end: res.so ? "so" : res.ot ? "ot" : void 0, star, series, cup: ctx.cup, season: ctx.season };
   }
 
+  // src/game/periodReport.ts
+  function periodScoresForReport(completed, score, period, includeActive, activeDelta) {
+    const rows = completed.map((p) => [p[0], p[1]]);
+    if (!includeActive || rows.length >= Math.max(1, period)) return rows;
+    const totals = rows.reduce((sum, p) => [sum[0] + p[0], sum[1] + p[1]], [0, 0]);
+    const active = activeDelta ? [activeDelta[0], activeDelta[1]] : [score[0] - totals[0], score[1] - totals[1]];
+    return [...rows, active];
+  }
+
   // src/net/match.ts
   function buildCtx(packs, settings, role) {
     const hs = settings.hostSide;
@@ -9190,15 +9199,22 @@ var HockeyOnlineMatch = (() => {
     /** The view from the books (and pushed to the guest). */
     push(patch = {}) {
       const s = this.sim, r = s.result();
+      const phase = patch.phase ?? this.view.phase;
+      const block = this.rink;
+      const liveBlock = block != null && (phase === "playing" || phase === "loading");
+      const shootout = liveBlock && block.opts.kind === "so";
+      const period = liveBlock ? block.opts.period ?? Math.max(1, s.period) : Math.max(1, s.period);
+      const active = liveBlock && s.status !== "done";
+      const activeDelta = shootout ? soTally(block.soAttempts) : void 0;
       this.view = {
         ...this.view,
         ...patch,
-        period: Math.max(1, s.period),
+        period,
         status: s.status,
         score: [s.score[0], s.score[1]],
         shots: [s.shots[0], s.shots[1]],
         hits: [r.homeStats.hits, r.awayStats.hits],
-        periodScores: r.periodScores.map((p) => [p[0], p[1]]),
+        periodScores: periodScoresForReport(r.periodScores, s.score, period, active, activeDelta),
         events: s.events.filter((e) => e.type !== "info" && e.type !== "hit" && e.type !== "miss"),
         beyond: s.status === "done" && s.period > 3 ? s.hadSO ? "\u0411" : "\u041E\u0422" : ""
       };
@@ -9320,7 +9336,8 @@ var HockeyOnlineMatch = (() => {
         } else if (o.type === "penalty" || o.type === "hit" || o.type === "penaltyShot") {
           this.sim.recordPlayed(k.clock, o);
           if (o.type !== "hit") changed = true;
-        } else if (o.type === "waived") this.sim.recordPlayed(k.clock, { type: "info", side: o.side, text: o.text });
+        } else if (o.type === "soAttempt") changed = true;
+        else if (o.type === "waived") this.sim.recordPlayed(k.clock, { type: "info", side: o.side, text: o.text });
         else if (o.type === "timeout") {
           this.sim.recordPlayed(k.clock, { type: "info", side: o.side, text: `\u0422\u0430\u0439\u043C-\u0430\u0443\u0442: ${(o.side ? this.ctx.away : this.ctx.home).name}` });
           this.view = { ...this.view, timeouts: [k.timeoutLeft[0], k.timeoutLeft[1]] };
@@ -9795,34 +9812,45 @@ var HockeyOnlineMatch = (() => {
     const report = (live) => {
       const v = side.view;
       if (host) {
-        const sim = host.sim;
-        const totals = sim.periodScores.reduce((sum, s) => [sum[0] + s[0], sum[1] + s[1]], [0, 0]);
+        const sim = host.sim, block2 = host.rink ?? shown;
+        const shootout2 = (init?.kind === "so" || host.rink?.opts.kind === "so" || block2?.opts.kind === "so") && (live || v.phase === "shootout" || v.phase === "final");
+        const period2 = shootout2 && live ? block2?.opts.period ?? init?.period ?? sim.period + 1 : sim.period;
+        const attempts2 = shootout2 ? block2?.soAttempts ?? [] : [];
+        const tally2 = shootout2 ? soTally(attempts2) : null;
         return JSON.stringify({
           phase: live ? "playing" : phaseOf(),
-          period: sim.period,
+          period: period2,
           score: sim.score,
-          periodScores: live ? [...sim.periodScores, [sim.score[0] - totals[0], sim.score[1] - totals[1]]] : sim.periodScores,
+          periodScores: periodScoresForReport(sim.periodScores, sim.score, period2, live, tally2 ?? void 0),
           stats: sim.stats,
           shotMap: sim.shotMap,
           events: sim.events.filter((e) => e.type === "goal" || e.type === "penalty"),
           carry: !live && v.phase === "break" ? playedCarryReport(sim.playedBox(), sim.sec) : [[], []],
-          attempts: [],
-          shootout: null
+          attempts: attempts2,
+          shootout: tally2
         });
       }
       const evs = v.events.filter((e) => e.type === "goal" || e.type === "penalty");
       const pim = [0, 1].map((s) => evs.filter((e) => e.type === "penalty" && e.team === (s ? away.id : home.id)).reduce((sum, e) => sum + (e.pim ?? 2), 0));
       const pp = [0, 1].map((s) => evs.filter((e) => e.type === "goal" && e.team === (s ? away.id : home.id) && e.strength === "PP").length);
+      const block = shown;
+      const shootout = (init?.kind === "so" || block?.opts.kind === "so") && (live || v.phase === "shootout" || v.phase === "final");
+      const period = shootout && live ? init?.period ?? block?.opts.period ?? v.period + 1 : v.period;
+      const attempts = shootout ? block?.soAttempts ?? [] : [];
+      const localTally = shootout ? soTally(attempts) : null;
+      const periodScores = periodScoresForReport(v.periodScores, v.score, period, live, localTally ?? void 0);
+      const publishedActive = live && shootout && v.periodScores.length >= period;
+      const tally = publishedActive ? periodScores[periodScores.length - 1] : localTally;
       return JSON.stringify({
         phase: live ? "playing" : phaseOf(),
-        period: v.period,
+        period,
         score: v.score,
-        periodScores: v.periodScores,
+        periodScores,
         stats: [0, 1].map((s) => ({ shots: v.shots[s], hits: v.hits[s], pim: pim[s], ppGoals: pp[s], ppChances: 0 })),
         events: evs,
         carry: [[], []],
-        attempts: [],
-        shootout: null
+        attempts,
+        shootout: tally
       });
     };
     const goalClips = () => side.view.goals.map((g) => clips.find((c) => Math.abs(c.tau - g.tau) < 1e-6 && c.period === g.period)?.clip ?? null);
@@ -9899,7 +9927,7 @@ var HockeyOnlineMatch = (() => {
         return report(false);
       },
       liveReport: () => {
-        if (side.view.phase !== "playing" || init?.kind === "so") throw new Error("\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
+        if (side.view.phase !== "playing") throw new Error("\u0422\u0435\u043A\u0443\u0449\u0438\u0439 \u043F\u0440\u043E\u0442\u043E\u043A\u043E\u043B \u0441\u0435\u0439\u0447\u0430\u0441 \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D");
         return report(true);
       },
       goalReplays: () => {

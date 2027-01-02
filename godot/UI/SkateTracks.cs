@@ -49,7 +49,9 @@ internal sealed partial class SkateTracks : MeshInstance3D
     internal void Flush(double dt)
     {
         _since += dt;
-        if (!_dirty || _since < .1) return;
+        // A driven paused frame must publish the contacts just sampled by its seek/pre-roll.  Waiting for
+        // another 100 ms would leave the visible mesh one pre-roll step behind the displayed bodies.
+        if (!_dirty || (_since < .1 && dt > 0)) return;
         _since = 0; _dirty = false; _mesh.ClearSurfaces();
         if (_count == 0) return;
         var used = _count == _capacity ? _verts : _verts[..(_count * 2)];
@@ -58,5 +60,5 @@ internal sealed partial class SkateTracks : MeshInstance3D
         _mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Lines, arrays);
     }
 
-    internal void Clear() { _prev.Clear(); _count = _next = 0; _dirty = false; _mesh.ClearSurfaces(); }
+    internal void Clear() { _prev.Clear(); _count = _next = 0; _dirty = false; _since = 0; _mesh.ClearSurfaces(); }
 }

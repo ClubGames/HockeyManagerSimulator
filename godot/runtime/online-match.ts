@@ -12,6 +12,8 @@ import type { NormalizedRoster } from '../../src/game/roster';
 import type { Player } from '../../src/types';
 import type { ReplayClip } from '../../src/game/rinkPlayback';
 import { extraPad, kitsOf, playedCarryReport } from './interactive-shootout';
+import { periodScoresForReport } from '../../src/game/periodReport';
+import { soTally } from '../../src/game/shootout';
 import { goalClipBounds } from './goal-replay-archive';
 
 export const proto = PROTO;
@@ -177,21 +179,36 @@ export function createOnline(packsText: string, settingsText: string, role: stri
   const report = (live: boolean) => {
     const v = side.view;
     if (host) {
-      const sim = host.sim;
-      const totals = sim.periodScores.reduce((sum, s) => [sum[0] + s[0], sum[1] + s[1]], [0, 0]);
-      return JSON.stringify({ phase: live ? 'playing' : phaseOf(), period: sim.period, score: sim.score,
-        periodScores: live ? [...sim.periodScores, [sim.score[0] - totals[0], sim.score[1] - totals[1]]] : sim.periodScores,
+      const sim = host.sim, block = host.rink ?? shown;
+      // init survives the final transition; shown still owns the completed shootout's attempts.
+      const shootout = (init?.kind === 'so' || host.rink?.opts.kind === 'so' || block?.opts.kind === 'so') && (live || v.phase === 'shootout' || v.phase === 'final');
+      const period = shootout && live ? block?.opts.period ?? init?.period ?? sim.period + 1 : sim.period;
+      const attempts = shootout ? block?.soAttempts ?? [] : [];
+      const tally = shootout ? soTally(attempts) : null;
+      return JSON.stringify({ phase: live ? 'playing' : phaseOf(), period, score: sim.score,
+        periodScores: periodScoresForReport(sim.periodScores, sim.score, period, live, tally ?? undefined),
         stats: sim.stats, shotMap: sim.shotMap, events: sim.events.filter(e => e.type === 'goal' || e.type === 'penalty'),
         carry: !live && v.phase === 'break' ? playedCarryReport(sim.playedBox(), sim.sec) : [[], []],
-        attempts: [], shootout: null });
+        attempts, shootout: tally });
     }
-    // the guest has the host's view only: the score, shots, hits and the goals and penalties
+    // the guest has the host's view only: the score, shots, hits and the goals and penalties. The mirrored
+    // rink supplies the shootout tally even when the peer sent an older view without the active row.
     const evs = v.events.filter(e => e.type === 'goal' || e.type === 'penalty');
     const pim = [0, 1].map(s => evs.filter(e => e.type === 'penalty' && (e.team === (s ? away.id : home.id))).reduce((sum, e) => sum + (e.pim ?? 2), 0));
     const pp = [0, 1].map(s => evs.filter(e => e.type === 'goal' && (e.team === (s ? away.id : home.id)) && e.strength === 'PP').length);
-    return JSON.stringify({ phase: live ? 'playing' : phaseOf(), period: v.period, score: v.score, periodScores: v.periodScores,
+    const block = shown;
+    const shootout = (init?.kind === 'so' || block?.opts.kind === 'so') && (live || v.phase === 'shootout' || v.phase === 'final');
+    const period = shootout && live ? init?.period ?? block?.opts.period ?? v.period + 1 : v.period;
+    const attempts = shootout ? block?.soAttempts ?? [] : [];
+    const localTally = shootout ? soTally(attempts) : null;
+    const periodScores = periodScoresForReport(v.periodScores, v.score, period, live, localTally ?? undefined);
+    // A new host publishes the active row before the guest's mirrored tick catches up. Keep that authoritative
+    // row (and its tally); an older host without the row gets the mirror-derived row instead.
+    const publishedActive = live && shootout && v.periodScores.length >= period;
+    const tally = publishedActive ? periodScores[periodScores.length - 1] : localTally;
+    return JSON.stringify({ phase: live ? 'playing' : phaseOf(), period, score: v.score, periodScores,
       stats: [0, 1].map(s => ({ shots: v.shots[s], hits: v.hits[s], pim: pim[s], ppGoals: pp[s], ppChances: 0 })),
-      events: evs, carry: [[], []], attempts: [], shootout: null });
+      events: evs, carry: [[], []], attempts, shootout: tally });
   };
   const goalClips = () => side.view.goals.map(g => clips.find(c => Math.abs(c.tau - g.tau) < 1e-6 && c.period === g.period)?.clip ?? null);
 
@@ -248,7 +265,7 @@ export function createOnline(packsText: string, settingsText: string, role: stri
     /** This screen holds the play (the entrance): the host waits for both screens. */
     hold: (on: boolean) => { side.hold(!!on); },
     report: () => { if (side.view.phase === 'playing' || side.view.phase === 'loading') throw new Error('Протокол доступен в перерыве или после матча'); return report(false); },
-    liveReport: () => { if (side.view.phase !== 'playing' || init?.kind === 'so') throw new Error('Текущий протокол сейчас недоступен'); return report(true); },
+    liveReport: () => { if (side.view.phase !== 'playing') throw new Error('Текущий протокол сейчас недоступен'); return report(true); },
     goalReplays: () => {
       if (side.view.phase === 'playing' || side.view.phase === 'loading') throw new Error('Повторы доступны в перерыве или после матча');
       return JSON.stringify({ goals: goalClips().map(clip => ({ available: !!clip, ...goalClipBounds(clip), reason: clip ? null : 'unavailable' })) });

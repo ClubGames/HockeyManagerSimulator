@@ -50,6 +50,7 @@ export type OfficialPose = {
   /** a pointing arm's target in character space */ aim?: T.Vector3 | null;
   /** head turn toward the play (rad, + to his left) */ look?: number;
   /** at a faceoff ('ready'): the windup before the throw 0…1 — the hand with the puck comes up */ windup?: number;
+  /** the displayed puck in this figure's character space, used only for the ready/drop hand contact */ puck?: T.Vector3 | null;
   /** walking on the skates off the ice (out of the officials' corridor) 0…1; `phase` then counts steps (matchIntro's WALK_CYCLE) */ walk?: number;
 };
 
@@ -2659,6 +2660,13 @@ export class PlayerFigure {
         L = vec(.22, sy - .55 + .05 * w, sz + .25); break;
       }
       default: break;
+    }
+    if (o.puck && (g === 'ready' || g === 'drop')) {
+      // The glove approaches from behind/below the puck centre. During the throw blend back to
+      // the authored follow-through instead of chasing the puck onto the ice.
+      const target = o.puck.clone().add(vec(0, -.035, -.055));
+      const attach = g === 'ready' ? 1 : 1 - smooth(clamp01(t / .12));
+      R = R.clone().lerp(target, attach);
     }
     // (the first signal of a fresh figure swings in from the side)
     if (!this.offArms && g !== 'none' && g !== 'ready' && g !== 'drop') { L = rest(1).lerp(L, into); R = rest(-1).lerp(R, into); }

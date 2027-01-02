@@ -1,4 +1,4 @@
-import { attackDir, clamp, samplePath, sampleSmooth, type ReplayClip, type Track } from '../game/rinkPlayback';
+import { attackDir, clamp, replayMotionDuration, samplePath, sampleSmooth, type ReplayClip, type Track } from '../game/rinkPlayback';
 import { RINK } from '../game/rinkGeometry';
 import { toWorld } from './replayCameras';
 
@@ -32,7 +32,7 @@ export function shotKind(clip: Pick<ReplayClip, 'shot' | 'label'>): ReleaseKind 
 
 /** Puck carriers from the geometry (clips without recorded possession): the skater whose blade is on a slow puck. */
 function deriveTouches(clip: ReplayClip, skaters: Track[]): Touch[] {
-  const dur = Math.max(.5, clip.duration), step = .04 / dur, out: Touch[] = [];
+  const dur = replayMotionDuration(clip), step = .04 / dur, out: Touch[] = [];
   let cur: Touch | null = null;
   for (let t = 0; t <= 1 + 1e-9; t += step) {
     const p = toWorld(samplePath(clip.puck, t)), q = toWorld(samplePath(clip.puck, Math.min(1, t + step)));
@@ -60,13 +60,13 @@ function deriveTouches(clip: ReplayClip, skaters: Track[]): Touch[] {
 
 /** Puck speed (m/s, along the ice) just after clip time t. */
 function puckSpeed(clip: ReplayClip, t: number, dt = .1) {
-  const dur = Math.max(.5, clip.duration), a = toWorld(samplePath(clip.puck, t)), b = toWorld(samplePath(clip.puck, Math.min(1, t + dt / dur)));
+  const dur = replayMotionDuration(clip), a = toWorld(samplePath(clip.puck, t)), b = toWorld(samplePath(clip.puck, Math.min(1, t + dt / dur)));
   return Math.hypot(b.x - a.x, b.z - a.z) / dt;
 }
 
 /** Releases of all the puck carriers: passes to teammates, shots at the net, the goal itself. */
 function planReleases(clip: ReplayClip, touches: Touch[], sideOf: Map<string, 0 | 1>): Release[] {
-  const dur = Math.max(.5, clip.duration), out: Release[] = [];
+  const dur = replayMotionDuration(clip), out: Release[] = [];
   const kind = shotKind(clip);
   const goalTo = toWorld(samplePath(clip.puck, clip.goal));
   out.push({ id: clip.scorer, t: clip.release, kind, windup: clip.shot === 'rebound' ? .12 : WINDUP[kind], follow: FOLLOW[kind], tx: goalTo.x, tz: goalTo.z, goal: true });
@@ -97,7 +97,7 @@ function planReleases(clip: ReplayClip, touches: Touch[], sideOf: Map<string, 0 
 
 /** Pucks that reach each goalie: runs of a fast puck heading at him; the point where it passes him. */
 function planSaves(clip: ReplayClip, goalies: Track[]): Map<string, Save[]> {
-  const dur = Math.max(.5, clip.duration), step = .02 / dur, out = new Map<string, Save[]>();
+  const dur = replayMotionDuration(clip), step = .02 / dur, out = new Map<string, Save[]>();
   for (const g of goalies) {
     const list: Save[] = [];
     let run: { best: number; t: number } | null = null;
@@ -179,7 +179,7 @@ const hashId = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length
 export function dekeAt(clip: ReplayClip, plan: MotionPlan, time: number): { id: string; offset: number; weight: number; lx: number; lz: number } | null {
   const c = carrierAt(plan, time);
   if (!c) return null;
-  const dur = Math.max(.5, clip.duration);
+  const dur = replayMotionDuration(clip);
   const tr = clip.tracks.find(t => t.id === c.id);
   if (!tr) return null;
   const a = toWorld(sampleSmooth(tr.keys, Math.max(0, time - .15 / dur))), b = toWorld(sampleSmooth(tr.keys, Math.min(1, time + .15 / dur))), w = toWorld(sampleSmooth(tr.keys, time));

@@ -71,6 +71,8 @@ internal partial class Rink3DView
         foreach (var (id, st) in starts) Add(id, st.Side, st.Goalie, 0);
         if (!skaters.Any(s => s.Start)) return false;
         _intro = MatchIntro.PlanIntro(skaters); _introT = 0;
+        ResetFaceoffCamera();
+        foreach (var (_, coach) in _coaches) coach.ResetMotion();
         foreach (var s in skaters) { var fig = FigureFor(s.Id, s.Side, s.Goalie); fig.Seated = false; fig.Act = default; }
         // the officials end the entrance where the faceoff has them
         EnsureCrew(); _introPlaces.Clear();
@@ -91,6 +93,7 @@ internal partial class Rink3DView
         for (int i = 0; i < _coaches.Count && i < _coachHome.Count; i++) { var c = _coaches[i].Coach; c.Visible = true; c.Position = _coachHome[i]; c.Rotation = Vector3.Zero; }
         foreach (var f in _figures.Values) f.Act = default;
         if (_frame != null) Sync();
+        RequestFaceoff(FaceoffDescendSeconds);
         _hasFocus = false; ApplyCamera(0, true);
         IntroEnded?.Invoke();
     }
@@ -179,7 +182,7 @@ internal partial class Rink3DView
             coach.Visible = c.Visible; if (!c.Visible) continue;
             float bob = c.Speed > 0 ? .025f * Math.Abs(Mathf.Sin((float)t * 5.2f + c.I)) : 0;
             coach.Position = new Vector3((float)c.X, BenchFloor + bob, (float)c.Z); coach.Rotation = new Vector3(0, (float)c.Heading + Mathf.Pi / 2, 0);
-            coach.Update((float)t, (float)dt, new Vector2(0, 5), CoachFigure.Mood.Play, 99, 0);
+            coach.Update((float)t, (float)dt, new Vector2(0, 5), CoachFigure.Mood.Play, 99, 0, true);
         }
         // the show and the lights, the doors (open while the teams and the officials come out)
         var sh = MatchIntro.Show(plan, t, poses);
@@ -190,9 +193,12 @@ internal partial class Rink3DView
         var cam = MatchIntro.Camera(plan, t, poses);
         _camera.Fov = (float)cam.Fov;
         var pos = new Vector3((float)cam.Pos.X, (float)cam.Pos.Y, (float)cam.Pos.Z); var look = new Vector3((float)cam.Look.X, (float)cam.Look.Y, (float)cam.Look.Z);
-        var up = Math.Abs((look - pos).Normalized().Dot(Vector3.Up)) > .999f ? Vector3.Right : Vector3.Up;
+        _foLastPose = new LiveCameras.Pose(new(cam.Pos.X, cam.Pos.Y, cam.Pos.Z), new(cam.Look.X, cam.Look.Y, cam.Look.Z), cam.Fov);
+        // Use the same continuous overhead convention as the live face-off camera.  In particular,
+        // the intro ends on FaceoffCamera; a different fallback would roll the picture at handoff.
+        var up = CameraUp(pos, look);
         if (_camera.IsInsideTree() && pos.DistanceSquaredTo(look) > 1e-6f) _camera.LookAtFromPosition(pos, look, up);
-        if (_arena != null) { _arena.Tick(Time.GetTicksMsec() / 1000.0); _arena.View(_camera); }
+        if (_arena != null) { _arena.Tick(t); _arena.View(_camera); }
     }
 
     /// <summary>Smoke: the entrance of the real roster runs its chapters, everyone visible where he should be, and hands over to the frame.</summary>

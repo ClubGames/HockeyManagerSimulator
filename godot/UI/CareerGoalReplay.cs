@@ -72,7 +72,9 @@ internal partial class CareerGoalReplay : VBoxContainer
         var disclaimer=Label(recorded?"Записанные позиции":shootout?"Реконструкция буллита":"Повтор эпизода",11,Muted);
         disclaimer.Name="ReplayDisclaimer";disclaimer.Visible=false;headCard.AddChild(disclaimer);
         AddChild(headCard);
-        duration=clip.GetProperty("duration").GetDouble();if(!double.IsFinite(duration)||duration<=0||duration>60)throw new FormatException("Некорректная длительность повтора.");
+        // The stage, cameras and the web player all present short synthetic clips on the same bounded clock.
+        // Keep the JSON's raw duration in `model`; only this UI clock uses the presentation minimum.
+        duration=model.MotionDuration;
         recordedInfo=(recorded||(clip.TryGetProperty("bodies",out var bodiesVal)&&bodiesVal.ValueKind==JsonValueKind.True))?RecordedReplayAnnotations.Read(clip):null;
         // the picture: the 3D stage or the 2D rink, the camera caption and the zoom over it, the export progress
         picture=new Control{Name="ReplayPicture",SizeFlagsHorizontal=SizeFlags.ExpandFill,ClipContents=true,CustomMinimumSize=new Vector2(0,220),MouseFilter=MouseFilterEnum.Ignore};AddChild(picture);
@@ -93,12 +95,12 @@ internal partial class CareerGoalReplay : VBoxContainer
         // Single sleek timeline row (scrubber + clock).
         var timeRow=new HBoxContainer();timeRow.AddThemeConstantOverride("separation",10);AddChild(timeRow);
         scrub=new HSlider { Name="ReplaySeek",MinValue=0,MaxValue=1,Step=.001,SizeFlagsHorizontal=SizeFlags.ExpandFill,SizeFlagsVertical=SizeFlags.ShrinkCenter };timeRow.AddChild(scrub);
-        scrub.ValueChanged+=v=>{if(updating)return;time=v*duration;UpdateFrame();};
+        scrub.ValueChanged+=v=>{if(updating)return;time=v*duration;UpdateFrame(true);};
         clock=Label("",12,Muted);clock.Name="ReplayClock";clock.AutowrapMode=TextServer.AutowrapMode.Off;clock.SizeFlagsHorizontal=SizeFlags.ShrinkEnd;timeRow.AddChild(clock);
         // Clean compact playback row.
         var buttons=new HFlowContainer();buttons.AddThemeConstantOverride("h_separation",5);buttons.AddThemeConstantOverride("v_separation",4);AddChild(buttons);
         play=Button("Пауза");play.Name="ReplayPlay";buttons.AddChild(play);replayButtons.Add(play);play.Pressed+=TogglePlayback;
-        var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);replayButtons.Add(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame();};
+        var restart=Button("С начала");restart.Name="ReplayRestart";buttons.AddChild(restart);replayButtons.Add(restart);restart.Pressed+=()=>{time=0;playing=true;play.Text="Пауза";UpdateFrame(true);};
         if(recorded){
             var release=Button("К броску");release.Name="ReplayRelease";buttons.AddChild(release);replayButtons.Add(release);release.Pressed+=()=>SeekMoment(releaseAt);
             var goal=Button("К голу");goal.Name="ReplayGoal";buttons.AddChild(goal);replayButtons.Add(goal);goal.Pressed+=()=>SeekMoment(goalAt);
@@ -168,9 +170,9 @@ internal partial class CareerGoalReplay : VBoxContainer
         store.Set("replayQuality",next.Value);qualityButton.Text="Качество: "+next.Label;stage?.SetQuality(next.Value);
     }
     /// <summary>«Бросок крупно»: the shot and the goal from the finish camera at half speed, from half a second before the release.</summary>
-    private void ShotCloseUp(){SetCamera("finish");SetZoom(1);speed=.5;time=Math.Max(0,releaseAt*duration-.5);playing=true;play.Text="Пауза";UpdateFrame();}
+    private void ShotCloseUp(){SetCamera("finish");SetZoom(1);speed=.5;time=Math.Max(0,releaseAt*duration-.5);playing=true;play.Text="Пауза";UpdateFrame(true);}
     /// <summary>«Момент гола»: the frame the puck crossed the goal line (the recorded crossing), paused.</summary>
-    private void GoalMoment(){SetCamera("finish");SetZoom(1);time=(ReplayCameras.GoalImpact(model)?.T??goalAt)*duration;playing=false;play.Text="Воспроизвести";UpdateFrame();}
+    private void GoalMoment(){SetCamera("finish");SetZoom(1);time=(ReplayCameras.GoalImpact(model)?.T??goalAt)*duration;playing=false;play.Text="Воспроизвести";UpdateFrame(true);}
     public override void _GuiInput(InputEvent e)
     {
         if(!use3d||e is not InputEventMouseButton mb||!mb.Pressed||!picture.GetGlobalRect().HasPoint(mb.GlobalPosition))return;
@@ -211,26 +213,26 @@ internal partial class CareerGoalReplay : VBoxContainer
     }
     internal void TogglePlayback()
     {
-        if(Exporting)return;playing=!playing;if(playing&&time>=duration)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame();
+        if(Exporting)return;bool restart=!playing&&time>=duration;playing=!playing;if(restart)time=0;play.Text=playing?"Пауза":"Воспроизвести";UpdateFrame(restart);
     }
     internal void SeekBy(double seconds)
     {
-        if(Exporting)return;time=Math.Clamp(time+seconds,0,duration);playing=false;play.Text="Воспроизвести";UpdateFrame();
+        if(Exporting)return;time=Math.Clamp(time+seconds,0,duration);playing=false;play.Text="Воспроизвести";UpdateFrame(true);
     }
     private void SeekMoment(double progress)
     {
-        time=progress*duration;playing=false;play.Text="Воспроизвести";UpdateFrame();
+        time=progress*duration;playing=false;play.Text="Воспроизвести";UpdateFrame(true);
     }
     public override void _UnhandledKeyInput(InputEvent e)
     {
         if(!use3d||e is not InputEventKey{Pressed:true,Echo:false} k||!IsVisibleInTree())return;
         if(k.Keycode==Key.C){CycleCamera(k.ShiftPressed?-1:1);GetViewport().SetInputAsHandled();}
     }
-    private void UpdateFrame()
+    private void UpdateFrame(bool seek = false)
     {
         if(Exporting)return;
         double progress=Math.Clamp(time/duration,0,1);updating=true;scrub.Value=progress;updating=false;
-        if(stage!=null&&use3d){stage.Show(progress);caption.Text=stage.ViewCaption(speed);}else rink.SetTime(progress);
+        if(stage!=null&&use3d){stage.Show(progress,seek);caption.Text=stage.ViewCaption(speed);}else rink.SetTime(progress);
         clock.Text=FormattableString.Invariant($"{time:0.0} / {duration:0.0} с · {speed:0.##}×");
         if(recorded){
             string direction=recordedInfo?.Direction is int d?$"Атака {(d==1?"→":"←")}":"Направление атаки не записано";
@@ -291,7 +293,7 @@ internal partial class CareerGoalReplay : VBoxContainer
             if(!double.IsFinite(p.Pos.X+p.Pos.Y+p.Pos.Z+p.Look.X+p.Look.Y+p.Look.Z+p.Fov)||p.Pos.Y<=0||p.Fov<10||p.Fov>90||Math.Abs(p.Pos.X)>40||Math.Abs(p.Pos.Z)>30)throw new Exception($"3D replay camera {id} at {t:0.00} out of the arena");
         }
         {   // (a live match's clip can end right after the goal: look inside the finish shot, not past the clip's end)
-            double finishEnd=Math.Min(1,model.Goal+1.4/Math.Max(.5,model.Duration)),inFinish=Math.Min(model.Goal+.01,(model.Goal+finishEnd)/2);
+            double finishEnd=Math.Min(1,model.Goal+1.4/model.MotionDuration),inFinish=Math.Min(model.Goal+.01,(model.Goal+finishEnd)/2);
             if(ReplayCameras.AutoCamera(model,1)!="celebrate"||model.Goal<finishEnd&&ReplayCameras.AutoCamera(model,inFinish)!="finish")throw new Exception($"3D replay director cuts (goal {model.Goal:0.000}, duration {model.Duration:0.00})");
         }
         {

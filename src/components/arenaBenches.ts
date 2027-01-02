@@ -300,8 +300,10 @@ export function buildBenches(b: BenchBuild) {
     for (const e of [-.45, .45]) p.box('#f4f6f8', .05, 1.0, .014, [x + e, .53, HW - .008]);
   }
 
-  p.build(b.group, b.mesh, material);
-  crowd.build(b.crowd, b.mesh, material);
+  // Batch the matte bench and crowd colours into vertex-coloured meshes. The transparent, metal, lit and textured
+  // parts stay separate, as do the hinged doors and the coaches' articulated groups.
+  p.buildTinted(b.group, b.mesh, tinted, material);
+  crowd.buildTinted(b.crowd, b.mesh, tinted, material);
 
   /* ---------- the doors: a panel hinged on one post that swings open away from the ice, and the dark gap behind it ---------- */
   const panelMat = material('#eef2f5'), gapMat = material(FLOOR);

@@ -17,7 +17,8 @@ try {
   const views = [...o.CAMERAS.map(([c]) => c).filter(c => c !== 'auto'), 'celebrate'];
   const clips = [];
   for (let n = 0; n < 40; n++) {
-    const duration = 3 + rnd() * 6, release = .45 + rnd() * .3, goal = Math.min(.97, release + .04 + rnd() * .12);
+    const duration = n % 10 === 0 ? .2 + rnd() * .25 : 3 + rnd() * 6, release = .45 + rnd() * .3, goal = Math.min(.97, release + .04 + rnd() * .12);
+    const motionDuration = Math.max(.5, round(duration));
     const attacking = n % 2, dir = n % 5 === 0 ? (attacking ? 1 : -1) : undefined, ad = dir ?? (attacking ? -1 : 1);
     const keys = (x0, y0, vx, vy) => { const k = []; let x = x0, y = y0; for (let t = 0; t <= 1.0001; t += .05) { k.push({ t: round(t), x: round(x), y: round(y), h: 0 }); x = Math.max(2, Math.min(98, x + vx + (rnd() - .5) * 2)); y = Math.max(3, Math.min(97, y + vy + (rnd() - .5) * 3)); } return k; };
     const tracks = [];
@@ -32,7 +33,7 @@ try {
     const scorer = tracks[Math.floor(rnd() * 4) + (attacking ? 5 : 0)].id;
     const celebrations = n % 3 === 0 ? [{ id: scorer, kind: 'fistPump', t0: goal + .02, t1: goal + .3, start: goal + .02 }, { id: tracks[attacking ? 6 : 1].id, kind: 'kneeSlide', t0: goal, t1: 1, start: goal + .01 }] : undefined;
     const clip = { label: 'Бросок', duration: round(duration), release: round(release), goal: round(goal), tracks, puck, scorer, attacking, ...(dir ? { dir } : {}), ...(celebrations ? { celebrations } : {}) };
-    const times = [0, .1, .3, release - .2 / duration, release - .13 / duration, release - .11 / duration, release, (release + goal) / 2, goal - .01, goal + .005, goal + .1, goal + .36 / duration, goal + 1 / duration, .99, 1];
+    const times = [0, .1, .3, release - .2 / motionDuration, release - .13 / motionDuration, release - .11 / motionDuration, release, (release + goal) / 2, goal - .01, goal + .005, goal + .1, goal + .36 / motionDuration, goal + 1 / motionDuration, .99, 1];
     for (let i = 0; i < 8; i++) times.push(rnd());
     const poses = [], autos = [], focus = [], slow = [], adv = [], celeb = [];
     for (const t of times) {

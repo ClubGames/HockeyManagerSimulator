@@ -475,7 +475,7 @@ internal partial class InteractivePeriod : Control
         var divider=new Panel{CustomMinimumSize=new Vector2(1,26),SizeFlagsVertical=SizeFlags.ShrinkCenter,MouseFilter=MouseFilterEnum.Ignore};divider.AddThemeStyleboxOverride("panel",UiTheme.Flat(new Color(1,1,1,.1f),0,0,0));
         boardRow.AddChild(homeKit);boardRow.AddChild(homeName);boardRow.AddChild(scorePill);boardRow.AddChild(awayName);boardRow.AddChild(awayKit);boardRow.AddChild(divider);boardRow.AddChild(clockBox);
         string helpCopy="Один период вне карьеры. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n"+ControlReference.HelpText(false)+"\n\nЗолотое кольцо — управляемый хоккеист, голубое — владелец шайбы, прямоугольник — вратарь. Метка на воротах — прицел до ошибки, не гарантия попадания. Перехода к следующим периодам и карьере нет.";
-        if(match)helpCopy="Товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов текущий протокол недоступен. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один период вне карьеры. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
+        if(match)helpCopy="Товарищеский матч вне карьеры: три периода, при ничьей овертайм и буллиты. Результат не сохраняется. Во втором периоде команды меняются воротами. Между отрезками нажмите «Далее», R — протокол, Esc — выход. Во время игры поставьте матч на паузу и откройте «Протокол» кнопкой или клавишей T; после закрытия игра останется на паузе. Во время буллитов протокол показывает текущую серию. Перед буллитами можно выбрать трёх исполнителей.\n\n"+helpCopy.Replace("Один период вне карьеры. Хозяева атакуют вправо, гости влево. Результат не сохраняется.\n\n", "").Replace(" Перехода к следующим периодам и карьере нет.", "");
         if(career)helpCopy="Матч карьеры на льду: вы управляете хоккеистом своей команды, остальных ведёт компьютер. Три периода, при ничьей овертайм (в плей-офф — до гола 5×5), в регулярном сезоне затем буллиты. Результат, протокол, статистика игроков и остальные матчи дня записываются в карьеру один раз — после финальной сирены. Выход до сирены оставляет матч несыгранным. Между отрезками нажмите «Далее», R — протокол, Esc — выход."+helpCopy[helpCopy.IndexOf("\n\n",StringComparison.Ordinal)..];
         helpCopy+="\n\nПовторы голов: кнопка «Повтор» или R во время игры. Можно выбрать один из последних 20 голов. После закрытия игра остаётся на паузе.\n\nСкамейка: смены, тактику, вратаря и тайм-аут можно заказать на паузе или прямо во время игры клавишами, крестовиной геймпада или кнопками сверху справа.";
         helpCopy+="\n\nКлавиши и кнопки геймпада переназначаются в настройках: Управление → Клавиатура или Геймпад.";
@@ -487,6 +487,7 @@ internal partial class InteractivePeriod : Control
         helpButton.Pressed+=OpenHelp;
         exit=new ConfirmationDialog{Name="PeriodExitConfirm",Title=match?"Выйти из матча?":"Выйти из периода?",OkButtonText="Выйти",CancelButtonText="Отмена",DialogText=career?"Матч не будет засчитан: сегодняшняя игра останется несыгранной, её можно сыграть снова или провести тренером. Выйти?":"Результат не сохранится. Выйти? После отмены игра останется на паузе или в перерыве."};AddChild(exit);exit.VisibilityChanged+=UpdatePauseOverlay;exit.Confirmed+=()=>Closed?.Invoke();exit.WindowInput+=e=>HandleDialogGamepad(exit,e);GamepadUiBridge.MarkExplicit(exit);
         reportActions=new HBoxContainer{Name="PlayedReportActions",Visible=false};reportActions.AddThemeConstantOverride("separation",6);body.AddChild(reportActions);
+        // A paused shootout has a live protocol too: its current series row is reported, not the final bonus point.
         next=Button("Следующий период →",true);next.Name="MatchNext";MakePrimary(next);next.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(next);next.Pressed+=NextBlock;
         reportButton=IconButton("list","Протокол","Протокол");reportButton.Name="PlayedReportOpen";reportButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;reportActions.AddChild(reportButton);reportButton.Pressed+=OpenReport;
         shootersButton=Button("Исполнители");shootersButton.Name="MatchShooters";shootersButton.SizeFlagsHorizontal=SizeFlags.ExpandFill;shootersButton.Visible=false;reportActions.AddChild(shootersButton);shootersButton.Pressed+=OpenShooters;
@@ -710,7 +711,7 @@ internal partial class InteractivePeriod : Control
     private void OpenReport()
     {
         bool live=!Break&&!Ended;
-        if(!match||failed||report!=null||liveGoalReplay!=null||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||(live&&(!paused||Str(state["kind"])=="so")))return;
+        if(!match||failed||report!=null||liveGoalReplay!=null||help.Visible||exit.Visible||benchDialog.Visible||shootersDialog.Visible||(live&&!paused))return;
         try {
             ClearInput();var reportData=live?game.LiveReport():game.Report();
             // The rink's box view is a current snapshot, not GameSim's end-of-period carry.
@@ -910,7 +911,9 @@ internal partial class InteractivePeriod : Control
     private void PushFrame3D()
     {
         int side=metadata["userSide"]?.GetValue<int>()??0;bool flip=state["flip"] is JsonValue fv&&fv.TryGetValue<bool>(out bool f)&&f;
-        rink3d.Attack=(side==0)!=flip?1:-1;rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject);
+        rink3d.Attack=(side==0)!=flip?1:-1;
+        double? matchTime=state["tau"] is JsonValue tau&&tau.TryGetValue<double>(out double t)?t:null;
+        rink3d.SetFrame(state["frame"] as JsonObject,state["aim"] as JsonObject,matchTime);
     }
     private string _lastTitle="",_lastScore="",_lastPeriod="",_lastClock="",_lastStatus="",_lastDetail="",_lastTotals="",_lastBoardKey="",_lastPlayerId="",_lastPlayerLabel="",_lastMen="";
     private int _lastMen0=-1,_lastMen1=-1,_lastHome=-1,_lastAway=-1,_lastRemain=-1,_lastPeriodNum=-1;
@@ -985,7 +988,7 @@ internal partial class InteractivePeriod : Control
             SetText(title,ref _lastTitle,shootout?$"БУЛЛИТЫ · {dim}":kind is "ot3" or "ot5"?$"ОВЕРТАЙМ · {dim}":$"{period} ПЕРИОД · {dim}");
         }
         bool chooseShooters=match&&Break&&game.Shooters()["available"]?.GetValue<bool>()==true;
-        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!shootout&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;if(Break)next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
+        benchButton.Disabled=Break||Ended||failed||shootout;reportActions.Visible=match&&(Break||Ended||(paused&&!failed));next.Visible=Break;shootersButton.Visible=chooseShooters;if(Break)next.Text=chooseShooters?"К буллитам →":period<3?"Следующий период →":"Далее →";pause.Disabled=Break||Ended||failed;
         simRestButton.Visible=match&&!Ended&&!failed&&(paused||Break);simRestButton.Disabled=simBusy;
         var sc=state["score"] as JsonArray;int home=sc?[0]?.GetValue<int>()??0,away=sc?[1]?.GetValue<int>()??0;
         if(shownScore!=null&&!shootout&&(home>shownScore.Value.H||away>shownScore.Value.A))
